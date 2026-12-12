@@ -1,8 +1,8 @@
-import {createHash} from 'node:crypto';
 import {existsSync,lstatSync,mkdirSync,mkdtempSync,readFileSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {afterEach,describe,expect,it,vi} from 'vitest';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const windows = process.platform === 'win32' && process.arch === 'x64';
 const originalLocalAppData = process.env.LOCALAPPDATA;
@@ -63,7 +63,7 @@ function expectPowerShellFallback(command: {executable: string; args: string[]})
 }
 
 function sha256(path: string): string {
-  return createHash('sha256').update(readFileSync(path)).digest('hex');
+  return sha256Hex(readFileSync(path));
 }
 
 afterEach(() => {
@@ -143,7 +143,7 @@ describe('Windows path-guard executable cache', () => {
     expectCompiledCache(repaired);
     expect(repaired.args).toEqual([]);
     expect(sha256(repaired.executable)).toBe(correct);
-    expect(sha256(repaired.executable)).not.toBe(createHash('sha256').update(Buffer.alloc(lstatSync(repaired.executable).size, 1)).digest('hex'));
+    expect(sha256(repaired.executable)).not.toBe(sha256Hex(Buffer.alloc(lstatSync(repaired.executable).size, 1)));
   }, 90_000);
 
   test('a reparse cache directory is refused rather than compiled into or executed', async () => {

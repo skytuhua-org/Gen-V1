@@ -1,9 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 const MESSAGE_WINDOW = 300;
 
 import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { digest } from "../contracts/digest.ts";
 import { HarnessError, type CommandReceipt, type HostCommand, type Message, type RuntimeUsage, type Snapshot, type Thread, type WorkspaceEvent } from "../contracts/index.ts";
 import { applyMigrations, type Migration } from "./migrations.ts";
 import { dueWakeupRows as scanDueWakeupRows, ensureWakeupIndexes as ensureWakeupIndexDefinitions, expiredWakeupOccurrenceRows as scanExpiredWakeupOccurrenceRows, hasInvalidSchedulerJson as scanInvalidSchedulerJson, sqliteJson, sqliteJsonType, type SchedulerRow } from "./store-wakeup.ts";
@@ -22,12 +23,7 @@ export function compactionOwnerKey(thread: Thread, modelId: string, accountId: s
   return digest([thread.id, thread.projectId ?? null, thread.workspaceId ?? null, modelId, accountId, thread.sessionPath]);
 }
 
-function normalized(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(normalized);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, normalized(v)]));
-  return value;
-}
-export function digest(value: unknown): string { return createHash("sha256").update(JSON.stringify(normalized(value))).digest("hex"); }
+export { digest };
 function invalidStoreJson(details: Record<string, unknown>): never {
   throw new HarnessError('STORE_INVALID', 'Durable store JSON is invalid.', details);
 }

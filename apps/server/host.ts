@@ -1,6 +1,7 @@
 import {resolve,join,dirname,basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
+import {resolveDataDir} from '../../packages/host-environment/index.ts';
 import {Store} from '../../packages/storage/store.ts';
 import {Service} from '../../packages/core/service.ts';
 import {createRuntime} from '../../packages/runtime/index.ts';
@@ -73,7 +74,7 @@ export function readHostOptions(env:NodeJS.ProcessEnv=process.env):HostOptions {
  // the protected effect service; without them remote input fails closed.
  const toolEffectFlags:Partial<Record<'audit.effectsV1'|'security.authorityV1',boolean>>={};
  for(const key of ['audit.effectsV1','security.authorityV1'] as const)if(capabilityFlags[key]!==undefined)toolEffectFlags[key]=capabilityFlags[key];
- return {dataDir:resolve(env.HARNESS_DATA_DIR??join(env.LOCALAPPDATA??homedir(),'GenerativeHarness')),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{}),...(Object.keys(toolEffectFlags).length?{toolEffectFlags}:{}),...remoteTransportOptions(env),...appContainerHostOptions(env)};
+ return {dataDir:resolveDataDir(env,homedir()),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{}),...(Object.keys(toolEffectFlags).length?{toolEffectFlags}:{}),...remoteTransportOptions(env),...appContainerHostOptions(env)};
 }
 
 const controlDriverPackageTrustSchema=z.strictObject({

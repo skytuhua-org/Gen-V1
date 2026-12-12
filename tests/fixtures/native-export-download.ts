@@ -1,8 +1,8 @@
-import {createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import {runInNewContext} from 'node:vm';
 import {expect, it, vi} from 'vitest';
 import type {DesktopSurface} from '../../packages/desktop-contract/index.ts';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
 export const documentUrl = 'http://127.0.0.1:4317/?desktopWindow=main-1#launch=owned';
 export type NativeExportOutcome<Result> = {result?: Result; error?: Error};
@@ -151,7 +151,7 @@ export function nativeExportContractTests<Result extends {status: string}>(fixtu
     await Promise.resolve(); expect(settled).toBe(false);
     const replay = f.download(); expect(replay.event.preventDefault).toHaveBeenCalledOnce();
     item.emit('done', {}, 'completed');
-    expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename: request.filename, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex')}});
+    expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename: request.filename, bytes: Buffer.byteLength(text), sha256: sha256Hex(text)}});
     expect(f.contents.listenerCount('destroyed')).toBe(0); expect(vi.getTimerCount()).toBe(0);
   });
 

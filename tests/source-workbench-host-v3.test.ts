@@ -1,5 +1,4 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import {mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -17,9 +16,10 @@ import type {ConnectionAccount} from '../packages/contracts/accounts.ts';
 import {createWorkspaceCanvas, WorkspaceRepository} from '../packages/core/workspace-layout.ts';
 import type {WorkspaceProfile} from '../packages/contracts/workspace.ts';
 import type {WorkspaceBinding} from '../packages/workspace/tools.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha = (text: string) => sha256Hex(text);
 afterEach(async () => {vi.restoreAllMocks(); for (const close of cleanup.splice(0).reverse()) await close(); try {__setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);} catch {/* The initial failing fixture predates the flag. */}});
 
 function fixture(options: ServiceOptions = {}, seedAssistant = true) {

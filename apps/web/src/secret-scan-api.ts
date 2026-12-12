@@ -5,7 +5,7 @@ import {
   secretApprovalRequestSchema,
   secretApprovalResponseSchema,
 } from '../../../packages/contracts/workspace-secret-scan.ts';
-import { authenticated, read, csrfToken } from './api.ts';
+import {postJson} from './api.ts';
 
 export type SecretScanPreflightRequest = z.infer<typeof secretScanPreflightRequestSchema>;
 export type SecretScanPreflightResponse = z.infer<typeof secretScanPreflightResponseSchema>;
@@ -19,13 +19,7 @@ export type SecretScanResult = SecretScanPreflightResponse['result'];
 // bug or hostile payload must not propagate malformed finding rows.
 
 function post<T>(path: string, input: unknown, parse: z.ZodType<T>, signal?: AbortSignal): Promise<T> {
-  return authenticated(() => fetch(path, {
-    method: 'POST',
-    credentials: 'same-origin',
-    signal,
-    headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken },
-    body: JSON.stringify(input),
-  })).then(async (response) => parse.parse(await read<unknown>(response)));
+  return postJson<unknown>(path, input, signal).then((value) => parse.parse(value));
 }
 
 export function preflightSecretScan(projectId: string, input: SecretScanPreflightRequest, signal?: AbortSignal): Promise<SecretScanPreflightResponse> {

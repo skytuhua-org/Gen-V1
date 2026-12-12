@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, relative, isAbsolute } from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { PDFDocument } from "pdf-lib";
@@ -14,6 +14,7 @@ import { createFixtures } from "../scripts/create-fixtures.ts";
 import { CASES, scoreResults, type EvalResult } from "../evals/cases.ts";
 import { runEvals } from "../evals/runner.ts";
 import { applyReviews } from "../evals/review.ts";
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(p => rm(p, { recursive: true, force: true }))); });
@@ -47,7 +48,7 @@ async function sandbox() {
   return { root, ctx, calls, records, operations, progress, controller };
 }
 function approve(op: Operation): Operation { return { ...op, approved: true, status: "running" }; }
-const hash = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
+const hash = (s: string | Buffer) => sha256Hex(s);
 
 describe("trusted surface admission", () => {
   it("publishes strict schemas and valid examples for every requested component", () => {

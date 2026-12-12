@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import { drainBoundedBody } from './bounded-stream';
 import {Sha256Hex} from '../../../packages/contracts/hashing.ts';
 import {slugFilename} from '../../../packages/core/thread-markdown';
 import type {DesktopThreadExportResult} from '../../../packages/desktop-contract/index';
@@ -17,20 +18,7 @@ async function readMarkdown(response: Response): Promise<string> {
     if (new TextEncoder().encode(text).length > MAX_BYTES) throw new ApiError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte bound.');
     return text;
   }
-  const reader = body.getReader(), chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_BYTES) {await reader.cancel(); throw new ApiError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte bound.');}
-      chunks.push(value);
-    }
-  } finally {reader.releaseLock();}
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {bytes.set(chunk, offset); offset += chunk.byteLength;}
+  const bytes = await drainBoundedBody(body, MAX_BYTES, () => new ApiError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte bound.'));
   return new TextDecoder().decode(bytes);
 }
 

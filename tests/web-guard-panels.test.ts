@@ -25,7 +25,9 @@ export function authenticated(fn){return fn();}
 export const csrfToken='synthetic';
 export async function read(response){return response.json();}
 export async function command(type,payload,threadId){window.commands.push({type,payload,threadId});return {result:{control:window.controlModel}};}
+export function getJson(url,signal){return authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',...(signal?{signal}:{})})).then(read);}
 export function postJson(url,body={},signal){return authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body),...(signal?{signal}:{})})).then(read);}
+export function mutateJson(method,url,body={},signal){return authenticated(()=>fetch(url,{method,credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body),...(signal?{signal}:{})})).then(read);}
 export class ApiError extends Error{constructor(code,message){super(message);this.code=code;}}
 `;
 const trustApiStub = `

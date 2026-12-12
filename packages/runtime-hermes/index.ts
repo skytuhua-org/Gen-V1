@@ -1,5 +1,6 @@
 import {requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement,validateMemoryCheckpointRequest} from '../runtime/memory-checkpoint.ts';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex, sha256Json } from '../core/hash.ts';
 import {AUTOMATIC_COMPACTION_CAPABILITY,automaticCompactionRequirementSchema,automaticCompactionRefusalSchema,NATIVE_COMPACTION_CAPABILITY,nativeCompactionEnvelopeSchema,nativeCompactionCommitSchema,nativeCompactionAckSchema,nativeCompactionReceiptSchema,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1} from '../contracts/native-compaction.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {CONTEXT_RESULT_READ} from '../core/context-result-tool.ts';
@@ -16,7 +17,7 @@ import type {ReviewForkHandleV1,ReviewForkRequestV1} from '../contracts/backgrou
 import {isConnectionProviderId} from '../contracts/connections.ts';
 import {createRuntime} from '../runtime/index.ts';
 import {secureDirectory,within} from '../runtime-official/manifest.ts';
-import {createHostTools,loadDomainTools,profileSystemPrompt,withPersonalInstructions} from '../runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,loadDomainTools,withPersonalInstructions} from '../runtime-pi/tool-definitions.ts';
 import {selectProgramTools,PROGRAM_TOOL_NAMES} from '../core/tool-program-tools.ts';
 import {encodeInput} from '../runtime-pi/input-envelope.ts';
 import {plainAnswerText} from './settings.ts';
@@ -41,7 +42,7 @@ const hermesOwnershipSchema=z.strictObject({threadId:hermesId,accountId:hermesId
 const hermesSessionSchema=z.looseObject({format:z.literal('hermes-source-session-v1'),sourceCommit:z.literal(HERMES_SOURCE_COMMIT),ownership:z.unknown().optional(),identity:z.string().nullable().optional()});
 const hermesReceiptSchema=z.strictObject({threadId:hermesId,accountId:hermesId.nullable().optional(),inputIds:z.array(hermesId).min(1).max(INPUT_BATCH_LIMIT)});
 
-export interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
+interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
 export interface HermesSettings {config?:Record<string,unknown>;skillPolicy?:Record<string,unknown>;systemPrompt?:string;hostTools?:{name:string;description:string;parameters:Record<string,unknown>}[];integrations?:HermesIntegrationConfig;projectRoot?:string;plainAnswerLane?:boolean;plainAnswerPrompt?:string;answerLane?:'plain'|'readonly-repository'|'scoped-coding'|'project-coding';plainAnswerFreshSession?:boolean;scopedCodingPrimed?:boolean;projectCodingWritePaths?:string[];projectCodingWriteReceiptHashes?:Record<string,string>}
 export interface HermesRuntimeOptions extends HermesSettings {
  approvedWriteHooks?:boolean;
@@ -179,7 +180,7 @@ function directProjectResultWithRepeatGuard(owner:Owner,call:HermesHostCall,resu
  }
  const compact=directProjectResult(call.name,owner.settings.answerLane,result);
  if(compact===result||!directProjectLanes.has(owner.settings.answerLane??'')||!directProjectReadTools.has(call.name))return compact;
- const serialized=stableJson(compact),digest=createHash('sha256').update(serialized).digest('hex');
+ const serialized=stableJson(compact),digest=sha256Hex(serialized);
  const key=call.name+'\0'+stableJson(call.args),prior=owner.directReadCache.get(key),count=prior?.digest===digest?prior.count+1:0;
  owner.directReadCache.set(key,{digest,count});
  if(count>0)return duplicateDirectProjectResult(call.name,serialized,compact as Record<string,unknown>,count);
@@ -192,7 +193,7 @@ function captureCompactionProtection(value:NativeCompactionEnvelopeV1,ctx:RunCon
  const owner=captured.plan.owner;
  if(owner.threadId!==ctx.threadId||owner.runId!==ctx.runId||owner.epoch!==ctx.epoch||owner.modelId!==modelId||owner.accountId!==accountId)
   throw error('HERMES_COMPACTION_OWNER','The protection plan belongs to another maintenance owner.');
- if(createHash('sha256').update(JSON.stringify(captured.plan)).digest('hex')!==captured.planDigest)
+ if(sha256Json(captured.plan)!==captured.planDigest)
   throw error('HERMES_COMPACTION_INVALID','The protection plan digest differs.');
  const freeze=(item:unknown)=>{if(item&&typeof item==='object'){for(const child of Object.values(item))freeze(child);Object.freeze(item);}};
  freeze(captured);return captured;
@@ -366,10 +367,9 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
  const progressiveMetadata=[CONTEXT_RESULT_READ,CONTEXT_DISCOVER_TOOLS,CONTEXT_DESCRIBE_TOOL];
  const progressiveNames=new Set(progressiveMetadata.map(tool=>tool.name));
  async function toolsFor(captured:HermesSettings,input:StartRun){
- let tools=captured.hostTools??createHostTools(await loadDomainTools(),async()=>{throw error('HERMES_TOOL_DENIED','Metadata cannot execute a host tool.');},[],{profile:input.toolProfile}).map(({name,description,parameters})=>({name,description,parameters:parameters as Record<string,unknown>}));
- const restrictedProfile=input.toolProfile==='planning_child'||input.toolProfile==='side';
- const selected=options.readOnly||restrictedProfile?[]:selectProgramTools(input.programTools);
- tools=[...tools.filter(tool=>!sourceNames.has(tool.name)&&!progressiveNames.has(tool.name)&&!PROGRAM_TOOL_NAMES.has(tool.name)),...(progressiveEnabled()&&!restrictedProfile?progressiveMetadata:[]),...selected.filter(tool=>!sourceNames.has(tool.name))].map(tool=>tool.name==='session_search'?{...tool,name:'harness_session_search'}:tool);
+ let tools=captured.hostTools??createHostTools(await loadDomainTools(),async()=>{throw error('HERMES_TOOL_DENIED','Metadata cannot execute a host tool.');}).map(({name,description,parameters})=>({name,description,parameters:parameters as Record<string,unknown>}));
+ const selected=options.readOnly?[]:selectProgramTools(input.programTools);
+ tools=[...tools.filter(tool=>!sourceNames.has(tool.name)&&!progressiveNames.has(tool.name)&&!PROGRAM_TOOL_NAMES.has(tool.name)),...(progressiveEnabled()?progressiveMetadata:[]),...selected.filter(tool=>!sourceNames.has(tool.name))].map(tool=>tool.name==='session_search'?{...tool,name:'harness_session_search'}:tool);
  if(options.toolAllowlist){
   const admitted=new Set(options.toolAllowlist),available=new Set(tools.map(tool=>tool.name));
   if(admitted.size!==options.toolAllowlist.length||[...admitted].some(name=>!available.has(name)))throw error('HERMES_TOOL_DENIED','A review fork tool is unavailable or duplicated.');
@@ -377,7 +377,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
  }
  return tools;
 }
- const pathFor=(input:Pick<StartRun,'threadId'|'accountId'>)=>join(sessions,createHash('sha256').update(input.threadId).digest('hex')+'.json');
+ const pathFor=(input:Pick<StartRun,'threadId'|'accountId'>)=>join(sessions,sha256Hex(input.threadId)+'.json');
  function parseHermesJson(text:string):unknown{try{return JSON.parse(text);}catch{throw error('HERMES_SESSION_INVALID','The source session belongs to a different task, account or engine.');}}
  function sessionOwner(saved:unknown,path:string,accountId:string|null,threadId?:string){
   const invalid=()=>error('HERMES_SESSION_INVALID','The source session belongs to a different task, account or engine.'),envelope=hermesSessionSchema.safeParse(saved);
@@ -524,7 +524,7 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
     const admittedTools=new Set(tools.map(tool=>tool.name)),useCandidateSchemas=candidateSchemas&&!admittedTools.has('agent_result');
     const progressiveTools=progressiveEnabled()?createProgressiveToolSession(tools.map(tool=>({name:tool.name,description:tool.description,schema:tool.parameters,exposure:hermesContextExposure(tool.name,GENERATED_APPS_ENABLED,useCandidateSchemas)})),name=>progressiveEnabled()&&admittedTools.has(name)):undefined;
     const provider=input.modelId.split('/')[0];if(!isConnectionProviderId(provider))throw error('HERMES_MODEL_INVALID','Select a supported native connection model.');if(input.accountId){const account=options.accounts?.get(input.accountId);if(!account||!account.enabled||account.providerId!==provider)throw error('HERMES_ACCOUNT_INVALID','The selected saved account does not match this model.');}if(options.accounts?.isSigningIn?.(provider,input.accountId??null))throw error('ACCOUNT_SIGNING_IN','Wait for account sign-in to finish.');const lease=options.accounts?.claimUse?.(provider,input.accountId??null);
-    const systemPrompt=projectContextSystemPrompt(input,captured.systemPrompt??withPersonalInstructions(profileSystemPrompt(input.toolProfile,input.memory),input.personalInstructions)),contextRequested=!options.readOnly&&capabilityEnabled('context.compilerV1');
+    const systemPrompt=projectContextSystemPrompt(input,captured.systemPrompt??withPersonalInstructions(hostSystemPrompt(input.memory),input.personalInstructions)),contextRequested=!options.readOnly&&capabilityEnabled('context.compilerV1');
     const contextBinding=contextRequested&&contextCapabilities.get(source)===true?nativeContextBinding(input,systemPrompt,tools):undefined;
     let release!:()=>void;const done=new Promise<void>(resolve=>{release=resolve;});let owner!:Owner;
     const beforeInference=async(metadata:ModelRequest)=>{

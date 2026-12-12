@@ -11,7 +11,7 @@ import { cases, type TaskCase } from './cases.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
 import { driverArgvDigest } from './driver-argv.ts';
-import { accountScopeDigest, hardwareDigest, terraPricingVersion, type Row } from './driver-common.ts';
+import { accountScopeDigest, hardwareDigest, persistRotatedOAuthCredential, terraPricingVersion, type Row } from './driver-common.ts';
 import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { runCodingVerifier } from './coding-verifier.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
@@ -50,24 +50,6 @@ function readOAuthCredential(path: string): string {
   return validateOAuthCredentialText(readFileSync(resolve(path), 'utf8'));
 }
 
-export async function persistRotatedPiOAuthCredential(authPath: string, sourcePath: string): Promise<void> {
-  const updated = await readFile(authPath, 'utf8').catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  });
-  if (updated === undefined) return;
-  const original = await readFile(sourcePath, 'utf8');
-  if (updated === original) return;
-  validateOAuthCredentialText(updated);
-  const temporary = sourcePath + '.rotated-' + randomUUID() + '.tmp';
-  await writeFile(temporary, updated, { mode: 0o600 });
-  try {
-    await rename(temporary, sourcePath);
-  } catch (error) {
-    await rm(temporary, { force: true }).catch(() => undefined);
-    throw error;
-  }
-}
 
 function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeoutMs: number, credential: string): void {
   const config = manifest.options.config;
@@ -656,7 +638,7 @@ export async function runPiControl(options: {
     }
     return { rows, stopped };
   } finally {
-    await persistRotatedPiOAuthCredential(authPath, resolve(options.authFile));
+    await persistRotatedOAuthCredential(authPath, resolve(options.authFile), validateOAuthCredentialText);
     await rm(authPath, { force: true }).catch(() => undefined);
   }
 }

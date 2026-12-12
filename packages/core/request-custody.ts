@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import { z } from 'zod';
 import { HarnessError, type StartRun } from '../contracts/index.ts';
 import type { ContextCategory, RequestContextV1, RequestPreparationV1 } from '../contracts/request-context.ts';
@@ -56,7 +57,7 @@ interface Entry {
   inputId?: string;
   assertSupplementalCurrent?: () => void;
 }
-export const requestPromptDigest = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+export const requestPromptDigest = (text: string): string => sha256Hex(text);
 function freezeRequestValue<T>(input: T): T {
   const value = structuredClone(input);
   const freeze = (part: unknown): void => {

@@ -16,6 +16,8 @@ const bridge:DesktopBridge={
  exportProjectMemory:serializedExport=>ipcRenderer.invoke(channels.memoryExport,serializedExport),
  saveTerminalOutput:payload=>ipcRenderer.invoke(channels.terminalOutputSave,payload),
  exportSettings:(serialized:string,filename:string)=>ipcRenderer.invoke(channels.settingsExport,{serialized,filename}),
+
+ savePatch:request=>ipcRenderer.invoke(channels.patchSave,request),
  projectPath:request=>ipcRenderer.invoke(channels.projectPath,parseDesktopProjectPathRequest(request)),
  exportThreadMarkdown:payload=>ipcRenderer.invoke(channels.threadExport,payload),
  openAttention:eventId=>ipcRenderer.invoke(channels.attentionOpen,eventId),

@@ -182,7 +182,7 @@ it('keeps a post-push create failure uncertain without pushing the original inte
  const f=await fixture(),prepared=await f.operation('create-pr'),input={...prepared.input,payload:{...prepared.input.payload,push:true}};let pushes=0;
  const git=f.projects.git.bind(f.projects);vi.spyOn(f.projects,'git').mockImplementation(async(...args)=>{if(args[1].includes('push')){pushes++;return'';}return git(...args);});
  const run=vi.fn(async(_path:string,args:string[])=>{if(args[0]==='api')return JSON.stringify({object:{sha:'0'.repeat(40)}});throw Error('The create call must not follow a mismatched pushed branch');});(f.github as unknown as {run:typeof run}).run=run;
- expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'uncertain'});expect(pushes).toBe(1);expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'uncertain'});expect(pushes).toBe(1);
+ expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'uncertain',reason:{code:'REVISION_CHANGED',message:expect.any(String)}});expect(pushes).toBe(1);expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'uncertain'});expect(pushes).toBe(1);
 });
 it('recovers an admitted legacy create receipt without a new effect or extra result fields',async()=>{
  const f=await fixture(),{input,status}=await f.operation('create-pr'),result={url:'https://github.com/example/fixture/pull/14',head:status.head,revision:status.revision,repo:'example/fixture'};
@@ -196,7 +196,7 @@ it('refuses a recovered PR request whose pinned repository changed',async()=>{
 it('never publishes a created result for a different repository or reviewed revision',async()=>{
  const f=await fixture(),{input,status}=await f.operation('create-pr');
  vi.spyOn(f.github,'create').mockImplementation(async(_project,_thread,_input,beforeWrite)=>{beforeWrite?.();return{url:'https://github.com/other/repository/pull/14',head:status.head,revision:status.revision,repo:'other/repository'};});
- expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'uncertain'});const receipt=f.store.receipt({...input,type:'project.create-pr',payload:{...input.payload,projectId:f.projectId}});expect(receipt).toBeNull();
+ expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'uncertain',reason:{code:expect.any(String),message:expect.any(String)}});const receipt=f.store.receipt({...input,type:'project.create-pr',payload:{...input.payload,projectId:f.projectId}});expect(receipt).toBeNull();
 });
 
 // Only the external CLI edge is simulated; tool validation and private input handling stay real.

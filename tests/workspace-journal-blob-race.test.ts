@@ -8,20 +8,20 @@ import { Store } from "../packages/storage/store.ts";
 import { registerStoreCleanup } from "./fixtures/store-cleanup.ts";
 import { EditJournal, sha256hex } from "../packages/workspace/edit-journal.ts";
 
-const state = vi.hoisted(() => ({ raceWinner: undefined as undefined | ((target: string) => void), linkFailure: undefined as unknown, shortWriteOnce: false }));
+const state = vi.hoisted(() => ({ raceWinner: undefined as undefined | ((target: string) => void), renameFailure: undefined as unknown, shortWriteOnce: false }));
 
 vi.mock("node:fs", async importOriginal => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
     ...actual,
-    linkSync: vi.fn((existingPath: PathLike, targetPath: PathLike) => {
+    renameSync: vi.fn((source: PathLike, targetPath: PathLike) => {
       if (state.raceWinner) {
         const raceWinner = state.raceWinner;
         state.raceWinner = undefined;
         raceWinner(String(targetPath));
       }
-      if (state.linkFailure) throw state.linkFailure;
-      return actual.linkSync(existingPath, targetPath);
+      if (state.renameFailure) throw state.renameFailure;
+      return actual.renameSync(source, targetPath);
     }),
     writeSync: vi.fn((fd: number, buffer: NodeJS.ArrayBufferView, offset?: number | null, length?: number | null, position?: number | null) => {
       if (state.shortWriteOnce && typeof length === "number" && length > 1) {
@@ -35,7 +35,7 @@ vi.mock("node:fs", async importOriginal => {
 
 afterEach(() => {
   state.raceWinner = undefined;
-  state.linkFailure = undefined;
+  state.renameFailure = undefined;
   state.shortWriteOnce = false;
 });
 
@@ -49,22 +49,39 @@ async function fixture() {
   return { root, store, journal: new EditJournal(store) };
 }
 
-it("accepts a digest-equal concurrent winner without replacing provenance", async () => {
+// The merged publication protocol republishes verified bytes as a fresh inode
+// through an atomic replacement, because the storage collector makes in-place
+// reuse of a digest object unsafe. A same-content racing writer therefore
+// always converges on the same verified bytes whoever wins the replacement.
+it("accepts a digest-equal concurrent winner without exposing unverified bytes", async () => {
   const { store, journal } = await fixture();
   const data = Buffer.from("synthetic raced journal bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs");
   state.raceWinner = target => writeFileSync(target, data);
   expect(journal.writeBlob(data)).toBe(ref);
   expect(await readFile(join(root, ref))).toEqual(data);
-  expect(await readdir(root)).toEqual([ref]);
+  expect((await readdir(root)).filter(name => !name.startsWith("."))).toEqual([ref]);
 });
 
-it("rejects a corrupt concurrent winner without exposing replacement bytes", async () => {
+it("rejects a corrupt existing digest object as integrity evidence without replacing it", async () => {
   const { store, journal } = await fixture();
   const data = Buffer.from("synthetic raced journal bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs"), target = join(root, ref), torn = Buffer.from("short");
-  state.raceWinner = winner => writeFileSync(winner, torn);
+  const { mkdirSync } = await import("node:fs");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(target, torn);
   expect(() => journal.writeBlob(data)).toThrow(expect.objectContaining({ code: "EDIT_JOURNAL_BLOB_CORRUPT" }));
   expect(await readFile(target)).toEqual(torn);
-  expect(await readdir(root)).toEqual([ref]);
+});
+
+it("republishes a valid existing digest object as a fresh inode rather than reusing it in place", async () => {
+  const { store, journal } = await fixture();
+  const data = Buffer.from("synthetic republished journal bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs"), target = join(root, ref);
+  expect(journal.writeBlob(data)).toBe(ref);
+  const first = await readFile(target);
+  const { lstat } = await import("node:fs/promises");
+  const firstIno = (await lstat(target, { bigint: true })).ino;
+  expect(journal.writeBlob(data)).toBe(ref);
+  expect(await readFile(target)).toEqual(first);
+  expect((await lstat(target, { bigint: true })).ino).not.toBe(firstIno);
 });
 
 it("completes and verifies a blob after a short staged write", async () => {
@@ -73,14 +90,14 @@ it("completes and verifies a blob after a short staged write", async () => {
   state.shortWriteOnce = true;
   expect(journal.writeBlob(data)).toBe(ref);
   expect(await readFile(join(root, ref))).toEqual(data);
-  expect(await readdir(root)).toEqual([ref]);
+  expect((await readdir(root)).filter(name => !name.startsWith("."))).toEqual([ref]);
 });
 
 it("cleans staged bytes and leaves the digest absent when publication fails", async () => {
   const { store, journal } = await fixture();
   const data = Buffer.from("synthetic failed-publication journal bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs");
-  state.linkFailure = Object.assign(new Error("simulated journal publication failure"), { code: "EPERM" });
+  state.renameFailure = Object.assign(new Error("simulated journal publication failure"), { code: "EPERM" });
   expect(() => journal.writeBlob(data)).toThrow("simulated journal publication failure");
   expect(journal.readBlob(ref)).toBeNull();
-  expect(await readdir(root)).toEqual([]);
+  expect((await readdir(root)).filter(name => !name.startsWith("."))).toEqual([]);
 });

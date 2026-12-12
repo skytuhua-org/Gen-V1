@@ -1,4 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
+import {recordingRuntimeAdapter} from './runtime-adapter-stub.ts';
 import {mkdtemp,realpath,rm} from 'node:fs/promises';
 import {mkdtempSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -7,7 +8,7 @@ import {Service} from '../packages/core/service.ts';
 import {ENHANCE_LIMITS} from '../packages/core/composer-enhance.ts';
 import {Store} from '../packages/storage/store.ts';
 import {buildServer} from '../apps/server/server.ts';
-import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
+import type {ResourceGrant,StartRun,Thread} from '../packages/contracts/index.ts';
 import {modelOnlyTransportSessionId} from '../packages/runtime/model-only.ts';
 
 const custody=vi.hoisted(()=>({active:0,readOnly:0,readOnlyCalls:0}));
@@ -24,7 +25,7 @@ vi.mock('../packages/core/file-access.ts',async original=>{
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{vi.useRealTimers();for(const close of cleanups.splice(0).reverse())await close();custody.active=0;custody.readOnly=0;custody.readOnlyCalls=0;});
-function adapter(){let callbacks!:RuntimeCallbacks;const starts:StartRun[]=[];const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[{id:'openai/prediction-test',provider:'openai',name:'Synthetic model'}],start:async value=>{starts.push(value);},followUp:async value=>{starts.push(value);},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>{})};return{runtime,starts,get callbacks(){return callbacks;}};}
+function adapter(){return recordingRuntimeAdapter('openai/prediction-test','Synthetic model');}
 async function fixture(){
  const directory=await mkdtemp(join(await realpath(tmpdir()),'harness-enhance-service-')),store=new Store(directory),primary=adapter(),enhancements:ReturnType<typeof adapter>[]=[];
  const options={sideRuntimeFactory:()=>primary.runtime,enhanceRuntimeFactory:()=>{const next=adapter();enhancements.push(next);return next.runtime;}};

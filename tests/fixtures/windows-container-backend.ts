@@ -1,9 +1,9 @@
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {afterEach} from 'vitest';
 import type {BackendCommandResult,BackendCommandRunner,WindowsContainerApprovedBackendConfiguration} from '../../packages/core/windows-container-backend.ts';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
 export const IMAGE='mcr.microsoft.com/windows/servercore@sha256:'+'a'.repeat(64);
 export const IMAGE_ID='sha256:'+'b'.repeat(64);
@@ -44,7 +44,7 @@ async function createFixture(prefix='windows-container-backend-',options:{writeI
  await writeFile(executable,'self-contained-test-bytes');
  const dockerPath=join(root,'docker.exe');await writeFile(dockerPath,'fake-docker-cli');
  await mkdir(workspace);
- return{root,workspace,staging,executable,dockerPath,sha256:createHash('sha256').update(await readFile(executable)).digest('hex'),dockerSha256:createHash('sha256').update('fake-docker-cli').digest('hex')};
+ return{root,workspace,staging,executable,dockerPath,sha256:sha256Hex(await readFile(executable)),dockerSha256:sha256Hex('fake-docker-cli')};
 }
 export function backendFixture(){return createFixture('windows-container-backend-',{writeInput:true});}
 export function runnerFixture(){return createFixture('windows-container-backend-runner-');}

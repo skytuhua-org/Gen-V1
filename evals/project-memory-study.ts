@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Json } from "../packages/core/hash.ts";
 import type { Snapshot, Thread, RuntimeUsage, ModelInfo, CommandReceipt } from '../packages/contracts/index.ts';
 import offlineCorpus from './fixtures/project-memory-v3.json' with {type: 'json'};
 import {isConnectionProviderId} from '../packages/contracts/connections.ts';
@@ -14,7 +15,7 @@ export const MEMORY_STUDY_CASES = [
   {id: 'report-3', input: {timestamp: '2026-10-11T23:59:59Z', amount: '0.08'}, expected: {timestamp: '2026-10-11T23:59:59.000Z', amount: '0.08'}},
 ] as const;
 type StudyCase = (typeof MEMORY_STUDY_CASES)[number];
-const offlineCorpusDigest = createHash('sha256').update(JSON.stringify(offlineCorpus)).digest('hex');
+const offlineCorpusDigest = sha256Json(offlineCorpus);
 const offlineCoverage: Record<string, {tests: string[]; kind: 'pure' | 'service-http' | 'app' | 'installed' | 'live'; status: 'COVERED_OFFLINE' | 'LIVE_INPUT_REQUIRED' | 'INSTALLED_INPUT_REQUIRED'}> = {
   'contradicted-decisions': {tests: ['tests/project-memory-v3.test.ts', 'tests/e2e/project-memory-host.spec.ts'], kind: 'app', status: 'COVERED_OFFLINE'},
   'changed-api': {tests: ['tests/project-memory-v3.test.ts', 'tests/memory-review-extra-v3.test.ts'], kind: 'service-http', status: 'COVERED_OFFLINE'},
@@ -29,7 +30,7 @@ const offlineCoverage: Record<string, {tests: string[]; kind: 'pure' | 'service-
 };
 export const MEMORY_STUDY_OFFLINE_LEDGER = offlineCorpus.cases.map(entry => ({
   id: entry.id, topic: entry.topic, sourceCuts: entry.sourceCuts, steps: entry.steps, task: entry.task, expected: entry.expected,
-  fixtureDigest: createHash('sha256').update(JSON.stringify(entry)).digest('hex'),
+  fixtureDigest: sha256Json(entry),
   corpusDigest: offlineCorpusDigest,
   coverage: offlineCoverage[entry.id] ?? {tests: [], kind: 'live' as const, status: 'LIVE_INPUT_REQUIRED' as const},
 }));
@@ -64,7 +65,7 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
   const report = {
     schemaVersion: 1, study: 'project-memory-v3-repeated-tasks', status: 'MANIFEST_ONLY', createdAt: new Date().toISOString(),
     execution: {host: reportHost, modelId: options.modelId ?? null, providerId: null as string | null, accountId: null as string | null, thinkingLevel: null as string | null, projectId: options.projectId ?? null, sourceThreadId: options.sourceThreadId ?? null, repetitions: options.repetitions ?? 1, providerCalls: 0 as number | null, foregroundSubmissions: 0},
-    fixtureDigest: createHash('sha256').update(JSON.stringify({policy: MEMORY_STUDY_POLICY, cases: MEMORY_STUDY_CASES})).digest('hex'),
+    fixtureDigest: sha256Json({policy: MEMORY_STUDY_POLICY, cases: MEMORY_STUDY_CASES}),
     offlineCorpus: {version: offlineCorpus.version, digest: offlineCorpusDigest, ledger: MEMORY_STUDY_OFFLINE_LEDGER},
     runs: [] as StudyRun[], auxiliaryBefore: null as MemoryUsageReport | null, auxiliaryAfter: null as MemoryUsageReport | null,
     sourceCut: null as {scope: MemoryScope; item: MemoryItemV1} | null,

@@ -1,7 +1,8 @@
 import { storeThreadAttachment } from './generated-images.ts';
 import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES, assertEnhanceModel } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
@@ -43,6 +44,7 @@ import {ComposerEnhance,type EnhanceBasis,type EnhanceRequest,type EnhanceResult
 import {PlanningQuestionSchema} from '../contracts/planning-question.ts';
 import { getPreferences, mergePreferences } from "../contracts/preferences.ts";
 import {accountResolver,assertAccountAvailable,changeAccount,modelProvider,sweepStaleAccountLeases} from './accounts.ts';
+import {collectStorageGarbage} from '../workspace/storage-gc.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
 import {ServiceResources} from './service-resources.ts';
 import {applySkillOperations,curateSkills,decideSkillProposal,setSkillFlags,skillIndex} from './skills.ts';
@@ -435,7 +437,7 @@ export class Service {
       registry: hostControlDriverRegistry,
       isGrantAttached: grant => this.controlRuntime.ownsGrant(grant),
     });
-    this.controlDevice = { deviceId: 'device:' + createHash('sha256').update(hostname() + '|' + store.dataDir).digest('hex').slice(0, 32), sessionId: 'session-' + randomUUID() };
+    this.controlDevice = { deviceId: 'device:' + sha256Hex(hostname() + '|' + store.dataDir).slice(0, 32), sessionId: 'session-' + randomUUID() };
     this.controlRuntime = new ControlRuntime(store, this.controlConsent, { registry: hostControlDriverRegistry, device: this.controlDevice, artifactRoot: store.dataDir, currentOwner: threadId => {
       if (this.closed) return null;
       const thread = store.get<Thread>('thread', threadId);
@@ -2966,7 +2968,7 @@ export class Service {
       const file = await open(grant.path, "r");
       try {
         const { bytes, info } = await readOpenFileBounded(file, 8 * 1024 * 1024);
-        if (createHash("sha256").update(bytes).digest("hex") !== result.sha256 || await canonical(grant.path) !== grant.path) return null;
+        if (sha256Hex(bytes) !== result.sha256 || await canonical(grant.path) !== grant.path) return null;
         return { ...grant, identity: { dev: String(info.dev), ino: String(info.ino) } };
       } finally { await file.close(); }
     } catch { return null; }
@@ -3077,6 +3079,22 @@ export class Service {
     // maturity gated, never deletes refs, and preserves dirty, replaced,
     // missing or unverifiable worktrees with per-worktree receipts.
     await collectWorktreeGarbage(this.store);
+    // Host-owned blob maintenance lifecycle (#3700): collect expired and
+    // orphaned checkpoint/edit-journal blob data on every recovery. The
+    // collector is maturity-gated and rechecks references after a settle
+    // window, so it cannot race writers; with no candidates it costs one
+    // directory scan and returns before the settle wait.
+    // The collection outcome is durable operator evidence: bounded counters
+    // only, never paths or content. A collector failure must not wedge host
+    // recovery — it is visible as a bounded category and the next recovery
+    // retries the pass.
+    try{
+      const gcReport=await collectStorageGarbage(this.store);
+      this.store.internal('storage.gc.completed',null,()=>({checkpointBlobs:{scanned:gcReport.checkpointBlobs.scanned,collected:gcReport.checkpointBlobs.collected,skipped:gcReport.checkpointBlobs.skipped,failed:gcReport.checkpointBlobs.failed,deferred:gcReport.checkpointBlobs.deferred},journalBlobs:{scanned:gcReport.journalBlobs.scanned,collected:gcReport.journalBlobs.collected,skipped:gcReport.journalBlobs.skipped,failed:gcReport.journalBlobs.failed,deferred:gcReport.journalBlobs.deferred}}));
+    }catch(gcFailure){
+      const gcCode=gcFailure instanceof HarnessError&&/^[A-Z0-9_]{1,64}$/.test(gcFailure.code)?gcFailure.code:'unexpected';
+      try{this.store.internal('storage.gc.error',null,()=>({code:gcCode}));}catch{/* Never let diagnostics break recovery. */}
+    }
     // Settle only authenticated historical effects while the persisted original
     // run/epoch owner is still intact. This is read-only reconciliation of
     // durable outcomes, never authority to dispatch or publish for that run.

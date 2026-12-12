@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Bot, Copy, ExternalLink, FileCode2, Info, OctagonAlert, RefreshCw, ShieldAlert, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { Modal } from '../../../packages/ui-shell/Modal.tsx';
 import { toast } from '../../../packages/ui-shell/Toast.tsx';
 import { approveSecretScan, preflightSecretScan, type SecretScanFinding, type SecretScanResult } from './secret-scan-api.ts';
+import { getJson } from './api.ts';
 import './secret-check.css';
 
 export type SecretCheckAction = 'commit' | 'push' | 'publish';
@@ -27,7 +28,10 @@ export interface SecretCheckSheetProps {
   onRetry: (secretApprovalId?: string) => Promise<void>;
   /** Inserts the R13 removal request into the thread composer (never sends). */
   onAskAgent?: ((text: string) => void) | undefined;
-  onShowChanges?: (() => void) | undefined;
+  /** Opens the changes surface. Receives the activating finding's location so
+   * callers that support location precision can reveal the offending file/line;
+   * callers with a location-blind surface may ignore the argument. */
+  onShowChanges?: ((location?: { path: string; line: number }) => void) | undefined;
   /** Binding for re-check preflights: revision fence for commit scans, head for push scans. */
   preflightInput: { revision?: string; head?: string };
 }
@@ -96,7 +100,18 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
     setPhase('rechecking');
     setStatusError('');
     try {
-      const fresh = await preflightSecretScan(projectId, { threadId, scope, ...preflightInput });
+      // Rebind the concurrency fence to current content before scanning:
+      // preflightInput carries the render-time revision/head, which the edits
+      // a re-check is meant to cover have already advanced past. Fetching the
+      // fresh status keeps the race fence intact (the server still rejects a
+      // scan racing concurrent modification) while no longer dead-ending on
+      // the stale originally-scanned revision.
+      const status = await getJson<{ revision?: unknown; head?: unknown }>(
+        `/api/projects/${encodeURIComponent(projectId)}/git?` + new URLSearchParams({ threadId }));
+      const fence: { revision?: string; head?: string } = {};
+      if (preflightInput.revision !== undefined) fence.revision = typeof status.revision === 'string' ? status.revision : preflightInput.revision;
+      if (preflightInput.head !== undefined) fence.head = typeof status.head === 'string' ? status.head : preflightInput.head;
+      const fresh = await preflightSecretScan(projectId, { threadId, scope, ...fence });
       const clean = fresh.result.findings.length === 0 && fresh.result.incomplete === false;
       setScan({ scanId: fresh.scanId, result: fresh.result });
       setPhase(clean ? 'clean' : 'blocked');
@@ -182,8 +197,26 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
             {rows.map((finding) => {
               const high = finding.confidence === 'high';
               const name = `${high ? 'Likely secret' : 'Possible secret'}: ${finding.ruleLabel} in ${finding.path} line ${finding.line}`;
+              const location = { path: finding.path, line: finding.line };
+              const activationProps = onShowChanges ? {
+                tabIndex: 0,
+                'data-activatable': 'true' as const,
+                onClick: (event: ReactMouseEvent) => {
+                  // Nested action buttons keep their own behavior; only row
+                  // activation surface clicks jump to the location.
+                  if ((event.target as HTMLElement).closest('button')) return;
+                  onShowChanges(location);
+                },
+                onKeyDown: (event: ReactKeyboardEvent) => {
+                  if (event.target !== event.currentTarget) return;
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onShowChanges(location);
+                  }
+                },
+              } : {};
               return (
-                <div className="secret-check-row" role="listitem" key={finding.id} aria-label={name}>
+                <div className="secret-check-row" role="listitem" key={finding.id} aria-label={name} {...activationProps}>
                   <span className={`secret-check-badge ${high ? 'high' : 'medium'}`}>
                     {high ? <OctagonAlert size={12} aria-hidden /> : <TriangleAlert size={12} aria-hidden />}
                     {high ? 'Likely secret' : 'Possible secret'}
@@ -193,7 +226,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
                   {finding.commit && <span className="secret-check-commit">in commit {finding.commit.sha.slice(0, 7)}</span>}
                   <span className="secret-check-preview">{finding.preview}</span>
                   <span className="secret-check-actions">
-                    {onShowChanges && <button type="button" className="secret-check-icon-button" title="Open location" aria-label="Open location" onClick={onShowChanges}><ExternalLink size={14} aria-hidden /></button>}
+                    {onShowChanges && <button type="button" className="secret-check-icon-button" title="Open location" aria-label={`Open location ${finding.path} line ${finding.line}`} onClick={() => onShowChanges(location)}><ExternalLink size={14} aria-hidden /></button>}
                     <button type="button" className="secret-check-icon-button" title="Copy location" aria-label={`Copy location ${finding.path} line ${finding.line}`} onClick={() => void copyLocation(finding)}><Copy size={14} aria-hidden /></button>
                   </span>
                 </div>

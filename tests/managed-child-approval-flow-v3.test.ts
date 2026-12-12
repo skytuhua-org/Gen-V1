@@ -2,7 +2,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {lstat,mkdtemp,readdir,readFile,rm,stat,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import {Store,digest} from '../packages/storage/store.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
 import {createManagedChildWorkspaceHooks,managedChildExecutionProfile,selectManagedChildBackend,type ManagedChildProvenBackendLoader} from '../packages/workspace/managed-child.ts';
@@ -99,7 +99,7 @@ const syntheticProvenBackendLoader=():ManagedChildProvenBackendLoader=>async opt
  const approved=selectManagedChildBackend(options,syntheticProofBinding);
  if(!approved)return null;
  const assertBackendCurrent=()=>{if(selectManagedChildBackend(options,syntheticProofBinding)!==approved)throw new HarnessError('PLATFORM_PROOF_REQUIRED','The independently approved managed child backend is no longer current.');};
- const nodeExecutable=options.nodeExecutable??process.execPath,nodeSha256=createHash('sha256').update(await readFile(nodeExecutable)).digest('hex');
+ const nodeExecutable=options.nodeExecutable??process.execPath,nodeSha256=sha256Hex(await readFile(nodeExecutable));
  const profileDigest=digest({kind:'synthetic-managed-child-ordering-profile-v1',backendConfigurationSha256:syntheticProofBinding.configurationSha256,nodeSha256,argv:['synthetic-no-native-effect'],networkPolicy:{mode:'none'}});
  assertBackendCurrent();
  return{backend:approved,nodeExecutable,nodeSha256,profileDigest,backendProofRef:syntheticProofBinding.platformProofRef,assertBackendCurrent};
@@ -127,7 +127,7 @@ async function prepareSyntheticAllocation(fixture:Awaited<ReturnType<typeof synt
  const parentBinding=(await fixture.projects.binding(fixture.projectId,fixture.thread.id)).workspace!;
  const setupText='{"node":"24"}'+String.fromCharCode(10);
  await writeFile(join(parentBinding.path,'toolchain.json'),setupText);
- const provisionManifest={version:1 as const,id:'synthetic-setup-manifest',entries:[{path:'toolchain.json',digest:createHash('sha256').update(setupText).digest('hex'),bytes:Buffer.byteLength(setupText)}],approvedBy:'parent'};
+ const provisionManifest={version:1 as const,id:'synthetic-setup-manifest',entries:[{path:'toolchain.json',digest:sha256Hex(setupText),bytes:Buffer.byteLength(setupText)}],approvedBy:'parent'};
  const repositoryGroup={version:1 as const,id:'synthetic-repository-group',repositories:[{repositoryId:fixture.projectId,worktreeBinding:digest(parentBinding),commonDirectoryIdentity:parentBinding.commonDirectoryIdentity},{repositoryId:'repo-sibling',worktreeBinding:'b'.repeat(64),commonDirectoryIdentity:{dev:'0',ino:'0'}}]};
  const admission={commandId:'admit-allocation',workId:'work-child',role:'CODE_WORKTREE' as const,childThreadId:'child-worker',prompt:'Use only the allocated child worktree.',expectedOutputSchema:{type:'object'},grantSubset:[],budget:{tokens:100,ms:5000},allocationOperationId:'',provisionManifest,repositoryGroup};
  const prepare=await fixture.service.command({id:'prepare-allocation',type:'agentWork.prepareChildAllocation',threadId:fixture.thread.id,payload:{workId:'work-child',childThreadId:'child-worker',provisionManifest,repositoryGroup}});
@@ -249,7 +249,7 @@ it.runIf(process.platform==='win32'&&process.env.GEN_MANAGED_CHILD_NATIVE==='1')
  const parentBinding=(await projects.binding(projectId,thread.id)).workspace!;
  const setupText='{"node":"24"}'+String.fromCharCode(10);
  await writeFile(join(parentBinding.path,'toolchain.json'),setupText);
- const provisionManifest={version:1 as const,id:'native-setup-manifest',entries:[{path:'toolchain.json',digest:createHash('sha256').update(setupText).digest('hex'),bytes:Buffer.byteLength(setupText)}],approvedBy:'parent'};
+ const provisionManifest={version:1 as const,id:'native-setup-manifest',entries:[{path:'toolchain.json',digest:sha256Hex(setupText),bytes:Buffer.byteLength(setupText)}],approvedBy:'parent'};
  const repositoryGroup={version:1 as const,id:'native-repository-group',repositories:[{repositoryId:projectId,worktreeBinding:digest(parentBinding),commonDirectoryIdentity:parentBinding.commonDirectoryIdentity},{repositoryId:'repo-sibling',worktreeBinding:'b'.repeat(64),commonDirectoryIdentity:{dev:'0',ino:'0'}}]};
  const options={store,projects,stagingRoot:join(root,'managed-child-staging'),approvedBackendId:configuration.backendId,backends:[backend]},hooks=createManagedChildWorkspaceHooks(options);
  expect(await managedChildExecutionProfile({...options,approvedBackendId:null})).toBeNull();

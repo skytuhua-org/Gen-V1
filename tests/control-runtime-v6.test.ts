@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { BrowserConsentHost, ControlDriverRegistry } from '../packages/core/browser-consent.ts';
 import { ControlRuntime } from '../packages/core/control-runtime.ts';
@@ -14,6 +13,7 @@ import { HarnessError } from '../packages/contracts/index.ts';
 import type { ControlDriverOperations } from '../packages/core/desktop-control.ts';
 import { CONTROL_GRANT_TTL_MS, type ControlDriverRegistrationV1, type ControlTargetIdentityV1 } from '../packages/contracts/interactive-control.ts';
 import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
@@ -74,6 +74,25 @@ async function offerTargets(runtime: ControlRuntime, consentId: string) {
   runtime.recordTargetOffer(owner.threadId, offer);
 }
 
+const freshObservation = (observedTarget: ControlTargetIdentityV1 = target) => ({ observationId: 'obs-fresh', target: observedTarget, geometry: { x: 0, y: 0, width: 400, height: 300, dpiScale: 1 }, observedAtMs: Date.now() });
+
+/** Arms a driver whose unexpected dispatch must never happen, offers the
+ *  targets and grants the owner: the shared setup for action-refusal tests. */
+async function armRefusal(h: ReturnType<typeof harness>, consentId = h.request.consentId) {
+  __setCapabilityFlagForTests('control.consentedBrowserV1', true);
+  h.registry.register(registration);
+  const dispatch = vi.fn<ControlDriverOperations['dispatch']>().mockResolvedValue({ receipt: 'unexpected' });
+  h.runtime.attachDriver(driver({ dispatch }));
+  await offerTargets(h.runtime, consentId);
+  const issued = h.runtime.grant(consentId, owner, target);
+  return { dispatch, issued };
+}
+
+function expectNothingDispatched(store: Store, dispatch: ReturnType<typeof vi.fn>) {
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(store.all('controlAction', owner.threadId)).toHaveLength(0);
+}
+
 describe('M16 ControlRuntime host ownership', () => {
   it('D01/D02 unattached driver still resolves DRIVER_UNAVAILABLE for targets', async () => {
     const { registry, runtime, request } = harness();
@@ -102,7 +121,7 @@ describe('M16 ControlRuntime host ownership', () => {
     const { capture, artifactRef } = await runtime.capture(owner.threadId);
     const absolute = join(dir, artifactRef);
     expect(existsSync(absolute)).toBe(true);
-    expect(createHash('sha256').update(readFileSync(absolute)).digest('hex')).toBe(capture.sha256);
+    expect(sha256Hex(readFileSync(absolute))).toBe(capture.sha256);
     expect(store.get('controlCapture', capture.artifactId)).toMatchObject({ artifactRef, sha256: capture.sha256 });
     expect(grant.target).toEqual(target);
   });
@@ -149,77 +168,44 @@ describe('M16 ControlRuntime host ownership', () => {
     { name: 'target mutation', code: 'NEEDS_NEW_PERMISSION', targetOverride: { creationIdentity: 'tab:replacement@1' } },
     { name: 'unconsented origin', code: 'NEEDS_NEW_PERMISSION', targetOverride: { origin: 'https://attacker.example' } },
   ])('action refuses $name before dispatcher enqueue', async ({ code, targetOverride }) => {
-    const observation = { observationId: 'obs-fresh', target: { ...target, ...targetOverride }, geometry: { x: 0, y: 0, width: 400, height: 300, dpiScale: 1 }, observedAtMs: Date.now() };
-    const { store, registry, runtime, request } = harness();
-    __setCapabilityFlagForTests('control.consentedBrowserV1', true);
-    registry.register(registration);
-    const dispatch = vi.fn<ControlDriverOperations['dispatch']>().mockResolvedValue({ receipt: 'unexpected' });
-    runtime.attachDriver(driver({ dispatch }));
-    await offerTargets(runtime, request.consentId);
-    const issued = runtime.grant(request.consentId, owner, target);
-    await expect(runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation })).rejects.toMatchObject({ code });
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(store.all('controlAction', owner.threadId)).toHaveLength(0);
+    const h = harness();
+    const { dispatch, issued } = await armRefusal(h);
+    await expect(h.runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation: freshObservation({ ...target, ...targetOverride }) })).rejects.toMatchObject({ code });
+    expectNothingDispatched(h.store, dispatch);
   });
 
   it('action rejects a malformed observation before dispatcher enqueue', async () => {
-    const { store, registry, runtime, request } = harness();
-    __setCapabilityFlagForTests('control.consentedBrowserV1', true);
-    registry.register(registration);
-    const dispatch = vi.fn<ControlDriverOperations['dispatch']>().mockResolvedValue({ receipt: 'unexpected' });
-    runtime.attachDriver(driver({ dispatch }));
-    await offerTargets(runtime, request.consentId);
-    const issued = runtime.grant(request.consentId, owner, target);
-    await expect(runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation: { observationId: 'malformed', target } })).rejects.toThrow();
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(store.all('controlAction', owner.threadId)).toHaveLength(0);
+    const h = harness();
+    const { dispatch, issued } = await armRefusal(h);
+    await expect(h.runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation: { observationId: 'malformed', target } })).rejects.toThrow();
+    expectNothingDispatched(h.store, dispatch);
   });
 
   it('action rejects a missing operation permission before dispatcher enqueue', async () => {
-    const { store, registry, consent, runtime } = harness();
+    const h = harness();
     __setCapabilityFlagForTests('control.consentedBrowserV1', true);
-    const observeOnly = consent.requestConsent(owner, { mode: 'CONSENTED_EXISTING_TAB', observe: true, operations: [], allowedOrigins: ['https://public.example'] });
-    registry.register(registration);
-    const dispatch = vi.fn<ControlDriverOperations['dispatch']>().mockResolvedValue({ receipt: 'unexpected' });
-    runtime.attachDriver(driver({ dispatch }));
-    await offerTargets(runtime, observeOnly.consentId);
-    const issued = runtime.grant(observeOnly.consentId, owner, target);
-    const observation = { observationId: 'obs-fresh', target, geometry: { x: 0, y: 0, width: 400, height: 300, dpiScale: 1 }, observedAtMs: Date.now() };
-    await expect(runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(store.all('controlAction', owner.threadId)).toHaveLength(0);
+    const observeOnly = h.consent.requestConsent(owner, { mode: 'CONSENTED_EXISTING_TAB', observe: true, operations: [], allowedOrigins: ['https://public.example'] });
+    const { dispatch, issued } = await armRefusal(h, observeOnly.consentId);
+    await expect(h.runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation: freshObservation() })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+    expectNothingDispatched(h.store, dispatch);
   });
 
   it('action rejects a revoked grant before dispatcher enqueue', async () => {
-    const { store, registry, consent, runtime, request } = harness();
-    __setCapabilityFlagForTests('control.consentedBrowserV1', true);
-    registry.register(registration);
-    const dispatch = vi.fn<ControlDriverOperations['dispatch']>().mockResolvedValue({ receipt: 'unexpected' });
-    runtime.attachDriver(driver({ dispatch }));
-    await offerTargets(runtime, request.consentId);
-    const issued = runtime.grant(request.consentId, owner, target);
-    consent.revoke(issued.grantId);
-    const observation = { observationId: 'obs-fresh', target, geometry: { x: 0, y: 0, width: 400, height: 300, dpiScale: 1 }, observedAtMs: Date.now() };
-    await expect(runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(store.all('controlAction', owner.threadId)).toHaveLength(0);
+    const h = harness();
+    const { dispatch, issued } = await armRefusal(h);
+    h.consent.revoke(issued.grantId);
+    await expect(h.runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation: freshObservation() })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+    expectNothingDispatched(h.store, dispatch);
   });
 
   it('action rejects an expired grant before dispatcher enqueue', async () => {
     vi.useFakeTimers();
     try {
-      const { store, registry, runtime, request } = harness();
-      __setCapabilityFlagForTests('control.consentedBrowserV1', true);
-      registry.register(registration);
-      const dispatch = vi.fn<ControlDriverOperations['dispatch']>().mockResolvedValue({ receipt: 'unexpected' });
-      runtime.attachDriver(driver({ dispatch }));
-      await offerTargets(runtime, request.consentId);
-      const issued = runtime.grant(request.consentId, owner, target);
+      const h = harness();
+      const { dispatch, issued } = await armRefusal(h);
       vi.setSystemTime(Date.now() + CONTROL_GRANT_TTL_MS + 1);
-      const observation = { observationId: 'obs-fresh', target, geometry: { x: 0, y: 0, width: 400, height: 300, dpiScale: 1 }, observedAtMs: Date.now() };
-      await expect(runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
-      expect(dispatch).not.toHaveBeenCalled();
-      expect(store.all('controlAction', owner.threadId)).toHaveLength(0);
+      await expect(h.runtime.action(owner.threadId, owner, { grantId: issued.grantId, action: 'CLICK', observation: freshObservation() })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+      expectNothingDispatched(h.store, dispatch);
     } finally { vi.useRealTimers(); }
   });
 

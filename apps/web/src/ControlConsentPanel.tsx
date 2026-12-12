@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
-import { authenticated, command, postJson, read } from './api';
+import { command, getJson, postJson } from './api';
 import { controlCaptureResponseSchema, controlCommandResultSchema, controlSurfaceResponseSchema, controlTargetsResponseSchema, type ControlSurfaceModelV1, type ControlTargetCandidateV1 } from '../../../packages/contracts/interactive-control.ts';
 import { nextRequest } from './request-sequence';
 
@@ -48,8 +48,7 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
   const failureMessage = (cause: unknown, fallback: string) => ({ text: cause instanceof Error ? cause.message : fallback, alert: true });
   const load = useCallback((polling: PollingTaskState) => {
     const { request, signal } = nextRequest(modelSeq, modelAbort);
-    return authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control`, { credentials: 'same-origin', cache: 'no-store', signal }))
-      .then(read<unknown>).then(value => checked(controlSurfaceResponseSchema, value))
+    return getJson<unknown>(`/api/threads/${encodeURIComponent(threadId)}/control`, signal).then(value => checked(controlSurfaceResponseSchema, value))
       .then(body => { if (!polling.disposed && owns(modelSeq, request)) setModel(body.control); })
       .catch(cause => { if (owns(modelSeq, request)) throw cause; });
   }, [threadId, lifecycle]);
@@ -86,8 +85,7 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
       const consentId = pending.consentId;
       const { request, signal } = nextRequest(targetSeq, targetAbort);
       setBusy(true); setNote(null); setTargetState(null); setSelected(null);
-      void authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control-targets?mode=${encodeURIComponent(pending.mode)}`, { credentials: 'same-origin', cache: 'no-store', signal }))
-        .then(read<unknown>).then(value => checked(controlTargetsResponseSchema, value))
+      void getJson<unknown>(`/api/threads/${encodeURIComponent(threadId)}/control-targets?mode=${encodeURIComponent(pending.mode)}`, signal).then(value => checked(controlTargetsResponseSchema, value))
         .then(body => { if (!owns(targetSeq, request)) return; setTargetState({ consentId, candidates: body.candidates }); if (!body.candidates.length) setNote({ text: 'No target is available for this mode.', alert: false }); })
         .catch(cause => { if (owns(targetSeq, request)) setNote(failureMessage(cause, 'Targets could not be listed.')); })
         .finally(() => { if (!lifecycle.disposed) setBusy(false); });

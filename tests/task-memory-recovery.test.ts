@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { EventNormalizer } from '../packages/runtime-pi/events.ts';
 import { openTaskSession, taskPaths } from '../packages/runtime-pi/session.ts';
 import type { ArtifactRecord, InputRequest, Operation, RunContext, RuntimeAdapter, StartRun, TaskMemory, Thread, UserStateRecord } from '../packages/contracts/index.ts';
 import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -116,7 +117,7 @@ it('keeps artifacts, saved edits, accepted inputs and a completed effect authori
   await x.command('message.send', { content: 'Prepare the durable task.', modelId: 'test/model' }, owner.id, 'original-input');
   await vi.waitFor(() => expect(x.runtime.starts).toHaveLength(1));
   const ctx = context(x.runtime.starts[0]);
-  const op = await x.service.tool({ name: 'file_replace_prepare', args: { resourceId: grant.id, expectedSha256: createHash('sha256').update('before').digest('hex'), content: 'after' } }, ctx) as Operation;
+  const op = await x.service.tool({ name: 'file_replace_prepare', args: { resourceId: grant.id, expectedSha256: sha256Hex('before'), content: 'after' } }, ctx) as Operation;
   await expect(x.service.tool({ name: 'operation_execute', args: { operationId: op.id } }, ctx)).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
   await expect(x.service.resolveResource(owner.id, 'fake-resource')).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
   expect(x.store.get<Operation>('operation', op.id)).toMatchObject({ status: 'prepared', approved: false });

@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
 import { Service } from '../packages/core/service';
 import { Store } from '../packages/storage/store';
 import { capabilityEnabled, M04_FLAG_KEYS, __setCapabilityFlagForTests } from '../packages/core/capability-flags';
@@ -13,6 +12,7 @@ import { createInferenceBudgetLedger } from '../packages/runtime-hermes/context-
 import type { NativeCompactionEnvelopeV1, NativeCompactionReceiptV1, NativeCompactionOwnerV1 } from '../packages/contracts/native-compaction.ts';
 import type { SourceRefV1 } from '../packages/contracts/source-selection.ts';
 import type { ModelRequestObservationV1 } from '../packages/contracts/model-request.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
@@ -442,7 +442,7 @@ async function captureMessage(f: CompactionFixture, id: string): Promise<SourceR
   const descriptor = await f.service.sourceWorkbench.describe({logicalOwner, locator: {kind: 'MESSAGE', sourceId: id}});
   return (await f.service.sourceWorkbench.capture({commandId: 'capture-' + id, source: {kind: 'MESSAGE', sourceId: id,
     sourceRevision: descriptor.sourceRevision, contentDigest: descriptor.contentDigest, logicalOwner, capturedAt: '2026-01-01T00:00:00.000Z',
-    range: {encoding: 'UTF16', start: 0, end: content.length, selectedTextDigest: createHash('sha256').update(content).digest('hex')}}})).ref;
+    range: {encoding: 'UTF16', start: 0, end: content.length, selectedTextDigest: sha256Hex(content)}}})).ref;
 }
 function deliveredSource(f: CompactionFixture, id: string, ref: SourceRefV1) {
   f.store.internal('input.processing', f.threadId, () => {

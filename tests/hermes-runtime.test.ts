@@ -12,7 +12,7 @@ import {createHermesEngine,createHermesRuntime,type HermesEngine,type HermesEngi
 import type {HermesClient,HermesEvent} from '../packages/runtime-hermes/client.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {encodeInput} from '../packages/runtime-pi/input-envelope.ts';
-import {createHash} from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import {projectContextGrantDigest} from '../packages/core/approved-project-context.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
@@ -33,7 +33,7 @@ import {loadDomainTools} from '../packages/runtime-pi/tool-definitions.ts';
 
 it('passes owned project instruction bytes only through the native system prefix and rejects changed active-turn instructions',async()=>{
  const f=await fixture({systemPrompt:'Host policy'}),input=run(),text='\nApproved project instructions: preserve the API.';
- const context=(value:string):NonNullable<StartRun['approvedProjectContext']>=>({version:1,owner:{threadId:input.threadId,runId:input.runId,epoch:input.epoch,modelId:input.modelId,accountId:null},grantDigest:projectContextGrantDigest(input.resources),instructionText:value,instructionDigest:createHash('sha256').update(value).digest('hex'),instructions:{entries:[],duplicates:[],overlaps:[],exclusions:[],omittedRoots:0,precedence:'fixture'}});
+ const context=(value:string):NonNullable<StartRun['approvedProjectContext']>=>({version:1,owner:{threadId:input.threadId,runId:input.runId,epoch:input.epoch,modelId:input.modelId,accountId:null},grantDigest:projectContextGrantDigest(input.resources),instructionText:value,instructionDigest:sha256Hex(value),instructions:{entries:[],duplicates:[],overlaps:[],exclusions:[],omittedRoots:0,precedence:'fixture'}});
  try{
   const approvedProjectContext=context(text);await f.runtime.start({...input,approvedProjectContext});
   expect(f.start().systemPrompt).toBe('Host policy'+text);expect(f.start().prompt).not.toContain(text);
@@ -128,7 +128,7 @@ it('requires the host admission callback when foreground context coordination is
 });
 it('compiles an owned native source delta only at its real broker request and preserves opaque provider context',async()=>{
  __setCapabilityFlagForTests('context.compilerV1',true);
- const f=await fixture({},undefined,{apiVersion:1,source:'original-acp-messages'}),hash=(value:unknown)=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ const f=await fixture({},undefined,{apiVersion:1,source:'original-acp-messages'}),hash=(value:unknown)=>sha256Hex(JSON.stringify(value));
  try{
   await f.runtime.start(run());const capture=f.start().contextCapture as {apiVersion:number;bindingDigest:string};expect(capture.apiVersion).toBe(1);
   const sources=[{sequence:0,id:'native:1:0',revision:1,category:'SYSTEM',utf8Bytes:20,sha256:hash('native system')},{sequence:1,id:'native:1:1',revision:1,category:'USER',utf8Bytes:30,sha256:hash('native user')}],schemaDigest='e'.repeat(64);
@@ -493,7 +493,7 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
  const restore=(opened:ReturnType<typeof vi.spyOn>)=>{opened.mockRestore();syncBuiltinESMExports();};
  try{
   const sessions=join(f.dataDir,'hermes','sessions');await mkdir(sessions,{recursive:true});
-  const file=join(sessions,createHash('sha256').update('thread').digest('hex')+'.json'),receipts=file+'.inputs.jsonl';
+  const file=join(sessions,sha256Hex('thread')+'.json'),receipts=file+'.inputs.jsonl';
   const writeValid=async()=>{
    await writeFile(file,JSON.stringify({format:'hermes-source-session-v1',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',sessionId:'thread',ownership:{threadId:'thread',accountId:null,sessionPath:file,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},messages:[]}));
    const batch=Array.from({length:65},(_,index)=>'batch-'+index);
@@ -1171,7 +1171,7 @@ const protectedMaintenance={threadId:'thread',runId:'protected-maintenance',epoc
 function protectedEnvelope(owner:Partial<NativeCompactionOwnerV1>={}):NativeCompactionEnvelopeV1 {
  const plan:NativeCompactionPlanV1={version:1,candidateId:'protected-candidate',owner:{...protectedMaintenance,workspaceId:'workspace',modelId:'openai/model',accountId:null,generation:1,instructionDigest:'b'.repeat(64),toolRegistryDigest:'c'.repeat(64),...owner},
   sourceSha256:'d'.repeat(64),retainedIndices:[0,1],references:[],maxRetainedBytes:65536};
- return{plan,planDigest:createHash('sha256').update(JSON.stringify(plan)).digest('hex')};
+ return{plan,planDigest:sha256Hex(JSON.stringify(plan))};
 }
 function protectedReceipt(envelope:NativeCompactionEnvelopeV1):NativeCompactionReceiptV1 {
  return{version:1,candidateId:envelope.plan.candidateId,planDigest:envelope.planDigest,sourceSha256:envelope.plan.sourceSha256,status:'APPLIED',

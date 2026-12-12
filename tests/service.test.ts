@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { sha256Hex } from '../packages/core/hash.ts';
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Service } from "../packages/core/service.ts";
@@ -19,7 +19,7 @@ async function setup() {
  return {service,store,base,send,threadId,events:()=>callbacks!,run:()=>run!,ctx:()=>({threadId,runId:run.runId,epoch:run.epoch}) as RunContext};
 }
 const spec={root:"main",elements:{main:{type:"Text",props:{text:"Evidence"}}}};
-const compactable=async()=>{
+const settledRun=async()=>{
  const x=await setup();
  await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
  const initial=x.run();
@@ -29,6 +29,10 @@ const compactable=async()=>{
  x.events().onEvent({...initial,type:'input.processing',inputIds});
  x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
  x.events().onEvent({...initial,type:'settled',aborted:false});
+ return x;
+};
+const compactable=async()=>{
+ const x=await settledRun();
  const receipt=await x.send('run.compact',{},x.threadId);
  return {x,ctx:receipt.result as RunContext};
 };
@@ -114,15 +118,7 @@ describe("thread and UI integrity",()=>{
   [{aborted:false,errorMessage:'compaction failed'},'failed'],
   [{aborted:false,willRetry:true,errorMessage:'compaction failed'},'failed'],
  ] as const)('projects a typed %s compaction outcome without persisting it in usage',async(endFields,status)=>{
-  const x=await setup();
-  await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
-  const initial=x.run();
-  x.events().onEvent({...initial,type:'session',sessionPath:'/session.json'});
-  x.events().onEvent({...initial,type:'usage',usage:{contextTokens:604100,contextWindow:800000}});
-  const inputIds=initial.inputIds??[initial.inputId];
-  x.events().onEvent({...initial,type:'input.processing',inputIds});
-  x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
-  x.events().onEvent({...initial,type:'settled',aborted:false});
+  const x=await settledRun();
   expect(x.service.thread(x.threadId)).toMatchObject({status:'ready',runId:null,sessionPath:'/session.json'});
   const receipt=await x.send('run.compact',{},x.threadId),ctx=receipt.result as RunContext;
   x.events().onEvent({...ctx,type:'compaction.start'});
@@ -224,7 +220,7 @@ describe("thread and UI integrity",()=>{
  });
  it("records a completed effect arriving after Stop without reviving its run",async()=>{
   const x=await setup(), filename=join(x.base,"source.txt");writeFileSync(filename,"before");
-  const hash=createHash("sha256").update("before").digest("hex");
+  const hash=sha256Hex("before");
   const grant=await x.send("resource.grant",{path:filename,kind:"file",writable:true},x.threadId) as {result:{id:string}};
   await x.send("message.send",{content:"Prepare",modelId:"test/model"},x.threadId);
   const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:hash,content:"after",changeSummary:"Replace before with after in source.txt"}},x.ctx()) as {id:string;revision:number};
@@ -244,7 +240,7 @@ describe("thread and UI integrity",()=>{
   const x=await setup(), filename=join(x.base,"source.txt");writeFileSync(filename,"before");
   const grant=await x.send("resource.grant",{path:filename,kind:"file",writable:true},x.threadId) as {result:{id:string}};
   await x.send("message.send",{content:"Prepare",modelId:"test/model"},x.threadId);
-  const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:createHash("sha256").update("before").digest("hex"),content:"after"}},x.ctx()) as {id:string};
+  const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:sha256Hex("before"),content:"after"}},x.ctx()) as {id:string};
   const shown=await x.service.tool({name:"ui_present",args:{commandId:"button",spec:{root:"b",elements:{b:{type:"Button",props:{label:"Continue",actionId:"continue"}}}},actions:{continue:{kind:"operation",operationId:op.id}}}},x.ctx()) as {artifactId:string;revision:number};
   const receipt=await x.send("action.submit",{artifactId:shown.artifactId,revision:shown.revision,actionId:"continue",payload:{}},x.threadId);
   expect(receipt.result).toMatchObject({approvalRequired:true});expect(x.store.get<{approved:boolean}>("operation",op.id)?.approved).toBe(false);expect(readFileSync(filename,"utf8")).toBe("before");
@@ -270,7 +266,7 @@ describe("thread and UI integrity",()=>{
  it("keeps hostile upload IDs inside attachment storage and bounds duplicate comparison",async()=>{
   const x=await setup(),bytes=Buffer.from("same upload"),folder=join(x.store.dataDir,"attachments",x.threadId);mkdirSync(folder,{recursive:true});
   const attempt=async(id:string,existing:Buffer)=>{
-   const path=join(folder,createHash("sha256").update(id).digest("hex")+"-note.txt");writeFileSync(path,existing);
+   const path=join(folder,sha256Hex(id)+"-note.txt");writeFileSync(path,existing);
    return {path,outcome:await x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id as ReturnType<typeof crypto.randomUUID>).then(result=>result.result as {path:string},error=>error as Error)};
   };
   const same=await attempt("../hostile-upload",bytes);expect(same.outcome).toMatchObject({path:same.path});expect(same.path).not.toContain("hostile-upload");
@@ -288,7 +284,7 @@ describe("thread and UI integrity",()=>{
  });
  it("removes only newly published uploads when durable command recording fails",async()=>{
   const x=await setup(),bytes=Buffer.from("atomic upload"),id="11111111-1111-4111-8111-111111111111" as ReturnType<typeof crypto.randomUUID>;
-  const folder=join(x.store.dataDir,"attachments",x.threadId),path=join(folder,createHash("sha256").update(id).digest("hex")+"-note.txt");
+  const folder=join(x.store.dataDir,"attachments",x.threadId),path=join(folder,sha256Hex(id)+"-note.txt");
   const original=x.store.command.bind(x.store),spy=vi.spyOn(x.store,"command").mockImplementation((command,apply)=>{
    if(command.type==="resource.upload")throw new Error("forced store failure");
    return original(command,apply);
@@ -304,9 +300,9 @@ describe("thread and UI integrity",()=>{
  it("pins replacement grants only to exact bounded postimage evidence",async()=>{
   const x=await setup(),file=join(x.base,"replace-target.txt");writeFileSync(file,"after");
   const grant=(await x.send("resource.grant",{path:file,kind:"file",writable:true},x.threadId)).result as {id:string};
-  const service=x.service as unknown as {replacementGrant(operation:unknown,result:unknown):Promise<{identity?:unknown}|null>},op={kind:"file.replace",threadId:x.threadId,args:{resourceId:grant.id}},result={sha256:createHash("sha256").update("after").digest("hex")};
+  const service=x.service as unknown as {replacementGrant(operation:unknown,result:unknown):Promise<{identity?:unknown}|null>},op={kind:"file.replace",threadId:x.threadId,args:{resourceId:grant.id}},result={sha256:sha256Hex("after")};
   expect(await service.replacementGrant(op,result)).toMatchObject({identity:{dev:expect.any(String),ino:expect.any(String)}});
   writeFileSync(file,"changed");expect(await service.replacementGrant(op,result)).toBeNull();
-  writeFileSync(file,Buffer.alloc(8*1024*1024+1,1));expect(await service.replacementGrant(op,{sha256:createHash("sha256").update(readFileSync(file)).digest("hex")})).toBeNull();
+  writeFileSync(file,Buffer.alloc(8*1024*1024+1,1));expect(await service.replacementGrant(op,{sha256:sha256Hex(readFileSync(file))})).toBeNull();
  });
 });
