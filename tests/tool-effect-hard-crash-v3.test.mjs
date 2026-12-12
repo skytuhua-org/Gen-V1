@@ -7,21 +7,35 @@ const { join } = await import('node:path');
 const { pathToFileURL } = await import('node:url');
 
 const roots = [];
+async function removeRoot(root) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      await rm(root, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error?.code) || attempt === 9) throw error;
+      await new Promise(resolve => setTimeout(resolve, 100 * (attempt + 1)));
+    }
+  }
+}
 afterEach(async () => {
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) await removeRoot(root);
 });
 const require = createRequire(join(process.cwd(), 'package.json'));
 const loader = pathToFileURL(require.resolve('tsx')).href;
 const worker = join(process.cwd(), 'tests/fixtures/tool-effect-crash-worker.mjs');
+// Native DPAPI/path-guard startup shares the host with the rest of the full suite.
+// This is only the environment margin; the supervised hard-kill contract is unchanged.
+const NATIVE_WORKER_TIMEOUT_MS = 45_000;
 
-async function runWorker(root, mode, phase = '', native = false) {
+async function runWorker(root, mode, phase = '', native = false, timeoutMs = 20_000) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', loader, worker, mode, root, phase],
       { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'], env: native ? { ...process.env, GEN_NATIVE_EFFECT_AUTHORITY: '1' } : process.env });
     let stdout = '', stderr = '', timedOut = false, overflow = false;
     let checking = false, killAccepted = false, pauseMarker = null, pauseError = null;
     let poll;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 20_000);
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
     const clear = () => { clearTimeout(timer); if (poll) clearInterval(poll); };
     if (mode === 'crash') poll = setInterval(() => {
       if (checking || killAccepted) return;
@@ -108,10 +122,10 @@ const nativeIt = process.platform === 'win32' ? it : it.skip;
 nativeIt.each(nativeCases)('uses actual Windows effect-key custody after hard termination at $phase', async expected => {
   const root = await mkdtemp(join(tmpdir(), 'native-effect-hard-crash-'));
   roots.push(root);
-  const crash = await runWorker(root, 'crash', expected.phase, true);
+  const crash = await runWorker(root, 'crash', expected.phase, true, NATIVE_WORKER_TIMEOUT_MS);
   expect(crash, JSON.stringify(crash)).toMatchObject({ code: null, signal: 'SIGKILL', killAccepted: true, pauseMarker: expected.phase + '\n' });
   expect(await readFile(join(root, 'termination-point.txt'), 'utf8')).toBe(expected.phase + '\n');
-  const recovered = await runWorker(root, 'recover', '', true);
+  const recovered = await runWorker(root, 'recover', '', true, NATIVE_WORKER_TIMEOUT_MS);
   expect(recovered, recovered.stderr).toMatchObject({ code: 0, signal: null });
   const first = JSON.parse(recovered.stdout);
   expect(first).toMatchObject({
@@ -123,4 +137,4 @@ nativeIt.each(nativeCases)('uses actual Windows effect-key custody after hard te
     readmissionError: expected.state === 'UNKNOWN_EXTERNAL_OUTCOME' ? 'INVOCATION_IN_FLIGHT' : null,
   });
   expect(first.transitions).toEqual(['PREPARED', 'DISPATCHED', expected.state]);
-});
+}, NATIVE_WORKER_TIMEOUT_MS * 2);
