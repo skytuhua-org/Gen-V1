@@ -123,7 +123,7 @@ it("rejects a transient replacement failure when the visible object is the pre-e
 it("accepts a digest-equal winner that installed a fresh inode over a pre-existing object", async () => {
   const { store, journal } = await fixture();
   const data = Buffer.from("synthetic winner-refreshed bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs"), target = join(root, ref);
-  const { mkdirSync, writeFileSync: write, unlinkSync } = await import("node:fs");
+  const { mkdirSync, writeFileSync: write } = await import("node:fs");
   mkdirSync(root, { recursive: true });
   write(target, data); // pre-existing object
   const { lstat } = await import("node:fs/promises");
