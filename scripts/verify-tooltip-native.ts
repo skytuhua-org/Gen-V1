@@ -57,6 +57,7 @@ async function startFilm(name:string):Promise<{stop:()=>Promise<void>;path:strin
  const tag=(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'');
  const path=join(evidenceDir,tag+name+'.mp4');
  const proc=spawn('C:/ProgramData/chocolatey/bin/ffmpeg',['-y','-f','gdigrab','-framerate','30','-i','desktop','-pix_fmt','yuv420p','-c:v','libx264','-preset','veryfast',path],{stdio:['pipe','ignore','pipe']});
+ proc.on('error',error=>diagnostics.push({time:Date.now(),ffmpeg:error.message,path}));
  proc.stderr?.on('data',()=>{});
  // Encoder startup latency: gdigrab needs time before frames flow. Waiting here
  // means every film includes genuine pre-interaction footage.
@@ -93,6 +94,7 @@ async function surfacePage(surface:DesktopSurface):Promise<Page>{
 let mouseProc:ChildProcess|undefined,mouseQueue:Promise<void>=Promise.resolve();
 function startMouse(){
  mouseProc=spawn('python',['C:/Users/Administrator/mousehelper.py'],{stdio:['pipe','pipe','ignore']});
+ mouseProc.on('error',error=>diagnostics.push({time:Date.now(),mouseHelper:error.message}));
 }
 function helperSend(line:string):Promise<void>{
  const run=mouseQueue.then(()=>new Promise<void>((resolveMove,rejectMove)=>{
