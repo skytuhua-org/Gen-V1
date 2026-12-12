@@ -1,6 +1,6 @@
 import {cleanTempDirs,tempDir} from './fixtures/temp-dir.ts';
 import {it,expect,afterEach,vi} from 'vitest';
-import {writeFileSync,readFileSync,readdirSync,existsSync,mkdirSync,renameSync,symlinkSync,unlinkSync,watch} from 'node:fs';
+import {writeFileSync,readFileSync,readdirSync,existsSync,mkdirSync,renameSync,symlinkSync,unlinkSync} from 'node:fs';
 
 import {join} from 'node:path';
 import {sha256Hex as sha} from '../packages/core/hash.ts';
@@ -223,16 +223,12 @@ it('a redirected target parent is rejected before apply stages content',async()=
  renameSync(directory,join(root,'original'));
  writeFileSync(join(outside,'a.ts'),text);
  symlinkSync(outside,directory,process.platform==='win32'?'junction':'dir');
- const staged:string[]=[];
- let watchError:Error|undefined;
- const watcher=watch(outside,(_event,filename)=>{if(filename&&String(filename).startsWith('.gen-rename-'))staged.push(String(filename));});
- watcher.on('error',error=>{watchError=error;});
- try{
-  await expect(ci.applyRename(applyArgs(plan,journal,root))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
-  await new Promise(resolve=>setTimeout(resolve,100));
- }finally{watcher.close();}
- expect(watchError).toBeUndefined();
- expect(staged).toEqual([]);
+ // Exact probe: staged-write syscalls, if wrongly attempted, are in-process work inside the
+ // awaited operation, so draining past a macrotask boundary makes the filesystem state exact -
+ // unlike fs.watch delivery, which is OS-lagged and lossy.
+ await expect(ci.applyRename(applyArgs(plan,journal,root))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
+ expect(readdirSync(outside).filter(name=>name.startsWith('.gen-rename-'))).toEqual([]);
  expect(readFileSync(join(outside,'a.ts'),'utf8')).toBe(text);
  expect(readdirSync(journal)).toEqual([]);
 });
@@ -275,18 +271,14 @@ it('a redirected recovery parent conflicts before restoring content',async()=>{
  renameSync(directory,join(root,'original'));
  writeFileSync(join(outside,'a.ts'),postimage);
  symlinkSync(outside,directory,process.platform==='win32'?'junction':'dir');
- const staged:string[]=[];
- let watchError:Error|undefined;
- const watcher=watch(outside,(_event,filename)=>{if(filename&&String(filename).startsWith('.gen-rename-'))staged.push(String(filename));});
- watcher.on('error',error=>{watchError=error;});
- try{
-  const result=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
-  expect(result.state).toBe('PARTIAL_RECOVERY_REQUIRED');
-  expect(result.entries.map(entry=>entry.disposition)).toEqual(['Conflict']);
-  await new Promise(resolve=>setTimeout(resolve,100));
- }finally{watcher.close();}
- expect(watchError).toBeUndefined();
- expect(staged).toEqual([]);
+ const result=await ci.recoverRename({journalRoot:journal,planId:plan.planId,grantedRoots:[root],signal:signal()});
+ expect(result.state).toBe('PARTIAL_RECOVERY_REQUIRED');
+ expect(result.entries.map(entry=>entry.disposition)).toEqual(['Conflict']);
+ // Exact probe: staged-write syscalls, if wrongly attempted, are in-process work inside the
+ // awaited operation, so draining past a macrotask boundary makes the filesystem state exact -
+ // unlike fs.watch delivery, which is OS-lagged and lossy.
+ await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
+ expect(readdirSync(outside).filter(name=>name.startsWith('.gen-rename-'))).toEqual([]);
  expect(readFileSync(join(outside,'a.ts'),'utf8')).toBe(postimage);
 });
 

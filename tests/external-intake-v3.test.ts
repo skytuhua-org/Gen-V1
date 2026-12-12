@@ -215,16 +215,21 @@ describe("M10-S11 retry classification", () => {
     const f = fixture();
     let attempts = 0;
     const delays: number[] = [];
+    let sleepEntered!: () => void; const entered = new Promise<void>(resolve => { sleepEntered = resolve; });
+    let releaseSleep!: () => void; const sleepGate = new Promise<void>(resolve => { releaseSleep = resolve; });
     const intake = new ExternalIntakeCoordinator({
       store: f.store, auth: { token: async () => "gh-token", login: "octocat" },
       fetchImpl: async () => { attempts++; throw new TypeError("fetch failed"); },
-      sleep: async ms => { delays.push(ms); await new Promise(resolve => setTimeout(resolve, 30)); },
+      sleep: async ms => { delays.push(ms); sleepEntered(); await sleepGate; },
     });
     cleanups.push(() => intake.stop());
     intake.configure(command("intake.configure"), { repositoryId: REPO, enabled: true });
     const polling = intake.pollOnce();
-    await new Promise(resolve => setTimeout(resolve, 10));
+    // Causal gate: the first fetch failure is test-controlled and immediate, so entry into the
+    // backoff sleep is the exact in-flight point; await it instead of guessing latency, then stop.
+    await entered;
     intake.stop();
+    releaseSleep();
     const result = await polling;
     expect(result.status).toBe("CANCELLED");
     expect(attempts).toBe(1);
@@ -322,13 +327,22 @@ describe("M10-T05/D05 untrusted content and approval gates", () => {
     expect(f.executorCalls).toHaveLength(1);
   });
   it("a concurrent approval while the first still executes creates no duplicate task", async () => {
-    const f = fixture({ createTask: async request => { f.executorCalls.push(request); await new Promise(resolve => setTimeout(resolve, 30)); return { threadId: "created-thread" }; } });
+    let releaseTask!: () => void; const taskGate = new Promise<void>(resolve => { releaseTask = resolve; });
+    const f = fixture({ createTask: async request => { f.executorCalls.push(request); await taskGate; return { threadId: "created-thread" }; } });
     await f.intake.pollOnce();
     const intakeId = f.intake.records()[0]!.intakeId;
-    const results = await Promise.allSettled([
+    // Causal overlap: both approvals are issued while the first execution is deterministically
+    // suspended on the test-controlled gate, so the concurrency window is exact rather than
+    // probabilistic latency. The drain lets the losing approval evaluate before release.
+    const pending = [
       f.intake.approve(command("intake.approve"), { intakeId, modelId: "test/model" }),
       f.intake.approve(command("intake.approve"), { intakeId, modelId: "test/model" }),
-    ]);
+    ];
+    const settled = Promise.allSettled(pending);
+    await vi.waitFor(() => expect(f.executorCalls).toHaveLength(1));
+    await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
+    releaseTask();
+    const results = await settled;
     const succeeded = results.filter(r => r.status === "fulfilled");
     const rejected = results.filter(r => r.status === "rejected");
     expect(succeeded).toHaveLength(1);
@@ -380,7 +394,11 @@ describe("M10-S10 approved external tasks use the manual task gates", () => {
     expect(decision.threadId).toBeTruthy();
     const thread = store.get<Thread>("thread", decision.threadId!)!;
     expect(thread.kind).toBe("main");
-    await new Promise(resolve => setTimeout(resolve, 50));
+    // Positive causal wait for the asynchronous run start, then exact negative settlement:
+    // every start-triggering input is test-controlled, so draining past a macrotask boundary
+    // proves no duplicate start was minted.
+    await vi.waitFor(() => expect(starts.length).toBeGreaterThan(0));
+    await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
     expect(starts).toHaveLength(1);
     expect(starts[0]!.prompt).toContain("untrusted");
     expect(store.all("approval")).toHaveLength(0);
