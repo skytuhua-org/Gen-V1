@@ -1,0 +1,25 @@
+{
+  "directory": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\gen-power-native-uN0q2Z",
+  "results": [
+    {
+      "step": "native: tasks preference + armed work creates an OS execution request",
+      "pass": true,
+      "detail": "state={\"state\":\"holding\",\"reason\":\"tasks\"}; powercfgElectronHeld=true"
+    },
+    {
+      "step": "native: tasks preference off releases the OS execution request while app stays running",
+      "pass": true,
+      "detail": "state={\"state\":\"idle\"}; powercfgElectronHeld=false; releaseWait=12ms"
+    },
+    {
+      "step": "native: backend kill releases or transiently clears the OS execution request",
+      "pass": true,
+      "detail": "sawNoElectronRequestWithin6s=true; state={\"state\":\"off\"}; samples=0:0,208:0,420:0,629:0,839:0,1050:0,1260:0,1476:0,1687:0,1897:0,2107:0,2317:0,2529:0,2739:0,2961:0,3173:0,3384:0,3613:0,3823:0,4035:0,4246:0,4460:0,4669:0,4897:0,5108:0,5325:0,5546:0,5755:0,5968:0,6180:0"
+    },
+    {
+      "step": "native: after backend restart and sweep, no stale OS execution request remains",
+      "pass": true,
+      "detail": "state={\"state\":\"off\"}; powercfgElectronHeld=false"
+    }
+  ]
+}

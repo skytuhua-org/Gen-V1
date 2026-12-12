@@ -1,0 +1,19 @@
+DISPLAY:
+None.
+
+SYSTEM:
+None.
+
+AWAYMODE:
+None.
+
+EXECUTION:
+[PROCESS] \Device\HarddiskVolume3\Users\Administrator\repos\Gen-V1\node_modules\.pnpm\electron@45.6.1\node_modules\electron\dist\electron.exe
+Electron
+
+PERFBOOST:
+None.
+
+ACTIVELOCKSCREEN:
+None.
+
