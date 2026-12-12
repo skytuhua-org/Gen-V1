@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -79,16 +79,21 @@ it('Stop hooks fire once when a main thread settles', async () => {
   const { service, settings, store } = await setup();
   await settings.save({ hook: hook({ event: 'Stop', name: 'fin', command: nodee('process.stdout.write(JSON.stringify({systemMessage:"turn done"}))') }), baseRevision: 0 });
   (service as unknown as { onRuntimeEvent: (event: unknown) => void }).onRuntimeEvent({ type: 'settled', threadId: 't1', runId: 'r1', epoch: 1 });
-  await new Promise(resolve => setTimeout(resolve, 300));
+  // Positive causal wait: the Stop hook subprocess is real asynchronous work, so poll the
+  // activity projection until it converges instead of guessing the subprocess latency.
+  await vi.waitFor(() => expect(store.snapshot().messages.filter(m => m.role === 'activity')).toHaveLength(1));
   const rows = store.snapshot().messages.filter(m => m.role === 'activity');
-  expect(rows).toHaveLength(1); expect(rows[0].content).toContain('turn done');
+  expect(rows[0].content).toContain('turn done');
 });
 
 it('side and delegate threads do not trigger Stop hooks', async () => {
   const { service, settings, store } = await setup([baseThread({ id: 's1', kind: 'side', sideParentId: 't0', runId: 'r2' })]);
   await settings.save({ hook: hook({ event: 'Stop', command: nodee('process.stdout.write(JSON.stringify({systemMessage:"turn done"}))') }), baseRevision: 0 });
+  const stopSpy = vi.spyOn(service.hookRunner, 'stop');
   (service as unknown as { onRuntimeEvent: (event: unknown) => void }).onRuntimeEvent({ type: 'settled', threadId: 's1', runId: 'r2', epoch: 1 });
-  await new Promise(resolve => setTimeout(resolve, 300));
+  // Exact negative probe: the Stop-hook match decision is synchronous inside onRuntimeEvent,
+  // so a wrongful match would already have invoked the runner - no time-based drain is needed.
+  expect(stopSpy).not.toHaveBeenCalled();
   expect(store.snapshot().messages.filter(m => m.role === 'activity')).toHaveLength(0);
 });
 

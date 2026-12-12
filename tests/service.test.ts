@@ -48,7 +48,8 @@ describe("thread and UI integrity",()=>{
   const explicit=(await x.send('thread.create',{title:'  Workspace\r\n  & settings  '})).result as Thread;
   expect(explicit.title).toBe('Workspace & settings');
   const renamed=(await x.send('thread.rename',{title:' Review\t  notes '},explicit.id)).result as Thread;
-  await new Promise(resolve=>setTimeout(resolve,5));
+  // Negative causal settlement: the rename is awaited and any asynchronous updatedAt side effect would be in-process microtask work, so draining past a macrotask boundary is the exact settle point before capturing the baseline.
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
   const beforeRename=explicit.updatedAt;
   expect(renamed.title).toBe('Review notes');
   expect(renamed.updatedAt).toBe(beforeRename);

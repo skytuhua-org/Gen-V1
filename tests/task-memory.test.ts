@@ -1,4 +1,4 @@
-import { expect, it, describe as describeUi, beforeAll as beforeAllUi, afterAll as afterAllUi } from 'vitest';
+import { expect, it, vi, describe as describeUi, beforeAll as beforeAllUi, afterAll as afterAllUi } from 'vitest';
 import { build as buildUi } from 'esbuild';
 import { chromium as chromiumUi, expect as expectUi, type Browser as UiBrowser, type Page as UiPage } from '@playwright/test';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
@@ -20,7 +20,8 @@ it('persists revisioned thread notes, exposes them, and restores them to the own
   expect(x.store.snapshot().memory?.[0]).toMatchObject({ key: 'decision', content: 'Use UTC for exported dates.', revision: 1, threadId: x.threadId });
   await expect(x.command('memory.save', { key: 'decision', content: 'Wrong stale edit', baseRevision: 0 }, x.threadId)).rejects.toMatchObject({ code: 'STALE_MEMORY' });
   await x.command('message.send', { content: 'Continue', modelId: 'test/model' }, x.threadId);
-  await new Promise(resolve => setTimeout(resolve, 0));
+  // Positive causal wait: the run start is asynchronous runtime work, so poll for it instead of guessing the scheduling latency.
+  await vi.waitFor(() => expect(x.starts.length).toBeGreaterThan(0));
   expect(x.starts[0].memory).toContain('Use UTC for exported dates.');
   expect(x.starts[0].memory).not.toContain(x.store.dataDir);
   const other = (await x.command('thread.create', { title: 'Other' })).result as Thread;
@@ -34,8 +35,9 @@ it('bounds memory and never treats notes as effect receipts or authority', async
   await expect(x.command('memory.save', { key: 'huge', content: 'a'.repeat(2000), baseRevision: 0 }, x.threadId)).rejects.toMatchObject({ code: 'INVALID_MEMORY' });
   await x.command('memory.save', { key: 'note', content: 'An agent note, not execution evidence.', baseRevision: 0 }, x.threadId);
   await x.command('message.send', { content: 'Continue', modelId: 'test/model' }, x.threadId);
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const ctx = { threadId: x.threadId, runId: x.starts[0].runId, epoch: x.starts[0].epoch };
+  // Positive causal wait: the run start is asynchronous runtime work, so poll for it instead of guessing the scheduling latency.
+  await vi.waitFor(() => expect(x.starts.length).toBeGreaterThan(0));
+  const ctx = { threadId: x.threadId, runId: x.starts[0]!.runId, epoch: x.starts[0]!.epoch };
   const saved = await x.service.tool({ name: 'task_memory', args: { action: 'save', key: 'constraint', content: 'Keep source files intact.', baseRevision: 0 } }, ctx);
   expect(saved).toMatchObject({ key: 'constraint', revision: 1 });
   await x.command('run.stop', {}, x.threadId);
