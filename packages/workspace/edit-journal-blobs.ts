@@ -55,12 +55,20 @@ function existingBlobState(target: string, data: Buffer): "absent" | "valid" | "
  *  either spares this write's inode or restores it. A no-replace hardlink
  *  publish cannot express republishing at all: it fails against the existing
  *  digest path and forces exactly the in-place reuse this protocol forbids. */
-export function writeEditJournalBlob(blobRoot: string, data: Buffer): string {
+export function writeEditJournalBlob(blobRoot: string, data: Buffer, alreadyReferenced?: (ref: string) => boolean): string {
   if (data.length > EDIT_JOURNAL_BLOB_MAX_BYTES) throw new HarnessError("RESOURCE_LIMIT", "Journal blob exceeds its byte limit");
   const ref = sha256hex(data);
   mkdirSync(blobRoot, { recursive: true });
   const target = join(blobRoot, ref);
   if (existingBlobState(target, data) === "corrupt") throwCorruptJournalBlob(ref);
+  // Capture the pre-existing object's inode identity before publishing: the
+  // failure accept path below may treat the replacement as won only when the
+  // visible object is a fresh inode, never this same scanned object.
+  let preIdentity: { dev: bigint; ino: bigint } | null = null;
+  try {
+    const pre = lstatSync(target, { bigint: true });
+    preIdentity = { dev: pre.dev, ino: pre.ino };
+  } catch { /* Absent is fine: any visible object afterwards is a fresh install. */ }
   const temporary = join(blobRoot, `.${ref}.${randomUUID()}.tmp`);
   let file: number | undefined;
   try {
@@ -85,7 +93,22 @@ export function writeEditJournalBlob(blobRoot: string, data: Buffer): string {
       // immutable bytes it set out to publish. Any read failure or mismatch
       // means this write's bytes never published — the original error stands.
       try {
-        if (readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) return ref;
+        if (readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) {
+          // Content match alone is not proof of publication: a transient
+          // failure (sharing violation, indexer lock) leaves the pre-existing
+          // scanned inode in place, and accepting it would lend custody of an
+          // object this write does not own to the collector's exact-inode
+          // sweep. Accept only when no object pre-existed or the visible inode
+          // provably differs from it - a winner (or this write's own despite-
+          // the-error rename) always installs a fresh inode.
+          if (!preIdentity) return ref;
+          const now = lstatSync(target, { bigint: true });
+          if (now.dev !== preIdentity.dev || now.ino !== preIdentity.ino) return ref;
+          // Same scanned inode: reject unless the digest is already referenced
+          // independently of this write, which makes it a redundant no-op whose
+          // object exposure predates and is never created by this accept.
+          if (alreadyReferenced?.(ref)) return ref;
+        }
       } catch { /* An unreadable or absent winner is not this write's publication. */ }
       throw publishError;
     }

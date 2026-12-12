@@ -41,13 +41,15 @@ export class CheckpointBlobStore {
     this.blobRoot = join(dataDir, "checkpoint-store", "blobs");
   }
 
-  async write(data: Buffer, signal: AbortSignal): Promise<string> {
+  async write(data: Buffer, signal: AbortSignal, alreadyReferenced?: (ref: string) => Promise<boolean>): Promise<string> {
     const ref = sha256hex(data);
     const target = join(this.blobRoot, ref);
     await mkdir(this.blobRoot, { recursive: true });
     let previousHash: string | undefined;
+    let preIdentity: { dev: bigint; ino: bigint } | undefined;
     try {
-      await lstat(target);
+      const pre = await lstat(target, { bigint: true });
+      preIdentity = { dev: pre.dev, ino: pre.ino };
       const guard = [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }];
       previousHash = await withPathGuard(guard, signal, async () => {
         const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
@@ -100,6 +102,30 @@ export class CheckpointBlobStore {
             // to the same immutable bytes; every other outcome stays a failure.
             const published = await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1).catch(() => null);
             if (!published || sha256hex(published) !== ref) throw error;
+            // Content match alone is not proof of publication: when the failure
+            // was transient rather than a winning publisher (sharing violation,
+            // indexer lock), the visible object is still the pre-existing scanned
+            // inode this write does not own, and accepting it hands the collector's
+            // exact-inode sweep custody of this write's bytes. Accept only when the
+            // visible inode provably differs from the pre-existing one - a winner
+            // (or this write's own despite-the-error replacement) always installs
+            // a fresh inode.
+            if (preIdentity) {
+              const visible = await lstat(target, { bigint: true }).catch(() => null);
+              // A vanished target cannot prove a fresh install either - it is
+              // already outside every custody invariant this write could rely on.
+              if (!visible) throw error;
+              if (visible.dev === preIdentity.dev && visible.ino === preIdentity.ino) {
+                // The scanned-inode rejection has one exact exception: a digest
+                // already referenced independently of this write is a redundant
+                // no-op publication. The object's exposure to any in-flight scan
+                // then predates and is never created by this accept - the bytes
+                // are already published under a reference this write did not
+                // create (its own reference commits only after write() returns).
+                const referenced = alreadyReferenced ? await alreadyReferenced(ref).catch(() => false) : false;
+                if (!referenced) throw error;
+              }
+            }
           }
         } finally {
           await rm(staging, { force: true });
