@@ -69,53 +69,70 @@ export function writeEditJournalBlob(blobRoot: string, data: Buffer, alreadyRefe
     const pre = lstatSync(target, { bigint: true });
     preIdentity = { dev: pre.dev, ino: pre.ino };
   } catch { /* Absent is fine: any visible object afterwards is a fresh install. */ }
-  const temporary = join(blobRoot, `.${ref}.${randomUUID()}.tmp`);
-  let file: number | undefined;
-  try {
-    file = openSync(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
-    let offset = 0;
-    while (offset < data.length) {
-      const count = writeSync(file, data, offset, data.length - offset);
-      if (!count) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob write stopped before completion.");
-      offset += count;
-    }
-    fsyncSync(file);
-    const written = fstatSync(file);
-    if (!written.isFile() || written.size !== data.length) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob changed during write.");
-    closeSync(file);
-    file = undefined;
-    if (!readFileSyncBounded(temporary, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob verification failed before publication.");
+  // Sharing-violation windows on the digest object are short-lived: retry the
+  // full stage-and-publish a bounded number of times before failing honestly.
+  // Every attempt stages fresh bytes and re-runs the accept proofs, so a winner
+  // landing mid-retry converges on the very next failure.
+  const maxAttempts = 4;
+  for (let attempt = 0; ; attempt++) {
+    const temporary = join(blobRoot, `.${ref}.${randomUUID()}.tmp`);
+    let file: number | undefined;
     try {
-      renameSync(temporary, target);
-    } catch (publishError) {
-      // A same-content concurrent publisher may win the replacement: this
-      // write is idempotent exactly when the visible object is the verified
-      // immutable bytes it set out to publish. Any read failure or mismatch
-      // means this write's bytes never published — the original error stands.
+      file = openSync(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+      let offset = 0;
+      while (offset < data.length) {
+        const count = writeSync(file, data, offset, data.length - offset);
+        if (!count) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob write stopped before completion.");
+        offset += count;
+      }
+      fsyncSync(file);
+      const written = fstatSync(file);
+      if (!written.isFile() || written.size !== data.length) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob changed during write.");
+      closeSync(file);
+      file = undefined;
+      if (!readFileSyncBounded(temporary, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob verification failed before publication.");
       try {
-        if (readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) {
-          // Content match alone is not proof of publication: a transient
-          // failure (sharing violation, indexer lock) leaves the pre-existing
-          // scanned inode in place, and accepting it would lend custody of an
-          // object this write does not own to the collector's exact-inode
-          // sweep. Accept only when no object pre-existed or the visible inode
-          // provably differs from it - a winner (or this write's own despite-
-          // the-error rename) always installs a fresh inode.
-          if (!preIdentity) return ref;
-          const now = lstatSync(target, { bigint: true });
-          if (now.dev !== preIdentity.dev || now.ino !== preIdentity.ino) return ref;
-          // Same scanned inode: reject unless the digest is already referenced
-          // independently of this write, which makes it a redundant no-op whose
-          // object exposure predates and is never created by this accept.
-          if (alreadyReferenced?.(ref)) return ref;
-        }
-      } catch { /* An unreadable or absent winner is not this write's publication. */ }
-      throw publishError;
+        renameSync(temporary, target);
+        return ref;
+      } catch (publishError) {
+        // A same-content concurrent publisher may win the replacement: this
+        // write is idempotent exactly when the visible object is the verified
+        // immutable bytes it set out to publish AND provably is not the pre-
+        // existing scanned inode this write does not own.
+        let accepted = false;
+        let mismatch = false;
+        try {
+          if (readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) {
+            if (!preIdentity) accepted = true;
+            else {
+              const now = lstatSync(target, { bigint: true });
+              // A winner (or this write's own despite-the-error rename) always
+              // installs a fresh inode; the scanned pre-existing inode never
+              // proves publication.
+              if (now.dev !== preIdentity.dev || now.ino !== preIdentity.ino) accepted = true;
+              // Same scanned inode: accept only when the digest is already
+              // referenced independently of this write, which makes it a
+              // redundant no-op whose object exposure predates this accept.
+              else if (alreadyReferenced?.(ref)) accepted = true;
+            }
+          } else {
+            // Content mismatch at the digest name is foreign-state evidence no
+            // retry can heal - fail honestly, never loop.
+            mismatch = true;
+          }
+        } catch { /* An unreadable or absent object is the transient no-winner outcome: retry below. */ }
+        if (accepted) return ref;
+        if (mismatch) throw publishError;
+        if (attempt + 1 >= maxAttempts) throw publishError;
+        // Bounded synchronous backoff: the windows involved (a collector's
+        // ownership hash-read, an indexer lock) close in milliseconds, and this
+        // writer is already fully synchronous.
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (attempt + 1));
+      }
+    } finally {
+      if (file !== undefined) closeSync(file);
+      try { unlinkSync(temporary); } catch { /* An abandoned temp never shadows the digest object. */ }
     }
-    return ref;
-  } finally {
-    if (file !== undefined) closeSync(file);
-    try { unlinkSync(temporary); } catch { /* An abandoned temp never shadows the digest object. */ }
   }
 }
 
