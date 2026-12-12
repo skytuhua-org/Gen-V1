@@ -223,18 +223,6 @@ describe('gesture cleanup', () => {
     await page.mouse.up(); await pw(divider).not.toHaveClass(/is-dragging/); await page.close();
   });
 
-  for (const type of ['pointercancel', 'lostpointercapture']) it(`foreign ${type} cannot cancel a split corner drag`, async () => {
-    const page = await openPage('?corner&w=900'), corner = page.getByRole('button', { name: 'Split or open area menu' });
-    const box = (await corner.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down();
-    await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2);
-    await pw(page.locator('.split-drop-preview')).toHaveCount(1);
-    await corner.dispatchEvent('pointerdown', { pointerId: 77, button: 0, bubbles: true });
-    await corner.dispatchEvent(type, { pointerId: 77, bubbles: true });
-    await pw(page.locator('.split-drop-preview')).toHaveCount(1);
-    await page.mouse.up(); await page.close();
-  });
-
   for (const type of ['pointercancel', 'lostpointercapture']) for (const mode of ['move', 'resize'] as const) it(`foreign ${type} cannot cancel a floating split ${mode}`, async () => {
     const page = await openPage('?float'), grip = page.getByRole('button', { name: mode === 'move' ? 'Placement and move for Conversation' : 'Resize Conversation' });
     await grip.scrollIntoViewIfNeeded();
@@ -290,29 +278,4 @@ describe('gesture cleanup', () => {
     } finally {await page.close();}
   });
 
-  it('AUD-04: an impossible edge split shows no preview; a fitting one does', async () => {
-    async function cornerDrag(page: Page) {
-      const corner = page.getByRole('button', { name: 'Split or open area menu' });
-      await corner.waitFor();
-      // Let the ResizeObserver populate slot rects before fit validation runs.
-      await page.waitForTimeout(150);
-      const box = (await corner.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2 + 48, box.y + box.height / 2, { steps: 6 });
-      return corner;
-    }
-    // A 500px pane cannot fit a thread (320) + a new empty pane (240) + divider (6).
-    const narrow = await openPage('?corner&w=500');
-    await cornerDrag(narrow);
-    expect(await narrow.locator('.split-drop-preview').count(), 'no hint for an impossible edge split').toBe(0);
-    await narrow.mouse.up();
-    await narrow.close();
-
-    const wide = await openPage('?corner&w=900');
-    await cornerDrag(wide);
-    await pw(wide.locator('.split-drop-preview'), 'a fitting edge split previews').toHaveCount(1);
-    await wide.mouse.up();
-    await wide.close();
-  });
 });

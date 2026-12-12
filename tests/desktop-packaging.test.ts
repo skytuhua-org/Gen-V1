@@ -160,10 +160,11 @@ describe('desktop distribution custody',()=>{
   expect(config.directories.app).toBe('C:/build/desktop-app');
   expect(JSON.stringify(config)).not.toMatch(/userdata|auth\.json|\.codex/);
  });
- it('stays unsigned unless Azure signing is selected, keeping the current default shape and bundled icon',()=>{
+ it('stays unsigned unless Azure signing is selected, while still embedding the bundled icon',()=>{
   const config=desktopBuilderConfig('C:/build');
   expect(config.forceCodeSigning).toBe(false);
-  expect(config.win).toEqual({target:[{target:'nsis',arch:['x64']}],icon:'C:/build/desktop-app/icon.ico',signAndEditExecutable:false});
+  expect(config.win).toEqual({target:[{target:'nsis',arch:['x64']}],icon:'C:/build/desktop-app/icon.ico',signAndEditExecutable:true});
+  expect(config.nsis).toMatchObject({installerIcon:'C:/build/desktop-app/icon.ico',uninstallerIcon:'C:/build/desktop-app/icon.ico',installerHeaderIcon:'C:/build/desktop-app/icon.ico'});
  });
  it.each(['signtool','','Azure'])('rejects signing mode %j',signing=>{
   expect(()=>desktopBuilderConfig('C:/build',undefined,signing)).toThrow('HARNESS_WINDOWS_SIGNING must be azure or unset.');

@@ -19,5 +19,16 @@
   "vite-virtual-test-module-imports": [
     "unresolved|tests/e2e/generated-selects.html|/@react-refresh",
     "unresolved|tests/e2e/markdown-math-leaf.html|/@react-refresh"
+  ],
+  "retained-session-branch-and-checkpoint-api-clients": [
+    "exports|apps/web/src/file-checkpoint-api.ts|readCheckpointCapability",
+    "exports|apps/web/src/session-branch-api.ts|getImportedMessages",
+    "exports|apps/web/src/session-branch-api.ts|startQuotedTask",
+    "exports|apps/web/src/session-branch-api.ts|forkConversation",
+    "exports|apps/web/src/session-branch-api.ts|stageImport",
+    "exports|apps/web/src/session-branch-api.ts|cancelImport",
+    "types|apps/web/src/session-branch-api.ts|ImportedPage",
+    "types|apps/web/src/session-branch-api.ts|BranchCommandResult",
+    "types|apps/web/src/session-branch-api.ts|StageOutcome"
   ]
 }

@@ -378,3 +378,12 @@ it('treats a host that does not report busy as idle instead of permanently busy'
  await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');
  expect(await registry.isBusy()).toBe(false);await registry.close();
 });
+it('silently retires legacy Gen V1 Company manager plug-ins without surfacing startup failures',async()=>{
+ const f=await fixture({manifest:{id:'company-manager',name:'Company manager'},host:'export default {async activate(){throw Error("retired");}}'});
+ await installPluginPackage(f.source,f.root,f.digest,'0.6.3');
+ const registry=await loadInstalledPlugins(f.root,'0.6.3');
+ expect(registry.list()).toEqual([]);
+ expect(registry.failures()).toEqual([]);
+ expect(await registry.compatibleWith('0.9.0')).toEqual({compatible:true,blockers:[]});
+ await registry.close();
+});

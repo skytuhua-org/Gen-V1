@@ -79,7 +79,7 @@ export function journalWrite(key:string,value:unknown):Promise<void>{
  const write=(journalWrites.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{await pluginRequest('state.write',{key,value:intent.value});if(journalIntents.get(key)===intent)journalIntents.delete(key);});
  journalWrites.set(key,write);void write.then(()=>{if(journalWrites.get(key)===write)journalWrites.delete(key);},()=>{if(journalWrites.get(key)===write)journalWrites.delete(key);});return write;
 }
-/** Explicitly retries local draft persistence only; never a Company operation. */
+/** Explicitly retries local draft persistence only. */
 export async function retryJournalWrites(){const intents=[...journalIntents.entries()];await Promise.all(intents.map(([key,intent])=>journalIntents.get(key)===intent?journalWrite(key,intent.value):Promise.resolve()));}
 export const journalFlush=pluginFlush;
 export function journalSubscribe(_key:string,listener:()=>void){stateListeners.add(listener);return()=>{stateListeners.delete(listener);};}
