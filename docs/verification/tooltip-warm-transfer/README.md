@@ -23,13 +23,16 @@ SHA-256 of every film is in [film-hashes.json](film-hashes.json). Films carry no
 | R-KBD | Real Tab traversal into the toolbar | Keyboard focus reaches source control; keyboard-kind tooltip | PASS — focus in 3 Tab presses, `data-opening=keyboard`, correct text | r-kbd.mp4, dark-r-kbd.mp4 |
 | R-PIN | Hover pin, then genuine click | Hover dispatches no command; click pins truthfully | PASS — hover left state untouched; click produced 'Unpin artifact' with `aria-pressed=true` | r-pin.mp4, dark-r-pin.mp4 |
 | R-ESC | Genuine Escape with open tooltip | Dismissal without stealing outer ownership | PASS — tooltip open before, absent after first Escape, stays absent; window focus truthful | r-esc.mp4, dark-r-esc.mp4 |
+| R-TWO | Two artifact surface windows, warmth established in A then genuine move to B | Groups independent: cross-artifact opens cold, within-B transfer warm | PASS — group keys distinct (`["task-thread","task-surface",1]` vs `["task-thread","second-surface",1]`); B's first tooltip `pointer-cold`, B-internal transfer `pointer-warm` | r-two.mp4, dark-r-two.mp4, narrow-r-two.mp4 |
 | R-NVDA | NVDA live during genuine hover + Tab traversal | AT receives truthful names/roles/states | PASS — speech sequences below | r-nvda.mp4, dark-r-nvda.mp4 |
 
 Both themes (default system-light and `dark`) produced identical PASS outcomes on every row.
 
-**Narrow/short viewport coverage**: the full 7-row matrix was additionally run with the artifact window at 360x300 — all rows PASS, and R-COLD carries exact placement geometry proving the open tooltip stays inside the content viewport (tooltip box right-edge 309.8px within innerWidth 360px, no overflow on any side). Films: `narrow-r-*.mp4`.
+**Narrow/short viewport coverage**: the matrix was additionally run with the artifact window at 360x300 — all rows PASS, and R-COLD carries exact placement geometry proving the open tooltip stays inside the content viewport (no overflow on any side). Films: `narrow-r-*.mp4`.
 
-**Motion-policy investigation runs**: the matrix was repeated with `preferences.motion` forced to `reduced` and to `off` (`reduced-r-*.mp4`, `off-r-*.mp4`). Outcomes were behaviorally identical in every row — see the finding recorded in NOT_RUN below; these films document that investigation.
+**Motion-policy investigation**: the matrix was repeated with `preferences.motion` forced to `reduced` and to `off`. Outcomes were behaviorally identical in every row — see the finding recorded in NOT_RUN below. Those investigation films are retained out-of-band rather than in this directory to keep one consistent harness revision here.
+
+**Harness revision note**: all 24 films in this directory come from one consistent revision of `scripts/verify-tooltip-native.ts` (the two-artifact-capable revision in this PR), each of the three configurations (default, dark, narrow) passing 8/8 rows in the same run that produced its films.
 
 ## NVDA speech sequences (verbatim capture)
 
@@ -50,7 +53,7 @@ Accessible names, roles and states are truthful, including the pin toggle's pres
 - **NVDA audible speech output** — no audio device exists on this VM.
 - **Motion policies (reduced/off)** — investigated and recorded as a finding rather than evidence: the tooltip warmth/dwell/classification pipeline (`packages/ui-shell/tooltip-transfer.ts`) has no motion-policy input at all, so cold/warm/keyboard classification is policy-independent by design. Runs repeated with `preferences.motion` forced to `reduced` and `off` produced byte-identical behavioral outcomes (same classifications, same open-animation counts), confirming the preference does not reach the tooltip subsystem through this surface. Whether the open/close *animation* ought to respond to reduced motion is a product-design question for the frontend reviewer — recorded here, not adjudicated in verification.
 - **App zoom 125/150%** — not yet produced; rows ran at default 100% zoom. (Narrow/short viewport IS covered below.)
-- **ARIA-modal context separation, two-artifact independence, IME229 behavior, owner-revision replacement under native input** — browser-level suites cover these synthetically (green); native-input rows not yet produced.
+- **ARIA-modal context separation, IME229 behavior, owner-revision replacement under native input** — browser-level suites cover these synthetically (green); native-input rows not yet produced. (Two-artifact independence IS covered natively: row R-TWO.)
 - **VoiceOver/macOS comparison** — out of this machine's reach entirely.
 
 ## Integration baseline re-run on the evidence tree

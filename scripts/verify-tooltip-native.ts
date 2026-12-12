@@ -36,9 +36,15 @@ const fixture=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'
 fixture.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:new Date().toISOString(),value:{version:1,title:'Tooltip evidence review',steps:[{id:'inspect',title:'Inspect tooltip transfer',status:'working',requirements:[{id:'one',label:'Observe warm transfer',completed:true}],agentIds:['reader']}],agents:[{id:'reader',commandId:'batch',taskId:'inspect',reportedPercent:null,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),name:'Fixture investigator',task:'Review the supplied boundary',status:'completed',completedRequirementIds:['one'],requirements:[{id:'one',label:'Inspect the boundary'}]}]}});
 if(process.env.TIP05_THEME){fixture.settings.theme=process.env.TIP05_THEME as 'light'|'dark'|'system';}
 if(process.env.TIP05_MOTION){fixture.settings.preferences={...(fixture.settings.preferences??{}),motion:process.env.TIP05_MOTION as 'system'|'reduced'|'off'};}
+// Second artifact instance for group-independence evidence: cloned ids per the
+// task-interface spec's two-artifact construction.
+const firstArtifact=fixture.artifacts[0];
+fixture.messages.push({...fixture.messages[0],id:'second-reply',content:'Second owner message',createdAt:'2026-10-29T23:01:00.000Z'});
+fixture.artifacts.push({...firstArtifact,id:'second-surface',messageId:'second-reply',title:'Second surface',stateId:'second-state'});
+fixture.userStates.push({...fixture.userStates[0],id:'second-state'});
 store.internal('desktop.fixture',null,()=>{for(const [key,kind]of Object.entries({threads:'thread',messages:'message',artifacts:'artifact',userStates:'userState',data:'data'})){for(const item of fixture[key as keyof typeof fixture] as {id:string;threadId?:string}[])store.put(kind,item.id,kind==='thread'?item.id:(item.threadId??null),item);}store.put('settings','global',null,fixture.settings);});
-const savedSurfaces:DesktopSurface[]=[{kind:'main'},{kind:'artifact',threadId:'task-thread',artifactId:'task-surface'}];
-new WorkspaceRepository(store).command({id:randomUUID(),type:'workspace.native.update',payload:{layout:{version:1,windows:savedSurfaces.map((surface,index)=>({surface,bounds:index===0?{x:20,y:20,width:700,height:560}:(process.env.TIP05_SIZE==='narrow'?{x:750,y:20,width:360,height:300}:{x:750,y:20,width:820,height:640}),visible:true,alwaysOnTop:false}))}}});
+const savedSurfaces:DesktopSurface[]=[{kind:'main'},{kind:'artifact',threadId:'task-thread',artifactId:'task-surface'},{kind:'artifact',threadId:'task-thread',artifactId:'second-surface'}];
+new WorkspaceRepository(store).command({id:randomUUID(),type:'workspace.native.update',payload:{layout:{version:1,windows:savedSurfaces.map((surface,index)=>({surface,bounds:[{x:20,y:20,width:640,height:520},process.env.TIP05_SIZE==='narrow'?{x:750,y:20,width:360,height:300}:{x:680,y:20,width:520,height:460},{x:680,y:560,width:520,height:460}][index],visible:true,alwaysOnTop:false}))}}});
 store.close();
 const env=Object.fromEntries(Object.entries({...process.env,HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_NODE_PATH:process.execPath,HARNESS_DESKTOP_HOST_ROOT:root,HARNESS_PLUGIN_DIR:join(directory,'plugins'),HARNESS_DESKTOP_PORT:String(hostPort),HARNESS_DESKTOP_WIDGET_PORT:String(widgetPort)}).filter((entry):entry is [string,string]=>typeof entry[1]==='string'));
 delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
@@ -326,6 +332,49 @@ try{
    rows.push({id:'R-ESC',passed:beforeEsc.present===true&&afterFirst.present===false,details:{beforeEsc,afterFirst,afterSecond,windowFocusAfterEscapes:windowStillThere},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-esc.mp4'});
  }
 
+ // ---------- ROW R-TWO: tooltip group independence across two artifact windows ----------
+ {
+   const film=await startFilm('r-two');
+   const secondPage=await surfacePage({kind:'artifact',threadId:'task-thread',artifactId:'second-surface'});
+   await expect(secondPage.locator('.artifact-secondary-tools').first()).toBeAttached({timeout:15000});
+   // Group identity evidence: each toolbar carries its own artifact id in the group key.
+   const groupA=await artifactPage.locator('.artifact-secondary-tools').first().getAttribute('data-tooltip-group').catch(()=>null);
+   const groupB=await secondPage.locator('.artifact-secondary-tools').first().getAttribute('data-tooltip-group').catch(()=>null);
+   // Establish warmth in artifact A: hover its pin control.
+   await realMouseMove(30,1150);
+   await sleep(700);
+   const pinA=await screenRect(artifactPage,'.artifact-secondary-tools button[aria-label="Unpin artifact"],.artifact-secondary-tools button[aria-label="Pin artifact"]').catch(()=>null);
+   const srcA=await screenRect(artifactPage,sourceButton);
+   await realMouseMove(srcA.x+srcA.width/2,srcA.y+srcA.height/2);
+   await sleep(1200);
+   // Now move straight to artifact B's source button: warmth must NOT transfer
+   // across independent groups, so B opens cold.
+   const srcB=await screenRect(secondPage,sourceButton);
+   await realMouseMove(srcB.x+srcB.width/2,srcB.y+srcB.height/2);
+   let kindB:string|null=null;
+   const deadlineB=Date.now()+2500;
+   while(Date.now()<deadlineB){
+     const state=await tooltipState(secondPage);
+     if(state.present&&state.text){kindB=state.opening;break;}
+     await sleep(40);
+   }
+   // Within B, transfer to its archive control: same-group warmth applies.
+   const arcB=await screenRect(secondPage,'.artifact-secondary-tools button[aria-label="Archive artifact"]').catch(()=>null);
+   let kindB2:string|null=null;
+   if(arcB){
+     await realMouseMove(arcB.x+arcB.width/2,arcB.y+arcB.height/2);
+     const deadline2=Date.now()+1500;
+     while(Date.now()<deadline2){
+       const state=await tooltipState(secondPage);
+       if(state.present&&state.text==='Archive artifact'){kindB2=state.opening;break;}
+       await sleep(30);
+     }
+   }
+   await sleep(300);
+   await film.stop();
+   rows.push({id:'R-TWO',passed:kindB==='pointer-cold'&&kindB2==='pointer-warm',details:{groupA,groupB,crossArtifactOpening:kindB,withinBArtifactOpening:kindB2},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-two.mp4'});
+ }
+
  // ---------- ROW R-NVDA: assistive technology speech sequence observation ----------
  {
    const film=await startFilm('r-nvda');
@@ -362,7 +411,7 @@ try{
 }finally{
  const hashes:Record<string,string>={};
  try{
-   for(const file of ['r-cold.mp4','r-warm.mp4','r-leave.mp4','r-kbd.mp4','r-pin.mp4','r-esc.mp4','r-nvda.mp4']){
+   for(const file of ['r-cold.mp4','r-warm.mp4','r-leave.mp4','r-kbd.mp4','r-pin.mp4','r-esc.mp4','r-two.mp4','r-nvda.mp4']){
      try{hashes[file]=sha256(join(evidenceDir,file));}catch{}
    }
    await writeFile(join(evidenceDir,'diagnostics.json'),JSON.stringify({rows,checks,diagnostics,films:hashes,startupLog:startupLog.slice(-2000)},null,2));
