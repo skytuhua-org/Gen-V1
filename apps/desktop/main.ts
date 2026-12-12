@@ -9,6 +9,7 @@ import {createDesktopUpdater,type DesktopUpdater,type DesktopUpdateDriver,type U
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
 import {bindBrowserNavigationFence,createControlBridge,loadWindowsWindowBridge,type BridgeBrowser} from './control-bridge.ts';
 import {resolve,join,dirname} from 'node:path';
+import {resolveDataDir} from '../../packages/host-environment/index.ts';
 import {fileURLToPath} from 'node:url';
 import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,parseDesktopSettingsExportRequest,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type DesktopSpellcheckState,type QuickAskConfig,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
 
@@ -125,7 +126,7 @@ const loginItem=createLoginItem({isPackaged:app.isPackaged,platform:process.plat
 function handoff<T>(action:()=>Promise<T>):Promise<T>{const next=handoffQueue.catch(()=>{}).then(action);handoffQueue=next;return next;}
 const root=resolve(process.env.HARNESS_DESKTOP_HOST_ROOT??(app.isPackaged?join(process.resourcesPath,'host'):join(dirname(fileURLToPath(import.meta.url)),'../..')));
 const nodePath=resolve(process.env.HARNESS_DESKTOP_NODE_PATH??join(process.resourcesPath,'node','node.exe'));
-const backendDataDir=resolve(testData?join(testData,'host'):process.env.HARNESS_DATA_DIR??join(process.env.LOCALAPPDATA??app.getPath('home'),'GenerativeHarness'));
+const backendDataDir=resolve(testData?join(testData,'host'):resolveDataDir(process.env,app.getPath('home')));
 const signInFlows=createAccountLoginFlows((provider,accountId,signal)=>launchDesktopSignIn({nodePath,hostRoot:root,dataDir:backendDataDir,provider,...(accountId?{accountId}:{}),signal}),{teardownOrphaned:(provider,accountId)=>teardownOrphanedSignIn({dataDir:backendDataDir,provider,accountId})});
 async function beginSignIn(provider:ConnectionProviderId='openai',accountId?:string){
  if(quitting||quitPending)throw Error('The application is closing.');
