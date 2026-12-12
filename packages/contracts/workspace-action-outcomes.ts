@@ -4,7 +4,7 @@ import type { CommandReceipt } from './index.ts';
 import type { ComparisonIdentity } from './code-review.ts';
 
 // Durable command IDs retain the same domain at admission and read-only recovery.
-export const workspaceActionTypeSchema = z.enum(['stage', 'unstage', 'discard', 'commit', 'undo', 'review-pr', 'create-pr', 'fetch', 'pull']);
+export const workspaceActionTypeSchema = z.enum(['stage', 'unstage', 'discard', 'commit', 'undo', 'review-pr', 'create-pr', 'fetch', 'pull', 'stash-push', 'stash-apply', 'stash-pop', 'stash-drop']);
 type WorkspaceActionType = z.infer<typeof workspaceActionTypeSchema>;
 export const workspaceActionEnvelopeSchema = z.strictObject({
   id: identifier,
@@ -19,6 +19,10 @@ export interface WorkspaceActionEnvelope {
   threadId?: string;
 }
 const local = { revision, expectedHead: oid };
+// A stash OID is the merge commit git writes for the stash entry (40-hex); the
+// widened form also admits the 64-hex object names SHA-256 repositories produce.
+const stashOid = z.string().regex(/^[0-9a-f]{40}([0-9a-f]{24})?$/);
+const stashTarget = { ...local, oid: stashOid, stashRevision: z.string().regex(/^[0-9a-f]{64}$/) };
 const paths = z.array(z.string().min(1).max(1024)).min(1).max(1000);
 export const workspaceActionPayloadSchemas = {
   stage: z.strictObject({ ...local, paths }),
@@ -46,6 +50,10 @@ export const workspaceActionPayloadSchemas = {
   }),
   fetch: z.strictObject({ ...local }),
   pull: z.strictObject({ ...local }),
+  'stash-push': z.strictObject({ ...local, message: text(200).refine((value) => value.trim().length > 0) }),
+  'stash-apply': z.strictObject(stashTarget),
+  'stash-pop': z.strictObject(stashTarget),
+  'stash-drop': z.strictObject(stashTarget),
 };
 type WorkspaceActionPayload = z.infer<(typeof workspaceActionPayloadSchemas)[WorkspaceActionType]>;
 export const workspaceActionOwnerSchema = z.strictObject({
@@ -117,3 +125,9 @@ export interface WorkspaceActionOperation {
 }
 export type WorkspaceActionOutcome = { state: 'confirmed' | 'not-applied' | 'uncertain' | 'revoked' };
 export type WorkspaceActionExecution = { state: 'confirmed'; receipt: CommandReceipt } | { state: 'not-applied' | 'uncertain' | 'revoked'; reason?: { code: string; message: string; details?: unknown } };
+
+export interface StashFile { path: string; oldPath?: string; status: 'A' | 'M' | 'D' | 'R'; untracked: boolean }
+export interface StashEntry { oid: string; index: number; message: string; branch: string | null; createdAt: string; files: StashFile[]; filesTruncated: boolean }
+export interface StashList { stashRevision: string; entries: StashEntry[]; total: number; gitWrite: boolean }
+/** apply/pop results; push returns `{ created: StashEntry }`; drop returns `{ dropped: true }`. */
+export type StashActionResult = { restored: 'clean' | 'conflicts'; conflicts: string[]; dropped: boolean };
