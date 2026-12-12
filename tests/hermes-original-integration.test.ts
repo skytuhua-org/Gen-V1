@@ -161,7 +161,7 @@ async function protectedOriginalCompaction(revokeDuringSummary:boolean) {
    expect(proof.afterBytes!).toBeLessThan(proof.beforeBytes);expect(proof.referenceCount).toBe(1);
    const publicRecord=(message:Record<string,unknown>)=>Object.fromEntries(Object.entries(message).filter(([key])=>!key.startsWith('_')));
    const lastUser=oldMessages.findLastIndex(message=>message.role==='user'),kept=oldMessages.filter((message,index)=>
-    ['user','system','developer','tool'].includes(String(message.role))||Array.isArray(message.tool_calls)&&message.tool_calls.length>0||index>=lastUser).map(publicRecord);
+    ['system','developer','tool'].includes(String(message.role))||Array.isArray(message.tool_calls)&&message.tool_calls.length>0||index>=lastUser).map(publicRecord);
    const actual=(after!.messages as Record<string,unknown>[]).map(publicRecord);let position=0;
    for(const expected of kept){const offset=actual.slice(position).findIndex(message=>isDeepStrictEqual(message,expected));expect(offset,'An original protected native record was lost or reordered.').toBeGreaterThanOrEqual(0);position+=offset+1;}
    expect(JSON.stringify(after!.messages)).toContain('M04_RETAINED_DECISION');

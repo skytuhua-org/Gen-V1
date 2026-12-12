@@ -44,8 +44,9 @@ MAX_FRAME_BYTES = 32 * 1024 * 1024
 CONTROL_METHODS = {"agent.cancel", "agent.dispose"}
 HOST_CALL_TIMEOUT_SECONDS = 120
 SCOPED_WRITE_HANDOFF = "The replacement is prepared for approval. I will confirm the write receipt before calling it complete."
+PROJECT_TEST_HANDOFF = "The repository test is prepared for approval. I will confirm the test receipt before calling it complete."
 def scoped_prepared_replacement(message):
-    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "file_replace_prepare":
+    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) not in {"file_replace_prepare", "file_patch_prepare"}:
         return False
     content = message.get("content")
     if not isinstance(content, str):
@@ -64,6 +65,221 @@ def scoped_prepared_replacement(message):
     # envelopes instead, so the operation identity and kind are affirmative.
     prefix = content[:4096]
     return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"file\.replace"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
+def project_prepared_test(message):
+    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "repository_test_prepare":
+        return False
+    content = message.get("content")
+    if not isinstance(content, str):
+        return False
+    try:
+        result = json.loads(content)
+    except Exception:
+        result = None
+    if isinstance(result, dict):
+        if result.get("kind") != "repository.test" or not isinstance(result.get("id"), str):
+            return False
+        return result.get("status") == "prepared" or "status" not in result
+    prefix = content[:4096]
+    return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"repository\.test"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
+STALE_PROJECT_READ_MIN_CHARS = 240
+FILE_REPLACE_TERMINAL_RECEIPT = re.compile(r'operation\s+([^\s]+)\s+\(file\.replace\)\s+is\s+(succeeded|failed|cancelled|unknown)\.\s+Replacement path:\s*"([^"\r\n]+)"')
+
+def terminal_file_replace_receipts(message):
+    if not isinstance(message, dict) or message.get("role") != "user" or not isinstance(message.get("content"), str):
+        return []
+    return FILE_REPLACE_TERMINAL_RECEIPT.findall(message["content"])
+
+def successful_file_replace_receipt_paths(message):
+    return [path for _operation, status, path in terminal_file_replace_receipts(message) if status == "succeeded"]
+
+def message_text_content(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, dict) and isinstance(content.get("text"), str):
+        return content["text"]
+    if isinstance(content, list):
+        return "\n".join(item if isinstance(item, str) else item.get("text", "") for item in content if isinstance(item, str) or (isinstance(item, dict) and isinstance(item.get("text"), str)))
+    return ""
+
+def project_read_path(message):
+    if not isinstance(message, dict) or message.get("role") != "tool":
+        return None
+    tool_name = message.get("tool_name") or message.get("name")
+    if tool_name is not None and tool_name != "repository_read":
+        return None
+    content = message_text_content(message.get("content"))
+    if len(content) < STALE_PROJECT_READ_MIN_CHARS:
+        return None
+    try:
+        result = json.loads(content)
+    except Exception:
+        return None
+    if not isinstance(result, dict) or not isinstance(result.get("value"), dict) or not isinstance(result["value"].get("path"), str):
+        return None
+    return result["value"]["path"]
+
+def project_stale_read_elided_messages(messages):
+    if not isinstance(messages, list):
+        return messages
+    receipts = []
+    for index, message in enumerate(messages):
+        for path in successful_file_replace_receipt_paths(message):
+            receipts.append((index, path))
+    if not receipts:
+        return messages
+    rendered = []
+    changed = False
+    for index, message in enumerate(messages):
+        path = project_read_path(message)
+        if path and any(receipt_index > index and receipt_path == path for receipt_index, receipt_path in receipts):
+            try:
+                content = json.loads(message_text_content(message.get("content")))
+                content["value"]["text"] = "[stale pre-write repository_read elided; a later confirmed host write superseded this file state]"
+                content["value"]["stalePreWriteReadElided"] = True
+                replacement = dict(message)
+                replacement["content"] = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
+                message = replacement
+                changed = True
+            except Exception:
+                pass
+        rendered.append(message)
+    return rendered if changed else messages
+
+STATE_TOOL_CALL_NAMES = {"file_replace_prepare", "file_patch_prepare", "repository_test_prepare"}
+WRITE_STATE_TOOL_CALL_NAMES = {"file_replace_prepare", "file_patch_prepare"}
+STATE_TOOL_INTERNAL_ARGUMENTS = {"resourceId", "baseSha256"}
+STATE_TOOL_COMPACT_WRITE_MIN_CHARS = 240
+
+def state_tool_call_arguments(call):
+    if not isinstance(call, dict):
+        return None
+    function = call.get("function") if isinstance(call.get("function"), dict) else {}
+    name = function.get("name") or call.get("name")
+    if name not in STATE_TOOL_CALL_NAMES:
+        return None
+    arguments = function.get("arguments", call.get("arguments"))
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except Exception:
+            return None
+    if not isinstance(arguments, dict):
+        return None
+    return name, {key: value for key, value in arguments.items() if key not in STATE_TOOL_INTERNAL_ARGUMENTS}
+
+def state_call_key(call, message_index, call_index):
+    identity = call.get("id") if isinstance(call, dict) else None
+    return identity if isinstance(identity, str) and identity else str(message_index) + ":" + str(call_index)
+
+def write_operation_id(message):
+    if not isinstance(message, dict) or message.get("role") != "tool":
+        return None
+    content = message_text_content(message.get("content"))
+    try:
+        result = json.loads(content)
+    except Exception:
+        return None
+    if isinstance(result, dict) and result.get("kind") == "file.replace" and isinstance(result.get("id"), str):
+        return result["id"]
+    return None
+
+def write_payload_chars(arguments):
+    content = arguments.get("content")
+    total = len(content) if isinstance(content, str) else 0
+    edits = arguments.get("edits")
+    if isinstance(edits, list):
+        for edit in edits:
+            if isinstance(edit, dict):
+                for key in ("find", "replace"):
+                    value = edit.get(key)
+                    if isinstance(value, str):
+                        total += len(value)
+    return total
+
+def project_state_tool_call_rendered_messages(messages):
+    if not isinstance(messages, list):
+        return messages
+    write_calls = {}
+    for message_index, message in enumerate(messages):
+        if isinstance(message, dict) and message.get("role") == "assistant" and isinstance(message.get("tool_calls"), list):
+            for call_index, call in enumerate(message["tool_calls"]):
+                parsed = state_tool_call_arguments(call)
+                if not parsed or parsed[0] not in WRITE_STATE_TOOL_CALL_NAMES:
+                    continue
+                key = state_call_key(call, message_index, call_index)
+                write_calls[key] = {"path": parsed[1].get("path"), "operationId": None, "settled": False, "settledIndex": None, "order": len(write_calls)}
+        elif isinstance(message, dict) and message.get("role") == "tool":
+            identity = message.get("tool_call_id")
+            if identity in write_calls:
+                write_calls[identity]["operationId"] = write_operation_id(message)
+        else:
+            for operation, status, path in terminal_file_replace_receipts(message):
+                target = None
+                for key, info in write_calls.items():
+                    if not info["settled"] and info["operationId"] == operation:
+                        target = key
+                        break
+                if target is None:
+                    candidates = [key for key, info in write_calls.items() if not info["settled"] and info["path"] == path]
+                    if len(candidates) == 1:
+                        target = candidates[0]
+                if target is not None and status == "succeeded":
+                    write_calls[target]["settled"] = True
+                    write_calls[target]["settledIndex"] = message_index
+    assistant_after = [False] * len(messages)
+    seen_assistant = False
+    for index in range(len(messages) - 1, -1, -1):
+        assistant_after[index] = seen_assistant
+        message = messages[index]
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            seen_assistant = True
+    rendered = []
+    changed = False
+    for message_index, message in enumerate(messages):
+        if isinstance(message, dict) and message.get("role") == "assistant" and isinstance(message.get("tool_calls"), list):
+            entries = []
+            for call_index, call in enumerate(message["tool_calls"]):
+                parsed = state_tool_call_arguments(call)
+                if parsed:
+                    name, arguments = parsed
+                    info = write_calls.get(state_call_key(call, message_index, call_index))
+                    compaction_ready = info and info["settled"] and info["settledIndex"] is not None and assistant_after[info["settledIndex"]]
+                    if name in WRITE_STATE_TOOL_CALL_NAMES and compaction_ready and write_payload_chars(arguments) >= STATE_TOOL_COMPACT_WRITE_MIN_CHARS:
+                        # Keep exact successful write memory for the first post-receipt
+                        # turn, then make it lazy memory. Failed/cancelled/unknown
+                        # writes keep exact memory because re-reading cannot recover them.
+                        arguments = {key: value for key, value in arguments.items() if key not in {"content", "edits"}}
+                        arguments["terminalReceiptContentElided"] = True
+                    entries.append(name + ": " + json.dumps(arguments, ensure_ascii=False, separators=(",", ":")))
+            if entries:
+                addition = "Prepared state-changing tool-call arguments for continuity; host receipts determine whether they took effect:\n" + "\n".join(entries)
+                content = message_text_content(message.get("content"))
+                replacement = dict(message)
+                replacement["content"] = (content + "\n\n" if content else "") + addition
+                message = replacement
+                changed = True
+        rendered.append(message)
+    return rendered if changed else messages
+
+FALSE_PREPARED_WRITE_CORRECTION = 'Host correction: the previous response claimed a replacement was prepared, but no file_replace_prepare or file_patch_prepare call returned a prepared operation after the latest user input. Continue the bounded repair with the required preparation tool, or report honestly what is blocking preparation. Never claim a prepared operation without that tool result.'
+FALSE_PREPARED_TEST_CORRECTION = 'Host correction: the previous response claimed a repository test was prepared, but no repository_test_prepare call returned a prepared operation after the latest user input. Continue with the required preparation tool, or report honestly what is blocking preparation. Never claim a prepared operation without that tool result.'
+
+def false_prepared_handoff_correction(result):
+    if not isinstance(result, dict) or result.get("interrupted") or result.get("partial") or result.get("failed"):
+        return None
+    final = str(result.get("final_response") or "")
+    if final not in {SCOPED_WRITE_HANDOFF, PROJECT_TEST_HANDOFF}:
+        return None
+    messages = result.get("messages") or []
+    last_user = max((index for index, message in enumerate(messages) if isinstance(message, dict) and message.get("role") == "user"), default=-1)
+    if final == SCOPED_WRITE_HANDOFF:
+        if not any(index > last_user for index, message in enumerate(messages) if scoped_prepared_replacement(message)):
+            return FALSE_PREPARED_WRITE_CORRECTION
+        return None
+    if not any(index > last_user for index, message in enumerate(messages) if project_prepared_test(message)):
+        return FALSE_PREPARED_TEST_CORRECTION
+    return None
+
 def scoped_prepare_handoff_terminal(result):
     if not isinstance(result, dict) or result.get("interrupted") or result.get("partial"):
         return False
@@ -86,11 +302,15 @@ def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=F
     # overwritten with the original preparation handoff.
     last_user = max((index for index, message in enumerate(messages) if isinstance(message, dict) and message.get("role") == "user"), default=-1)
     write_indexes = [index for index, message in enumerate(messages) if scoped_prepared_replacement(message)]
-    if not write_indexes or max(write_indexes) <= last_user:
+    test_indexes = [index for index, message in enumerate(messages) if project_prepared_test(message)]
+    write_prepared = bool(write_indexes) and max(write_indexes) > last_user
+    test_prepared = bool(test_indexes) and max(test_indexes) > last_user
+    if write_prepared == test_prepared:
         return False
+    handoff = SCOPED_WRITE_HANDOFF if write_prepared else PROJECT_TEST_HANDOFF
     for message in reversed(messages):
         if isinstance(message, dict) and message.get("role") == "assistant":
-            message["content"] = SCOPED_WRITE_HANDOFF
+            message["content"] = handoff
             break
     # Upstream stamps the pending-tool recovery as a loop_error before this host
     # boundary can recognize the prepared operation. A positive handoff is a
@@ -98,7 +318,7 @@ def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=F
     # survive merely because `failed` was reset.
     for key in ("error", "failure_reason", "failure_retryable"):
         result.pop(key, None)
-    result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+    result.update(final_response=handoff, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
     return True
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
 class SourceConflictError(RuntimeError):
@@ -144,6 +364,62 @@ def _json_default(value):
 def parse_result(value):
     return json.loads(value) if isinstance(value, str) else value
 
+
+def json_close_delimiter_index(text, delimiter, start=0):
+    in_string = False
+    escaped = False
+    index = start
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif text.startswith(delimiter, index):
+            return index
+        index += 1
+    return -1
+
+def repair_final_json_missing_closers(text):
+    if not isinstance(text, str) or not text.strip():
+        return None
+    stack = []
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            stack.append(char)
+        elif char in "}]":
+            if not stack or (char == "}" and stack[-1] != "{") or (char == "]" and stack[-1] != "["):
+                return None
+            stack.pop()
+    if in_string or not stack:
+        return None
+    stripped = text.rstrip()
+    if not stripped or stripped[-1] in "{[,:":    # a missing value/key is not a missing closer
+        return None
+    closers = "".join("}" if opener == "{" else "]" for opener in reversed(stack))
+    repaired = text + closers
+    try:
+        json.loads(repaired)
+    except Exception:
+        return None
+    return repaired
 
 class ACPStreamParser:
     """Incremental admission filter for ACP text before Hermes may display it.
@@ -1234,7 +1510,18 @@ class ACPStreamParser:
                     obj, json_end = self.decoder.raw_decode(self.buffer, json_start)
                 except json.JSONDecodeError:
                     if final:
-                        # An unterminated or malformed protocol block is internal syntax,
+                        close_index = json_close_delimiter_index(self.buffer, self.CLOSE, json_start)
+                        candidate_end = close_index if close_index >= 0 else len(self.buffer)
+                        repaired = repair_final_json_missing_closers(self.buffer[json_start:candidate_end])
+                        if repaired is not None:
+                            calls, _cleaned = self.extract_tool_calls(self.OPEN + repaired + self.CLOSE)
+                            for call in calls:
+                                out.append(("tool_call", call))
+                            if close_index >= 0:
+                                self.buffer = self.buffer[close_index + len(self.CLOSE):]
+                                self.in_tool = False
+                                continue
+                        # An unterminated or unrecoverably malformed protocol block is internal syntax,
                         # not public prose.
                         self.buffer = ""
                     break
@@ -1397,7 +1684,10 @@ class Worker:
 
     @staticmethod
     def check_node(path):
-        info = os.lstat(path)
+        text = str(path)
+        if os.name == "nt" and os.path.isabs(text) and not text.startswith("\\\\?\\"):
+            text = "\\\\?\\" + text.replace("/", "\\")
+        info = os.lstat(text)
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
             raise PermissionError("The Hermes home contains a linked or reparse node")
         if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
@@ -1490,6 +1780,24 @@ class Worker:
         config["plugins"] = {"enabled": False}
         from agent.safe_worker_policy import _bind_worker_config
         _bind_worker_config(config)
+        # Extraction-bias compaction guidance is host policy, not upstream source:
+        # the vendored engine stays byte-pristine per third-party/hermes-agent
+        # custody, and this wrap inserts the instruction at the exact position the
+        # summary builder concatenates it, producing identical prompt text.
+        import agent.context_compressor as context_compressor
+        _EXTRACTION_BIAS_GUIDANCE = (
+            "Bulk reference material (data tables, log extracts, listings, inventories the conversation itself marks as reference-only or background) must be collapsed to a single line naming its nature and row count, never reproduced row-by-row; what must survive verbatim instead are corrections, overrides, assignments, counters, identifiers, and user-stated state - whenever the conversation corrects or supersedes a value, the summary carries the final corrected value and drops the superseded one. "
+        )
+        _SUMMARY_PREAMBLE_ANCHOR = "Produce only the structured summary; do not add a greeting, preamble, or prefix. "
+        _upstream_build_summary_prompt = context_compressor.ContextCompressor._build_summary_prompt
+
+        def _extraction_biased_build_summary_prompt(self, *args, **kwargs):
+            prompt = _upstream_build_summary_prompt(self, *args, **kwargs)
+            if _EXTRACTION_BIAS_GUIDANCE in prompt or _SUMMARY_PREAMBLE_ANCHOR not in prompt:
+                return prompt
+            return prompt.replace(_SUMMARY_PREAMBLE_ANCHOR, _SUMMARY_PREAMBLE_ANCHOR + _EXTRACTION_BIAS_GUIDANCE, 1)
+
+        context_compressor.ContextCompressor._build_summary_prompt = _extraction_biased_build_summary_prompt
         agent_config = config.get("agent") or {}
         if agent_config.get("runtime_environment") is False:
             import agent.prompt_builder as prompt_builder
@@ -1505,7 +1813,7 @@ class Worker:
             def compressed_scalar_schema(schema):
                 if not isinstance(schema, dict):
                     return None
-                allowed = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format"}
+                allowed = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format", "description"}
                 if any(key not in allowed for key in schema):
                     return None
                 types = schema.get("type")
@@ -1554,6 +1862,48 @@ class Worker:
                     rendered += " format:" + fmt
                 return rendered
 
+            def compressed_schema(schema, depth=0):
+                if not isinstance(schema, dict) or depth > 4:
+                    return None
+                scalar_keys = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format", "description"}
+                schema_type = schema.get("type")
+                if schema_type == "array":
+                    if any(key not in scalar_keys | {"items", "minItems", "maxItems"} for key in schema):
+                        return None
+                    item = compressed_schema(schema.get("items"), depth + 1)
+                    if item is None:
+                        return None
+                    rendered = item + "[]"
+                    minimum, maximum = schema.get("minItems"), schema.get("maxItems")
+                    if minimum is not None and maximum is not None:
+                        rendered += f" items{minimum}..{maximum}"
+                    elif minimum is not None:
+                        rendered += f" items>={minimum}"
+                    elif maximum is not None:
+                        rendered += f" items<={maximum}"
+                    return rendered
+                if schema_type == "object" or "properties" in schema:
+                    if any(key not in scalar_keys | {"properties", "required", "additionalProperties"} for key in schema):
+                        return None
+                    properties = schema.get("properties", {})
+                    raw_required = schema.get("required", [])
+                    if not isinstance(properties, dict) or len(properties) > 8 or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in properties):
+                        return None
+                    if not isinstance(raw_required, list) or any(not isinstance(name, str) or name not in properties for name in raw_required):
+                        return None
+                    required = set(raw_required)
+                    parts = []
+                    property_order = list(properties)
+                    for name in sorted(properties, key=lambda value: (value not in required, property_order.index(value))):
+                        rendered = compressed_schema(properties[name], depth + 1)
+                        if rendered is None:
+                            return None
+                        parts.append(name + ("" if name in required else "?") + ":" + rendered)
+                    if schema.get("additionalProperties") is not False:
+                        parts.append("...")
+                    return "{" + "; ".join(parts) + "}"
+                return compressed_scalar_schema(schema)
+
             def compressed_tool_spec(spec):
                 parameters = spec.get("parameters")
                 if not isinstance(parameters, dict) or parameters.get("type") != "object" or parameters.get("additionalProperties") not in (None, True, False):
@@ -1571,7 +1921,7 @@ class Worker:
                 property_order = list(properties)
                 for name in sorted(properties, key=lambda value: (value not in required, property_order.index(value))):
                     schema = properties[name]
-                    rendered = compressed_scalar_schema(schema)
+                    rendered = compressed_schema(schema)
                     if rendered is None:
                         return None
                     parts.append(name + ("" if name in required else "?") + ":" + rendered)
@@ -1590,12 +1940,32 @@ class Worker:
                     lines.append(line)
                 sections = []
                 if lines:
-                    sections.append('Tools; emit only <tool_call>{"id":"1","type":"function","function":{"name":"NAME","arguments":"JSON"}}</tool_call>; arguments is a JSON string. Argument lists are closed unless ... is shown.\n' + "\n".join(lines))
+                    sections.append('Tools; emit only <tool_call>{"id":"1","type":"function","function":{"name":"NAME","arguments":{}}}</tool_call>; arguments is a JSON object. Argument lists are closed unless ... is shown.\n' + "\n".join(lines))
                 if tool_choice is not None:
                     sections.append(f"Tool choice hint: {json.dumps(tool_choice, ensure_ascii=False)}")
                 return sections
 
             acp_client._render_tool_bridge_sections = compressed_tool_bridge_sections
+            verbose_format_messages_as_prompt = acp_client._format_messages_as_prompt
+
+            def compressed_format_messages_as_prompt(messages, *args, **kwargs):
+                projected = project_state_tool_call_rendered_messages(project_stale_read_elided_messages(messages))
+                text = verbose_format_messages_as_prompt(projected, *args, **kwargs)
+                transcript_marker = "Conversation transcript:\n\n"
+                continuation_suffix = "\n\nContinue the conversation from the latest user request."
+                if transcript_marker in text and text.endswith(continuation_suffix):
+                    # A trailing continuation line is a mutable barrier in the
+                    # middle of the next serialized turn. Keep the instruction
+                    # in the stable transcript header so ordinary appended
+                    # turns preserve the provider prompt's exact prefix.
+                    return text[:-len(continuation_suffix)].replace(
+                        transcript_marker,
+                        "Conversation transcript (continue from the latest user request):\n\n",
+                        1,
+                    )
+                return text
+
+            acp_client._format_messages_as_prompt = compressed_format_messages_as_prompt
             import agent.system_prompt as system_prompt
             system_prompt.DEFAULT_AGENT_IDENTITY = (
                 "You are Hermes Agent inside Generative Harness. Be direct, accurate and complete; "
@@ -2095,6 +2465,8 @@ class Worker:
                 return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":"))
             self.registry.register(name=name, toolset="harness", schema=schema, handler=handler)
             self.host_names.add(name)
+        from toolsets import create_custom_toolset
+        create_custom_toolset("harness", "Host-granted tools", tools=sorted(self.host_names))
 
     def start(self, params):
         with self.state_lock:
@@ -2183,14 +2555,27 @@ class Worker:
             if self.cancelled.is_set():
                 data["cancelled"] = True
                 return
-            if params.get("answerLane") == "scoped-coding" and getattr(self.agent, "_scoped_coding_budget_wrapped", False) is not True:
+            if params.get("answerLane") in ("scoped-coding", "project-coding") and getattr(self.agent, "_scoped_coding_budget_wrapped", False) is not True:
                 original_budget_fallback = self.agent._handle_max_iterations
                 def scoped_budget_fallback(messages, api_call_count, _original=original_budget_fallback):
                     last = messages[-1] if messages else None
                     if scoped_prepared_replacement(last):
                         return SCOPED_WRITE_HANDOFF
+                    if project_prepared_test(last):
+                        return PROJECT_TEST_HANDOFF
                     return _original(messages, api_call_count)
                 self.agent._handle_max_iterations = scoped_budget_fallback
+                original_execute_tool_calls = self.agent._execute_tool_calls
+                def scoped_execute_tool_calls(assistant_message, messages, effective_task_id, api_call_count, _original=original_execute_tool_calls):
+                    before = len(messages)
+                    result = _original(assistant_message, messages, effective_task_id, api_call_count)
+                    if any(scoped_prepared_replacement(message) or project_prepared_test(message) for message in messages[before:]):
+                        budget = getattr(self.agent, "iteration_budget", None)
+                        if budget is not None:
+                            with budget._lock:
+                                budget._used = budget.max_total
+                    return result
+                self.agent._execute_tool_calls = scoped_execute_tool_calls
                 self.agent._scoped_coding_budget_wrapped = True
             self.agent._plain_answer_lane = params.get("plainAnswerLane") is True
             self.agent.background_review_callback = lambda summary: self.event("review", {"summary": summary})
@@ -2205,10 +2590,15 @@ class Worker:
                 with self.automatic_compaction(params), self.native_checkpoint(params):
                     result = self.agent.run_conversation(params.get("prompt", ""), conversation_history=turn_history,
                         task_id=str((self.ctx or {}).get("runId") or "harness"))
+                    correction = false_prepared_handoff_correction(result) if params.get("answerLane") in ("scoped-coding", "project-coding") else None
+                    if correction:
+                        correction_history = copy.deepcopy(result.get("messages") or getattr(self.agent, "_last_messages", None) or turn_history)
+                        result = self.agent.run_conversation(correction, conversation_history=correction_history,
+                            task_id=str((self.ctx or {}).get("runId") or "harness"))
             finally:
                 finish_writes()
                 self.foreground_active = False
-            if params.get("answerLane") == "scoped-coding":
+            if params.get("answerLane") in ("scoped-coding", "project-coding"):
                 canonicalize_scoped_prepared_result(result, bool(getattr(self.agent, "_incremental_persistence_failed", False)))
             result_messages = copy.deepcopy(result.get("messages") or self.agent._last_messages or [])
             self.history = (retained_history or []) + result_messages if fresh_receipt else result_messages

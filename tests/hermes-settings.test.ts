@@ -4,6 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
 import {hermesSettings} from '../packages/runtime-hermes/settings.ts';
+import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {PLANNING_CHILD_SYSTEM_PROMPT,SIDE_SYSTEM_PROMPT} from '../packages/runtime-pi/tool-definitions.ts';
 import type {StartRun} from '../packages/contracts/index.ts';
 const cleanup:(()=>Promise<void>)[]=[];
@@ -77,4 +78,29 @@ it('rebases schema references without changing literal objects with a $ref key',
    anyOf:[{$ref:'#/properties/output/allOf/0/$defs/text'},{type:'object'}],
   },expect.any(Object)]}},
  });
+});
+
+it('narrows the full-lane tool surface to the grants present when the flag is enabled',async()=>{
+ const store=await fixture();
+ const base={threadId:'main',runId:'run',epoch:1,modelId:'model',inputId:'input',prompt:'hello',resources:[],sessionPath:null} as StartRun;
+ store.internal('fixture',null,()=>{
+  store.put('thread','main','main',{id:'main',kind:'main',status:'working',runId:'run',epoch:1,modelId:'model'});
+ });
+ __setCapabilityFlagForTests('tools.grantAwareSurfaceV1',true);
+ try{
+  const narrowed=await hermesSettings(store,base);
+  const names=narrowed.hostTools!.map(tool=>tool.name);
+  expect(names).not.toContain('repository_read');
+  expect(names).not.toContain('database_inspect');
+  expect(names).not.toContain('pdf_prepare');
+  expect(names).toContain('task_memory');
+  expect(names).toContain('plan_update');
+  expect(names).toContain('task_finish');
+  const granted=await hermesSettings(store,{...base,resources:[{id:'resource',threadId:'main',kind:'project',path:'/tmp/project',label:'project',writable:false,createdAt:'now'}]} as StartRun);
+  const grantedNames=granted.hostTools!.map(tool=>tool.name);
+  expect(grantedNames).toContain('repository_read');
+  expect(grantedNames).not.toContain('database_inspect');
+ }finally{__setCapabilityFlagForTests('tools.grantAwareSurfaceV1',undefined);}
+ const unfiltered=await hermesSettings(store,base);
+ expect(unfiltered.hostTools!.map(tool=>tool.name)).toContain('repository_read');
 });

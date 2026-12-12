@@ -41,6 +41,8 @@ export interface ServiceCompactionCustodyDeps {
   runtimeFailure(ctx: RunContext, error: unknown): void;
   background(promise: Promise<unknown>): void;
   deliverOutbox(threadId: string): Promise<unknown>;
+  releaseRequest(requestId: string): void;
+  afterMaintenance(threadId: string, previous: Thread['status']): Thread['status'];
 }
 
 export class ServiceCompactionCustody {
@@ -96,6 +98,26 @@ export class ServiceCompactionCustody {
     tail.finally(()=>{
       if(this.inflight.get(thread.id)!==tail)return;
       this.inflight.delete(thread.id);
+      // Every compaction attempt rotates the thread epoch, which is part of the
+      // admission custody basis. Inputs prepared before the attempt can never
+      // admit again; release their stale claims exactly like the interrupted-
+      // recovery path so redelivery re-prepares the same unchanged content
+      // against the current basis instead of stranding the thread.
+      if(!this.deps.isClosed())try{
+        // An internal transaction records a durable event even when its body
+        // writes nothing, so entering it unconditionally would advance the
+        // store sequence for compactions that never admitted — breaking the
+        // pure-no-op contract of an unsupported or inadmissible rejection.
+        // Read first, and only transact when a stale claim actually exists.
+        const stale=this.deps.store.all<{id:string;status:string;requestContextId?:string}>('outbox',thread.id).filter(i=>i.status!=='handled'&&i.requestContextId);
+        if(stale.length)this.deps.store.internal('context.compaction.reprepare',thread.id,()=>{
+          for(const input of this.deps.store.all<{id:string;status:string;requestContextId?:string}>('outbox',thread.id).filter(i=>i.status!=='handled'&&i.requestContextId)){
+            this.deps.releaseRequest(input.requestContextId!);
+            this.deps.store.put('outbox',input.id,thread.id,{...input,requestContextId:undefined,status:'persisted'});
+          }
+          return{runId:null};
+        });
+      }catch{/* Repreparation cleanup is best-effort; redelivery revalidates custody regardless. */}
       if(!this.deps.isClosed())this.deps.background(this.deps.deliverOutbox(thread.id));
     });
     return run;
@@ -244,7 +266,7 @@ export class ServiceCompactionCustody {
                   candidateId:metadata.candidateId,ownerKey:compactionOwnerKey(thread,binding.modelId,binding.accountId),binding:structuredClone(binding)});
                 try{
                   const result=await this.deps.runtime.compactProtected!(ctx,thread.sessionPath!,thread.modelId!,binding.accountId,structuredClone(envelope),memoryCheckpoint);
-                  if(!gate.accepted)throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.');
+                  if(!gate.accepted){const refusal=(result as {protection?:{reason?:unknown}}|null|undefined)?.protection?.reason;throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.'+(typeof refusal==='string'?' Native refusal: '+refusal:''));}
                   completed.receipt=requireNativeCompactionReceipt(result,envelope,prepared.toolPairs.length);
                 }finally{this.modelOwners.delete(ctx.runId);this.nativeAdmissions.delete(metadata.candidateId);}
                 return;
@@ -292,10 +314,23 @@ export class ServiceCompactionCustody {
     if(verdict.status==='APPLIED')this.registry.markApplied(metadata.candidateId);
     else if(verdict.status==='FAILED')this.registry.markFailed(metadata.candidateId);
     else this.registry.markDiscarded(metadata.candidateId);
-    if(verdict.status!=='APPLIED')this.deps.runtimeFailure(ctx,nativeError??new Error('Native compaction was not applied.'));
+    if(verdict.status!=='APPLIED'){
+      // A protected refusal is a verified no-op: the native receipt proves the
+      // original transcript is byte-intact, so the conversation continues
+      // exactly as if the attempt never happened. Only unconfirmed outcomes
+      // are runtime failures.
+      const cleanRefusal=nativeError instanceof HarnessError&&nativeError.code==='HERMES_COMPACTION_REFUSED';
+      if(cleanRefusal&&!this.deps.isClosed())this.deps.store.internal('context.compaction.refused',thread.id,()=>{
+        const current=this.deps.thread(thread.id);
+        const intent=this.deps.store.get<{kind:string;previousStatus:Thread['status']}>('runtimeIntent',ctx.runId);
+        if(current.epoch===ctx.epoch&&current.runId===ctx.runId)this.deps.store.put('thread',thread.id,thread.id,{...current,runId:null,status:this.deps.afterMaintenance(thread.id,intent?.previousStatus??'ready'),error:null,updatedAt:now()});
+        return{runId:null};
+      });
+      if(!cleanRefusal)this.deps.runtimeFailure(ctx,nativeError??new Error('Native compaction was not applied.'));
+    }
     if(!this.deps.isClosed())this.deps.store.internal('context.compaction.observed',thread.id,()=>{
       const attempt=this.deps.store.get<CompactionAttemptRecord>('compactionAttempt',metadata.candidateId);
-      if(attempt)this.deps.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,candidate:this.registry.get(attempt.id)!.candidate,verdict:verdict.status});
+      if(attempt)this.deps.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,candidate:this.registry.get(attempt.id)!.candidate,verdict:verdict.status,...(nativeError instanceof Error?{error:nativeError.message.slice(0,500)}:{})} as CompactionAttemptRecord);
       this.writeCompactionProjection(thread.id);
       if(this.deps.store.get<Thread>('thread',thread.id)?.runId===null){const usage=this.deps.store.get<{value:RuntimeUsage}>('usage',thread.id)!;this.deps.store.put('usage',thread.id,thread.id,{...usage,value:{...usage.value,activity:'idle'}});}
     });

@@ -160,3 +160,26 @@ it('keeps oversized source pointers and key hints from overflowing the response'
   expect(first).toMatchObject({ id: data.id, revision: 1, nextOffset: 1, value: ['first'] });
   expect(second).toMatchObject({ id: data.id, revision: 1, offset: 1, value: ['second'] });
 });
+
+it('includes bounded failing repository-test output in executor receipts and keeps passing receipts compact', async () => {
+  const x = await setup();
+  const enqueue = Reflect.get(x.service, 'enqueueOperationResult') as (operation: Operation) => void;
+  const seed = (status: 'failed' | 'succeeded', result: Record<string, unknown>) => {
+    const prepared = x.prepare(), operation: Operation = { ...prepared, kind: 'repository.test', status };
+    const head = x.service.data(x.threadId, prepared.id);
+    x.store.internal('fixture.test-result-' + prepared.id, x.threadId, () => x.store.put('data', prepared.id, x.threadId,
+      { ...head, value: { ...(head.value as Record<string, unknown>), result } }));
+    x.store.internal('fixture.enqueue-' + prepared.id, x.threadId, () => enqueue.call(x.service, operation));
+    return x.store.get<{ content: string }>('outbox', 'operation-result:' + prepared.id)!;
+  };
+  const failure = seed('failed', { exitCode: 1, stdout: 'failure head\n' + 'x'.repeat(2200) + '\nfailure tail', stderr: 'fatal stderr' });
+  expect(failure.content).toContain('Test exit code: 1.');
+  expect(failure.content).toContain('failure head');
+  expect(failure.content).toContain('failure tail');
+  expect(failure.content).toContain('fatal stderr');
+  expect(failure.content).toContain('[output omitted]');
+  expect(failure.content.length).toBeLessThan(3800);
+  const success = seed('succeeded', { exitCode: 0, stdout: 'passing noisy output', stderr: '' });
+  expect(success.content).toContain('Test exit code: 0.');
+  expect(success.content).not.toContain('passing noisy output');
+});

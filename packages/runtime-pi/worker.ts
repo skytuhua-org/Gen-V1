@@ -94,7 +94,7 @@ async function initialize(command: Command) {
   installTaskMemoryCompaction(session, taskMemory.memory);
   if (command.modelOnly && command.projectSemanticInput === true) {
     const owner = context;
-    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, command.purpose !== undefined);
+    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, true);
   }
   if(bounded){
     const maxTokens=prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:contextAuxiliary?CONTEXT_AUXILIARY_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS;

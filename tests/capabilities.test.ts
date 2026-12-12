@@ -167,6 +167,9 @@ describe("domain permission wrapper and file operations", () => {
     const tool = DOMAIN_TOOLS.find(tool => tool.name === "file_replace_prepare");
     expect(tool).toBeDefined();
     for (const term of ["repository", "project", "file", "edit", "write", "patch", "mutation"]) expect(tool?.description.toLowerCase()).toContain(term);
+    const patch = DOMAIN_TOOLS.find(tool => tool.name === "file_patch_prepare");
+    expect(patch).toBeDefined();
+    for (const term of ["repository", "project", "file", "edit", "sha-256"]) expect(patch?.description.toLowerCase()).toContain(term);
   });
   it("prepares without writing and rejects absent approval and changed source bytes", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");
@@ -187,6 +190,25 @@ describe("domain permission wrapper and file operations", () => {
     expect(s.calls).toContainEqual({ id: "file", path: undefined, write: true });
     expect(s.progress.length).toBeGreaterThan(0);
     await expect(handleDomainTool("database_inspect", { resourceId: "app-db" }, s.ctx)).rejects.toThrow(/denied/i);
+  });
+  it("prepares and executes exact anchored patches without storing unchanged file bytes", async () => {
+    const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "alpha beta gamma");
+    const op = await handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "beta", replace: "delta" }], expectedSha256: hash("alpha beta gamma"), changeSummary: "Rename beta to delta" }, s.ctx) as Operation;
+    expect((op.args as { content?: unknown }).content).toBeUndefined();
+    expect(op.preconditions.outputSha256).toBe(hash("alpha delta gamma"));
+    expect(await readFile(join(s.root, "file.txt"), "utf8")).toBe("alpha beta gamma");
+    const result = await executeDomainOperation(approve(op), s.ctx) as any;
+    expect(await readFile(join(s.root, "file.txt"), "utf8")).toBe("alpha delta gamma");
+    expect(result.sha256).toBe(hash("alpha delta gamma"));
+    expect(await reconcileDomainOperation({ ...op, status: "unknown" }, s.ctx)).toMatchObject({ status: "succeeded", basis: "postcondition" });
+  });
+  it("rejects ambiguous, missing, no-op and stale exact anchors", async () => {
+    const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "repeat repeat");
+    await expect(handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "repeat", replace: "once" }], expectedSha256: hash("repeat repeat") }, s.ctx)).rejects.toMatchObject({ code: "INVALID_TOOL_ARGUMENTS" });
+    await expect(handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "missing", replace: "once" }], expectedSha256: hash("repeat repeat") }, s.ctx)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "repeat", replace: "repeat" }], expectedSha256: hash("repeat repeat") }, s.ctx)).rejects.toMatchObject({ code: "INVALID_TOOL_ARGUMENTS" });
+    await expect(handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "repeat", replace: "once" }], expectedSha256: hash("stale") }, s.ctx)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    expect(s.operations.length).toBe(0);
   });
   it("rejects readonly grants at prepare and rejects cross-thread or non-running operation dispatch", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");

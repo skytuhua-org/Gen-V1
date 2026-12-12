@@ -175,7 +175,7 @@ def selection(messages):
         role = message["role"]
         if role != "tool" and pending:
             raise ProtectionError("MALFORMED_TOOL_PAIRS")
-        if role in ("user", "system", "developer"):
+        if role in ("system", "developer"):
             selected.add(index)
         if role == "user":
             last_user = index
@@ -304,17 +304,24 @@ class ProtectedCompaction:
     def archive(self):
         self.current()
         path, descriptor, created = self.archive_path, None, False
+        # Windows MAX_PATH is 260 characters; a session file deep in a host data
+        # directory already approaches that, and the .history-<sha256>.json suffix
+        # exceeds it. The extended-length prefix is the documented Windows form
+        # for exactly this case and is a no-op elsewhere.
+        fs_path = str(path)
+        if os.name == "nt" and os.path.isabs(fs_path) and not fs_path.startswith("\\\\?\\"):
+            fs_path = "\\\\?\\" + fs_path.replace("/", "\\")
         flags = getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         try:
             try:
-                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | flags, 0o600)
+                descriptor = os.open(fs_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | flags, 0o600)
                 created = True
                 with os.fdopen(descriptor, "wb", closefd=False) as stream:
                     stream.write(self.source_bytes)
                     stream.flush()
                     os.fsync(descriptor)
             except FileExistsError:
-                descriptor = os.open(path, os.O_RDONLY | flags)
+                descriptor = os.open(fs_path, os.O_RDONLY | flags)
             info = os.fstat(descriptor)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != len(self.source_bytes):
                 raise OSError("Archive identity differs")
@@ -322,13 +329,18 @@ class ProtectedCompaction:
                 with os.fdopen(descriptor, "rb", closefd=False) as stream:
                     if stream.read(MAX_SOURCE_BYTES + 1) != self.source_bytes:
                         raise OSError("Archive differs")
-            current = os.lstat(path)
+            current = os.lstat(fs_path)
             if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino) or stat.S_ISLNK(current.st_mode) or getattr(current, "st_file_attributes", 0) & 0x400:
                 raise OSError("Archive path changed")
             self.current()
             self.archived = True
-        except OSError:
+        except OSError as failure:
             self.archived = False
+            try:
+                import logging, traceback
+                logging.getLogger("compaction_protection").warning("archive failed: %r path=%r tb=%s", failure, fs_path, "".join(traceback.format_exception(failure))[-500:])
+            except Exception:
+                pass
             self.fail("ARCHIVE_FAILED")
         finally:
             if descriptor is not None:
