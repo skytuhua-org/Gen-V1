@@ -147,7 +147,17 @@ export class EditJournal {
   }
 
   writeBlob(data: Buffer): string {
-    return writeEditJournalBlob(this.blobRoot, data);
+    return writeEditJournalBlob(this.blobRoot, data, (ref) => {
+      // Redundant-publication probe for the blob writer's accept path. Mirrors
+      // the collector's journal reference shape; malformed rows skip
+      // conservatively - a missed reference only fails a redundant write
+      // honestly, never corrupts custody.
+      for (const row of this.store.all<{ boundedBlobRefs?: unknown; beforeDigest?: unknown; afterDigest?: unknown }>("workspaceEditReceipt")) {
+        if (row.beforeDigest === ref || row.afterDigest === ref) return true;
+        if (Array.isArray(row.boundedBlobRefs) && row.boundedBlobRefs.some((entry) => (entry as { ref?: unknown }).ref === ref)) return true;
+      }
+      return false;
+    });
   }
 
   readBlob(ref: string): Buffer | null {

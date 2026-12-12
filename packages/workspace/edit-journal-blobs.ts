@@ -55,7 +55,7 @@ function existingBlobState(target: string, data: Buffer): "absent" | "valid" | "
  *  either spares this write's inode or restores it. A no-replace hardlink
  *  publish cannot express republishing at all: it fails against the existing
  *  digest path and forces exactly the in-place reuse this protocol forbids. */
-export function writeEditJournalBlob(blobRoot: string, data: Buffer): string {
+export function writeEditJournalBlob(blobRoot: string, data: Buffer, alreadyReferenced?: (ref: string) => boolean): string {
   if (data.length > EDIT_JOURNAL_BLOB_MAX_BYTES) throw new HarnessError("RESOURCE_LIMIT", "Journal blob exceeds its byte limit");
   const ref = sha256hex(data);
   mkdirSync(blobRoot, { recursive: true });
@@ -104,6 +104,10 @@ export function writeEditJournalBlob(blobRoot: string, data: Buffer): string {
           if (!preIdentity) return ref;
           const now = lstatSync(target, { bigint: true });
           if (now.dev !== preIdentity.dev || now.ino !== preIdentity.ino) return ref;
+          // Same scanned inode: reject unless the digest is already referenced
+          // independently of this write, which makes it a redundant no-op whose
+          // object exposure predates and is never created by this accept.
+          if (alreadyReferenced?.(ref)) return ref;
         }
       } catch { /* An unreadable or absent winner is not this write's publication. */ }
       throw publishError;

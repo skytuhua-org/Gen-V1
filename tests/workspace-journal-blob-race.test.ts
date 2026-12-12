@@ -135,3 +135,21 @@ it("accepts a digest-equal winner that installed a fresh inode over a pre-existi
   expect(visibleIno).not.toBe(plantedIno);
   expect(await readFile(target)).toEqual(data);
 });
+
+// Positive control for the referenced-redundant exception: when the digest is
+// already referenced by a journal receipt, a transient replacement failure over
+// the pre-existing inode is a legitimate no-op accept - the object's exposure
+// predates this write.
+it("accepts a transient replacement failure when the digest is already referenced by a receipt", async () => {
+  const { store, journal } = await fixture();
+  const data = Buffer.from("synthetic referenced redundant bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs"), target = join(root, ref);
+  const { mkdirSync, writeFileSync: write } = await import("node:fs");
+  mkdirSync(root, { recursive: true });
+  write(target, data);
+  store.internal("test.plant.receipt", "thread", () => {
+    store.put("workspaceEditReceipt", "receipt-planted", "thread", { boundedBlobRefs: [{ ref, bytes: data.length }] });
+  });
+  state.renameFailure = Object.assign(new Error("simulated pinned-object rename failure"), { code: "EPERM" });
+  expect(journal.writeBlob(data)).toBe(ref);
+  expect(await readFile(target)).toEqual(data);
+});

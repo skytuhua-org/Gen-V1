@@ -41,7 +41,7 @@ export class CheckpointBlobStore {
     this.blobRoot = join(dataDir, "checkpoint-store", "blobs");
   }
 
-  async write(data: Buffer, signal: AbortSignal): Promise<string> {
+  async write(data: Buffer, signal: AbortSignal, alreadyReferenced?: (ref: string) => Promise<boolean>): Promise<string> {
     const ref = sha256hex(data);
     const target = join(this.blobRoot, ref);
     await mkdir(this.blobRoot, { recursive: true });
@@ -114,7 +114,17 @@ export class CheckpointBlobStore {
               const visible = await lstat(target, { bigint: true }).catch(() => null);
               // A vanished target cannot prove a fresh install either - it is
               // already outside every custody invariant this write could rely on.
-              if (!visible || (visible.dev === preIdentity.dev && visible.ino === preIdentity.ino)) throw error;
+              if (!visible) throw error;
+              if (visible.dev === preIdentity.dev && visible.ino === preIdentity.ino) {
+                // The scanned-inode rejection has one exact exception: a digest
+                // already referenced independently of this write is a redundant
+                // no-op publication. The object's exposure to any in-flight scan
+                // then predates and is never created by this accept - the bytes
+                // are already published under a reference this write did not
+                // create (its own reference commits only after write() returns).
+                const referenced = alreadyReferenced ? await alreadyReferenced(ref).catch(() => false) : false;
+                if (!referenced) throw error;
+              }
             }
           }
         } finally {

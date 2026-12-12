@@ -107,7 +107,17 @@ export class CheckpointService {
     admission.total += item.data.length;
     if (admission.total > CHECKPOINT_V1_LIMITS.totalBytes) { admission.exclusions.push({ path: item.path, reason: "too_large" }); return; }
     const digest = sha256hex(item.data);
-    const blobRef = await this.blobs.write(item.data, signal);
+    const blobRef = await this.blobs.write(item.data, signal, async (ref) => {
+      // Redundant-publication probe for the blob writer's accept path: true when
+      // any stored checkpoint row already references this digest. Malformed rows
+      // are skipped conservatively - a missed reference only fails a redundant
+      // write honestly, never corrupts custody.
+      for (const row of this.store.all<{ retention?: unknown; files?: unknown }>("workspaceCheckpoint")) {
+        if (row.retention !== "AVAILABLE" && row.retention !== "MISSING") continue;
+        if (Array.isArray(row.files) && row.files.some((file) => (file as { blobRef?: unknown }).blobRef === ref)) return true;
+      }
+      return false;
+    });
     admission.files.push({ path: item.path, identity: item.identity, digest, blobRef });
   }
 
