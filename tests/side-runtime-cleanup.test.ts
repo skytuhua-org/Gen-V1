@@ -19,7 +19,9 @@ it('waits for late adapter cleanup that becomes known while another side owner i
  const input={threadId:'first',runId:'run',epoch:1,modelId:'fixture/side',accountId:null,thinkingLevel:null,prompt:'Synthetic side',inputId:'input',inputIds:['input'],sessionPath:null,resources:[]} satisfies StartRun;
  await side.start(input);const pending=side.start({...input,threadId:'late'}).catch(()=>{});await vi.waitFor(()=>expect(calls).toBe(2));
  let finished=false;const closing=side.dispose().then(()=>{finished=true;});await vi.waitFor(()=>expect(first.dispose).toHaveBeenCalledOnce());resolveFactory(late);await vi.waitFor(()=>expect(late.dispose).toHaveBeenCalledOnce());releaseFirst();
- try{await new Promise(done=>setTimeout(done,10));expect(finished).toBe(false);}finally{releaseLate();await closing;await pending;}
+ try{// Negative causal settlement: disposal is gated on the test-controlled lateGate, so it cannot
+ // finish; draining past a macrotask boundary is the exact settle point for wrongful in-process completion.
+ await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));expect(finished).toBe(false);}finally{releaseLate();await closing;await pending;}
 });
 it.each([false,true])('waits for its sole unresolved factory and reports late cleanup failure: %s',async(fails)=>{
  let resolveFactory!:(adapter:RuntimeAdapter)=>void,releaseCleanup!:()=>void;
@@ -29,7 +31,9 @@ it.each([false,true])('waits for its sole unresolved factory and reports late cl
  const input={threadId:'sole-late',runId:'run',epoch:1,modelId:'fixture/side',accountId:null,thinkingLevel:null,prompt:'Synthetic side',inputId:'input',inputIds:['input'],sessionPath:null,resources:[]} satisfies StartRun;
  const starting=side.start(input).catch(error=>error);await vi.waitFor(()=>expect(create).toHaveBeenCalledOnce());
  let completed=false;const closing=side.dispose().then(()=>{completed=true;return null;},error=>{completed=true;return error;});
- try{await new Promise(done=>setTimeout(done,10));expect(completed).toBe(false);}finally{resolveFactory(adapter);await vi.waitFor(()=>expect(adapter.dispose).toHaveBeenCalledOnce());releaseCleanup();}
+ try{// Negative causal settlement: disposal is gated on the test-controlled factory promise, so it cannot
+ // complete; draining past a macrotask boundary is the exact settle point for wrongful in-process completion.
+ await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));expect(completed).toBe(false);}finally{resolveFactory(adapter);await vi.waitFor(()=>expect(adapter.dispose).toHaveBeenCalledOnce());releaseCleanup();}
  const result=await closing;await starting;if(fails)expect(result).toMatchObject({errors:[failure]});else expect(result).toBeNull();
 });
 
