@@ -27,6 +27,10 @@ SHA-256 of every film is in [film-hashes.json](film-hashes.json). Films carry no
 
 Both themes (default system-light and `dark`) produced identical PASS outcomes on every row.
 
+**Narrow/short viewport coverage**: the full 7-row matrix was additionally run with the artifact window at 360x300 — all rows PASS, and R-COLD carries exact placement geometry proving the open tooltip stays inside the content viewport (tooltip box right-edge 309.8px within innerWidth 360px, no overflow on any side). Films: `narrow-r-*.mp4`.
+
+**Motion-policy investigation runs**: the matrix was repeated with `preferences.motion` forced to `reduced` and to `off` (`reduced-r-*.mp4`, `off-r-*.mp4`). Outcomes were behaviorally identical in every row — see the finding recorded in NOT_RUN below; these films document that investigation.
+
 ## NVDA speech sequences (verbatim capture)
 
 During genuine interaction NVDA spoke, in order:
@@ -45,7 +49,7 @@ Accessible names, roles and states are truthful, including the pin toggle's pres
 - **1920x1080 DPI-fidelity rows** — physically impossible on this machine (see deviation above).
 - **NVDA audible speech output** — no audio device exists on this VM.
 - **Motion policies (reduced/off)** — investigated and recorded as a finding rather than evidence: the tooltip warmth/dwell/classification pipeline (`packages/ui-shell/tooltip-transfer.ts`) has no motion-policy input at all, so cold/warm/keyboard classification is policy-independent by design. Runs repeated with `preferences.motion` forced to `reduced` and `off` produced byte-identical behavioral outcomes (same classifications, same open-animation counts), confirming the preference does not reach the tooltip subsystem through this surface. Whether the open/close *animation* ought to respond to reduced motion is a product-design question for the frontend reviewer — recorded here, not adjudicated in verification.
-- **App zoom 100/125/150% and narrow/short viewport placements** — not yet produced; rows ran at default zoom in a 820x640 artifact window.
+- **App zoom 125/150%** — not yet produced; rows ran at default 100% zoom. (Narrow/short viewport IS covered below.)
 - **ARIA-modal context separation, two-artifact independence, IME229 behavior, owner-revision replacement under native input** — browser-level suites cover these synthetically (green); native-input rows not yet produced.
 - **VoiceOver/macOS comparison** — out of this machine's reach entirely.
 

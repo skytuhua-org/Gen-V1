@@ -38,7 +38,7 @@ if(process.env.TIP05_THEME){fixture.settings.theme=process.env.TIP05_THEME as 'l
 if(process.env.TIP05_MOTION){fixture.settings.preferences={...(fixture.settings.preferences??{}),motion:process.env.TIP05_MOTION as 'system'|'reduced'|'off'};}
 store.internal('desktop.fixture',null,()=>{for(const [key,kind]of Object.entries({threads:'thread',messages:'message',artifacts:'artifact',userStates:'userState',data:'data'})){for(const item of fixture[key as keyof typeof fixture] as {id:string;threadId?:string}[])store.put(kind,item.id,kind==='thread'?item.id:(item.threadId??null),item);}store.put('settings','global',null,fixture.settings);});
 const savedSurfaces:DesktopSurface[]=[{kind:'main'},{kind:'artifact',threadId:'task-thread',artifactId:'task-surface'}];
-new WorkspaceRepository(store).command({id:randomUUID(),type:'workspace.native.update',payload:{layout:{version:1,windows:savedSurfaces.map((surface,index)=>({surface,bounds:index===0?{x:20,y:20,width:700,height:560}:{x:750,y:20,width:820,height:640},visible:true,alwaysOnTop:false}))}}});
+new WorkspaceRepository(store).command({id:randomUUID(),type:'workspace.native.update',payload:{layout:{version:1,windows:savedSurfaces.map((surface,index)=>({surface,bounds:index===0?{x:20,y:20,width:700,height:560}:(process.env.TIP05_SIZE==='narrow'?{x:750,y:20,width:360,height:300}:{x:750,y:20,width:820,height:640}),visible:true,alwaysOnTop:false}))}}});
 store.close();
 const env=Object.fromEntries(Object.entries({...process.env,HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_NODE_PATH:process.execPath,HARNESS_DESKTOP_HOST_ROOT:root,HARNESS_PLUGIN_DIR:join(directory,'plugins'),HARNESS_DESKTOP_PORT:String(hostPort),HARNESS_DESKTOP_WIDGET_PORT:String(widgetPort)}).filter((entry):entry is [string,string]=>typeof entry[1]==='string'));
 delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
@@ -47,7 +47,7 @@ const diagnostics:unknown[]=[];
 function observe(page:Page){page.on('console',message=>{if(message.type()==='error')diagnostics.push({time:Date.now(),window:page.url(),console:message.text()});});page.on('pageerror',error=>diagnostics.push({time:Date.now(),window:page.url(),error:error.message}));}
 
 async function startFilm(name:string):Promise<{stop:()=>Promise<void>;path:string}>{
- const tag=(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'');
+ const tag=(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'');
  const path=join(evidenceDir,tag+name+'.mp4');
  const proc=spawn('C:/ProgramData/chocolatey/bin/ffmpeg',['-y','-f','gdigrab','-framerate','30','-i','desktop','-pix_fmt','yuv420p','-c:v','libx264','-preset','veryfast',path],{stdio:['pipe','ignore','pipe']});
  proc.stderr?.on('data',()=>{});
@@ -189,8 +189,16 @@ try{
    }
    await sleep(300);
    await film.stop();
-   const pass=appearMs>=0&&kind==='pointer-cold'&&text==='View artifact source';
-   rows.push({id:'R-COLD',passed:pass,details:{appearMs,kind,text,deviation:'filmed at 1600x1200 desktop, not 1920x1080'},film:(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-cold.mp4'});
+   // Viewport-overflow observation: the open tooltip must stay inside the window's
+   // inner content bounds (plan: readable wrapping, no viewport overflow).
+   const placement=await artifactPage.evaluate(()=>{
+     const tip=document.querySelector('[role="tooltip"]');
+     if(!tip)return null;
+     const box=tip.getBoundingClientRect();
+     return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,innerWidth:window.innerWidth,innerHeight:window.innerHeight,overflows:box.left<0||box.top<0||box.right>window.innerWidth||box.bottom>window.innerHeight};
+   });
+   const pass=appearMs>=0&&kind==='pointer-cold'&&text==='View artifact source'&&placement!==null&&placement.overflows===false;
+   rows.push({id:'R-COLD',passed:pass,details:{appearMs,kind,text,placement,deviation:'filmed at 1600x1200 desktop, not 1920x1080'},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-cold.mp4'});
  }
 
  // ---------- ROW R-WARM: immediate peer transfer without animation ----------
@@ -217,7 +225,7 @@ try{
    const animations=state?state.animations:-1;
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-WARM',passed:transferMs>=0&&transferMs<350&&animations===0,details:{transferMs,animations,opening:state?.opening,text:state?.text},film:(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-warm.mp4'});
+   rows.push({id:'R-WARM',passed:transferMs>=0&&transferMs<350&&animations===0,details:{transferMs,animations,opening:state?.opening,text:state?.text},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-warm.mp4'});
  }
 
  // ---------- ROW R-LEAVE: hide on genuine exit, internal gap warmth ----------
@@ -231,7 +239,7 @@ try{
    const afterExit=await tooltipState(artifactPage);
    await sleep(400);
    await film.stop();
-   rows.push({id:'R-LEAVE',passed:afterExit.present===false,details:{afterExit},film:(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-leave.mp4'});
+   rows.push({id:'R-LEAVE',passed:afterExit.present===false,details:{afterExit},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-leave.mp4'});
  }
 
  // ---------- ROW R-KBD: keyboard focus produces keyboard-kind tooltip ----------
@@ -269,7 +277,7 @@ try{
    }
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-KBD',passed:focused&&kbdText==='View artifact source',details:{focused,presses,kbdKind,kbdText,kbdAppearMs},film:(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-kbd.mp4'});
+   rows.push({id:'R-KBD',passed:focused&&kbdText==='View artifact source',details:{focused,presses,kbdKind,kbdText,kbdAppearMs},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-kbd.mp4'});
  }
 
  // ---------- ROW R-PIN: hover dispatches no command; click pins truthfully ----------
@@ -293,7 +301,7 @@ try{
    }
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-PIN',passed:result.hoverDidNotPin===true&&result.afterClickUnpin===true&&result.ariaPressed==='true',details:result,film:(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-pin.mp4'});
+   rows.push({id:'R-PIN',passed:result.hoverDidNotPin===true&&result.afterClickUnpin===true&&result.ariaPressed==='true',details:result,film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-pin.mp4'});
  }
 
  // ---------- ROW R-ESC: genuine Escape key behavior with open tooltip ----------
@@ -315,7 +323,7 @@ try{
    const windowStillThere=await artifactPage.evaluate(()=>document.hasFocus()).catch(()=>null);
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-ESC',passed:beforeEsc.present===true&&afterFirst.present===false,details:{beforeEsc,afterFirst,afterSecond,windowFocusAfterEscapes:windowStillThere},film:(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-esc.mp4'});
+   rows.push({id:'R-ESC',passed:beforeEsc.present===true&&afterFirst.present===false,details:{beforeEsc,afterFirst,afterSecond,windowFocusAfterEscapes:windowStillThere},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-esc.mp4'});
  }
 
  // ---------- ROW R-NVDA: assistive technology speech sequence observation ----------
@@ -342,7 +350,7 @@ try{
    const mentionsTooltip=speech.some(entry=>/artifact source/i.test(entry));
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-NVDA',passed:speech.length>0&&mentionsTooltip,details:{speechCount:speech.length,speech:speech.slice(0,12),tooltipSpoken:mentionsTooltip,audioOutput:'NOT_RUN - no audio device exists on this VM (nvwave open fails); speech sequences captured at NVDA DEBUG/IO log level are the genuine pre-synth pipeline output'},film:(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-nvda.mp4'});
+   rows.push({id:'R-NVDA',passed:speech.length>0&&mentionsTooltip,details:{speechCount:speech.length,speech:speech.slice(0,12),tooltipSpoken:mentionsTooltip,audioOutput:'NOT_RUN - no audio device exists on this VM (nvwave open fails); speech sequences captured at NVDA DEBUG/IO log level are the genuine pre-synth pipeline output'},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-nvda.mp4'});
  }
 
  console.log('ROWS',JSON.stringify(rows));
