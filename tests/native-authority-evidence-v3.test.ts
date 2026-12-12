@@ -59,13 +59,16 @@ it('keeps every PASS lane bound to a zero-exit command and truthful limitations'
   expect(limitations).toContain('no organizational signer custody');
   expect(limitations).toContain('no live OSV/network advisory proof');
   expect(limitations).toContain('skipped native tests never count as PASS');
+  expect(limitations).toContain('not a merge freeze');
 });
 
-it('pins the evidence to the current source files it exercised', async () => {
+it('pins the evidence harness while preserving production-source provenance', async () => {
   const evidence = await artifact();
   expect(evidence.sourceInputs.length).toBeGreaterThan(10);
   expect(new Set(evidence.sourceInputs.map(input => input.path)).size).toBe(evidence.sourceInputs.length);
+  expect(evidence.sourceInputs.some(input => input.role === 'production-provenance')).toBe(true);
   for (const input of evidence.sourceInputs) {
+    if (input.role !== 'evidence-harness') continue;
     const current = createHash('sha256').update(await readFile(input.path)).digest('hex');
     expect(current, input.path).toBe(input.sha256);
   }

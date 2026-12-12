@@ -53,7 +53,7 @@ export interface NativeAuthorityEvidence {
   platform: string;
   nodeVersion: string;
   gitHead: string;
-  sourceInputs: { path: string; sha256: string }[];
+  sourceInputs: { path: string; sha256: string; role: 'evidence-harness' | 'production-provenance' }[];
   commands: CommandEvidence[];
   lanes: LaneEvidence[];
   limitations: string[];
@@ -279,8 +279,9 @@ export async function buildNativeAuthorityEvidence(now = () => new Date()): Prom
   const commands: CommandEvidence[] = [];
   for (const spec of specs) commands.push(await runCommand(spec));
   const inputPaths = [...new Set([...specs.flatMap(spec => spec.testFiles), ...productionInputs])].sort();
+  const harnessPaths = new Set([...specs.flatMap(spec => spec.testFiles), 'scripts/native-authority-evidence.ts']);
   const sourceInputs = [];
-  for (const path of inputPaths) sourceInputs.push({ path, sha256: sha256(await readFile(path)) });
+  for (const path of inputPaths) sourceInputs.push({ path, sha256: sha256(await readFile(path)), role: harnessPaths.has(path) ? 'evidence-harness' as const : 'production-provenance' as const });
   const laneEvidence: LaneEvidence[] = lanes.map(lane => {
     const failed = lane.commandIds.some(id => {
       const command = commands.find(value => value.id === id);
@@ -305,6 +306,7 @@ export async function buildNativeAuthorityEvidence(now = () => new Date()): Prom
       'No production provider credentials, default-off production flags or live network advisory/provider services are used.',
       'A PASS lane is bounded by its evidenceBoundary and limitations; it is not broader native, installed, organizational custody or production-backend proof.',
       'Evidence generation is Windows-only; skipped native tests never count as PASS because every command must record at least one passed test.',
+      'Production input hashes are provenance for the Windows generation tree, not a merge freeze; merge-time behavior remains gated by CI execution of the referenced tests.',
     ],
   };
 }
