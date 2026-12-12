@@ -35,7 +35,9 @@ export function boundedWorkObjectData(kind:Kind,raw:unknown):boolean{
  return dense(raw.spans,200);
 }
 const placement=z.strictObject({cardId:id,laneId:id});
-const boardCheckpoint=z.strictObject({sourceRevision:revision,selectedId:id.nullable(),placements:z.array(placement).max(100).refine(items=>new Set(items.map(item=>item.cardId)).size===items.length)});
+const submittedMove=z.strictObject({cardId:id,fromLaneId:id,toLaneId:id});
+const submittedProposal=z.strictObject({sourceRevision:revision,moves:z.array(submittedMove).max(100)});
+const boardCheckpoint=z.strictObject({sourceRevision:revision,selectedId:id.nullable(),placements:z.array(placement).max(100).refine(items=>new Set(items.map(item=>item.cardId)).size===items.length),submitted:submittedProposal.optional()});
 const BOARD_DRAFT_SCHEMA=boardCheckpoint.extend({previous:boardCheckpoint.optional()});
 export type BoardDraft=z.infer<typeof BOARD_DRAFT_SCHEMA>;
 export function boardDraftMatchesSource(saved:BoardDraft,data:WorkflowData):boolean{

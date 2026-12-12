@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { integrationSecretReferenceStatusSchema, type IntegrationSecretReferenceStatus } from '../../../packages/contracts/integration-secrets.ts';
-import { authenticated, read } from './api';
+import {getJson} from './api';
 
 /** This surface reads public reference metadata only. It cannot resolve a
  * credential, prepare an action, approve delivery, or reveal a secret. */
@@ -10,8 +10,7 @@ export function IntegrationSecretReferences() {
   const load = useCallback(async () => {
     const request = ++generation.current; setLoading(true); setUnavailable(false); setView(undefined);
     try {
-      const response = await authenticated(() => fetch('/api/integrations/secret-references', { credentials: 'same-origin', cache: 'no-store' }));
-      const parsed = integrationSecretReferenceStatusSchema.safeParse(await read<unknown>(response));
+      const parsed = integrationSecretReferenceStatusSchema.safeParse(await getJson<unknown>('/api/integrations/secret-references'));
       if (!active.current || request !== generation.current) return;
       if (!parsed.success) { setUnavailable(true); return; }
       setView(parsed.data);

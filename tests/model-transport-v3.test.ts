@@ -1,5 +1,4 @@
 import {expect,it,vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import type {RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
 import {RequestMetrics,RequestMetricsLog} from '../packages/runtime/request-metrics.ts';
@@ -7,11 +6,12 @@ import {RequestScheduler} from '../packages/runtime/request-scheduler.ts';
 import {assertCapabilities,hermesModelTransportCapabilities} from '../packages/runtime/request-capabilities.ts';
 import {modelRequestObservationV1Schema,requestCapabilitiesV1Schema} from '../packages/contracts/model-request.ts';
 import {MODEL_ONLY_MAX_WIRE_BYTES} from '../packages/runtime/model-only.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const input:StartRun={threadId:'outer',runId:'run',epoch:3,inputId:'input',inputIds:['input'],modelId:'openai/model',accountId:'selected-account',prompt:'user',sessionPath:null,resources:[]};
 function native(){let callbacks!:RuntimeCallbacks;let started!:StartRun;const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[],start:vi.fn(async value=>{started=value;}),followUp:async()=>{},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>{})};return{runtime,get input(){return started;},event(type:string,data:Record<string,unknown>={}){callbacks.onEvent({...started,type,...data});}};}
 const post=(broker:{url:string;key:string},body:unknown,signal?:AbortSignal)=>fetch(broker.url,{method:'POST',headers:{Authorization:'Bearer '+broker.key,'content-type':'application/json'},body:JSON.stringify(body),signal});
-const sha256=(text:string)=>createHash('sha256').update(text,'utf8').digest('hex');
+const sha256=(text:string)=>sha256Hex(text);
 
 it('records a stable request id and monotonic stage timings with owned binding',async()=>{
  const n=native(),observations:unknown[]=[],b=await createHermesBroker({input,createRuntime:()=>n.runtime,onObservation:value=>observations.push(value)});try{

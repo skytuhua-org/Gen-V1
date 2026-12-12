@@ -1,7 +1,6 @@
 import {describe,it,expect,vi} from 'vitest';
 import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,desktopBuildManifest,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES,hashDesktopSupplyChainArtifact,assertPackagedNativeArtifacts,REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS} from '../scripts/desktop-assets.ts';
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {chmodSync,copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,symlink} from 'node:fs/promises';
@@ -9,6 +8,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 import {collectSupplyChainEvidence,serializeSupplyChainEvidence,type SupplyChainComponent,type SupplyChainFileDigest} from '../scripts/supply-chain-assets.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 describe('desktop distribution custody',()=>{
  it.each([false,true])('preflights invalid wheel input without changing the output root (occupied=%s)',async occupied=>{
@@ -119,7 +119,7 @@ describe('desktop distribution custody',()=>{
   }finally{vi.unstubAllEnvs();}
  });
  it('requires the pinned official Node archive hash before extraction',()=>{
-  const bytes=Buffer.from('fixture archive'),hash=createHash('sha256').update(bytes).digest('hex');
+  const bytes=Buffer.from('fixture archive'),hash=sha256Hex(bytes);
   expect(()=>validateNodeArchive(bytes,hash)).not.toThrow();
   expect(()=>validateNodeArchive(bytes,'0'.repeat(64))).toThrow(/checksum/i);
  });

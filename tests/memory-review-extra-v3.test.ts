@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
 import { rmSync, statSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { memoryFixture } from './project-memory-fixture.ts';
 import type { ResourceGrant } from '../packages/contracts/index.ts';
 import type { MemorySourceRefV1 } from '../packages/contracts/project-memory.ts';
 import { digest } from '../packages/storage/store.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 it.each(['removed', 'owner-changed', 'replaced', 'physical-replacement', 'missing-file'] as const)('host source authority excludes a retained FILE snapshot when its grant is %s', async change => {
   const fixture = await memoryFixture();
@@ -19,7 +19,7 @@ it.each(['removed', 'owner-changed', 'replaced', 'physical-replacement', 'missin
   };
   fixture.store.internal('fixture.file-grant', fixture.access.threadId, () => fixture.store.put('resource', grant.id, grant.threadId, grant));
   // This tests host-owned retained-source authorization. It is not native capture evidence.
-  const sourceDigest = createHash('sha256').update(content, 'utf8').digest('hex');
+  const sourceDigest = sha256Hex(content);
   const ref: MemorySourceRefV1 = {
     ownerThreadId: fixture.access.threadId, sourceKind: 'FILE', sourceId: `${grant.id}:`, sourceRevision: sourceDigest,
     capturedSeq: fixture.store.sequence, digest: sourceDigest, observedStatus: 'OBSERVED',

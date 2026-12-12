@@ -1,7 +1,7 @@
-import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {certifyFlowchart,type DiagramInput} from '../apps/web/src/diagram-policy';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const base='flowchart LR\nStart[Begin]\nFinish[End]\nStart --> Finish\n';
 const certify=(source=base,other:Partial<DiagramInput>={})=>certifyFlowchart({
@@ -85,7 +85,7 @@ describe('flowchart certificate',()=>{
     const admitted:string[]=[];
     const heldOut:Record<string,string>={};
     for(const entry of corpus.entries){
-      expect(createHash('sha256').update(entry.source).digest('hex'),entry.id).toBe(entry.sourceSha256);
+      expect(sha256Hex(entry.source),entry.id).toBe(entry.sourceSha256);
       const result=certify(entry.source);
       if(entry.id.startsWith('heldout-'))heldOut[entry.id]=result.kind==='eligible'?'eligible':result.reason;
       if(result.kind!=='eligible')continue;

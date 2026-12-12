@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HarnessError } from "../contracts/index.ts";
 import type { Store } from "../storage/store.ts";
+import { checkedDurableState, durableStateRow, durableStateRows } from "../storage/durable-rows.ts";
 import {
   CHECKPOINT_V1_LIMITS,
   checkpointPathSchema,
@@ -41,22 +42,9 @@ export interface StoredRestorePlan extends RestorePlanV1 {
 export function invalidCheckpointState(): never {
   throw new HarnessError('WORKSPACE_CHECKPOINT_STORE_INVALID', 'Durable workspace checkpoint state is invalid.');
 }
-function checkpointJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidCheckpointState(); }
-}
-export function checkpointRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: checkpointJson(row.body) };
-}
-function checkpointScanRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY id').all(kind) as { id: string; threadId: string | null; body: string }[])
-    .map(row => ({ id: row.id, threadId: row.threadId, value: checkpointJson(row.body) }));
-}
-export function checkedCheckpointEvidence<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidCheckpointState();
-  return parsed.data;
-}
+export const checkpointRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidCheckpointState);
+const checkpointScanRows = (store: Store, kind: string) => durableStateRows(store, kind, invalidCheckpointState, { orderBy: 'id' });
+export const checkedCheckpointEvidence = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidCheckpointState);
 const durableId = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
 const storedCheckpointEvidenceSchema = checkpointV1Schema.extend({
   label: z.string(),

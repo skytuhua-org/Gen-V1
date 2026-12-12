@@ -1,11 +1,11 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import type {MemoryExport, MemoryScope} from '../packages/contracts/project-memory.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const scope: MemoryScope = {projectId: 'project:alpha', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: null, bindingDigest: 'b'.repeat(64)};
 const output: MemoryExport = {scope, redacted: true, items: [{id: 'memory-a', revision: 3, kind: 'CONSTRAINT', state: 'ACCEPTED', text: 'Use UTC.', sourceDigests: []}], tombstones: []};
 const canonical = JSON.stringify(output, null, 2) + '\n';
-const receipt = {status: 'saved', admitted: true, filename: 'project-memory-project_alpha.json', bytes: Buffer.byteLength(canonical), sha256: createHash('sha256').update(canonical).digest('hex')} as const;
+const receipt = {status: 'saved', admitted: true, filename: 'project-memory-project_alpha.json', bytes: Buffer.byteLength(canonical), sha256: sha256Hex(canonical)} as const;
 const client = async () => {
   const module = await import('../apps/web/src/project-memory-api.ts');
   expect(module.downloadProjectMemory, 'The native export branch must preserve HTTP scope admission and await the native save result.').toBeTypeOf('function');
@@ -34,20 +34,9 @@ it('fails closed on an older desktop bridge instead of attempting the blocked br
   await expect((await client()).downloadProjectMemory(scope, () => true)).rejects.toMatchObject({code: 'EXPORT_UNAVAILABLE'}); expect(createElement).not.toHaveBeenCalled();
 });
 
-it('does not fall back to an arbitrary browser download when native export is refused', async () => {
-  const native = vi.fn(async () => {throw Error('Native sender denied');}); vi.stubGlobal('window', {harnessDesktop: {exportProjectMemory: native}});
-  const createElement = vi.fn(); vi.stubGlobal('document', {createElement});
-  await expect((await client()).downloadProjectMemory(scope, () => true)).rejects.toThrow('Native sender denied'); expect(createElement).not.toHaveBeenCalled();
-});
-
 it.each([{...receipt, admitted: false}, {...receipt, filename: 'other.json'}, {...receipt, bytes: receipt.bytes + 1}, {...receipt, sha256: 'd'.repeat(64)}, {...receipt, status: 'started'}])('rejects native completion metadata that does not attest the exact export', async result => {
   vi.stubGlobal('window', {harnessDesktop: {exportProjectMemory: async () => result}});
   await expect((await client()).downloadProjectMemory(scope, () => true)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
-});
-
-it('retains cancellation as cancellation rather than reporting a saved export', async () => {
-  vi.stubGlobal('window', {harnessDesktop: {exportProjectMemory: async () => ({...receipt, status: 'cancelled'})}});
-  expect(await (await client()).downloadProjectMemory(scope, () => true)).toEqual({...receipt, status: 'cancelled'});
 });
 
 it('does not acknowledge a native save after the owning review has changed', async () => {

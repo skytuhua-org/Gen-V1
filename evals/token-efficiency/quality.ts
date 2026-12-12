@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { sha256Json } from '../../packages/core/hash.ts';
 import { compareText } from './driver-common.ts';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -359,5 +359,5 @@ export function scoreQualityBatch(input: QualityBatchInput) {
       unknowns: rows.filter(row => row.ineligibilityReasons.some(reason => reason.includes('unknown'))).length,
     },
   };
-  return { ...report, reportDigest: createHash('sha256').update(JSON.stringify(report)).digest('hex') };
+  return { ...report, reportDigest: sha256Json(report) };
 }

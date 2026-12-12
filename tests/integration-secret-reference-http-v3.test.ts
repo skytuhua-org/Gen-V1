@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 import { ProjectTools } from '../packages/workspace/tools.ts';
 import { TerminalHost } from '../packages/workspace/terminal.ts';
 import { createIntegrationHost } from '../apps/server/integration-host.ts';
 import { registerWorkspaceHost } from '../apps/server/workspace-host.ts';
 import { serverTestApp } from './fixtures/server-test-app.ts';
 import type { IntegrationSecretReferenceStatus } from '../packages/contracts/integration-secrets.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 afterEach(() => { vi.unstubAllEnvs(); });
 async function fixture(options: { unbound?: boolean; response?: unknown } = {}) {
@@ -41,7 +41,7 @@ it('exposes configured status without the credential or a credential digest', as
   expect(response.statusCode).toBe(200);
   expect(response.json()).toEqual({ version: 1, enabled: false, configured: true, references: [] });
   expect(response.body).not.toContain(secret);
-  expect(response.body).not.toContain(createHash('sha256').update(secret).digest('hex'));
+  expect(response.body).not.toContain(sha256Hex(secret));
   expect(f.store.sequence).toBe(sequence); expect(f.store.all('operation')).toEqual([]);
 });
 

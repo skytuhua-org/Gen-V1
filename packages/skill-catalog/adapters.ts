@@ -6,6 +6,7 @@ import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import type {Store} from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 import {readBoundFile,withPathGuard} from '../core/file-access.ts';
 import {readManifest,payloadPath} from '../integrations/manifest.ts';
 import {readPluginIndex,verifyPluginPackage} from '../plugins/installation.ts';
@@ -16,14 +17,8 @@ import {catalogHash,catalogItem,catalogPackageByteLimit,deniedItem,personalScope
 import {SkillCatalogRepository} from './repository.ts';
 
 function invalidHarnessSkillState():never{throw new HarnessError('SKILL_CATALOG_STORE_INVALID','Durable harness skill state is invalid.')}
-function harnessSkillJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidHarnessSkillState();}}
-function harnessSkillRows(store:Store,kind:string):{id:string;threadId:string|null;value:unknown}[]{
- return (store.db.prepare('SELECT id,thread_id AS threadId,body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;threadId:string|null;body:string}[]).map(row=>({id:row.id,threadId:row.threadId,value:harnessSkillJson(row.body)}));
-}
-function harnessSkillRow(store:Store,kind:string,id:string):{threadId:string|null;value:unknown}|null{
- const row=store.db.prepare('SELECT thread_id AS threadId,body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
- return row===undefined?null:{threadId:row.threadId,value:harnessSkillJson(row.body)};
-}
+const harnessSkillRows=(store:Store,kind:string)=>durableStateRows(store,kind,invalidHarnessSkillState);
+const harnessSkillRow=(store:Store,kind:string,id:string)=>durableStateRow(store,kind,id,invalidHarnessSkillState);
 const harnessSkillIdentity=z.string().min(1).max(200).regex(/^[^\u0000-\u001f\u007f-\u009f]+$/);
 const harnessSkillActorSchema=z.looseObject({kind:z.enum(['user','agent','curator']),threadId:harnessSkillIdentity.optional(),runId:harnessSkillIdentity.optional(),evidence:z.array(harnessSkillIdentity).max(8).optional()});
 const harnessSkillSummarySchema=z.looseObject({
@@ -33,7 +28,7 @@ const harnessSkillSummarySchema=z.looseObject({
 });
 const harnessSkillRecordSchema=harnessSkillSummarySchema.extend({content:z.string(),files:z.record(z.string(),z.string())});
 const harnessSkillVersionSchema=z.looseObject({revision:z.number().int().positive(),at:z.string().min(1),actor:harnessSkillActorSchema,action:z.string().min(1).max(200),skill:harnessSkillRecordSchema,sourceAvailability:z.enum(['retained','unavailable']).optional(),document:z.string().optional(),sourceId:z.string().optional()});
-function checkedHarnessSkillState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidHarnessSkillState();return parsed.data;}
+const checkedHarnessSkillState=<T>(schema:z.ZodType<T>,value:unknown):T=>checkedDurableState(schema,value,invalidHarnessSkillState);
 function checkedHarnessSkillSummary(row:{id:string;threadId:string|null;value:unknown}):SkillSummary{
  const summary=checkedHarnessSkillState(harnessSkillSummarySchema,row.value) as SkillSummary;
  if(summary.name!==row.id||row.threadId!==null)invalidHarnessSkillState();

@@ -2,10 +2,10 @@ import {afterEach, expect, it, vi} from 'vitest';
 import {mkdtempSync, realpathSync, lstatSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve, sep} from 'node:path';
-import {createHash} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import {HarnessError, type Message, type Thread} from '../packages/contracts/index.ts';
 import {ConversationReadModels} from '../packages/core/conversation-read-models.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {for (const close of cleanup.splice(0).reverse()) close();});
@@ -259,7 +259,7 @@ it('withholds a captured page if another canonical writer changes authority duri
   let changed = false;
   f.store.db.function('gen_conversation_revision', body => {
     if (!changed) {changed = true; writer.internal('thread.changed', 'main', () => writer.put('thread', 'main', 'main', {...f.thread, epoch: 8}));}
-    return createHash('sha256').update(String(body)).digest('hex');
+    return sha256Hex(String(body));
   });
   try {expect(() => f.reads.history(scope)).toThrow(/resync/i);} finally {writer.close();}
 });

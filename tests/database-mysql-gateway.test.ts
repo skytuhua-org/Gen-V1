@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DATABASE_LIMITS, databaseQueryResultV1Schema, type DatabaseConnectionV1, type DatabaseSchemaV1 } from '../packages/contracts/database.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
 import { DatabaseGateway, normalizeCell, normalizeRows, type AdapterQuery, type RawQueryResult } from '../packages/capabilities/database-gateway.ts';
 import type { MysqlPreviewResult, MysqlTablePreview } from '../packages/capabilities/database-mysql.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const factory = vi.hoisted(() => vi.fn());
 vi.mock('../packages/capabilities/database-mysql.ts', () => ({ MysqlAdapter: vi.fn(function (network: unknown, password: string) { return factory(network, password); }) }));
@@ -174,7 +175,7 @@ describe('MySQL gateway normalized result and exact preview binding', () => {
   it('normalizes values without losing positional numeric or duplicate labels', async () => {
     plans.push({ query: async () => ({ columns: [{ name: '10', type: 'bigint' }, { name: '2', type: 'date' }, { name: '2', type: 'blob' }], rows: [[1234567890123456789n, new Date('2026-11-29T01:02:03Z'), Buffer.from('fixture')]] }) });
     const result = await gateway().query(profile(), read());
-    expect(result.rows[0]).toEqual(['1234567890123456789', '2026-11-29T01:02:03.000Z', { kind: 'bytes', length: 7, sha256: createHash('sha256').update('fixture').digest('hex'), previewHex: Buffer.from('fixture').toString('hex') }]);
+    expect(result.rows[0]).toEqual(['1234567890123456789', '2026-11-29T01:02:03.000Z', { kind: 'bytes', length: 7, sha256: sha256Hex('fixture'), previewHex: Buffer.from('fixture').toString('hex') }]);
     expect(result.columns.map(column => column.name)).toEqual(['10', '2', '2']); expect(databaseQueryResultV1Schema.safeParse(result).success).toBe(true);
   });
   it('clips display text at UTF-8 code-point boundaries and preserves prior length units', () => {

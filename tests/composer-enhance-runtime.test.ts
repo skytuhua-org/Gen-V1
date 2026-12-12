@@ -1,12 +1,13 @@
 import {expect,it,vi} from 'vitest';
+import {routerRuntimeAdapter} from './runtime-adapter-stub.ts';
 import {resolve} from 'node:path';
 import {createRuntime} from '../packages/runtime/index.ts';
 import {ComposerEnhance,ENHANCE_LIMITS,enhancePrompt} from '../packages/core/composer-enhance.ts';
-import type {RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
+import type {RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import {SUBSCRIPTION_PROVIDER_IDS,OFFICIAL_RUNTIME_PROVIDER_IDS} from '../packages/contracts/connections.ts';
 
 const input=(modelId:string,prompt='Rewrite the draft.'):StartRun=>({threadId:'enhance',runId:'enhance-run',epoch:1,modelId,sessionPath:null,inputId:'input',prompt,resources:[]});
-function adapter(){let callbacks!:RuntimeCallbacks;const value:RuntimeAdapter={configure:next=>{callbacks=next;},models:async()=>[],start:vi.fn(async()=>{}),followUp:async()=>{},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:async()=>{}};return{value,tool:()=>callbacks.onTool({name:'skill_manage',args:{operations:[]}},input('openai/model')),event:(event:Record<string,unknown>)=>callbacks.onEvent({...input('openai/model'),type:'assistant.message',...event})};}
+const adapter=()=>routerRuntimeAdapter(input);
 
 it.each([...SUBSCRIPTION_PROVIDER_IDS])('routes %s as a bounded enhancement transport without host tools',async provider=>{
  const pi=adapter(),official=adapter(),factories={pi:vi.fn(()=>pi.value),official:vi.fn(()=>official.value)},callbacks={onEvent:vi.fn(),onTool:vi.fn(async()=>({mustNotRun:true}))};

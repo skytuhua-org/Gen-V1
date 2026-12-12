@@ -74,22 +74,10 @@ export class AgentInbox {
     if (this.queue(spec.targetOwner.threadId).length >= AGENT_WORK_LIMITS.queuedInputsPerTarget)
       return this.reject(spec, `Input queue for ${spec.targetOwner.threadId} is full (${AGENT_WORK_LIMITS.queuedInputsPerTarget})`);
     this.liveSteerRequired(spec, adapter); // steer with no live steer queues after current; never relabels.
-    const now = new Date().toISOString();
-    const record: AgentInputV1 = AgentInputV1Schema.parse({
-      version: 1,
-      inputId: spec.inputId,
-      taskId: spec.taskId,
-      targetOwner: spec.targetOwner,
-      kind: spec.kind,
-      textRef: {id: spec.inputId, revision: 1},
+    const record = this.buildRecord(spec, 'ACCEPTED', {
       sourceRefs: spec.sourceRefs ?? [],
       createdSeq: store.sequence,
       order: existing.filter(item => item.targetOwner.threadId === spec.targetOwner.threadId).length,
-      delivery: 'ACCEPTED',
-      dedupeKey: spec.dedupeKey,
-      revision: 1,
-      createdAt: now,
-      updatedAt: now,
     });
     store.internal('agentInput.admit', spec.taskId, () => {
       store.put(INPUT_KIND, record.inputId, spec.taskId, record);
@@ -98,25 +86,26 @@ export class AgentInbox {
     return record;
   }
 
-  private reject(spec: AgentInputSpec, error: string): AgentInputV1 {
+  private buildRecord(spec: AgentInputSpec, delivery: 'ACCEPTED' | 'REJECTED', fields: {sourceRefs: unknown[]; createdSeq: number; order: number; error?: string}): AgentInputV1 {
     const now = new Date().toISOString();
-    const record: AgentInputV1 = AgentInputV1Schema.parse({
+    return AgentInputV1Schema.parse({
       version: 1,
       inputId: spec.inputId,
       taskId: spec.taskId,
       targetOwner: spec.targetOwner,
       kind: spec.kind,
       textRef: {id: spec.inputId, revision: 1},
-      sourceRefs: [],
-      createdSeq: this.hooks.store.sequence,
-      order: 0,
-      delivery: 'REJECTED',
+      ...fields,
+      delivery,
       dedupeKey: spec.dedupeKey,
       revision: 1,
       createdAt: now,
       updatedAt: now,
-      error: error.slice(0, 1024),
     });
+  }
+
+  private reject(spec: AgentInputSpec, error: string): AgentInputV1 {
+    const record = this.buildRecord(spec, 'REJECTED', {sourceRefs: [], createdSeq: this.hooks.store.sequence, order: 0, error: error.slice(0, 1024)});
     // A rejection describes this resubmission only. It must never replace an
     // input identity that already holds a queued or delivered record, or the
     // rejected retry would silently delete the caller's pending input.

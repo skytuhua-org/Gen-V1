@@ -1,4 +1,3 @@
-import {createHash} from 'node:crypto';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import type {HostCommand,Snapshot} from '../../packages/contracts';
 import type {ProjectContext} from '../../packages/contracts/workspace';
@@ -6,7 +5,8 @@ import {memoryPreparedRequestSchema,memorySourceDetailSchema,projectMemoryViewSc
 import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture';
 import {serveWorkbenchNativeReturnFixture} from './workbench-native-return-fixture';
 import type {CapturedSourceV1,LogicalOwnerV1,SelectedSourceV1,SourceRefV1,WorkbenchInputV1} from '../../packages/contracts/source-selection';
-const digest=(text:string)=>createHash('sha256').update(text).digest('hex');
+import { sha256Hex } from '../../packages/core/hash.ts';
+const digest=(text:string)=>sha256Hex(text);
 /** Production App, API client, journal and composer. Only host HTTP is a labeled
  * deterministic fixture; host authorization is exercised in the separate host suite. */
 async function fixture(page:Page,enabled=true,setup:{configure?:(snapshot:Snapshot)=>void;routes?:(snapshot:Snapshot)=>Promise<void>}={}){
@@ -402,17 +402,17 @@ test('M15 memory review keeps pinned source reads available and all mutations di
  await expect(panel).toContainText(h.accepted.text);
  await panel.getByText('Source conversations (1)',{exact:true}).click();
  await expect(panel.getByRole('checkbox',{name:'Owning source conversation',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'Save source scope',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'Disable for this project',exact:true})).toBeDisabled();
- for(const name of ['Edit memory revision 1','Expire accepted','Forget accepted'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
- await panel.getByRole('button',{name:'View source accepted 1',exact:true}).click();
+ for(const name of ['Edit memory “Fixture accepted memory revision 1.”','Expire memory “Fixture accepted memory revision 1.”','Forget memory “Fixture accepted memory revision 1.”'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
+ await panel.getByRole('button',{name:'View pinned source 1 for memory “Fixture accepted memory revision 1.”',exact:true}).click();
  await expect(panel.getByRole('region',{name:'Supporting source',exact:true})).toContainText(h.sourceText('accepted',1));
  expect(h.memory.sources[0]).toEqual({threadId:'task-thread',itemId:'accepted',revision:1,sourceDigest:h.accepted.sourceRefs[0].digest,sourceRef:h.accepted.sourceRefs[0]});
  expect(await page.evaluate(()=>(window as unknown as {m15MemoryExecuted?:boolean}).m15MemoryExecuted)).toBeUndefined();
  await panel.getByRole('tab',{name:'Proposals',exact:true}).click();await expect(panel).toContainText(h.proposal.text);
- for(const name of ['Accept proposal','Edit and accept memory revision 1','Reject proposal','Forget proposal'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
- await expect(panel.getByRole('button',{name:'View source proposal 1',exact:true})).toBeEnabled();
+ for(const name of ['Accept memory “Fixture proposal memory revision 1.”','Edit and accept memory “Fixture proposal memory revision 1.”','Reject memory “Fixture proposal memory revision 1.”','Forget memory “Fixture proposal memory revision 1.”'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
+ await expect(panel.getByRole('button',{name:'View pinned source 1 for memory “Fixture proposal memory revision 1.”',exact:true})).toBeEnabled();
  await panel.getByRole('tab',{name:'Conflicts',exact:true}).click();await expect(panel).toContainText(h.conflict.text);await expect(panel).toContainText(h.olderConflict.text);
  for(const revision of [2,3])await expect(panel.getByRole('checkbox',{name:`Keep revision ${revision}`,exact:true})).toBeDisabled();
- await expect(panel.getByRole('textbox',{name:'Resolution note',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'Resolve conflict',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'Forget conflict',exact:true})).toBeDisabled();
+ await expect(panel.getByRole('textbox',{name:'Resolution note',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'Resolve conflict',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'Forget memory “Fixture conflict memory revision 3.”',exact:true})).toBeDisabled();
  const oldSource=panel.getByRole('button',{name:'View source for revision 2',exact:true});await expect(oldSource).toBeEnabled();await oldSource.click();
  await expect(panel.getByRole('region',{name:'Supporting source',exact:true})).toContainText(h.sourceText('conflict',2));expect(h.memory.sources[1]).toMatchObject({itemId:'conflict',revision:2,sourceRef:h.olderConflict.sourceRefs[0]});
  await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect(workbench).toBeVisible();await expect(launch).toBeFocused();
@@ -427,7 +427,7 @@ test('M15 memory review opens retained disabled records and an empty current-own
   h.memory.moduleState=state;h.memory.available=state!=='DISABLED';h.memory.enabled=state!=='DISABLED';h.memory.empty=state==='EMPTY';
   const {workbench,launch}=await openMemory(page),panel=memoryPanel(page);await expect(panel).toContainText('Fixture memory project');
   if(state==='DISABLED'){
-   await expect(panel).toContainText(h.accepted.text);await expect(panel.getByRole('button',{name:'Enable for this project',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'View source accepted 1',exact:true})).toBeEnabled();
+   await expect(panel).toContainText(h.accepted.text);await expect(panel.getByRole('button',{name:'Enable for this project',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'View pinned source 1 for memory “Fixture accepted memory revision 1.”',exact:true})).toBeEnabled();
   }else await expect(panel).toContainText('No accepted memories.');
   await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);await expect(launch).toBeFocused();await page.keyboard.press('Escape');await expect(workbench).toHaveCount(0);
  }
@@ -438,12 +438,12 @@ test('M15 memory review cancels old-account source reads and refuses an old-acco
  const h=await memoryFixture(page);await attach(page);await editor(page).fill('Account transition retains my source and draft');const before=await readDraftContext(page,h.owner()),oldView=structuredClone(h.view());
  const held=h.holdSource();
  try{
-  await openMemory(page);await memoryPanel(page).getByRole('button',{name:'View source accepted 1',exact:true}).click();await held.arrived;
+  await openMemory(page);await memoryPanel(page).getByRole('button',{name:'View pinned source 1 for memory “Fixture accepted memory revision 1.”',exact:true}).click();await held.arrived;
   h.snapshot.threads[0].accountId='memory-account-b';await h.publish();
   await expect(memoryPanel(page)).toHaveCount(0);await expect(page.getByRole('dialog',{name:'Sources and evidence',exact:true})).toHaveCount(0);await expect(editor(page)).toHaveValue('Account transition retains my source and draft');
   held.release();await held.completed;await expect(page.getByText(h.sourceText('accepted',1),{exact:true})).toHaveCount(0);
   h.memory.nextView=oldView;const {workbench,launch}=await openMemory(page),panel=memoryPanel(page);
-  await expect(panel.getByRole('alert')).toContainText('Project memory changed owner, source or revision');await expect(panel.getByRole('article',{name:'Memory accepted',exact:true})).toHaveCount(0);
+  await expect(panel.getByRole('alert')).toContainText('Project memory changed owner, source or revision');await expect(panel.getByRole('article',{name:'Memory “Fixture accepted memory revision 1.”',exact:true})).toHaveCount(0);
   await page.keyboard.press('Escape');await expect(launch).toBeFocused();await page.keyboard.press('Escape');await expect(workbench).toHaveCount(0);
   expect(await readDraftContext(page,h.owner())).toEqual(before);expect(h.commands).toEqual([]);expect(h.memory.actions).toEqual([]);
   await info.attach('memory-owner-transition.json',{body:Buffer.from(JSON.stringify({scope:'Actual M05 client owner validation in real App with typed fixture HTTP; old in-flight cancellation is distinct from wrong-owner response rejection',oldOwner:oldView.scope,currentOwner:h.scope(),events:h.memory.events,before,after:await readDraftContext(page,h.owner()),sourceRequests:h.memory.sources,memoryActions:h.memory.actions,ordinaryCommands:h.commands},null,2)),contentType:'application/json'});

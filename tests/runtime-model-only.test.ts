@@ -1,7 +1,8 @@
 import {expect,it,vi} from 'vitest';
+import {routerRuntimeAdapter} from './runtime-adapter-stub.ts';
 import {resolve} from 'node:path';
 import {createRuntime} from '../packages/runtime/index.ts';
-import type {RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
+import type {StartRun} from '../packages/contracts/index.ts';
 import {SUBSCRIPTION_PROVIDER_IDS,OFFICIAL_RUNTIME_PROVIDER_IDS} from '../packages/contracts/connections.ts';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -10,7 +11,7 @@ import {createHostResourceLoader} from '../packages/runtime-pi/tool-definitions.
 import {MODEL_ONLY_SYSTEM_PROMPT} from '../packages/runtime/model-only.ts';
 
 const input=(modelId:string,prompt='Return the supplied model text.'):StartRun=>({threadId:'transport',runId:'transport-run',epoch:1,modelId,sessionPath:null,inputId:'input',prompt,resources:[]});
-function adapter(){let callbacks!:RuntimeCallbacks;const value:RuntimeAdapter={configure:next=>{callbacks=next;},models:async()=>[],start:vi.fn(async()=>{}),followUp:async()=>{},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:async()=>{}};return{value,tool:()=>callbacks.onTool({name:'skill_manage',args:{operations:[]}},input('openai/model')),event:(event:Record<string,unknown>)=>callbacks.onEvent({...input('openai/model'),type:'assistant.message',...event})};}
+const adapter=()=>routerRuntimeAdapter(input);
 it.each([...SUBSCRIPTION_PROVIDER_IDS,...OFFICIAL_RUNTIME_PROVIDER_IDS])('routes %s as a model-only backend without exposing host tools',async provider=>{
  const pi=adapter(),official=adapter(),factories={pi:vi.fn(()=>pi.value),official:vi.fn(()=>official.value)},callbacks={onEvent:vi.fn(),onTool:vi.fn(async()=>({mustNotRun:true}))};
  const runtime=createRuntime({dataDir:resolve('.harness-model-only-router'),modelOnly:true},factories);runtime.configure(callbacks);

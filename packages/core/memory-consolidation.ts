@@ -1,7 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from '../contracts/index.ts';
+import { sha256Hex } from './hash.ts';
 import {
   PROJECT_MEMORY_LIMITS, memoryItemV1Schema, memoryRevisionRefSchema, memoryScopeSchema, memorySourceRefV1Schema, memoryTextSchema, memoryTombstoneV1Schema,
   type MemoryAccess, type MemoryItemV1, type MemoryRevisionRef, type MemorySourceRefV1, type MemorySourceSnapshot, type MemoryTombstoneV1,
@@ -297,7 +298,7 @@ export function validateMemoryExtraction(rawCut: MemoryExtractionCut, candidates
   const excludedSources = new Set(tombstones.flatMap(value => value.sourceExclusions.map(ref => ref.digest)));
   for (const value of cut.sources) {
     const ref = value.ref, key = digest(ref);
-    if (value.projectIdentity !== cut.access.projectIdentity || value.accountId !== cut.access.accountId || !authorized.has(ref.ownerThreadId) || ref.capturedSeq > cut.watermark || createHash('sha256').update(value.content, 'utf8').digest('hex') !== ref.digest || sources.has(key) || excludedSources.has(ref.digest)) return fail('A memory source is unavailable, changed or outside the approved cut.', 'INVALID_MEMORY_SOURCE');
+    if (value.projectIdentity !== cut.access.projectIdentity || value.accountId !== cut.access.accountId || !authorized.has(ref.ownerThreadId) || ref.capturedSeq > cut.watermark || sha256Hex(value.content) !== ref.digest || sources.has(key) || excludedSources.has(ref.digest)) return fail('A memory source is unavailable, changed or outside the approved cut.', 'INVALID_MEMORY_SOURCE');
     sources.set(key, value);
   }
   const explicit = new Set((cut.explicitPreferenceRefs ?? []).map(ref => digest(ref)));

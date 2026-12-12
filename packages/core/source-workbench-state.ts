@@ -5,6 +5,7 @@ import {WORKBENCH_LIMITS, logicalOwnerV1Schema, selectedSourceV1Schema, sourceRe
 import {deliverableAssessmentV1Schema, verificationDeclarationV1Schema, type DeliverableAssessmentV1, type VerificationDeclarationV1} from '../contracts/verification.ts';
 import type {RequestContextV1, RequestPreparationV1} from '../contracts/request-context.ts';
 import type {Store} from '../storage/store.ts';
+import { parseDurableStateJson, checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 import {Sha256Hex} from '../contracts/hashing.ts';
 import {toolEffectSchema, type ToolEffectRecord} from '../contracts/tool-effects.ts';
 import {verificationIntentSchema} from '../contracts/verification-workflow.ts';
@@ -15,26 +16,13 @@ import {verificationIntentSchema} from '../contracts/verification-workflow.ts';
 function invalidWorkbenchState(): never {
   throw new HarnessError('SOURCE_WORKBENCH_STORE_INVALID', 'Durable source workbench state is invalid.');
 }
+export const workbenchJson = (body: string) => parseDurableStateJson(body, invalidWorkbenchState);
+export const checkedWorkbenchState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidWorkbenchState);
+const workbenchRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidWorkbenchState);
+const workbenchRows = (store: Store, kind: string, threadId?: string) => durableStateRows(store, kind, invalidWorkbenchState, threadId === undefined ? {} : { threadId });
+
 export function rethrowInvalidWorkbenchState(error: unknown): void {
   if (error instanceof HarnessError && error.code === 'SOURCE_WORKBENCH_STORE_INVALID') throw error;
-}
-export function checkedWorkbenchState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidWorkbenchState();
-  return parsed.data;
-}
-export function workbenchJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidWorkbenchState(); }
-}
-function workbenchRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: workbenchJson(row.body)};
-}
-function workbenchRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = (threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
-  return rows.map(row => ({id: row.id, threadId: row.threadId, value: workbenchJson(row.body)}));
 }
 export function assertWorkbenchJsonRows(store: Store, kind: string, threadId: string): void {
   const malformed = store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind, threadId);

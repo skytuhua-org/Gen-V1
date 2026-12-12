@@ -19,6 +19,7 @@ workspace presets and settings are application state, not separate URL routes.
 | Local table controls | `TaskTable.tsx`, `TaskTableControls.tsx`, `task-table-model.ts` | `table-controls` suite |
 | Failing-CI evidence (PR checks log, fix sheet, thread chip) | `CiFailurePanel.tsx`, `WorkspaceSurfaceBody.tsx`, `App.tsx` | `m08-restore` suite (`ci-failure-panel.spec.ts`, `ci-fix.spec.ts`) |
 | Files and review surfaces | `files/FilesView.tsx`, `WorkspaceSurfaceBody.tsx`, `WorkspacePanelBodies.tsx` | `files-reading`, `workspace-host` suites |
+| Changes patch export (copy/save whole view or one file) | `WorkspaceSurfaceBody.tsx` (toolbar and row actions), `patch-export.ts` (client), `apps/server/workspace-routes.ts` (route), `packages/workspace/patch-export.ts` (byte-exact synthesis) | `patch-export` suite |
 
 UI owning files above are under `apps/web/src/` unless a package path is given.
 Test paths are repository-relative. The built-in choices are Workspace and All Agents;
