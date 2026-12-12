@@ -148,6 +148,7 @@ export function ShellSidebar({
   onOpenThreadPR,
   navigation,
   onOpenPullRequests,
+  onOpenBackgroundWork,
   onOpenUsage,
   onPlaceThread,
   detachThread,
@@ -170,6 +171,7 @@ export function ShellSidebar({
   search: string;
   navigation?: ReactNode;
   onOpenPullRequests?: () => void;
+  onOpenBackgroundWork?: () => void;
   onOpenUsage?: () => void;
   onPlaceThread?: (thread: Thread) => void;
   onConnectProject?: () => void;
@@ -716,6 +718,7 @@ export function ShellSidebar({
         create={create}
         settings={settings}
         onOpenPullRequests={onOpenPullRequests}
+        onOpenBackgroundWork={onOpenBackgroundWork}
         onOpenUsage={onOpenUsage}
         onConnectProject={onConnectProject}
         filter={filter}

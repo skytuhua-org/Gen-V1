@@ -20,14 +20,21 @@ const memoryAction = (action: string, text = MEMORY_CLAIM) => `${action} memory 
 const memorySource = (index = 1, text = MEMORY_CLAIM) => `View pinned source ${index} for memory “${memoryName(text)}”`;
 const memoryRow = (root: Page | Locator, itemId: string) => root.locator(`[data-memory-item-id="${itemId}"]`);
 async function writeDraft(page: Page, prompt: string) {
+  const picker = page.getByRole('dialog', { name: 'Select project', exact: true });
+  if (await picker.isVisible()) { await page.keyboard.press('Escape'); await expect(picker).toHaveCount(0); }
   // Use the normal pointer gesture after modal focus restoration. A bare fill
   // can race the launcher's queued focus without delivering an input event.
   await composer(page).click(); await composer(page).fill(prompt);
   await expect(composer(page)).toHaveValue(prompt);
 }
+async function openProjectOverview(page: Page) {
+  const panel = page.getByRole('region', { name: 'Project overview', exact: true });
+  if (!await panel.isVisible()) await page.getByRole('button', { name: /Select project$/ }).click();
+  await expect(panel).toBeVisible();
+  return panel;
+}
 async function openReview(page: Page) {
-  const expand = page.getByRole('button', { name: 'Expand Project overview', exact: true });
-  if (await expand.isVisible()) await expand.click();
+  await openProjectOverview(page);
   await page.getByRole('button', { name: 'Project memory', exact: true }).click();
   await expect(review(page).getByRole('tab', { name: 'Accepted', exact: true })).toBeVisible();
 }
@@ -110,8 +117,7 @@ test('memory launcher follows the real project-root connection transition', asyn
   await page.goto(MEMORY_HOST_PAGE_URL);
   await expect(composer(page)).toBeVisible();
   await page.locator(`[data-thread-id="${setup.id}"] .thread-item`).click();
-  const expand = page.getByRole('button', {name: 'Expand Project overview', exact: true});
-  if (await expand.isVisible()) await expand.click();
+  await openProjectOverview(page);
   const open = page.getByRole('button', {name: 'Project memory', exact: true});
   await expect(open).toBeDisabled();
   const memoryReads = () => memoryHost.requests.filter(request => request.url.includes('/memory')).length;
@@ -125,7 +131,7 @@ test('memory launcher follows the real project-root connection transition', asyn
   await connection.getByRole('textbox', {name: 'Local folder', exact: true}).fill(memoryHost.projectPath);
   await connection.getByRole('button', {name: 'Connect project', exact: true}).click();
   await expect(connection).toHaveCount(0);
-  if (await expand.isVisible()) await expand.click();
+  await openProjectOverview(page);
   await expect(open).toBeEnabled();
   await open.press('Enter');
   await expect(review(page)).toBeVisible();
@@ -134,10 +140,7 @@ test('memory launcher follows the real project-root connection transition', asyn
 
 test('R10-M05 empty review tabs, composition guard and composer draft use the actual App surface', async ({page, memoryHost}, info) => {
   const thread = await connectMemoryProject(page, memoryHost);
-  const expand = page.getByRole('button', {name: 'Expand Project overview', exact: true});
-  if (await expand.isVisible()) {
-    await expand.focus(); await expect(expand).toBeFocused(); await expand.press('Enter');
-  }
+  await openProjectOverview(page);
   const open = page.getByRole('button', {name: 'Project memory', exact: true});
   await expect(open).toBeEnabled(); await open.press('Enter');
   await expect(review(page)).toBeVisible();
@@ -457,14 +460,10 @@ test('keeps the project defaults catalog across same-thread snapshot updates', a
   const thread = await connectMemoryProject(page, memoryHost);
   const scopedModelPath = `/api/models?threadId=${encodeURIComponent(thread.id)}`;
   const hostReads = () => memoryHost.requests.filter(request => request.method === 'GET' && request.url === scopedModelPath).length;
-  const overviewTrigger = page.locator('.workspace-overview-trigger');
-  const overview = page.getByRole('region', {name: 'Project overview window', exact: true});
-  await overviewTrigger.evaluate(node => { if (node.getAttribute('aria-expanded') !== 'true') (node as HTMLElement).click(); });
-  await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
+  const overview = await openProjectOverview(page);
   const defaults = overview.getByRole('button', {name: /^New thread defaults/});
   await defaults.evaluate(node => { if (node.getAttribute('aria-expanded') !== 'true') (node as HTMLElement).click(); });
   await expect(defaults).toHaveAttribute('aria-expanded', 'true');
-  await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
   const model = overview.getByRole('combobox', {name: 'Project default model', exact: true});
   await model.click();
   await expect(page.getByRole('option', {name: MEMORY_FIXTURE_LABEL, exact: true})).toBeVisible();
@@ -486,7 +485,6 @@ test('keeps the project defaults catalog across same-thread snapshot updates', a
       payload: {title: nextTitle},
     });
     await expect(page.getByRole('button', {name: `Options for ${nextTitle}`, exact: true})).toHaveCount(1);
-    await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
   }
   await expect(defaults).toHaveAttribute('aria-expanded', 'true');
   await model.click();
