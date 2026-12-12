@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { cpus, platform, release, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Page, TestInfo } from '@playwright/test';
 import type { ArtifactRecord, DataBinding, DataRecord, SurfaceSpec } from '../../packages/contracts/index.ts';
 import { browserCommand, FIXTURE_LABEL, HostFixture, openHost, sendFixture, test, expect } from '../host-fixture.ts';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
 // Match the dedicated performance config for the 30-event benchmark phases.
 // Observation/latency thresholds remain unchanged in the broad browser suite.
@@ -14,7 +14,7 @@ const ROW_COUNT = 2000, COLUMN_COUNT = 6, EVENT_COUNT = 30, TABLE_ROW_PAGE = 200
 const SENTINEL = '__snapshotPerformanceCell';
 const label = process.env.SNAPSHOT_PERFORMANCE_LABEL;
 const evidenceRoot = label ? resolve('docs/evidence/snapshot-performance-20261031', label) : null;
-const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
+const sha = (bytes: Buffer | string) => sha256Hex(bytes);
 type Counters = { rowGeometryReads: number; objectCellFormats: number };
 type Observation = { content: string; startedEpochMs: number; observedEpochMs: number; committedEventSeq: number; domObservedLatencyMs: number };
 type BrowserProbe = {

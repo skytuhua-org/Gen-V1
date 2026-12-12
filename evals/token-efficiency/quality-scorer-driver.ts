@@ -1,10 +1,10 @@
-import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { blindQualityScoreSchema, scoreQualityBatch, type QualityBatchInput } from './quality.ts';
 import { z } from 'zod';
+import { sha256Hex } from '../../packages/core/hash.ts';
 import { argumentValue, compareText, writeJsonAtomic } from './driver-common.ts';
 
 export interface QualityScorerDriverOptions {
@@ -22,7 +22,7 @@ export async function runQualityScorerDriver(options: QualityScorerDriverOptions
   const batch = JSON.parse(await readFile(join(packageDir, 'pregrader-batch.json'), 'utf8')) as QualityBatchInput;
   if (!Array.isArray(batch.scores) || batch.scores.length !== 0) throw new Error('Pregrader batch must contain an empty scores array');
   const evidenceBytes = await readFile(join(packageDir, 'blind-packages.json'));
-  const evidenceDigest = createHash('sha256').update(evidenceBytes).digest('hex');
+  const evidenceDigest = sha256Hex(evidenceBytes);
   const summary = JSON.parse(await readFile(join(gradingDir, 'summary.json'), 'utf8')) as {
     evidenceDigest?: unknown; incompleteChunks?: unknown; failures?: unknown; scores?: unknown; graderIdentity?: unknown; usage?: unknown; dryRun?: unknown;
   };

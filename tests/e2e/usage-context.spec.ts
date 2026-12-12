@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import {crc32, deflateSync} from 'node:zlib';
+import { sha256Hex } from '../../packages/core/hash.ts';
 // Vite treats /@fs//absolute and /@fs/absolute as distinct modules; use one slash while preserving Windows drive letters.
 const fixture = '/@fs/' + resolve('tests/e2e/usage-context-fixture.tsx').replaceAll('\\', '/').replace(/^\/+/, '');
 const update = async (page: Page, action: string) => {
@@ -178,7 +178,7 @@ const exactCheckDetails = () => ({
 
 const retainedRef = (tail: number) => `verification-artifact:00000000-0000-4000-8000-${String(tail).padStart(12, '0')}`;
 const retainedPath = (tail: number) => `**/api/threads/thread-one/verification/artifacts/${retainedRef(tail).slice('verification-artifact:'.length)}`;
-const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+const sha256 = (value: string | Buffer) => sha256Hex(value);
 function retainedImage() {
   const chunk = (name: string, data: Buffer) => {const bytes = Buffer.alloc(data.length + 12); bytes.writeUInt32BE(data.length); bytes.write(name, 4); data.copy(bytes, 8); bytes.writeUInt32BE(crc32(bytes.subarray(4, -4)), bytes.length - 4); return bytes;};
   const header = Buffer.alloc(13); header.writeUInt32BE(1); header.writeUInt32BE(1, 4); header[8] = 8; header[9] = 6;

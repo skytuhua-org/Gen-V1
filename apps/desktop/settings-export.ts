@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../../packages/core/hash.ts';
 import type {Session, WebContents} from 'electron';
 import type {DesktopSettingsExportResult} from '../../packages/desktop-contract/index.ts';
 import {parseSettingsFile, SETTINGS_FILE_LIMIT} from '../../packages/contracts/settings-transfer.ts';
@@ -14,7 +14,7 @@ function prepare(serialized: unknown, filename: unknown) {
   const parsed = parseSettingsFile(serialized);
   if (!parsed.ok) throw error('a valid gen.settings file is required.');
   const content = serialized.endsWith('\n') ? serialized : serialized + '\n', bytes = Buffer.byteLength(content);
-  return {content, filename, bytes, sha256: createHash('sha256').update(content).digest('hex')};
+  return {content, filename, bytes, sha256: sha256Hex(content)};
 }
 
 /** Settings export reuses the bounded one-use download policy of project memory. When

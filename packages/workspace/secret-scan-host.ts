@@ -104,6 +104,24 @@ export class SecretScanHost {
     });
   }
 
+  private isClean(result: SecretScanResultV1): boolean {
+    return result.findings.length === 0 && result.incomplete === false;
+  }
+
+  private scanRecord(input: {projectId: string; threadId: string; scope: 'commit' | 'push'; binding: SecretScanBinding; result: SecretScanResultV1}, scanId: string): StoredSecretScan {
+    return {
+      version: 1,
+      scanId,
+      projectId: input.projectId,
+      threadId: input.threadId,
+      scope: input.scope,
+      binding: input.binding,
+      result: input.result,
+      createdAt: now(),
+      expiresAt: new Date(Date.now() + APPROVAL_TTL_MS).toISOString(),
+    };
+  }
+
   /** Enforcement decision (§3 flow). Throws SECRET_DETECTED storing the scan,
    * or validates the supplied approval and marks it used. Returns void when
    * the write may proceed. Scanner exceptions propagate as SECRET_SCAN_FAILED
@@ -117,7 +135,7 @@ export class SecretScanHost {
     secretApprovalId?: string;
   }): void {
     this.prune();
-    const clean = input.result.findings.length === 0 && input.result.incomplete === false;
+    const clean = this.isClean(input.result);
     if (clean) return;
     const scanId = randomUUID();
     if (input.secretApprovalId !== undefined) {
@@ -140,17 +158,7 @@ export class SecretScanHost {
     }
     // Store the masked scan record, then refuse. The record never contains
     // raw secret material: results carry previews and fingerprints only.
-    const record: StoredSecretScan = {
-      version: 1,
-      scanId,
-      projectId: input.projectId,
-      threadId: input.threadId,
-      scope: input.scope,
-      binding: input.binding,
-      result: input.result,
-      createdAt: now(),
-      expiresAt: new Date(Date.now() + APPROVAL_TTL_MS).toISOString(),
-    };
+    const record = this.scanRecord(input, scanId);
     this.store.privateDiagnosticTransaction(() => this.store.put(SCAN_KIND, scanId, input.threadId, record));
     const code = input.secretApprovalId !== undefined ? 'SECRET_APPROVAL_INVALID' : 'SECRET_DETECTED';
     throw new HarnessError(code, code === 'SECRET_DETECTED'
@@ -168,20 +176,10 @@ export class SecretScanHost {
     result: SecretScanResultV1;
   }): string | null {
     this.prune();
-    const clean = input.result.findings.length === 0 && input.result.incomplete === false;
+    const clean = this.isClean(input.result);
     if (clean) return null;
     const scanId = randomUUID();
-    const record: StoredSecretScan = {
-      version: 1,
-      scanId,
-      projectId: input.projectId,
-      threadId: input.threadId,
-      scope: input.scope,
-      binding: input.binding,
-      result: input.result,
-      createdAt: now(),
-      expiresAt: new Date(Date.now() + APPROVAL_TTL_MS).toISOString(),
-    };
+    const record = this.scanRecord(input, scanId);
     this.store.privateDiagnosticTransaction(() => this.store.put(SCAN_KIND, scanId, input.threadId, record));
     return scanId;
   }

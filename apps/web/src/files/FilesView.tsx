@@ -5,6 +5,7 @@ import {
 	useState,
 	type ReactNode,
 } from "react";
+import { FilesSkeleton } from "./FilesSkeleton";
 import {
 	ArrowLeft,
 	ChevronRight,
@@ -343,11 +344,7 @@ export function FilesView({
 									</div>
 								)}
 								{!folder.value && folder.pending && (
-									<div className="files-skeleton" aria-hidden="true">
-										<i />
-										<i />
-										<i />
-									</div>
+									<FilesSkeleton />
 								)}
 								<ul>
 									{visible.map((entry) => (
@@ -538,11 +535,7 @@ export function FilesView({
 									</div>
 								)}
 								{!preview.value && preview.pending && (
-									<div className="files-skeleton" aria-hidden="true">
-										<i />
-										<i />
-										<i />
-									</div>
+									<FilesSkeleton />
 								)}
 								{preview.body}
 							</div>

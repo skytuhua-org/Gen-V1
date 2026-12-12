@@ -3,7 +3,6 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {mkdir,mkdtemp,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {ZodError} from 'zod';
 import {Store} from '../packages/storage/store.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
@@ -13,6 +12,7 @@ import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import type {GitHubTools} from '../packages/workspace/github.ts';
 import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
 import {registerWorkspaceRoutes} from '../apps/server/workspace-routes.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // The Linux directory guard needs the packaged supervisor's fd broker; pass the action
 // straight through so the real binding/path/signature checks still run.
@@ -41,7 +41,7 @@ const jpegHeader=(width:number,height:number)=>{
  return Buffer.concat([Buffer.from([0xff,0xd8,0xff]),sof,Buffer.from([0xff,0xd9])]);
 };
 const BOMB_JPEG=jpegHeader(20000,20000);
-const sha256=(data:Buffer)=>createHash('sha256').update(data).digest('hex');
+const sha256=(data:Buffer)=>sha256Hex(data);
 
 async function fixture(){
  const root=await mkdtemp(join(tmpdir(),'gen-file-image-')),path=join(root,'repo'),store=new Store(join(root,'data')),tools=new ProjectTools(store),app=Fastify();

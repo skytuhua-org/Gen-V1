@@ -4,7 +4,7 @@ import {
   operationProjectTrustDecisionSchema, operationProjectTrustRevokeSchema,
   type OperationProjectTrustTarget, type OperationProjectTrustDecision, type OperationProjectTrustRevoke,
 } from '../../../packages/contracts/operation-project-trust';
-import { ApiError, authenticated, csrfToken, read } from './api';
+import {ApiError, authenticated, csrfToken, read, getJson} from './api';
 
 const unavailable = () => new ApiError('INVALID_PROJECT_TRUST_RESPONSE', 'The host returned a different project trust review. Reload the current request.');
 function sameTarget(actual: OperationProjectTrustTarget, expected: OperationProjectTrustTarget) {
@@ -12,8 +12,7 @@ function sameTarget(actual: OperationProjectTrustTarget, expected: OperationProj
 }
 export async function getOperationProjectTrust(target: OperationProjectTrustTarget, owner?: Thread) {
   const query = new URLSearchParams({ threadId: target.threadId, operationId: target.operationId, operationRevision: String(target.operationRevision) });
-  const response = await authenticated(() => fetch('/api/operation-project-trust?' + query, { credentials: 'same-origin', cache: 'no-store' }));
-  const parsed = operationProjectTrustReviewSchema.safeParse(await read<unknown>(response));
+  const parsed = operationProjectTrustReviewSchema.safeParse(await getJson<unknown>('/api/operation-project-trust?' + query));
   if (!parsed.success || !sameTarget(parsed.data, target)) throw unavailable();
   const value = parsed.data;
   if (value.enabled && owner && (value.owner.threadId !== owner.id || value.owner.runId !== owner.runId
@@ -23,8 +22,7 @@ export async function getOperationProjectTrust(target: OperationProjectTrustTarg
 }
 export async function getOperationProjectTrustStatus(target: OperationProjectTrustTarget, owner?: Thread) {
   const query = new URLSearchParams({ threadId: target.threadId, operationId: target.operationId, operationRevision: String(target.operationRevision) });
-  const response = await authenticated(() => fetch('/api/operation-project-trust/status?' + query, { credentials: 'same-origin', cache: 'no-store' }));
-  const parsed = operationProjectTrustStatusSchema.safeParse(await read<unknown>(response));
+  const parsed = operationProjectTrustStatusSchema.safeParse(await getJson<unknown>('/api/operation-project-trust/status?' + query));
   if (!parsed.success || !sameTarget(parsed.data, target)) throw unavailable();
   const value = parsed.data;
   if (value.enabled && owner && (value.owner.threadId !== owner.id || value.owner.runId !== owner.runId

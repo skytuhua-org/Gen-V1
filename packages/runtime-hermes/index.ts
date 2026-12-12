@@ -1,5 +1,6 @@
 import {requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement,validateMemoryCheckpointRequest} from '../runtime/memory-checkpoint.ts';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex, sha256Json } from '../core/hash.ts';
 import {AUTOMATIC_COMPACTION_CAPABILITY,automaticCompactionRequirementSchema,automaticCompactionRefusalSchema,NATIVE_COMPACTION_CAPABILITY,nativeCompactionEnvelopeSchema,nativeCompactionCommitSchema,nativeCompactionAckSchema,nativeCompactionReceiptSchema,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1} from '../contracts/native-compaction.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {CONTEXT_RESULT_READ} from '../core/context-result-tool.ts';
@@ -41,7 +42,7 @@ const hermesOwnershipSchema=z.strictObject({threadId:hermesId,accountId:hermesId
 const hermesSessionSchema=z.looseObject({format:z.literal('hermes-source-session-v1'),sourceCommit:z.literal(HERMES_SOURCE_COMMIT),ownership:z.unknown().optional(),identity:z.string().nullable().optional()});
 const hermesReceiptSchema=z.strictObject({threadId:hermesId,accountId:hermesId.nullable().optional(),inputIds:z.array(hermesId).min(1).max(INPUT_BATCH_LIMIT)});
 
-export interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
+interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
 export interface HermesSettings {config?:Record<string,unknown>;skillPolicy?:Record<string,unknown>;systemPrompt?:string;hostTools?:{name:string;description:string;parameters:Record<string,unknown>}[];integrations?:HermesIntegrationConfig;projectRoot?:string;plainAnswerLane?:boolean;plainAnswerPrompt?:string;answerLane?:'plain'|'readonly-repository'|'scoped-coding';plainAnswerFreshSession?:boolean;scopedCodingPrimed?:boolean}
 export interface HermesRuntimeOptions extends HermesSettings {
  approvedWriteHooks?:boolean;
@@ -53,7 +54,7 @@ export interface HermesRuntimeOptions extends HermesSettings {
  settings?:(input?:StartRun)=>HermesSettings|Promise<HermesSettings>;initialHistory?:(input:StartRun)=>Promise<unknown[]>;onSourceEvent?:(event:HermesEvent)=>void;
 }
 export interface HermesSourceClient {request<T=unknown>(method:string,params?:Record<string,unknown>):Promise<T>;dispose():Promise<void>}
-export interface HermesLibraryAuthority {check():void;track(work:Promise<unknown>):void}
+interface HermesLibraryAuthority {check():void;track(work:Promise<unknown>):void}
 export interface HermesRuntimeDependencies {
  createNativeRuntime?:(options:Parameters<typeof createRuntime>[0])=>RuntimeAdapter;
  createClient?:(options:ConstructorParameters<typeof HermesClient>[0])=>HermesSourceClient;
@@ -150,7 +151,7 @@ function duplicateDirectProjectResult(name:string,omitted:string,compact:Record<
 function directProjectResultWithRepeatGuard(owner:Owner,call:HermesHostCall,result:unknown):unknown {
  const compact=directProjectResult(call.name,owner.settings.answerLane,result);
  if(compact===result||!directProjectLanes.has(owner.settings.answerLane??'')||!directProjectReadTools.has(call.name))return compact;
- const serialized=stableJson(compact),digest=createHash('sha256').update(serialized).digest('hex');
+ const serialized=stableJson(compact),digest=sha256Hex(serialized);
  const key=call.name+'\0'+stableJson(call.args),prior=owner.directReadCache.get(key),count=prior?.digest===digest?prior.count+1:0;
  owner.directReadCache.set(key,{digest,count});
  if(count>0)return duplicateDirectProjectResult(call.name,serialized,compact as Record<string,unknown>,count);
@@ -163,7 +164,7 @@ function captureCompactionProtection(value:NativeCompactionEnvelopeV1,ctx:RunCon
  const owner=captured.plan.owner;
  if(owner.threadId!==ctx.threadId||owner.runId!==ctx.runId||owner.epoch!==ctx.epoch||owner.modelId!==modelId||owner.accountId!==accountId)
   throw error('HERMES_COMPACTION_OWNER','The protection plan belongs to another maintenance owner.');
- if(createHash('sha256').update(JSON.stringify(captured.plan)).digest('hex')!==captured.planDigest)
+ if(sha256Json(captured.plan)!==captured.planDigest)
   throw error('HERMES_COMPACTION_INVALID','The protection plan digest differs.');
  const freeze=(item:unknown)=>{if(item&&typeof item==='object'){for(const child of Object.values(item))freeze(child);Object.freeze(item);}};
  freeze(captured);return captured;
@@ -347,7 +348,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
  }
  return tools;
 }
- const pathFor=(input:Pick<StartRun,'threadId'|'accountId'>)=>join(sessions,createHash('sha256').update(input.threadId).digest('hex')+'.json');
+ const pathFor=(input:Pick<StartRun,'threadId'|'accountId'>)=>join(sessions,sha256Hex(input.threadId)+'.json');
  function parseHermesJson(text:string):unknown{try{return JSON.parse(text);}catch{throw error('HERMES_SESSION_INVALID','The source session belongs to a different task, account or engine.');}}
  function sessionOwner(saved:unknown,path:string,accountId:string|null,threadId?:string){
   const invalid=()=>error('HERMES_SESSION_INVALID','The source session belongs to a different task, account or engine.'),envelope=hermesSessionSchema.safeParse(saved);

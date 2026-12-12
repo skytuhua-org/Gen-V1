@@ -2,11 +2,16 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {cancelAccountPredictions,getAccountAuth,signOutAccount} from '../apps/web/src/account-api';
 import {accountAuthStatusSchema,accountLoginFlowSchema} from '../packages/contracts/authentication.ts';
 
-vi.mock('../apps/web/src/api',()=>({
- authenticated:(action:()=>unknown)=>action(),
- read:async(response:Response)=>response.json(),
- csrfToken:'csrf',
-}));
+vi.mock('../apps/web/src/api',()=>{
+ const read=async(response:Response)=>response.json();
+ return {
+  authenticated:(action:()=>unknown)=>action(),
+  read,
+  csrfToken:'csrf',
+  getJson:(url:string,signal?:AbortSignal)=>fetch(url,{credentials:'same-origin',cache:'no-store',...(signal?{signal}:{})}).then(read),
+  postJson:(url:string,body:unknown={},signal?:AbortSignal)=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':'csrf'},body:JSON.stringify(body),...(signal?{signal}:{})}).then(read),
+ };
+});
 
 afterEach(()=>vi.unstubAllGlobals());
 

@@ -1,10 +1,10 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {splitWorkspaceLayoutSchema,splitProfileSaveResultSchema,type SplitWorkspaceLayout} from '../../../packages/contracts/split-workspace.ts';
-import {ApiError,authenticated,csrfToken,read} from './api';
+import {ApiError,authenticated,csrfToken,getJson} from './api';
 import {readCommandReceipt} from './command-receipt.ts';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
-export const getSplitWorkspace=(workspaceId='workspace')=>authenticated(()=>fetch('/api/split-workspace?'+new URLSearchParams({workspaceId}),{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(value=>splitWorkspaceLayoutSchema.parse(value));
+export const getSplitWorkspace=(workspaceId='workspace')=>getJson<unknown>('/api/split-workspace?'+new URLSearchParams({workspaceId})).then(value=>splitWorkspaceLayoutSchema.parse(value));
 
 /** Explicit captured host command for callers outside the active layout hook. */
 export async function sendSplitWorkspaceCommand(type:string,payload:Record<string,unknown>){

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { z } from 'zod';
 import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
-import { authenticated, command, csrfToken, read } from './api';
+import { command, getJson, postJson } from './api';
 import { controlCaptureResponseSchema, controlCommandResultSchema, controlSurfaceResponseSchema, controlTargetsResponseSchema, type ControlSurfaceModelV1, type ControlTargetCandidateV1 } from '../../../packages/contracts/interactive-control.ts';
+import { nextRequest } from './request-sequence';
 
 /** M16 consented control surface. While input is active the persistent
  * indicator shows the controlled application/tab, allowed scope and Stop
@@ -24,17 +25,6 @@ const checked = <S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S>
 };
 const validatedCommandControl = (result: unknown) => checked(controlCommandResultSchema, result).control;
 
-const post = <T,>(url: string, body: unknown = {}, signal?: AbortSignal) => authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);
-
-type RequestSequence = { current: number };
-type RequestAbort = { current: AbortController | null };
-const nextRequest = (sequence: RequestSequence, abort: RequestAbort) => {
-  sequence.current += 1;
-  abort.current?.abort();
-  const controller = new AbortController();
-  abort.current = controller;
-  return { request: sequence.current, signal: controller.signal };
-};
 
 export function ControlConsentPanel(props: { threadId: string }) {
   return <ControlConsentPanelForThread key={props.threadId} {...props} />;
@@ -58,8 +48,7 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
   const failureMessage = (cause: unknown, fallback: string) => ({ text: cause instanceof Error ? cause.message : fallback, alert: true });
   const load = useCallback((polling: PollingTaskState) => {
     const { request, signal } = nextRequest(modelSeq, modelAbort);
-    return authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control`, { credentials: 'same-origin', cache: 'no-store', signal }))
-      .then(read<unknown>).then(value => checked(controlSurfaceResponseSchema, value))
+    return getJson<unknown>(`/api/threads/${encodeURIComponent(threadId)}/control`, signal).then(value => checked(controlSurfaceResponseSchema, value))
       .then(body => { if (!polling.disposed && owns(modelSeq, request)) setModel(body.control); })
       .catch(cause => { if (owns(modelSeq, request)) throw cause; });
   }, [threadId, lifecycle]);
@@ -96,8 +85,7 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
       const consentId = pending.consentId;
       const { request, signal } = nextRequest(targetSeq, targetAbort);
       setBusy(true); setNote(null); setTargetState(null); setSelected(null);
-      void authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control-targets?mode=${encodeURIComponent(pending.mode)}`, { credentials: 'same-origin', cache: 'no-store', signal }))
-        .then(read<unknown>).then(value => checked(controlTargetsResponseSchema, value))
+      void getJson<unknown>(`/api/threads/${encodeURIComponent(threadId)}/control-targets?mode=${encodeURIComponent(pending.mode)}`, signal).then(value => checked(controlTargetsResponseSchema, value))
         .then(body => { if (!owns(targetSeq, request)) return; setTargetState({ consentId, candidates: body.candidates }); if (!body.candidates.length) setNote({ text: 'No target is available for this mode.', alert: false }); })
         .catch(cause => { if (owns(targetSeq, request)) setNote(failureMessage(cause, 'Targets could not be listed.')); })
         .finally(() => { if (!lifecycle.disposed) setBusy(false); });
@@ -166,7 +154,7 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
   const captureTarget = () => {
     const { request, signal } = nextRequest(captureSeq, captureAbort);
     setBusy(true); setNote(null);
-    void post<unknown>(`/api/threads/${encodeURIComponent(threadId)}/control-capture`, {}, signal)
+    void postJson<unknown>(`/api/threads/${encodeURIComponent(threadId)}/control-capture`, {}, signal)
       .then(value => { if (!owns(captureSeq, request)) return; const body = checked(controlCaptureResponseSchema, value); setCapture({ artifactRef: body.capture.artifactRef, sha256: body.capture.sha256 }); })
       .catch(cause => { if (owns(captureSeq, request)) setNote(failureMessage(cause, 'The capture failed.')); })
       .finally(() => { if (!lifecycle.disposed) { setBusy(false); refresh(); } });

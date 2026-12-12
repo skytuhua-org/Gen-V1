@@ -1,11 +1,12 @@
-import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import {Sha256Hex} from '../contracts/hashing.ts';
 import {skillCatalogEntrySchema,skillCatalogPageSchema,skillCatalogQuerySchema,skillCatalogSourceSchema,skillReferenceSchema,type SkillAvailability,type SkillCatalogEntry,type SkillCatalogPage,type SkillCatalogQuery,type SkillCatalogScope,type SkillCatalogSource,type SkillReference} from '../contracts/skill-catalog.ts';
 
 export const catalogPackageByteLimit=16*1024*1024;
-export const catalogHash=(value:unknown)=>createHash('sha256').update(typeof value==='string'||Buffer.isBuffer(value)?value:JSON.stringify(value)).digest('hex');
+export const catalogHash=(value:unknown)=>sha256Hex(typeof value==='string'||Buffer.isBuffer(value)?value:JSON.stringify(value));
 export interface CatalogFileCustody {path:string;bytes:number;digest:string;identity?:{dev:string;ino:string}}
 export interface CatalogCustody {kind:'filesystem'|'harness';root?:string;path?:string;identity?:{dev:string;ino:string};files:CatalogFileCustody[];record?:{name:string;revision:number};binding:string}
 export interface CatalogItem {entry:SkillCatalogEntry;custody?:CatalogCustody}

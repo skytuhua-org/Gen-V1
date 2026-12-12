@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import type {Store} from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 import {Sha256Hex} from '../contracts/hashing.ts';
 import {HarnessError, type DataRecord, type ResourceGrant, type RunContext, type Thread} from '../contracts/index.ts';
 import {
@@ -53,24 +54,10 @@ const EMPTY_LEDGER: BudgetLedger = {reservedTokens: 0, reservedMs: 0, spentToken
 function invalidAgentWorkState(): never {
   throw new HarnessError('AGENT_WORK_STORE_INVALID', 'Durable agent work state is invalid.');
 }
-function checkedAgentWorkState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidAgentWorkState();
-  return parsed.data;
-}
-function agentWorkJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidAgentWorkState(); }
-}
-function agentWorkRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: agentWorkJson(row.body)};
-}
-function agentWorkRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = (threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
-  return rows.map(row => ({id: row.id, threadId: row.threadId, value: agentWorkJson(row.body)}));
-}
+const checkedAgentWorkState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidAgentWorkState);
+const agentWorkRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidAgentWorkState);
+const agentWorkRows = (store: Store, kind: string, threadId?: string) => durableStateRows(store, kind, invalidAgentWorkState, threadId === undefined ? {} : { threadId });
+
 const agentRowId = z.string().min(1).max(500);
 const safeCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const agentThreadSchema = z.looseObject({

@@ -2,8 +2,7 @@ import {existsSync,readdirSync,readFileSync,statSync} from 'node:fs';
 import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir,release} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
-import {sha256Hex as sha256} from '../packages/core/hash.ts';
+import {sha256Hex, sha256Hex as sha256} from '../packages/core/hash.ts';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {createWindowsAppContainerBackend,sweepWindowsAppContainerOrphans,windowsAppContainerConfigurationSha256,type WindowsAppContainerApprovedBackendConfiguration} from '../packages/core/windows-appcontainer-backend.ts';
 import {WindowsTaskSchedulerSupervisor} from '../packages/core/windows-task-scheduler-supervisor.ts';
@@ -222,7 +221,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(plan.argv).toContain('--');
     expect(plan.teardown?.executable).toBe(process.execPath);
     const schtasks=join(process.env.SystemRoot??'C:/Windows','System32','schtasks.exe');
-    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:createHash('sha256').update(readFileSync(schtasks)).digest('hex')});
+    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:sha256Hex(readFileSync(schtasks))});
     expect(supervisor.proven).toBe(true);
     const workId='native-appcontainer-service-'+Date.now()+'-'+Math.random().toString(16).slice(2);
     let metadata:null|{adapterId:string;jobName:string;specDigest:string;registeredAt:string}=null;
@@ -242,7 +241,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const cmd=join(process.env.SystemRoot??'C:/Windows','System32','cmd.exe');
     const plan=await f.backend.prepareServiceLaunch(request({workId:'native-service-cancel-'+Date.now(),executable:cmd,executableSha256:sha256(readFileSync(cmd)),argv:['/c','runhang.cmd'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
     const schtasks=join(process.env.SystemRoot??'C:/Windows','System32','schtasks.exe');
-    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:createHash('sha256').update(readFileSync(schtasks)).digest('hex')});
+    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:sha256Hex(readFileSync(schtasks))});
     const workId='native-appcontainer-cancel-'+Date.now()+'-'+Math.random().toString(16).slice(2);
     let metadata:null|{adapterId:string;jobName:string;specDigest:string;registeredAt:string}=null;
     const launched=await supervisor.launch({workId,spec:plan,deadlineMs:Date.now()+60_000,onJobRegistered:job=>{metadata=job;}});
@@ -267,7 +266,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const cmd=join(process.env.SystemRoot??'C:/Windows','System32','cmd.exe');
     const plan=await f.backend.prepareServiceLaunch(request({workId:'native-service-live-sweep-'+Date.now(),executable:cmd,executableSha256:sha256(readFileSync(cmd)),argv:['/c','runwatch.cmd'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
     const schtasks=join(process.env.SystemRoot??'C:/Windows','System32','schtasks.exe');
-    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:createHash('sha256').update(readFileSync(schtasks)).digest('hex')});
+    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:sha256Hex(readFileSync(schtasks))});
     const workId='native-appcontainer-live-sweep-'+Date.now()+'-'+Math.random().toString(16).slice(2);
     let metadata:null|{adapterId:string;jobName:string;specDigest:string;registeredAt:string}=null;
     const launched=await supervisor.launch({workId,spec:plan,deadlineMs:Date.now()+60_000,onJobRegistered:job=>{metadata=job;}});
@@ -294,7 +293,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const cmd=join(process.env.SystemRoot??'C:/Windows','System32','cmd.exe');
     const plan=await backend.prepareServiceLaunch(request({workId:'native-service-revoke-'+Date.now(),executable:cmd,executableSha256:sha256(readFileSync(cmd)),argv:['/c','runhang.cmd'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
     const schtasks=join(process.env.SystemRoot??'C:/Windows','System32','schtasks.exe');
-    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:createHash('sha256').update(readFileSync(schtasks)).digest('hex')});
+    const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:join(f.base,'service-jobs'),expectedSchtasksSha256:sha256Hex(readFileSync(schtasks))});
     let metadata:null|{adapterId:string;jobName:string;specDigest:string;registeredAt:string}=null;
     const launched=await supervisor.launch({workId:'native-appcontainer-revoke-'+Date.now()+'-'+Math.random().toString(16).slice(2),spec:plan,deadlineMs:Date.now()+60_000,onJobRegistered:job=>{metadata=job;}});
     for(let attempt=0;attempt<50;attempt++){

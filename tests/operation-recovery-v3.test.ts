@@ -3,10 +3,10 @@ import {syntheticRuntime} from './fixtures/synthetic-runtime.ts';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import type { ApprovedWriteOrigin, Operation, StartRun, Thread } from '../packages/contracts/index.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Issue #1956 T01 baseline: freeze a temporary store between the prepared,
 // dispatch, recorded-result and publication phases, reopen it through host
@@ -125,7 +125,7 @@ it('reconciles a dispatched operation to unknown and gates resume until disposit
 });
 
 it('reports an unobservable outcome when the granted file was replaced, then accepts disposition', async () => {
-  const x = await setup(), file = join(x.dir, 'doc.txt'), before = createHash('sha256').update('before').digest('hex');
+  const x = await setup(), file = join(x.dir, 'doc.txt'), before = sha256Hex('before');
   writeFileSync(file, 'before');
   const grant = (await x.send('resource.grant', { path: file, kind: 'file', writable: true }, x.threadId)).result as { id: string };
   const op = x.seedOp({ kind: 'file.replace', status: 'running', args: { resourceId: grant.id, content: 'after', expectedSha256: before }, resourceIds: [grant.id], preconditions: { sha256: before } });

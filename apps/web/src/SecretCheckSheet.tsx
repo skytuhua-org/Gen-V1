@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Bot, Copy, ExternalLink, FileCode2, Info, OctagonAlert, RefreshCw, ShieldAlert, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { Modal } from '../../../packages/ui-shell/Modal.tsx';
 import { toast } from '../../../packages/ui-shell/Toast.tsx';
@@ -27,7 +27,10 @@ export interface SecretCheckSheetProps {
   onRetry: (secretApprovalId?: string) => Promise<void>;
   /** Inserts the R13 removal request into the thread composer (never sends). */
   onAskAgent?: ((text: string) => void) | undefined;
-  onShowChanges?: (() => void) | undefined;
+  /** Opens the changes surface. Receives the activating finding's location so
+   * callers that support location precision can reveal the offending file/line;
+   * callers with a location-blind surface may ignore the argument. */
+  onShowChanges?: ((location?: { path: string; line: number }) => void) | undefined;
   /** Binding for re-check preflights: revision fence for commit scans, head for push scans. */
   preflightInput: { revision?: string; head?: string };
 }
@@ -182,8 +185,26 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
             {rows.map((finding) => {
               const high = finding.confidence === 'high';
               const name = `${high ? 'Likely secret' : 'Possible secret'}: ${finding.ruleLabel} in ${finding.path} line ${finding.line}`;
+              const location = { path: finding.path, line: finding.line };
+              const activationProps = onShowChanges ? {
+                tabIndex: 0,
+                'data-activatable': 'true' as const,
+                onClick: (event: ReactMouseEvent) => {
+                  // Nested action buttons keep their own behavior; only row
+                  // activation surface clicks jump to the location.
+                  if ((event.target as HTMLElement).closest('button')) return;
+                  onShowChanges(location);
+                },
+                onKeyDown: (event: ReactKeyboardEvent) => {
+                  if (event.target !== event.currentTarget) return;
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onShowChanges(location);
+                  }
+                },
+              } : {};
               return (
-                <div className="secret-check-row" role="listitem" key={finding.id} aria-label={name}>
+                <div className="secret-check-row" role="listitem" key={finding.id} aria-label={name} {...activationProps}>
                   <span className={`secret-check-badge ${high ? 'high' : 'medium'}`}>
                     {high ? <OctagonAlert size={12} aria-hidden /> : <TriangleAlert size={12} aria-hidden />}
                     {high ? 'Likely secret' : 'Possible secret'}
@@ -193,7 +214,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
                   {finding.commit && <span className="secret-check-commit">in commit {finding.commit.sha.slice(0, 7)}</span>}
                   <span className="secret-check-preview">{finding.preview}</span>
                   <span className="secret-check-actions">
-                    {onShowChanges && <button type="button" className="secret-check-icon-button" title="Open location" aria-label="Open location" onClick={onShowChanges}><ExternalLink size={14} aria-hidden /></button>}
+                    {onShowChanges && <button type="button" className="secret-check-icon-button" title="Open location" aria-label={`Open location ${finding.path} line ${finding.line}`} onClick={() => onShowChanges(location)}><ExternalLink size={14} aria-hidden /></button>}
                     <button type="button" className="secret-check-icon-button" title="Copy location" aria-label={`Copy location ${finding.path} line ${finding.line}`} onClick={() => void copyLocation(finding)}><Copy size={14} aria-hidden /></button>
                   </span>
                 </div>

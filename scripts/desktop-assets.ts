@@ -1,6 +1,6 @@
 import {publicRuntimeSourceAllowed} from './public-source.ts';
+import {sha256Hex} from './hashing.ts';
 import {assertPackagedElectronPin} from './electron-release-identity.ts';
-import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,lstat,readFile,writeFile,copyFile,readdir} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 import {hashSupplyChainFile,repositoryRelativePath,validateSupplyChainEvidence,serializeSupplyChainEvidence,type SupplyChainEvidence,type SupplyChainFileDigest} from './supply-chain-assets.ts';
@@ -95,9 +95,9 @@ export async function writeControlDriverPackageTrust(resources:string,builtArtif
  for(const path of [artifact,adapter]){
   if(!(await lstat(path)).isFile())throw Error('Packaged control driver source is not a regular file.');
  }
- const artifactSha256=createHash('sha256').update(await readFile(artifact)).digest('hex');
+ const artifactSha256=sha256Hex(await readFile(artifact));
  if(artifactSha256!==builtArtifactSha256)throw Error('Packaged control addon differs from the native build output.');
- const adapterModuleSha256=createHash('sha256').update(await readFile(adapter)).digest('hex');
+ const adapterModuleSha256=sha256Hex(await readFile(adapter));
  await writeFile(resolve(resources,CONTROL_TRUST_RESOURCE),JSON.stringify({version:1,artifactSha256,adapterModuleSha256}),{flag:'wx'});
 }
 export function packageManagerInvocation(manager:string,node:string,args:string[]){return /\.exe$/i.test(manager)?{file:manager,args}:{file:node,args:[manager,...args]};}
@@ -134,7 +134,7 @@ export async function stageRepositoryMapParser(root:string,host:string){
   const input=resolve(source,expected.path),info=await lstat(input);
   if(!info.isFile()||info.isSymbolicLink()||info.size!==expected.bytes)throw Error('Invalid pinned repository-map parser file: '+expected.path);
   const bytes=await readFile(input);
-  if(bytes.length!==expected.bytes||createHash('sha256').update(bytes).digest('hex')!==expected.sha256)throw Error('Pinned repository-map parser bytes changed: '+expected.path);
+  if(bytes.length!==expected.bytes||sha256Hex(bytes)!==expected.sha256)throw Error('Pinned repository-map parser bytes changed: '+expected.path);
   files.push({path:expected.path,bytes,sha256:expected.sha256});
  }
  // Validate the complete source closure before creating output. A failed stage is never packaged.
@@ -148,7 +148,7 @@ export async function stageRepositoryMapParser(root:string,host:string){
   catch(error){
    if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;
    const info=await lstat(output);
-   if(!info.isFile()||info.isSymbolicLink()||info.size!==file.bytes.length||createHash('sha256').update(await readFile(output)).digest('hex')!==file.sha256)throw Error('Existing parser output does not match the pinned file: '+file.path);
+   if(!info.isFile()||info.isSymbolicLink()||info.size!==file.bytes.length||sha256Hex(await readFile(output))!==file.sha256)throw Error('Existing parser output does not match the pinned file: '+file.path);
   }
  }
 }
@@ -158,7 +158,7 @@ export function runtimeSourceAllowed(path:string){return publicRuntimeSourceAllo
 // depends on the staged projectDir layout.
 export const EXPLORER_INTEGRATION_NSH='explorer-integration.nsh';
 
-export function validateNodeArchive(bytes:Uint8Array,expected=NODE_ARCHIVE_SHA256){if(createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Bundled Node archive checksum mismatch');}
+export function validateNodeArchive(bytes:Uint8Array,expected=NODE_ARCHIVE_SHA256){if(sha256Hex(bytes)!==expected)throw Error('Bundled Node archive checksum mismatch');}
 const DESKTOP_SUPPLY_CHAIN_ARTIFACT_MAX_BYTES=256*1024*1024;
 export const REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS=[
  'host/packages/core/windows-credential-lease.node',

@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import { Sha256Hex } from '../../../packages/contracts/hashing.ts';
-import {authenticated,csrfToken,read} from './api.ts';
+import {getJson,postJson} from './api.ts';
 import {RESTORE_STATES} from '../../../packages/contracts/workspace-checkpoints.ts';
 
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{ignoreBOM:true});
@@ -87,8 +87,7 @@ export const disabledCheckpointAdapter:FileCheckpointAdapter={available:false,sa
 
 const checkpointCapabilitySchema=z.object({available:z.boolean(),restore:z.boolean()});
 export async function readCheckpointCapability(projectId:string,threadId:string,signal?:AbortSignal):Promise<{available:boolean;restore:boolean}>{
-  const response=await authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/checkpoints/capability?threadId=${encodeURIComponent(threadId)}`,{credentials:'same-origin',cache:'no-store',signal}));
-  return checkpointCapabilitySchema.parse(await read<unknown>(response));
+  return checkpointCapabilitySchema.parse(await getJson<unknown>(`/api/projects/${encodeURIComponent(projectId)}/checkpoints/capability?threadId=${encodeURIComponent(threadId)}`,signal));
 }
 
 /** Plan payload the restore confirmation screen shows back to the user. */
@@ -113,10 +112,7 @@ export function readRestoreResult(value:unknown):{planId:string;state:string;con
  *  stays inert — instead of failing on click — when restore is off. */
 export function createHttpCheckpointAdapter(base:string,threadId:string|undefined,restoreEnabled:boolean):FileCheckpointAdapter{
   const query=threadId?'?threadId='+encodeURIComponent(threadId):'';
-  const post=async(path:string,body:Record<string,unknown>,signal?:AbortSignal)=>{
-    const response=await authenticated(()=>fetch(`${base}/checkpoints${path}${query}`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body),signal}));
-    return read<unknown>(response);
-  };
+  const post=(path:string,body:Record<string,unknown>,signal?:AbortSignal)=>postJson<unknown>(`${base}/checkpoints${path}${query}`,body,signal);
   return{
     available:true,
     save:(owner,options)=>post('/save',{owner,label:options.label,threadId},options.signal),

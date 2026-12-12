@@ -1,6 +1,6 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Service} from '../packages/core/service.ts';
@@ -150,7 +150,7 @@ async function preparedWrite(withProject=true){
  await x.send('message.send',{content:'Edit the granted file',modelId:'openai/source-test'},thread.id);await vi.waitFor(()=>expect(x.starts).toHaveLength(1));const run=x.starts[0];
  x.callbacks.onEvent({...run,type:'session',sessionPath:join(x.store.dataDir,'hermes','sessions','owned.json')});
  const grant=(await x.send('resource.grant',{kind:'file',path,writable:true},thread.id)).result as {id:string};
- const op=await x.service.tool({name:'file_replace_prepare',args:{resourceId:grant.id,content:'after',expectedSha256:createHash('sha256').update('before').digest('hex')}},run) as {id:string;revision:number};
+ const op=await x.service.tool({name:'file_replace_prepare',args:{resourceId:grant.id,content:'after',expectedSha256:sha256Hex('before')}},run) as {id:string;revision:number};
  return {...x,path,thread,run,op};
 }
 it('fails closed on malformed operation approval evidence',async()=>{
@@ -163,7 +163,7 @@ it('fails closed on malformed workspace evidence before preimage capture',async(
  const x=await preparedWrite(),binding=x.store.get<Record<string,unknown>>('workspaceBinding','workspace')!;
  x.store.internal('fixture.corrupt-binding',x.thread.id,()=>x.store.put('workspaceBinding','workspace',x.thread.id,{...binding,path:null}));
  const operation=x.store.get('operation',x.op.id)!,service=x.service as unknown as {captureEditPreimage(operation:unknown,evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>};
- await expect(service.captureEditPreimage(operation,{path:x.path,bytes:Buffer.from('before'),sha256:createHash('sha256').update('before').digest('hex')})).rejects.toMatchObject({code:'WORKSPACE_CUSTODY_STORE_INVALID'});
+ await expect(service.captureEditPreimage(operation,{path:x.path,bytes:Buffer.from('before'),sha256:sha256Hex('before')})).rejects.toMatchObject({code:'WORKSPACE_CUSTODY_STORE_INVALID'});
 });
 it('carries an actual approved replacement privately to the next idle source turn, never prepare or steering',async()=>{
  __setCapabilityFlagForTests('workspace.provenanceV1',true);
@@ -172,12 +172,12 @@ it('carries an actual approved replacement privately to the next idle source tur
  await x.send('operation.approve',{operationId:op.id,revision:op.revision},thread.id);await x.service.dispatchOperation(op.id);
  expect(await readFile(path,'utf8')).toBe('after');expect(x.store.get('operation',op.id)).toMatchObject({status:'succeeded',result:{bytes:5}});
  const receipts=x.store.all<{path:string;beforeDigest:string|null;afterDigest:string;beforeIdentity:{dev:string;ino:string}|null;boundedBlobRefs:unknown[]}>('workspaceEditReceipt',thread.id);
- expect(receipts).toHaveLength(1);expect(receipts[0]).toMatchObject({path:'App.tsx',beforeDigest:createHash('sha256').update('before').digest('hex'),afterDigest:createHash('sha256').update('after').digest('hex')});
+ expect(receipts).toHaveLength(1);expect(receipts[0]).toMatchObject({path:'App.tsx',beforeDigest:sha256Hex('before'),afterDigest:sha256Hex('after')});
  expect(receipts[0]!.beforeIdentity).toEqual({dev:expect.any(String),ino:expect.any(String)});expect(receipts[0]!.boundedBlobRefs.length).toBeGreaterThanOrEqual(2);
  await new Promise(resolve=>setTimeout(resolve,20));expect(x.starts).toHaveLength(1);
  await x.send('message.send',{content:'Ordinary steering still works',modelId:'openai/source-test'},thread.id);await vi.waitFor(()=>expect(x.starts).toHaveLength(2));expect(x.starts[1].runId).toBe(run.runId);expect(x.starts[1].completedWrites).toBeUndefined();
  const ids=x.starts.flatMap(input=>input.inputIds??[input.inputId]);x.callbacks.onEvent({...run,type:'input.processing',inputIds:ids});x.callbacks.onEvent({...run,type:'assistant.message',content:'Ready',inputIds:ids});x.callbacks.onEvent({...run,type:'settled'});
- await vi.waitFor(()=>expect(x.starts).toHaveLength(3));expect(x.starts[2].runId).not.toBe(run.runId);expect(x.starts[2].completedWrites).toMatchObject([{operationId:op.id,revision:op.revision,path,bytes:5,sha256:createHash('sha256').update('after').digest('hex'),origin:{runId:run.runId,epoch:run.epoch},delivery:{runId:x.starts[2].runId,epoch:x.starts[2].epoch}}]);
+ await vi.waitFor(()=>expect(x.starts).toHaveLength(3));expect(x.starts[2].runId).not.toBe(run.runId);expect(x.starts[2].completedWrites).toMatchObject([{operationId:op.id,revision:op.revision,path,bytes:5,sha256:sha256Hex('after'),origin:{runId:run.runId,epoch:run.epoch},delivery:{runId:x.starts[2].runId,epoch:x.starts[2].epoch}}]);
  expect(x.starts[2].prompt).not.toContain(path);expect(op).not.toHaveProperty('writeOrigin');
  x.callbacks.onEvent({...x.starts[2],type:'write.hook',diagnostic:{operationId:op.id,revision:op.revision,inputId:'operation-result:'+op.id,status:'failed',message:'Synthetic detector failure'}});
  expect(x.store.get('operation',op.id)).toMatchObject({status:'succeeded'});expect(x.store.get('data',op.id)).toMatchObject({value:{postEditHook:{status:'failed'}}});
@@ -187,7 +187,7 @@ it('carries an actual approved replacement privately to the next idle source tur
 });
 it('does not pin mutated or oversized preimage and postimage evidence',async()=>{
  __setCapabilityFlagForTests('workspace.provenanceV1',true);
- const mutated=await preparedWrite(),before=createHash('sha256').update('before').digest('hex'),operation=mutated.store.get('operation',mutated.op.id)!,service=mutated.service as unknown as {captureEditPreimage(operation:unknown,evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;recordEditReceipt(operation:unknown,evidence:{path:string;sha256:string;bytes:number}):void;m08PreimageDigests:Map<string,{identity:unknown}>};
+ const mutated=await preparedWrite(),before=sha256Hex('before'),operation=mutated.store.get('operation',mutated.op.id)!,service=mutated.service as unknown as {captureEditPreimage(operation:unknown,evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;recordEditReceipt(operation:unknown,evidence:{path:string;sha256:string;bytes:number}):void;m08PreimageDigests:Map<string,{identity:unknown}>};
  await writeFile(mutated.path,'changed-before-capture');
  await service.captureEditPreimage(operation,{path:mutated.path,bytes:Buffer.from('before'),sha256:before});
  expect(service.m08PreimageDigests.get(mutated.op.id)?.identity).toBeNull();
@@ -196,7 +196,7 @@ it('does not pin mutated or oversized preimage and postimage evidence',async()=>
  await oversizedService.captureEditPreimage(oversizedOp,{path:oversized.path,bytes:Buffer.from('before'),sha256:before});
  expect(oversizedService.m08PreimageDigests.get(oversized.op.id)?.identity).toEqual({dev:expect.any(String),ino:expect.any(String)});
  await writeFile(oversized.path,Buffer.alloc(8*1024*1024+1,1));
- oversizedService.recordEditReceipt(oversizedOp,{path:oversized.path,sha256:createHash('sha256').update('after').digest('hex'),bytes:5});
+ oversizedService.recordEditReceipt(oversizedOp,{path:oversized.path,sha256:sha256Hex('after'),bytes:5});
  const receipt=oversized.store.all<{boundedBlobRefs:unknown[]}>('workspaceEditReceipt',oversized.thread.id).at(-1)!;
  expect(receipt.boundedBlobRefs).toHaveLength(1);
 });
@@ -204,7 +204,7 @@ it('bounds hook admission while preserving every successful write and ordinary r
  const x=await preparedWrite(),operations=[x.op],resourceId=x.store.get<{resourceIds:string[]}>('operation',x.op.id)!.resourceIds[0];let content='before';
  for(let index=0;index<33;index++){
   const next=index===0?'after':'after '+index;
-  const op=index===0?x.op:await x.service.tool({name:'file_replace_prepare',args:{resourceId,content:next,expectedSha256:createHash('sha256').update(content).digest('hex')}},x.run) as {id:string;revision:number};
+  const op=index===0?x.op:await x.service.tool({name:'file_replace_prepare',args:{resourceId,content:next,expectedSha256:sha256Hex(content)}},x.run) as {id:string;revision:number};
   if(index)operations.push(op);await x.send('operation.approve',{operationId:op.id,revision:op.revision},x.thread.id);await x.service.dispatchOperation(op.id);content=next;
  }
  expect(await readFile(x.path,'utf8')).toBe(content);expect(x.starts).toHaveLength(1);

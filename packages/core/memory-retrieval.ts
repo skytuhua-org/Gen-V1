@@ -1,4 +1,4 @@
-import { sha256Hex } from './hash.ts';
+import { sha256Hex, sha256Json } from './hash.ts';
 import { HarnessError } from '../contracts/index.ts';
 import { memoryContainsSecret } from './memory-publication.ts';
 import {
@@ -165,7 +165,7 @@ export function lexicalRecall(input: LexicalRecallInput): MemoryRecallResult {
   return timedOut() ? result([], 'TIMEOUT') : result(selected);
 }
 
-const ownerDigest = (access: MemoryAccess) => sha256Hex(JSON.stringify([access.profileId, access.projectId, access.projectIdentity, access.threadId, access.accountId, access.bindingDigest]));
+const ownerDigest = (access: MemoryAccess) => sha256Json([access.profileId, access.projectId, access.projectIdentity, access.threadId, access.accountId, access.bindingDigest]);
 const requestKey = (access: MemoryAccess, requestId: string) => JSON.stringify([access.profileId, requestId]);
 interface RecallSnapshot { owner: string; fingerprint: string; captured: boolean; result: MemoryRecallResult }
 
@@ -185,8 +185,8 @@ export class MemoryRequestSnapshots {
   }
   prepare(input: LexicalRecallInput): MemoryRecallResult {
     const access = validateRequest(input), found = this.existing(access, input.requestId);
-    const fingerprint = sha256Hex(JSON.stringify({ generation: input.contextGeneration, query: input.query, projectTerms: input.projectTerms ?? [],
-      budgetBytes: input.budgetBytes ?? PROJECT_MEMORY_LIMITS.recallBytes, excludedIds: [...new Set(input.excludedIds ?? [])].sort(compare) }));
+    const fingerprint = sha256Json({ generation: input.contextGeneration, query: input.query, projectTerms: input.projectTerms ?? [],
+      budgetBytes: input.budgetBytes ?? PROJECT_MEMORY_LIMITS.recallBytes, excludedIds: [...new Set(input.excludedIds ?? [])].sort(compare) });
     if (found) {
       if (found.fingerprint !== fingerprint) throw new HarnessError('MEMORY_REQUEST_CHANGED', 'A memory request cannot be recaptured with another query or generation.');
       return frozenCopy(found.result);

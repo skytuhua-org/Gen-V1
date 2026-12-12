@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authenticated, csrfToken, read } from './api.ts';
+import { getJson, mutateJson, postJson } from './api.ts';
 import { hookSchema, HOOK_EVENTS, type Hook, type HookRunRecord, type HooksView } from '../../../packages/contracts/hooks.ts';
 
 const hookRunRecordSchema = z.object({
@@ -16,23 +16,20 @@ const hooksViewSchema = z.object({
 });
 
 export type HookDraft = Omit<Hook, 'id'> & { id?: string };
-const json = (body: unknown) => ({ method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) }) as const;
 
 export async function loadHooks(): Promise<HooksView> {
-  return hooksViewSchema.parse(await authenticated(() => fetch('/api/hooks', { credentials: 'same-origin', cache: 'no-store' })).then(read));
+  return hooksViewSchema.parse(await getJson('/api/hooks'));
 }
 export async function saveHook(hook: HookDraft, baseRevision: number): Promise<HooksView> {
-  await authenticated(() => fetch('/api/hooks', { ...json({ hook, baseRevision }), method: 'PUT' })).then(read);
+  await mutateJson('PUT', '/api/hooks', { hook, baseRevision });
   return loadHooks();
 }
 export async function removeHook(id: string, baseRevision: number): Promise<void> {
-  await authenticated(() => fetch('/api/hooks', { ...json({ id, baseRevision }), method: 'DELETE' })).then(read);
+  await mutateJson('DELETE', '/api/hooks', { id, baseRevision });
 }
 export async function setHooksEnabled(enabled: boolean, baseRevision: number): Promise<void> {
-  await authenticated(() => fetch('/api/hooks/enabled', { ...json({ enabled, baseRevision }), method: 'PUT' })).then(read);
+  await mutateJson('PUT', '/api/hooks/enabled', { enabled, baseRevision });
 }
 export async function testHook(hook: HookDraft): Promise<HookRunRecord> {
-  const body = hook.id ? { hook } : { hook };
-  const response = await authenticated(() => fetch('/api/hooks/test', json(body))).then(read);
-  return hookRunRecordSchema.parse(response);
+  return hookRunRecordSchema.parse(await postJson('/api/hooks/test', { hook }));
 }
