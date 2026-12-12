@@ -9,7 +9,7 @@ import {createDesktopUpdater,type DesktopUpdater,type DesktopUpdateDriver,type U
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
 import {bindBrowserNavigationFence,createControlBridge,loadWindowsWindowBridge,type BridgeBrowser} from './control-bridge.ts';
 import {resolve,join,dirname} from 'node:path';
-import {resolveDataDir} from '../../packages/host-environment/index.ts';
+import {resolveDataDir,resolvePluginDir} from '../../packages/host-environment/index.ts';
 import {fileURLToPath} from 'node:url';
 import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,parseDesktopSettingsExportRequest,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type DesktopSpellcheckState,type QuickAskConfig,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
 
@@ -759,7 +759,7 @@ function startUpdater(){
   const require=createRequire(join(root,'package.json'));
   const driver=(require('electron-updater') as {autoUpdater:DesktopUpdateDriver}).autoUpdater;
   const semver=require('semver') as {valid:(value:string)=>string|null;prerelease:(value:string)=>unknown[]|null;gt:(left:string,right:string)=>boolean};
-  const pluginRoot=resolve(process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??app.getPath('home'),'GenV1','plugins'));
+  const pluginRoot=resolvePluginDir(process.env,app.getPath('home'));
   updater=createDesktopUpdater({updater:driver,installed:true,currentVersion:app.getVersion(),isStableNewerVersion:(next,current)=>Boolean(semver.valid(next)&&!semver.prerelease(next)&&semver.gt(next,current)),compatibility:async version=>({allowed:(await checkInstalledCompatibility(pluginRoot,version)).compatible}),notify:status=>{updateStatus=status;broadcast();}});
   void updater.start();
  }catch{updateStatus={state:'failed',message:'Automatic updates could not start. Gen will keep the current version.'};broadcast();}
