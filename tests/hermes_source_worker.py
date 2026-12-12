@@ -1231,6 +1231,18 @@ class AutomaticContainmentFixture(unittest.TestCase):
     def scope(self, requirement=None, current=lambda: None):
         return self.protection.contain_automatic(self.agent, self.required if requirement is None else requirement, self.binding, current, self.receipts.append, self.capability)
 
+
+    def test_extraction_bias_anchor_present_in_pristine_upstream(self):
+        # The host-side extraction-bias wrap in packages/runtime-hermes/worker.py
+        # inserts its guidance at a fixed anchor sentence in the vendored
+        # summary-prompt builder. The vendored-purity contract already fails on
+        # any byte drift, but a deliberate upstream pin update could carry new
+        # wording past that contract while the wrap silently no-ops (its guard
+        # returns the prompt unchanged when the anchor is absent). Pin the
+        # anchor relationship so that failure mode is loud at update time.
+        upstream = (ROOT / "third-party/hermes-agent/upstream/agent/context_compressor.py").read_text(encoding="utf-8")
+        self.assertIn("Produce only the structured summary; do not add a greeting, preamble, or prefix. ", upstream)
+
     def test_projection_selection_preserves_active_tail_and_structured_results(self):
         active = [
             {"role": "user", "content": "original"},
