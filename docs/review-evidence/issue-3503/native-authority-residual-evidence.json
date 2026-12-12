@@ -3,11 +3,27 @@
   "kind": "NATIVE_AUTHORITY_RESIDUAL_EVIDENCE_V1",
   "evidenceClass": "COMMAND_BOUND_CURRENT_SOURCE_TEST_MATRIX",
   "command": "pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md",
-  "generatedAt": "2026-12-12T00:47:55.325Z",
+  "generatedAt": "2026-12-12T01:18:23.995Z",
   "platform": "win32",
   "nodeVersion": "v24.22.2",
-  "gitHead": "1bf56bf280c01c43ceefc251ba9ee5ccc58416c0",
+  "gitHead": "083007d52135dd49aa1a857f79c06d168fae2d6f",
   "sourceInputs": [
+    {
+      "path": "apps/server/effect-service.ts",
+      "sha256": "95716de2b4a1ade935eaf6f632de00e006bb03a559d5c2fcae53a002cc415acc"
+    },
+    {
+      "path": "apps/server/hermes-service.ts",
+      "sha256": "f1d9d7d2010e8cb21bb3cc958938e5c2493404511a96ab278ecabea7d62712de"
+    },
+    {
+      "path": "apps/server/host.ts",
+      "sha256": "b44154ec2a4b349279dba68559cedd81fcfd4d6e0343bc131a0e48f0f4a36db5"
+    },
+    {
+      "path": "apps/server/integration-host.ts",
+      "sha256": "f0152c31357ae4a2e7814018ac236d5b0f3a0ebac2265672d1e530a0a1a13f93"
+    },
     {
       "path": "packages/core/agent-work-authority.ts",
       "sha256": "3e48a76d7a704af0f4a277a28d4c00e590cfb0689a94293d59065847307411df"
@@ -17,12 +33,40 @@
       "sha256": "a986a81d598045cdc8c6bda8658f57d00b806be9989dabedd4329ea32db51275"
     },
     {
+      "path": "packages/core/capability-flags.ts",
+      "sha256": "0c1f2c3c79dda624e44f5174b67480cdcb1e5d3d450f4568819b1286d3a162cd"
+    },
+    {
       "path": "packages/core/effect-recovery.ts",
       "sha256": "c367c169a5685c5c96956ae9e5fbd39186679db5df655c3fc353907976ff3145"
     },
     {
+      "path": "packages/core/environment-settings.ts",
+      "sha256": "c6c7da9a34132bcdd2013634401d15b02632af6faf81bc788a4aca4075a8f57e"
+    },
+    {
+      "path": "packages/core/execution-policy.ts",
+      "sha256": "f52e7f572f20f07cddf33d558c638bfe0ad68a30a8251223f70a68cdd284af3a"
+    },
+    {
+      "path": "packages/core/file-access.ts",
+      "sha256": "db75629c42f52c7605d007ab742f04591a2ea84056d07d4f7429cde9e4f22673"
+    },
+    {
+      "path": "packages/core/hash.ts",
+      "sha256": "ae1275a2d4e6ecd63915a2af782a98c5765ce358dd78fb4c22ecb7875f54015d"
+    },
+    {
       "path": "packages/core/host-effect-authenticator.ts",
       "sha256": "225072759077d47d1ec10dda46259f708ca7b4a328ee571caaeb070c184df8a0"
+    },
+    {
+      "path": "packages/core/package-screening.ts",
+      "sha256": "d4576818be7ee951d9a390d0363bd57b2bddf11f98f04a45230b9c4ff5e50a46"
+    },
+    {
+      "path": "packages/core/secret-references.ts",
+      "sha256": "5a69aec8ed64fbb6653246115849d5d6e16f420ba5187e912e14f8d5a45d3b7e"
     },
     {
       "path": "packages/core/service.ts",
@@ -37,6 +81,34 @@
       "sha256": "655b745936835626f954730d6ce6024735310f64ea54ee9db810ea7766ffac3c"
     },
     {
+      "path": "packages/core/windows-appcontainer-approval-fence.ts",
+      "sha256": "4cca6878686daadb95bbf02719688b323dd2af38a0bcffe850d81fc215dcdc67"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-approval-host.ts",
+      "sha256": "e28c31e707dfd9600b5eb1b19620b56a88d5de7dc9ebcff2870bae413bf727c5"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-approval-verifier.ts",
+      "sha256": "ea2a218cc5506b437115d95b8b087360430e9df155497bcd534586afda8b740c"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-backend.ts",
+      "sha256": "35e1a68f3571ec25093c9f20eacad6d0e4c2442f24e949cdb3a6267a36811a0f"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-host-config.ts",
+      "sha256": "601400bfad86e188ca52bdc92429a4e3adc14ae516d0a877e19b93d973d9f44c"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-install-custody.ts",
+      "sha256": "be14738ac66217d21402f6727cb7d4ae35acc2835c6c4ec48e25ad1b39e2e2ad"
+    },
+    {
+      "path": "packages/core/windows-appcontainer-launcher.cs",
+      "sha256": "396a1e08bb7e0bd75e6ceec6c13163145b5cf875d958a15152cb94c739b389c3"
+    },
+    {
       "path": "packages/plugins/installation.ts",
       "sha256": "58c1dba4901894606ee36ab5c5f89a57d2f017123eafe2a6bc45ffc68800092e"
     },
@@ -49,12 +121,56 @@
       "sha256": "d4f58912c97bdf923a653c683f445522e0388d125d2d24dd7a209c829c018ab8"
     },
     {
+      "path": "packages/runtime-pi/index.ts",
+      "sha256": "a2ef5539150e2f8475f145b51e5673423c8ab3a14d42d33c1406c01408332594"
+    },
+    {
+      "path": "packages/runtime-pi/models.ts",
+      "sha256": "938e766b6792d7d4fb6ef966cb2ece789e966af2ec030268e2b9130e96a0a8d2"
+    },
+    {
+      "path": "packages/runtime-pi/process-tree.ts",
+      "sha256": "f9ab139eebfc0c4581102d634277a9417b69da766f4989cc7808f2c69bd7d3e5"
+    },
+    {
+      "path": "packages/runtime-pi/worker.ts",
+      "sha256": "5676ce39192bd2fee42776500b6374661ed0a316fc9eb1de758d313d1ab5d293"
+    },
+    {
+      "path": "packages/storage/store.ts",
+      "sha256": "d3040810503f25ce29dfdbdcf3b8eefbd33231396c42fe05d1c5271c2b700ab5"
+    },
+    {
+      "path": "scripts/prove-windows-appcontainer-backend.ts",
+      "sha256": "9fd517d31ec53f490a738f9f89f725177c3a0d504d81e441226088bd556625d0"
+    },
+    {
+      "path": "scripts/windows-appcontainer-approval-tooling.ts",
+      "sha256": "5156f27f66a855eaaeab76239332b71c161d28680742d828789feacff0dc39ec"
+    },
+    {
       "path": "tests/agent-work-v3.test.ts",
       "sha256": "ea0d274d0ca87772ff3e49a08f6c667380b7db21d6943db40877d02c1a24f14e"
     },
     {
       "path": "tests/context-result-host.test.ts",
       "sha256": "105a719858cf3e221e7ec75d8f4a933fc2d5014e270092654b36c9d38456bbae"
+    },
+    {
+      "path": "tests/context7-approved-operation-v3.test.mjs",
+      "sha256": "09220c20b3f8557ba7daf7ae958116e0ddc947cbab079668936610de74a02097"
+    },
+    {
+      "path": "tests/fixtures/approved-context7.mjs",
+      "sha256": "97db9cf8e8fa11283f0e45cd4fbce8042a3d9391c4af4caa3dcf75c893068515"
+    },
+    {
+      "path": "tests/fixtures/effect-authenticator.ts",
+      "sha256": "5c5d2548e3b27f7523f32bb4ccc70eb2daadb7d1af596dc4e144ee2f9eb82eb4"
+    },
+    {
+      "path": "tests/fixtures/owned-context7.mjs",
+      "sha256": "e7f5fb9112b13813ceac656e6646439b1ca0e82c85e4f9edb04c92f228e17034"
     },
     {
       "path": "tests/fixtures/tool-effect-crash-worker.mjs",
@@ -71,6 +187,10 @@
     {
       "path": "tests/native-authority-proof-v3.test.mjs",
       "sha256": "f26ecc6ab6713fcb1fcd550f827f53423bcb319f8aca50d442bc7a5979bbfff4"
+    },
+    {
+      "path": "tests/package-screening-cache-v3.test.ts",
+      "sha256": "d0877365cded7db92e7e0ded510199f9bc55a45a0df313ae2ecbbab5f8d38394"
     },
     {
       "path": "tests/plugin-advisory-composition-v3.test.ts",
@@ -95,6 +215,14 @@
     {
       "path": "tests/tool-effect-hard-crash-v3.test.mjs",
       "sha256": "b9d638b7d1c5abd084489cccc34976f17b34581199432d4d961dd04c8d43e667"
+    },
+    {
+      "path": "tests/windows-appcontainer-approval-fence.test.ts",
+      "sha256": "6e064c6bef82748cb98537a621ec6af511b8716e272161735b3c3baea1218591"
+    },
+    {
+      "path": "tests/windows-appcontainer-host-wiring.test.ts",
+      "sha256": "940ef2ed4b5ef6d0fd2aeaacc10582f9b1141b0323fe58ca94c1f61d33a3584c"
     }
   ],
   "commands": [
@@ -112,12 +240,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"signed single-use\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:45:21.794Z",
-      "endedAt": "2026-12-12T00:45:37.008Z",
-      "durationMs": 15214,
+      "startedAt": "2026-12-12T01:15:29.441Z",
+      "endedAt": "2026-12-12T01:15:45.075Z",
+      "durationMs": 15634,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  00:45:22\n   Duration  14.88s (tests 90%, transform 6%, import 4%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:15:29\n   Duration  15.31s (tests 90%, transform 7%, import 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -142,12 +270,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"forged and stale\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:45:37.009Z",
-      "endedAt": "2026-12-12T00:45:49.719Z",
-      "durationMs": 12710,
+      "startedAt": "2026-12-12T01:15:45.076Z",
+      "endedAt": "2026-12-12T01:15:57.998Z",
+      "durationMs": 12922,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  00:45:37\n   Duration  12.38s (tests 88%, transform 7%, import 4%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:15:45\n   Duration  12.60s (tests 89%, transform 7%, import 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -172,12 +300,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t \"actual Windows effect-key custody\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:45:49.719Z",
-      "endedAt": "2026-12-12T00:47:18.966Z",
-      "durationMs": 89247,
+      "startedAt": "2026-12-12T01:15:57.998Z",
+      "endedAt": "2026-12-12T01:17:30.102Z",
+      "durationMs": 92104,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  00:45:50\n   Duration  88.94s (tests 100%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  01:15:58\n   Duration  91.77s (tests 100%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/tool-effect-hard-crash-v3.test.mjs"
@@ -202,12 +330,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"live revocation prevents late publication\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:47:18.966Z",
-      "endedAt": "2026-12-12T00:47:31.719Z",
-      "durationMs": 12753,
+      "startedAt": "2026-12-12T01:17:30.102Z",
+      "endedAt": "2026-12-12T01:17:43.403Z",
+      "durationMs": 13301,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  00:47:19\n   Duration  12.41s (tests 88%, transform 7%, import 4%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:17:30\n   Duration  12.98s (tests 89%, transform 7%, import 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -230,12 +358,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:47:31.719Z",
-      "endedAt": "2026-12-12T00:47:34.061Z",
-      "durationMs": 2342,
+      "startedAt": "2026-12-12T01:17:43.403Z",
+      "endedAt": "2026-12-12T01:17:45.731Z",
+      "durationMs": 2328,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  00:47:32\n   Duration  2.01s (tests 98%, import 1%, transform 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  01:17:43\n   Duration  1.99s (tests 98%, import 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/runtime-worker-settlement.test.ts"
@@ -258,12 +386,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:47:34.061Z",
-      "endedAt": "2026-12-12T00:47:34.992Z",
-      "durationMs": 931,
+      "startedAt": "2026-12-12T01:17:45.731Z",
+      "endedAt": "2026-12-12T01:17:46.687Z",
+      "durationMs": 956,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  00:47:34\n   Duration  614ms (tests 54%, transform 23%, import 22%, worker 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  01:17:46\n   Duration  634ms (tests 63%, import 23%, transform 14%, worker 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/plugin-advisory-composition-v3.test.ts"
@@ -272,6 +400,36 @@
       "summary": [
         "Test Files  1 passed (1)",
         "Tests  7 passed (7)"
+      ]
+    },
+    {
+      "id": "t05-concurrent-advisory-cache-denial",
+      "purpose": "durable advisory cache retains concurrent and stale known-bad denials without granting trust",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/package-screening-cache-v3.test.ts",
+        "-t",
+        "concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/package-screening-cache-v3.test.ts -t \"concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T01:17:46.687Z",
+      "endedAt": "2026-12-12T01:17:47.328Z",
+      "durationMs": 641,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  01:17:46\n   Duration  315ms (import 63%, transform 28%, tests 6%, worker 2%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/package-screening-cache-v3.test.ts"
+      ],
+      "testNamePattern": "concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  7 passed | 32 skipped (39)"
       ]
     },
     {
@@ -288,12 +446,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context-result-host.test.ts -t \"revokes an owner during an awaited context read\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:47:34.993Z",
-      "endedAt": "2026-12-12T00:47:37.266Z",
-      "durationMs": 2273,
+      "startedAt": "2026-12-12T01:17:47.329Z",
+      "endedAt": "2026-12-12T01:17:49.563Z",
+      "durationMs": 2234,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  00:47:35\n   Duration  1.94s (transform 55%, import 35%, tests 10%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  01:17:47\n   Duration  1.86s (transform 50%, import 41%, tests 9%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/context-result-host.test.ts"
@@ -318,12 +476,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/agent-work-v3.test.ts -t \"revokes dispatch before cancelling children\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:47:37.266Z",
-      "endedAt": "2026-12-12T00:47:38.088Z",
-      "durationMs": 822,
+      "startedAt": "2026-12-12T01:17:49.564Z",
+      "endedAt": "2026-12-12T01:17:50.343Z",
+      "durationMs": 779,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 79 skipped (80)\n   Start at  00:47:37\n   Duration  499ms (transform 46%, import 36%, tests 17%, worker 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 79 skipped (80)\n   Start at  01:17:49\n   Duration  432ms (import 45%, transform 35%, tests 18%, worker 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/agent-work-v3.test.ts"
@@ -348,12 +506,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t \"actual product DPAPI custody\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:47:38.088Z",
-      "endedAt": "2026-12-12T00:47:51.287Z",
-      "durationMs": 13199,
+      "startedAt": "2026-12-12T01:17:50.344Z",
+      "endedAt": "2026-12-12T01:18:04.226Z",
+      "durationMs": 13882,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  00:47:38\n   Duration  12.87s (tests 86%, transform 8%, import 5%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  01:17:50\n   Duration  13.53s (tests 86%, transform 9%, import 5%)\n\n",
       "stderrTail": "Protected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE\n",
       "testFiles": [
         "tests/protected-effect-host-v3.test.mjs"
@@ -362,6 +520,124 @@
       "summary": [
         "Test Files  1 passed (1)",
         "Tests  1 passed | 21 skipped (22)"
+      ]
+    },
+    {
+      "id": "t05-appcontainer-loaded-host-identity",
+      "purpose": "operator host composition binds actual running source, launcher and worker identities and never accepts self-consistent fabricated source blobs",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/windows-appcontainer-host-wiring.test.ts",
+        "-t",
+        "self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-host-wiring.test.ts -t \"self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T01:18:04.226Z",
+      "endedAt": "2026-12-12T01:18:07.185Z",
+      "durationMs": 2959,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  4 passed | 22 skipped (26)\n   Start at  01:18:04\n   Duration  2.60s (transform 61%, import 38%, tests 1%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/windows-appcontainer-host-wiring.test.ts"
+      ],
+      "testNamePattern": "self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  4 passed | 22 skipped (26)"
+      ]
+    },
+    {
+      "id": "t05-appcontainer-live-approval-fence",
+      "purpose": "approval expiry, statement/key revocation, epoch floor and unavailable trust anchor latch closed without revival",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/windows-appcontainer-approval-fence.test.ts",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-approval-fence.test.ts --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T01:18:07.185Z",
+      "endedAt": "2026-12-12T01:18:07.811Z",
+      "durationMs": 626,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  01:18:07\n   Duration  288ms (import 63%, transform 27%, tests 7%, worker 3%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/windows-appcontainer-approval-fence.test.ts"
+      ],
+      "testNamePattern": null,
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  9 passed (9)"
+      ]
+    },
+    {
+      "id": "t05-secret-positive-approved-delivery",
+      "purpose": "positive SecretRef delivery through the real approved operation lifecycle reaches an owned child exactly once after signed approval",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/context7-approved-operation-v3.test.mjs",
+        "-t",
+        "delivers the exact configured credential once",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"delivers the exact configured credential once\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T01:18:07.811Z",
+      "endedAt": "2026-12-12T01:18:12.074Z",
+      "durationMs": 4263,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  01:18:08\n   Duration  3.91s (tests 53%, transform 26%, import 20%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/context7-approved-operation-v3.test.mjs"
+      ],
+      "testNamePattern": "delivers the exact configured credential once",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 22 skipped (23)"
+      ]
+    },
+    {
+      "id": "t05-live-revocation-secret-delivery",
+      "purpose": "native loss, key revocation and Stop drain a real pending secret-delivery child while preserving uncertainty",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/context7-approved-operation-v3.test.mjs",
+        "-t",
+        "drains a real pending child",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"drains a real pending child\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T01:18:12.074Z",
+      "endedAt": "2026-12-12T01:18:19.993Z",
+      "durationMs": 7919,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  01:18:12\n   Duration  7.57s (tests 78%, transform 13%, import 9%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/context7-approved-operation-v3.test.mjs"
+      ],
+      "testNamePattern": "drains a real pending child",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  3 passed | 20 skipped (23)"
       ]
     },
     {
@@ -379,12 +655,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-http-v3.test.ts --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T00:47:51.287Z",
-      "endedAt": "2026-12-12T00:47:55.305Z",
-      "durationMs": 4018,
+      "startedAt": "2026-12-12T01:18:19.993Z",
+      "endedAt": "2026-12-12T01:18:23.937Z",
+      "durationMs": 3944,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  00:47:51\n   Duration  3.69s (transform 47%, import 32%, tests 21%)\n\n    Isolate  4 workers spawned · ~105ms startup each (spawn + environment, per file)\n             at least ~316ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  01:18:20\n   Duration  3.60s (transform 44%, import 35%, tests 21%)\n\n    Isolate  4 workers spawned · ~108ms startup each (spawn + environment, per file)\n             at least ~325ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/secret-resolution-races-v3.test.ts",
@@ -465,9 +741,10 @@
       "id": "T05-CONCURRENT-ADVISORY-DENIAL",
       "requirement": "concurrent advisory denial residual service-boundary coverage",
       "commandIds": [
-        "t05-concurrent-advisory-denial"
+        "t05-concurrent-advisory-denial",
+        "t05-concurrent-advisory-cache-denial"
       ],
-      "evidenceBoundary": "Asynchronous advisory lookups race package source mutation/interruption; unavailable or denied advisory results cannot mutate the installed package index or prior installation.",
+      "evidenceBoundary": "Asynchronous advisory lookups race package source mutation/interruption; unavailable or denied advisory results cannot mutate the installed package index or prior installation, and durable cache concurrency retains known-bad denials without granting trust.",
       "limitations": [
         "Offline advisory database fixtures only; no live OSV/network advisory proof is claimed."
       ],
@@ -479,11 +756,14 @@
       "commandIds": [
         "t02-cancel-late-publication",
         "t05-live-revocation-context-read",
-        "t05-live-revocation-agent-work"
+        "t05-live-revocation-agent-work",
+        "t05-appcontainer-live-approval-fence",
+        "t05-appcontainer-loaded-host-identity",
+        "t05-live-revocation-secret-delivery"
       ],
-      "evidenceBoundary": "Live owner revocation is observed across direct tool effects, awaited context reads and delegated agent work.",
+      "evidenceBoundary": "Live owner revocation is observed across direct tool effects, awaited context reads, delegated agent work, AppContainer approval fencing/operator host composition and real pending secret-delivery child teardown.",
       "limitations": [
-        "These are service-boundary authority lanes; they do not prove external operating-system process cleanup beyond owned fixture/child behavior."
+        "These are service-boundary authority lanes; they do not prove external operating-system process cleanup beyond owned fixture/child behavior. AppContainer verifier/trust-anchor inputs in these tests are synthetic and do not constitute production approval or activation."
       ],
       "status": "PASS"
     },
@@ -491,11 +771,12 @@
       "id": "T05-ACTUAL-LOADED-HOST-IDENTITY",
       "requirement": "actual loaded host identity residual service-boundary coverage",
       "commandIds": [
-        "t05-loaded-host-identity"
+        "t05-loaded-host-identity",
+        "t05-appcontainer-loaded-host-identity"
       ],
-      "evidenceBoundary": "Production protected-host composition initializes/opens real current-user Windows DPAPI effect-key custody, preserves identity across restart and refuses signing after custody loss.",
+      "evidenceBoundary": "Production protected-host composition initializes/opens real current-user Windows DPAPI effect-key custody, preserves identity across restart and refuses signing after custody loss; operator AppContainer composition recomputes and binds actual running source, launcher and worker identities.",
       "limitations": [
-        "Current-user DPAPI custody only; no organizational key custody, production HKLM trust anchor, independent review or activation is claimed."
+        "Current-user DPAPI custody and source/launcher/worker identity binding only; no organizational key custody, production HKLM trust anchor, approved installed backend, independent review or activation is claimed. AppContainer verifier and custody fixtures are synthetic."
       ],
       "status": "PASS"
     },
@@ -503,11 +784,12 @@
       "id": "T05-SECRET-DELIVERY-COVERAGE",
       "requirement": "secret-delivery residual service-boundary coverage",
       "commandIds": [
+        "t05-secret-positive-approved-delivery",
         "t05-secret-delivery-coverage"
       ],
-      "evidenceBoundary": "Secret resolution races, approval lifetime accounting, integration reference contract and HTTP redaction/boundary tests execute as a current-source command-bound group.",
+      "evidenceBoundary": "Positive signed-approval SecretRef delivery through the real approved operation lifecycle plus secret resolution races, approval lifetime accounting, integration reference contract and HTTP redaction/boundary tests execute as current-source command-bound evidence.",
       "limitations": [
-        "Local integration fixtures only; no production provider credentials or live secret-backend network proof is used or claimed."
+        "Local integration fixtures only; no production provider credentials or live secret-backend network proof is used or claimed. The Context7 fixture substitutes only the ambient native path-guard lease while retaining real Store, signed admission, file hashes, SDK stdio and owned Node child behavior."
       ],
       "status": "PASS"
     }
