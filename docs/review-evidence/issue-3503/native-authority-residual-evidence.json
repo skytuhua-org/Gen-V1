@@ -3,10 +3,10 @@
   "kind": "NATIVE_AUTHORITY_RESIDUAL_EVIDENCE_V1",
   "evidenceClass": "COMMAND_BOUND_CURRENT_SOURCE_TEST_MATRIX",
   "command": "pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md",
-  "generatedAt": "2026-12-12T01:38:27.216Z",
+  "generatedAt": "2026-12-12T21:34:43.244Z",
   "platform": "win32",
   "nodeVersion": "v24.22.2",
-  "gitHead": "aa58a53ac0dbb5183cd90823a977d7c74db9b85a",
+  "gitHead": "695af5381ac57db414d95b2b33801ff0d5fe7d72",
   "sourceInputs": [
     {
       "path": "apps/server/effect-service.ts",
@@ -20,12 +20,12 @@
     },
     {
       "path": "apps/server/host.ts",
-      "sha256": "b44154ec2a4b349279dba68559cedd81fcfd4d6e0343bc131a0e48f0f4a36db5",
+      "sha256": "c25ef2df6d309297abdec5685cff4811ee2a7892fc902aebab0e3570f57afe23",
       "role": "production-provenance"
     },
     {
       "path": "apps/server/integration-host.ts",
-      "sha256": "f0152c31357ae4a2e7814018ac236d5b0f3a0ebac2265672d1e530a0a1a13f93",
+      "sha256": "5f4e6e85aa53f9780a626dca58240a56e32a813856610170c9e6afdefeea8a35",
       "role": "production-provenance"
     },
     {
@@ -40,7 +40,7 @@
     },
     {
       "path": "packages/core/capability-flags.ts",
-      "sha256": "0c1f2c3c79dda624e44f5174b67480cdcb1e5d3d450f4568819b1286d3a162cd",
+      "sha256": "34a603b1e3d68cb12555458a72d1a83554f07ab27dab0f1012d5cf02319707ba",
       "role": "production-provenance"
     },
     {
@@ -85,12 +85,12 @@
     },
     {
       "path": "packages/core/service.ts",
-      "sha256": "678149c3cc10269ead0fbc452c96670881b200d3a2e8c510a4a2214fdce65daa",
+      "sha256": "70ccd792a10a57a99ec08ae3e4098ef7ac7a8a8091e84f3761d4e4c9fbdae16b",
       "role": "production-provenance"
     },
     {
       "path": "packages/core/tool-authority.ts",
-      "sha256": "0664b5f53e5218da4df4a74be7cc7eeecfb2366d54caa7d5eb1dc2d3dd3a89e6",
+      "sha256": "0ff5affd8c6c604eb7bb4d395ef2362eb9133723a7a26ec61136e9365595c4e2",
       "role": "production-provenance"
     },
     {
@@ -165,12 +165,12 @@
     },
     {
       "path": "packages/runtime-pi/worker.ts",
-      "sha256": "5676ce39192bd2fee42776500b6374661ed0a316fc9eb1de758d313d1ab5d293",
+      "sha256": "686ebf414bec96f618676d8e5af3c1497f9eae82952f920f2e2626481cce7752",
       "role": "production-provenance"
     },
     {
       "path": "packages/storage/store.ts",
-      "sha256": "d3040810503f25ce29dfdbdcf3b8eefbd33231396c42fe05d1c5271c2b700ab5",
+      "sha256": "f623f74253ae2c7e1b124c26740e8cfd695820c0665e90e2d8928548a2a481f9",
       "role": "production-provenance"
     },
     {
@@ -270,7 +270,7 @@
     },
     {
       "path": "tests/tool-effect-hard-crash-v3.test.mjs",
-      "sha256": "b9d638b7d1c5abd084489cccc34976f17b34581199432d4d961dd04c8d43e667",
+      "sha256": "769dde016d992aa15192a566ded99d32be2dcee26edd8e25c34017aa81510dd4",
       "role": "evidence-harness"
     },
     {
@@ -298,13 +298,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"signed single-use\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:35:38.756Z",
-      "endedAt": "2026-12-12T01:35:54.074Z",
-      "durationMs": 15318,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:31:36.440Z",
+      "endedAt": "2026-12-12T21:31:55.123Z",
+      "durationMs": 18683,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:35:39\n   Duration  14.99s (tests 89%, transform 7%, import 3%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:31:36\n   Duration  18.34s (tests 74%, transform 23%, import 3%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -329,13 +329,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"forged and stale\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:35:54.075Z",
-      "endedAt": "2026-12-12T01:36:06.886Z",
-      "durationMs": 12811,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:31:55.124Z",
+      "endedAt": "2026-12-12T21:32:08.413Z",
+      "durationMs": 13289,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:35:54\n   Duration  12.49s (tests 88%, transform 7%, import 4%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:31:55\n   Duration  12.95s (tests 87%, transform 9%, import 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -360,13 +360,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t \"actual Windows effect-key custody\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:36:06.886Z",
-      "endedAt": "2026-12-12T01:37:35.488Z",
-      "durationMs": 88602,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:32:08.414Z",
+      "endedAt": "2026-12-12T21:33:40.224Z",
+      "durationMs": 91810,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  01:36:07\n   Duration  88.29s (tests 100%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  21:32:08\n   Duration  91.48s (tests 100%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/tool-effect-hard-crash-v3.test.mjs"
@@ -391,13 +391,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"live revocation prevents late publication\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:37:35.488Z",
-      "endedAt": "2026-12-12T01:37:48.349Z",
-      "durationMs": 12861,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:33:40.224Z",
+      "endedAt": "2026-12-12T21:33:53.870Z",
+      "durationMs": 13646,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:37:35\n   Duration  12.54s (tests 88%, transform 8%, import 4%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:33:40\n   Duration  13.28s (tests 88%, transform 8%, import 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -420,13 +420,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:37:48.349Z",
-      "endedAt": "2026-12-12T01:37:50.586Z",
-      "durationMs": 2237,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:33:53.870Z",
+      "endedAt": "2026-12-12T21:33:56.635Z",
+      "durationMs": 2765,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  01:37:48\n   Duration  1.90s (tests 98%, import 1%, transform 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  21:33:54\n   Duration  2.40s (tests 96%, transform 3%, import 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/runtime-worker-settlement.test.ts"
@@ -449,13 +449,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:37:50.586Z",
-      "endedAt": "2026-12-12T01:37:51.475Z",
-      "durationMs": 889,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:33:56.635Z",
+      "endedAt": "2026-12-12T21:33:57.794Z",
+      "durationMs": 1159,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  01:37:50\n   Duration  555ms (tests 59%, import 25%, transform 15%, worker 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  21:33:56\n   Duration  813ms (tests 58%, transform 25%, import 17%, worker 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/plugin-advisory-composition-v3.test.ts"
@@ -480,13 +480,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/package-screening-cache-v3.test.ts -t \"concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:37:51.475Z",
-      "endedAt": "2026-12-12T01:37:52.100Z",
-      "durationMs": 625,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:33:57.794Z",
+      "endedAt": "2026-12-12T21:33:58.496Z",
+      "durationMs": 702,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  01:37:51\n   Duration  297ms (import 61%, transform 31%, tests 6%, worker 2%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  21:33:58\n   Duration  369ms (import 48%, transform 46%, tests 5%, worker 2%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/package-screening-cache-v3.test.ts"
@@ -511,13 +511,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context-result-host.test.ts -t \"revokes an owner during an awaited context read\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:37:52.100Z",
-      "endedAt": "2026-12-12T01:37:54.205Z",
-      "durationMs": 2105,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:33:58.496Z",
+      "endedAt": "2026-12-12T21:34:00.944Z",
+      "durationMs": 2448,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  01:37:52\n   Duration  1.78s (transform 52%, import 38%, tests 10%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  21:33:58\n   Duration  2.09s (transform 54%, import 37%, tests 9%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/context-result-host.test.ts"
@@ -542,13 +542,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/agent-work-v3.test.ts -t \"revokes dispatch before cancelling children\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:37:54.205Z",
-      "endedAt": "2026-12-12T01:37:54.961Z",
-      "durationMs": 756,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:34:00.944Z",
+      "endedAt": "2026-12-12T21:34:01.927Z",
+      "durationMs": 983,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 79 skipped (80)\n   Start at  01:37:54\n   Duration  436ms (import 43%, transform 37%, tests 18%, worker 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 79 skipped (80)\n   Start at  21:34:01\n   Duration  569ms (transform 46%, import 36%, tests 17%, worker 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/agent-work-v3.test.ts"
@@ -573,13 +573,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t \"actual product DPAPI custody\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:37:54.961Z",
-      "endedAt": "2026-12-12T01:38:08.354Z",
-      "durationMs": 13393,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:34:01.927Z",
+      "endedAt": "2026-12-12T21:34:16.551Z",
+      "durationMs": 14624,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  01:37:55\n   Duration  13.07s (tests 85%, transform 9%, import 5%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  21:34:02\n   Duration  14.26s (tests 82%, transform 13%, import 5%)\n\n",
       "stderrTail": "Protected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE\n",
       "testFiles": [
         "tests/protected-effect-host-v3.test.mjs"
@@ -604,13 +604,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-host-wiring.test.ts -t \"self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:38:08.354Z",
-      "endedAt": "2026-12-12T01:38:11.159Z",
-      "durationMs": 2805,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:34:16.551Z",
+      "endedAt": "2026-12-12T21:34:20.784Z",
+      "durationMs": 4233,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  4 passed | 22 skipped (26)\n   Start at  01:38:08\n   Duration  2.47s (transform 62%, import 37%, tests 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  4 passed | 22 skipped (26)\n   Start at  21:34:16\n   Duration  3.87s (transform 73%, import 26%, tests 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/windows-appcontainer-host-wiring.test.ts"
@@ -633,13 +633,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-approval-fence.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:38:11.159Z",
-      "endedAt": "2026-12-12T01:38:11.730Z",
-      "durationMs": 571,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:34:20.784Z",
+      "endedAt": "2026-12-12T21:34:21.423Z",
+      "durationMs": 639,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  01:38:11\n   Duration  244ms (import 65%, transform 26%, tests 6%, worker 3%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  21:34:21\n   Duration  303ms (import 54%, transform 40%, tests 4%, worker 2%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/windows-appcontainer-approval-fence.test.ts"
@@ -664,13 +664,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"delivers the exact configured credential once\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:38:11.730Z",
-      "endedAt": "2026-12-12T01:38:15.822Z",
-      "durationMs": 4092,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:34:21.423Z",
+      "endedAt": "2026-12-12T21:34:27.746Z",
+      "durationMs": 6323,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  01:38:12\n   Duration  3.75s (tests 54%, transform 27%, import 18%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  21:34:21\n   Duration  5.97s (tests 66%, transform 20%, import 14%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/context7-approved-operation-v3.test.mjs"
@@ -695,13 +695,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"drains a real pending child\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:38:15.822Z",
-      "endedAt": "2026-12-12T01:38:23.483Z",
-      "durationMs": 7661,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:34:27.746Z",
+      "endedAt": "2026-12-12T21:34:38.813Z",
+      "durationMs": 11067,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  01:38:16\n   Duration  7.32s (tests 77%, transform 13%, import 10%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  21:34:28\n   Duration  10.65s (tests 82%, transform 11%, import 7%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/context7-approved-operation-v3.test.mjs"
@@ -727,13 +727,13 @@
         "--maxWorkers=1"
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-http-v3.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
-      "startedAt": "2026-12-12T01:38:23.483Z",
-      "endedAt": "2026-12-12T01:38:27.174Z",
-      "durationMs": 3691,
+      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
+      "startedAt": "2026-12-12T21:34:38.813Z",
+      "endedAt": "2026-12-12T21:34:43.216Z",
+      "durationMs": 4403,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  01:38:23\n   Duration  3.36s (transform 43%, import 35%, tests 22%, worker 1%)\n\n    Isolate  4 workers spawned · ~102ms startup each (spawn + environment, per file)\n             at least ~307ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  21:34:39\n   Duration  4.04s (transform 45%, import 33%, tests 21%)\n\n    Isolate  4 workers spawned · ~115ms startup each (spawn + environment, per file)\n             at least ~345ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/secret-resolution-races-v3.test.ts",
