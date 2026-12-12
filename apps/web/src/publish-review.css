@@ -1,15 +1,38 @@
-/* Structure only; visual design is owned by the front-end team (#1235 T09).
-   The overlay surface itself is the shared ui-shell Modal primitive. */
-.publish-review{inline-size:min(38rem,92vw)}
-.publish-file-list{list-style:none;margin:0;padding:0;max-block-size:12rem;overflow-y:auto;border:1px solid var(--border,#d0d0d0);border-radius:4px}
-.publish-file-row{display:flex;gap:.5rem;align-items:center;padding:.3rem .5rem}
-.publish-file-path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:start}
-.publish-file-counts{white-space:nowrap;font-variant-numeric:tabular-nums;opacity:.75}
-.publish-review-steps{list-style:none;margin:0;padding:0;display:grid;gap:.4rem}
-.publish-review-steps li{display:flex;gap:.6rem;align-items:baseline}
-.publish-review-steps li[data-state=confirmed] .publish-step-state{color:var(--success,#137333)}
-.publish-review-steps li[data-state=uncertain] .publish-step-state,.publish-review-steps li[data-state=not-applied] .publish-step-state{color:var(--error,#b3261e)}
-.publish-step-error{flex-basis:100%;font-size:.85rem}
+/* Publish review sheet — structure and status marks per
+   docs/agent-plans/1235-publish-design.md; all values use existing tokens. */
+.publish-review{inline-size:min(560px,calc(100vw - 32px))}
+.publish-review-subtitle{margin:0 0 12px;color:var(--muted,#666);font-size:12px}
+.publish-review-subtitle code{font-family:var(--font-mono,monospace)}
+.publish-files-head{display:flex;align-items:baseline;justify-content:space-between}
+.publish-files-head h3{margin:0;font-size:13px;font-weight:600}
+.publish-files-count{font-size:12px;color:var(--muted,#666)}
+.publish-file-list{list-style:none;margin:0;padding:0;max-height:220px;overflow-y:auto;border:1px solid var(--border,#d0d0d0);border-radius:8px}
+.publish-file-row{display:flex;gap:8px;align-items:center;padding:6px 10px;min-height:32px;box-sizing:border-box}
+.publish-file-list li+li{border-top:1px solid var(--border,#d0d0d0)}
+.publish-file-path{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:start;font-family:var(--font-mono,monospace);font-size:11px}
+.publish-file-counts{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted,#666)}
+.publish-review-steps{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.publish-review-steps li{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.publish-step-name{font-size:13px}
+.publish-step-detail{font-size:12px;color:var(--muted,#666);font-family:var(--font-mono,monospace)}
+.publish-step-error{flex-basis:100%;font-size:12px;color:var(--muted,#666)}
+.publish-step-mark{width:14px;height:14px;flex:none;border-radius:50%;box-sizing:border-box;position:relative}
+li[data-state=pending] .publish-step-mark{border:2px solid var(--border,#d0d0d0)}
+li[data-state=running] .publish-step-mark{border:2px solid var(--border,#d0d0d0);border-top-color:var(--muted,#666);animation:publish-spin .8s linear infinite}
+li[data-state=confirmed] .publish-step-mark{background:var(--success,#087f5b)}
+li[data-state=confirmed] .publish-step-mark::after{content:'';position:absolute;left:3.5px;top:3.5px;width:4px;height:7px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+li[data-state=not-applied] .publish-step-mark{border:2px solid var(--muted,#666)}
+li[data-state=not-applied] .publish-step-mark::after{content:'';position:absolute;left:2px;top:5px;width:8px;height:2px;background:var(--muted,#666)}
+li[data-state=uncertain] .publish-step-mark{background:var(--warning-fg,#815400)}
+li[data-state=uncertain] .publish-step-mark::after{content:'!';position:absolute;inset:0;color:#fff;font-size:10px;line-height:14px;text-align:center;font-weight:600}
+@keyframes publish-spin{to{transform:rotate(360deg)}}
+[data-motion=reduced] li[data-state=running] .publish-step-mark,[data-motion=off] li[data-state=running] .publish-step-mark{animation:none;border-top-color:var(--border,#d0d0d0)}
+@media (prefers-reduced-motion:reduce){
+ li[data-state=running] .publish-step-mark{animation:none;border-top-color:var(--border,#d0d0d0)}
+}
 .publish-review-inline{text-decoration:underline}
-.publish-review-result{margin-block:.75rem}
 .publish-review-form .field{display:grid;gap:.3rem;margin-block:.6rem}
+.publish-review-form h3{margin:0;font-size:13px;font-weight:600}
+.publish-mono{font-family:var(--font-mono,monospace);font-size:12px;height:36px;box-sizing:border-box}
+.publish-base-note{margin:-.3rem 0 0;font-size:12px}
+.dialog-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}

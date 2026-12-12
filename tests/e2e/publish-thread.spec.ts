@@ -46,9 +46,15 @@ test('the chip opens the review sheet when publishing is available',async({page}
  await page.route('**/api/projects/project/publish/draft*',route=>route.fulfill({json:draft}));
  await open(page);
  await page.getByRole('button',{name:'Create PR',exact:true}).click();
- const sheet=page.getByRole('dialog',{name:'Publish review',exact:true});
+ const sheet=page.getByRole('dialog',{name:'Review and publish',exact:true});
  await expect(sheet).toBeVisible();
- await expect(sheet.getByRole('textbox',{name:'Pull request title',exact:true})).toHaveValue('Publish managed workspace changes');
+ // Design-spec conformance (1235-publish-design r1): subtitle, count, Cancel, focus.
+ await expect(sheet).toContainText('gen/publish-review → main');
+ await expect(sheet).toContainText('Files to publish');
+ await expect(sheet).toContainText('2 selected');
+ await expect(sheet.getByRole('button',{name:'Cancel',exact:true})).toBeVisible();
+ await expect(sheet.getByRole('textbox',{name:'Commit message',exact:true})).toBeFocused();
+ await expect(sheet.getByRole('textbox',{name:'Title',exact:true})).toHaveValue('Publish managed workspace changes');
  await expect(sheet.getByRole('textbox',{name:'Base branch',exact:true})).toHaveValue('main');
  await expect(sheet.getByRole('checkbox',{name:'Include src/alpha.ts',exact:true})).toBeChecked();
  await expect(sheet.getByRole('checkbox',{name:'Include docs/beta.md',exact:true})).toBeChecked();
@@ -66,7 +72,7 @@ test('the chip inserts the prompt when publishing is disabled',async({page})=>{
  await composer.fill('Keep my context');
  await page.getByRole('button',{name:'Create PR',exact:true}).click();
  await expect(composer).toHaveValue('Create a pull request for the current changes.\n\nKeep my context');
- await expect(page.getByRole('dialog',{name:'Publish review',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('dialog',{name:'Review and publish',exact:true})).toHaveCount(0);
 });
 
 test('excluding a file updates the review list',async({page})=>{
@@ -74,7 +80,7 @@ test('excluding a file updates the review list',async({page})=>{
  await page.route('**/api/projects/project/publish/draft*',route=>route.fulfill({json:draft}));
  await open(page);
  await page.getByRole('button',{name:'Create PR',exact:true}).click();
- const sheet=page.getByRole('dialog',{name:'Publish review',exact:true});
+ const sheet=page.getByRole('dialog',{name:'Review and publish',exact:true});
  await sheet.getByRole('checkbox',{name:'Include docs/beta.md',exact:true}).click();
  await expect(sheet.getByRole('checkbox',{name:'Include docs/beta.md',exact:true})).not.toBeChecked();
  await expect(sheet).toContainText('1 file excluded');
@@ -87,7 +93,7 @@ test('a sign-in requirement renders GitHubSignIn inline',async({page})=>{
  await page.route('**/api/projects/project/publish/draft*',route=>route.fulfill({status:403,json:{error:{code:'GITHUB_AUTH_REQUIRED',message:'GitHub authentication is required.'}}}));
  await open(page);
  await page.getByRole('button',{name:'Create PR',exact:true}).click();
- const sheet=page.getByRole('dialog',{name:'Publish review',exact:true});
+ const sheet=page.getByRole('dialog',{name:'Review and publish',exact:true});
  await expect(sheet).toBeVisible();
  await expect(sheet).toContainText('Sign in to GitHub');
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('');
@@ -103,9 +109,9 @@ test('keyboard-only approval posts the reviewed operation',async({page})=>{
  });
  await open(page);
  await page.getByRole('button',{name:'Create PR',exact:true}).click();
- const sheet=page.getByRole('dialog',{name:'Publish review',exact:true});
+ const sheet=page.getByRole('dialog',{name:'Review and publish',exact:true});
  await expect(sheet).toBeVisible();
- const title=sheet.getByRole('textbox',{name:'Pull request title',exact:true});
+ const title=sheet.getByRole('textbox',{name:'Title',exact:true});
  await title.focus();
  await page.keyboard.press('Control+a');
  await title.pressSequentially('Reviewed publish');
@@ -113,6 +119,13 @@ test('keyboard-only approval posts the reviewed operation',async({page})=>{
  await approval.focus();
  await expect(approval).toBeFocused();
  await page.keyboard.press('Enter');
+ // The step list replaces the form before the server round-trip resolves, so
+ // no approve control remains to double-fire.
+ await expect(sheet.getByRole('status',{name:'Publish progress',exact:true})).toBeVisible();
+ await expect(sheet.getByRole('button',{name:'Commit, push and open draft PR',exact:true})).toHaveCount(0);
+ await expect(sheet).toContainText('Commit changes');
+ await expect(sheet).toContainText('Push and open draft PR');
+ await expect(sheet).toContainText('Link pull request to thread');
  await expect.poll(()=>posts.length).toBe(1);
  const sent=posts[0] as {threadId:string;head:string;revision:string;selectedPaths:string[];title:string;base:string};
  expect(sent.threadId).toBe('task-thread');
@@ -121,7 +134,6 @@ test('keyboard-only approval posts the reviewed operation',async({page})=>{
  expect(sent.selectedPaths).toEqual(['src/alpha.ts','docs/beta.md']);
  expect(sent.title).toBe('Reviewed publish');
  expect(sent.base).toBe('main');
- await expect(sheet.getByRole('status',{name:'Publish progress',exact:true})).toContainText('confirmed',{timeout:15000});
  await expect(sheet).toContainText('#9',{timeout:15000});
 });
 
