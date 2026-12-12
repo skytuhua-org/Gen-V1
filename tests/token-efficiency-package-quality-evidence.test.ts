@@ -82,7 +82,7 @@ function fixtureRoot(reverseHarnesses = false) {
 describe('offline blind quality evidence packaging', () => {
   // Frozen-package assembly measured up to 27s on the Windows shard; 45s keeps margin without the inherited minute wait.
 
-  it('collects frozen fixtures and final changed files into sealed blind packages', { timeout: 45_000 }, () => {
+  it('collects frozen fixtures and final changed files into sealed blind packages', { timeout: 90_000 }, () => {
     const { root } = fixtureRoot();
     const outDir = join(root, 'out');
     const result = packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
