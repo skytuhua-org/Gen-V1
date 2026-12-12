@@ -133,10 +133,13 @@ it.each([null, { version: 2, mode: 'AUTHENTICATED' }])('does not overwrite or ac
 // associated effect is still DISPATCHED. Real Store reopen and Service.recover
 // must reconcile history before it revokes the interrupted thread owner.
 it.each([
-  { name: 'recorded success under the original owner', drift: 'none', state: 'SUCCEEDED' },
-  { name: 'recorded success after account drift', drift: 'account', state: 'UNKNOWN_EXTERNAL_OUTCOME' },
-  { name: 'an unfinished external effect', drift: 'unfinished', state: 'UNKNOWN_EXTERNAL_OUTCOME' },
-])('keeps original custody through Service restart for $name', async ({ drift, state }) => {
+  { name: 'recorded success under the original owner', drift: 'none', status: 'succeeded', state: 'SUCCEEDED' },
+  { name: 'recorded failure under the original owner', drift: 'none', status: 'failed', state: 'FAILED' },
+  { name: 'recorded cancellation under the original owner', drift: 'none', status: 'cancelled', state: 'CANCELLED' },
+  { name: 'recorded success after account drift', drift: 'account', status: 'succeeded', state: 'UNKNOWN_EXTERNAL_OUTCOME' },
+  { name: 'recorded success after revoked signer custody', drift: 'revokedCustody', status: 'succeeded', state: 'UNKNOWN_EXTERNAL_OUTCOME' },
+  { name: 'an unfinished external effect', drift: 'unfinished', status: 'running', state: 'UNKNOWN_EXTERNAL_OUTCOME' },
+])('keeps original custody through Service restart for $name', async ({ drift, status, state }) => {
   const x = await fixture();
   x.store.internal('fixture.interrupted-owner', x.thread.id, () => {
     const existing = x.store.get('thread', x.thread.id);
@@ -153,14 +156,20 @@ it.each([
   expect(admitted?.state).toBe('DISPATCHED');
   expect(x.store.get('approval', approval.approvalId).remainingUses).toBe(0);
   x.store.internal('fixture.synthetic-commit-before-effect-settlement', prepared.threadId, () => {
-    if (drift !== 'unfinished') x.store.put('operation', prepared.id, prepared.threadId,
-      { ...prepared, approved: true, status: 'succeeded', result: { completed: true } });
+    if (drift !== 'unfinished') x.store.put('operation', prepared.id, prepared.threadId, {
+      ...prepared,
+      approved: true,
+      status,
+      result: status === 'succeeded' ? { completed: true } : undefined,
+      error: status === 'succeeded' ? undefined : `fixture ${status}`,
+    });
     if (drift === 'account') x.store.put('thread', original.id, original.id,
       { ...original, accountId: 'different-account' });
   });
   const invocationId = 'operation:' + prepared.id + '@' + prepared.revision;
   const dispatch = x.store.get('toolEffect', invocationId);
   expect(dispatch.state).toBe('DISPATCHED');
+  if (drift === 'revokedCustody') x.auth.revoke();
   await x.restart(enabled);
   await x.service.recover();
   const recovered = x.store.get('toolEffect', invocationId);
@@ -172,8 +181,25 @@ it.each([
   expect(revoked.epoch).toBe(original.epoch + 1);
   expect(x.store.get('approval', approval.approvalId).remainingUses).toBe(0);
   if (drift === 'unfinished') expect(x.store.get('operation', prepared.id).status).toBe('unknown');
+  // A repeated restart and recovery pass must be idempotent without re-dispatching.
+  await x.restart(enabled);
+  await x.service.recover();
+  expect(x.store.get('toolEffect', invocationId)).toEqual(recovered);
+  expect(x.store.get('approval', approval.approvalId).remainingUses).toBe(0);
   // No real external executor runs in this synthetic durability-cut test.
   expect(await x.effects()).toEqual([]);
+});
+
+it('preserves consumed approvals and keeps admissions disabled across repeated flags-off rollbacks', async () => {
+  const { x, completed, consumed, pending, unspent } = await history();
+  for (let pass = 0; pass < 2; pass++) {
+    await x.restart({});
+    await x.service.recover();
+    expect(x.store.get('approval', consumed.approvalId)).toEqual(consumed);
+    expect(x.store.get('approval', unspent.approvalId)).toEqual(unspent);
+    await expect(x.service.dispatchOperation(pending.id)).rejects.toMatchObject({ code: 'EFFECT_ADMISSIONS_DISABLED' });
+  }
+  expect(await x.effects()).toEqual([completed.id]);
 });
 
 it('keeps committed history separate from an approved prepared restart after interruption', async () => {

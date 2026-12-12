@@ -28,9 +28,10 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'harness-effect-recovery-'));
   const store = new Store(join(root, 'state'));
   const authority = new ToolAuthority(buildToolRegistry());
-  const ledger = new ToolEffectLedger(store, authority, createToolEffectFlags({ 'audit.effectsV1': true, 'security.authorityV1': true }), testEffectAuthenticator());
+  const authenticator = testEffectAuthenticator();
+  const ledger = new ToolEffectLedger(store, authority, createToolEffectFlags({ 'audit.effectsV1': true, 'security.authorityV1': true }), authenticator);
   cleanups.push(async () => { store.close(); await rm(root, { recursive: true, force: true }); });
-  return { store, authority, ledger };
+  return { store, authority, ledger, authenticator };
 }
 
 it('leaves nothing durable when the admission boundary faults', async () => {
@@ -119,7 +120,11 @@ it('marks outstanding effects uncertain on rollback and preserves approvals', as
   store.internal('fixture.approval', 'thread-1', () => store.put('approval', approval.approvalId, 'thread-1', { ...approval, remainingUses: 0 }));
   const result = disableEffects(store);
   expect(result.marked).toEqual(['rb-1']);
-  expect(ledger.get('rb-1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
+  const afterFirst = ledger.get('rb-1')!;
+  expect(afterFirst.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
+  expect(store.get<{ remainingUses: number }>('approval', approval.approvalId)?.remainingUses).toBe(0);
+  expect(disableEffects(store).marked).toEqual([]);
+  expect(ledger.get('rb-1')?.transitions).toEqual(afterFirst.transitions);
   expect(store.get<{ remainingUses: number }>('approval', approval.approvalId)?.remainingUses).toBe(0);
 });
 
@@ -152,7 +157,13 @@ it('does not repeat an effect across an invocation page boundary', async () => {
 
 const crashedOperation = { id: 'op-crash', threadId: 'thread-1', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'succeeded' as const, approved: true, createdAt: '', result: { done: true } };
 
-function commitAdmittedOperation(store: Store, ledger: ToolEffectLedger, preconditions: Record<string, string> = {}, recorded: Record<string, string> = preconditions) {
+function commitAdmittedOperation(
+  store: Store,
+  ledger: ToolEffectLedger,
+  preconditions: Record<string, string> = {},
+  recorded: Record<string, string> = preconditions,
+  finalStatus: 'succeeded' | 'failed' | 'cancelled' = 'succeeded',
+) {
   const owner = thread();
   const prepared = { ...crashedOperation, status: 'prepared' as const, preconditions };
   const approval = ledger.issueApproval(prepared, owner);
@@ -165,18 +176,29 @@ function commitAdmittedOperation(store: Store, ledger: ToolEffectLedger, precond
     store.put('operation', prepared.id, owner.id, { ...prepared, status: 'running' }));
   expect(admitted?.state).toBe('DISPATCHED');
   store.internal('fixture.completed', owner.id, () =>
-    store.put('operation', prepared.id, owner.id, { ...prepared, status: 'succeeded', preconditions: recorded, result: { done: true } }));
+    store.put('operation', prepared.id, owner.id, {
+      ...prepared,
+      status: finalStatus,
+      preconditions: recorded,
+      result: finalStatus === 'succeeded' ? { done: true } : undefined,
+      error: finalStatus === 'succeeded' ? undefined : `operation ${finalStatus}`,
+    }));
   return approval;
 }
 
-it('settles a crashed operation dispatch only from signed, consumed and unchanged dispatch evidence', async () => {
+it.each([
+  { status: 'succeeded' as const, expected: 'SUCCEEDED' as const },
+  { status: 'failed' as const, expected: 'FAILED' as const },
+  { status: 'cancelled' as const, expected: 'CANCELLED' as const },
+])('settles a crashed $status operation dispatch only from signed, consumed and unchanged dispatch evidence', async ({ status, expected }) => {
   const { store, ledger } = await fixture();
-  commitAdmittedOperation(store, ledger);
+  commitAdmittedOperation(store, ledger, {}, {}, status);
   const outcome = recoverEffects(store, ledger);
   expect(outcome.uncertain).toEqual([]);
   const effect = ledger.get('operation:op-crash@1');
-  expect(effect?.state).toBe('SUCCEEDED');
+  expect(effect?.state).toBe(expected);
   expect(effect?.transitions.at(-1)?.note).toBe('host_restart: recorded in operation ledger');
+  if (status !== 'succeeded') expect(effect?.outcome?.error).toBe(`operation ${status}`);
 });
 
 it('does not inherit an operation outcome onto a forged invocation identity', async () => {
@@ -278,6 +300,32 @@ it('requires host signing custody before inheriting an otherwise identical commi
   const { store, ledger } = await fixture();
   commitAdmittedOperation(store, ledger);
   const result = recoverEffects(store);
+  expect(result.uncertain).toEqual(['operation:op-crash@1']);
+  expect(ledger.get('operation:op-crash@1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
+});
+
+it('quarantines recorded success when the consumed approval signature is forged', async () => {
+  const { store, ledger } = await fixture();
+  const approval = commitAdmittedOperation(store, ledger, { path: '/approved' });
+  store.internal('fixture.forged-approval-tag', 'thread-1', () => {
+    const grant = store.get<Record<string, unknown> & { hostAuthenticator: { version: number; keyId: string; tag: string } }>('approval', approval.approvalId)!;
+    store.put('approval', approval.approvalId, 'thread-1', {
+      ...grant,
+      hostAuthenticator: { ...grant.hostAuthenticator, tag: `v1:${grant.hostAuthenticator.keyId}:${'0'.repeat(64)}` },
+    });
+  });
+  const result = recoverEffects(store, ledger);
+  expect(result.uncertain).toEqual(['operation:op-crash@1']);
+  expect(ledger.get('operation:op-crash@1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
+});
+
+it.each(['rotated', 'revoked'] as const)('quarantines recorded success under %s host signing custody', async mode => {
+  const { store, authority, ledger, authenticator } = await fixture();
+  commitAdmittedOperation(store, ledger, { path: '/approved' });
+  const recoveryLedger = mode === 'rotated'
+    ? new ToolEffectLedger(store, authority, createToolEffectFlags({ 'audit.effectsV1': true, 'security.authorityV1': true }), testEffectAuthenticator())
+    : (authenticator.revoke(), ledger);
+  const result = recoverEffects(store, recoveryLedger);
   expect(result.uncertain).toEqual(['operation:op-crash@1']);
   expect(ledger.get('operation:op-crash@1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
 });
