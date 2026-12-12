@@ -22,7 +22,7 @@ import {verificationPorts} from './portable-verification.ts';
 import type {Thread} from '../packages/contracts/index.ts';
 
 const root = resolve('.');
-const worktreeId = 't3-3d438bc2-ffec953133a523a0';
+const worktreeId = 'Gen-V1';
 const directory = await mkdtemp(join(tmpdir(), 'gen-power-'));
 const [hostPort, widgetPort] = await verificationPorts();
 const shots = join(directory, 'shots');
@@ -129,7 +129,7 @@ try {
   const hostDir = join(directory, 'host');
   const put = (kind: string, id: string, body: unknown) => {
     const store = new Store(hostDir);
-    try { store.internal('power.fixture', null, () => store.put(kind, id, null, body)); } finally { store.close(); }
+    try { store.internal('power.fixture', null, () => store.put(kind, id, kind === 'thread' ? id : null, body)); } finally { store.close(); }
   };
   const get = (kind: string, id: string) => {
     const store = new Store(hostDir);
@@ -185,8 +185,9 @@ try {
 
   // --- (g) armed schedule held, paused -> released ----------------------------
   put('backgroundWakeup', 'power-fixture-wakeup', {
-    wakeupId: 'power-fixture-wakeup', taskId: 'power-fixture-schedule', state: 'PENDING', paused: false,
-    nextDueAtMs: Date.now() + 60000, trigger: {kind: 'AT_UTC', dueAtMs: Date.now() + 60000},
+    wakeupId: 'power-fixture-wakeup', taskId: 'power-fixture-schedule', scheduleRevision: 1, state: 'PENDING', paused: false,
+    nextDueAtMs: Date.now() + 60000, trigger: {kind: 'AT_UTC', dueAtMs: Date.now() + 60000}, scheduleTimezone: null,
+    occurrenceKey: null, deadlineMs: Date.now() + 60000, lastRunAtMs: null, blockedReason: null,
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     claimGeneration: 0, leaseExpiresAtMs: null, lastProcessedDueAtMs: null, skippedTotal: 0,
   });
@@ -260,8 +261,22 @@ try {
       const w = await waitPower(main, 'holding', 20000);
       step('shots-setup: holding state for capture', w.met, `power=${JSON.stringify(w.got)}`);
     }
-    await main.getByRole('button', {name: 'Settings', exact: true}).click({timeout: 30000});
+    await main.getByRole('button', {name: 'App controls', exact: true}).click({timeout: 30000});
+    await main.getByRole('menuitem', {name: 'Settings', exact: true}).click({timeout: 30000});
     await openAwakeRows();
+    {
+      const dialog = main.getByRole('dialog', {name: 'Settings'});
+      const tasksVisible = await dialog.getByText('Keep the PC awake for tasks', {exact: true}).first().isVisible();
+      const schedulesVisible = await dialog.getByText('Keep the PC awake for schedules', {exact: true}).first().isVisible();
+      const statusText = await dialog.locator('.settings-power-status').first().innerText().catch(() => '');
+      step('ui: settings rows and live power status visible', tasksVisible && schedulesVisible && statusText.includes('keeping this PC awake'), `tasks=${tasksVisible}; schedules=${schedulesVisible}; status=${JSON.stringify(statusText)}`);
+      const scheduleSwitch = dialog.getByRole('switch', {name: 'Keep the PC awake for schedules'});
+      const helper = dialog.locator('#settings-power-schedule-help');
+      const switchDisabled = await scheduleSwitch.isDisabled().catch(() => false);
+      const helperVisible = await helper.isVisible().catch(() => false);
+      const helperText = helperVisible ? await helper.innerText() : '';
+      step('ui: schedules switch locked while task run holds', switchDisabled && helperVisible && helperText.includes('Task runs already hold this PC awake'), `disabled=${switchDisabled}; helper=${JSON.stringify(helperText)}`);
+    }
     await shot('settings-power-holding-dark.png');
     await command('settings.update', {theme: 'light'});
     await shot('settings-power-holding-light.png');
