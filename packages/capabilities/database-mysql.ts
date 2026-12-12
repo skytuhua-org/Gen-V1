@@ -1,10 +1,10 @@
 // New MySQL implementation from #1348 r1 and its published review journal.
 // This does not recover the lost 1af25a60 commit or expose routes/write authority.
-import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { createConnection, type Connection, type FieldPacket } from 'mysql2';
 import { DATABASE_LIMITS, type DatabaseColumn, type DatabaseSchemaV1, type DatabaseTls } from '../contracts/database.ts';
 import { HarnessError } from '../contracts/index.ts';
+import { sha256Hex, sha256Json } from '../core/hash.ts';
 import type { AdapterQuery, DatabaseAdapter, RawQueryResult } from './database-gateway.ts';
 
 interface Network { host: string; port: number; database: string; user: string; tls: DatabaseTls }
@@ -25,7 +25,6 @@ const PREVIEW_BYTES = DATABASE_LIMITS.maxSerializedBytes - 128 * 1024;
 const INTEGER_TYPES: Record<string, { code: number; bits: number }> = { tinyint: { code: 1, bits: 8 }, smallint: { code: 2, bits: 16 }, mediumint: { code: 9, bits: 24 }, int: { code: 3, bits: 32 }, bigint: { code: 8, bits: 64 } };
 const FIELD_TYPES: Record<number, string> = { 0: 'DECIMAL', 1: 'TINYINT', 2: 'SMALLINT', 3: 'INT', 4: 'FLOAT', 5: 'DOUBLE', 6: 'NULL', 7: 'TIMESTAMP', 8: 'BIGINT', 9: 'MEDIUMINT', 10: 'DATE', 11: 'TIME', 12: 'DATETIME', 13: 'YEAR', 15: 'VARCHAR', 16: 'BIT', 245: 'JSON', 246: 'DECIMAL', 249: 'TINYBLOB', 250: 'MEDIUMBLOB', 251: 'LONGBLOB', 252: 'BLOB', 253: 'VARCHAR', 254: 'CHAR', 255: 'GEOMETRY' };
 const failPreview = () => new HarnessError('DATABASE_PREVIEW_UNSUPPORTED', 'This table cannot provide a verified preview. Run an explicit read-only query instead.');
-const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const quote = (value: string) => '`' + value.replaceAll('`', '``') + '`';
 const ordered = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 const flag = (value: unknown) => value === true || value === 1 || value === '1';
@@ -225,7 +224,7 @@ export class MysqlAdapter implements DatabaseAdapter {
         object.foreignKeys.push({ columns: group.map(row => String(row.columnName)), references: { schema: first.targetSchema, table: first.targetTable, columns: group.map(row => String(row.targetColumn)) } });
       }
       const values = [...objects.values()].sort((a, b) => ordered(a.name, b.name));
-      return { version: 1, engine: 'mysql', schemas: [{ name: db, objects: values }], truncated, digest: digest(values.map(({ approxRows: _estimate, ...object }) => object)) };
+      return { version: 1, engine: 'mysql', schemas: [{ name: db, objects: values }], truncated, digest: sha256Json(values.map(({ approxRows: _estimate, ...object }) => object)) };
     }));
   }
 
@@ -251,7 +250,7 @@ export class MysqlAdapter implements DatabaseAdapter {
       return { name: row.columnName, type, nullable, primaryKey: isKey, unsigned: / unsigned$/.test(row.columnType), typeCode, maxBytes, collation: typeof row.collation === 'string' ? row.collation : null };
     });
     if (new Set(columns.map(column => column.name)).size !== columns.length || primaryKey.some(key => !columns.some(column => column.name === key))) throw failPreview();
-    return { columns, primaryKey, fingerprint: digest({ table: table[0], columns, primaryKey }) };
+    return { columns, primaryKey, fingerprint: sha256Json({ table: table[0], columns, primaryKey }) };
   }
 
   async preview(request: MysqlTablePreview): Promise<MysqlPreviewResult> {
@@ -285,7 +284,7 @@ export class MysqlAdapter implements DatabaseAdapter {
       }
       const rows = result.rows.slice(0, limit) as unknown[][];
       const truncated = result.rows.length > limit;
-      return { columns: proof.columns.map(column => ({ name: column.name, type: column.type, nullable: column.nullable, primaryKey: column.primaryKey })), rows, truncated, truncatedReason: truncated ? limit < request.limit ? 'bytes' : 'limit' : undefined, sourceTable: { engine: 'mysql', schema, name, primaryKey: proof.primaryKey }, sqlSha256: createHash('sha256').update(sql).digest('hex') };
+      return { columns: proof.columns.map(column => ({ name: column.name, type: column.type, nullable: column.nullable, primaryKey: column.primaryKey })), rows, truncated, truncatedReason: truncated ? limit < request.limit ? 'bytes' : 'limit' : undefined, sourceTable: { engine: 'mysql', schema, name, primaryKey: proof.primaryKey }, sqlSha256: sha256Hex(sql) };
     }));
   }
 

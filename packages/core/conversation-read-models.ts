@@ -1,4 +1,5 @@
-import {createHash, createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
+import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {z} from 'zod';
 import {HarnessError, type WorkspaceEvent} from '../contracts/index.ts';
 import {
@@ -62,7 +63,7 @@ export class ConversationReadModels {
     // as the existing bounded Agent reader does; only the digest leaves this callback.
     store.db.function('gen_conversation_revision', {deterministic: true}, body => {
       if (typeof body !== 'string') throw unavailable();
-      return createHash('sha256').update(body).digest('hex');
+      return sha256Hex(body);
     });
     this.sequence = this.floor = store.sequence;
     this.stop = store.subscribe(event => this.onEvent(event));

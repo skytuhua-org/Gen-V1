@@ -1,5 +1,6 @@
 import {expect, type Page} from '@playwright/test';
-import {createHash, randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from './hashing.ts';
 import {lstat, mkdir, readFile, realpath, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {digest, Store} from '../packages/storage/store.ts';
@@ -309,7 +310,7 @@ async function verifyInstalledLiveMemoryCheckpoint(page: Page, seed: InstalledMe
 async function screenshot(page: Page, directory: string, name: string) {
   const path = join(directory, name); await page.screenshot({path});
   const bytes = await readFile(path);
-  return {file: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), viewport: await page.evaluate(() => ({width: innerWidth, height: innerHeight})), theme: await page.evaluate(() => document.documentElement.dataset.theme ?? document.body.dataset.theme ?? null)};
+  return {file: name, bytes: bytes.length, sha256: sha256Hex(bytes), viewport: await page.evaluate(() => ({width: innerWidth, height: innerHeight})), theme: await page.evaluate(() => document.documentElement.dataset.theme ?? document.body.dataset.theme ?? null)};
 }
 
 /** Runs only after the caller verifies the installed executable, unique nonce and owned CDP session. */
@@ -830,7 +831,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
           await expect(completion).toHaveAttribute('data-memory-export-admitted', 'true');
           await expect(completion).toHaveAttribute('data-memory-export-filename', 'project-memory-' + seed.projectId + '.json');
           await assertInstalledMemoryProfile(seed);
-          const bytes = await readInstalledNativeSave(exportTarget), digest = createHash('sha256').update(bytes).digest('hex');
+          const bytes = await readInstalledNativeSave(exportTarget), digest = sha256Hex(bytes);
           await expect(completion).toHaveAttribute('data-memory-export-bytes', String(bytes.length));
           await expect(completion).toHaveAttribute('data-memory-export-sha256', digest);
           return {bytes, digest};

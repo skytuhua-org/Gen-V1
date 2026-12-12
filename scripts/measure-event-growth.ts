@@ -9,12 +9,13 @@
  * and the same measurements repeat on the swept store for a before/after
  * comparison at equal retained cardinality.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { Store } from '../packages/storage/store.ts';
+import { sha256Hex } from './hashing.ts';
 
 const positiveInteger = (raw: string) => {
   const value = Number(raw);
@@ -37,7 +38,7 @@ for (const arg of process.argv.slice(2)) {
 const targets = sizes.length ? sizes : [1000, 10000, 50000, 100000];
 const THREADS = 20;
 
-const id = (prefix: string, n: number) => `${prefix}-${createHash('sha256').update(String(n)).digest('hex').slice(0, 24)}`;
+const id = (prefix: string, n: number) => `${prefix}-${sha256Hex(String(n)).slice(0, 24)}`;
 const dirSize = (dir: string) => ['harness.sqlite', 'harness.sqlite-wal', 'harness.sqlite-shm'].reduce((sum, name) => { try { return sum + statSync(join(dir, name)).size; } catch { return sum; } }, 0);
 const ms = (fn: () => unknown) => { const t = performance.now(); fn(); return +(performance.now() - t).toFixed(2); };
 

@@ -1,5 +1,5 @@
 import {CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES,CONTEXT_AUXILIARY_MAX_PROMPT_BYTES,HarnessError,type StartRun} from '../contracts/index.ts';
-import {createHash} from 'node:crypto';
+import {sha256Json} from '../core/hash.ts';
 import {isSubscriptionProviderId} from '../contracts/connections.ts';
 import {encodeInput} from '../runtime-pi/input-envelope.ts';
 
@@ -10,7 +10,7 @@ export type ModelPurpose='prediction'|'memory-extraction'|'context-auxiliary'|'c
 /** Stable provider-cache affinity for one host-owned ephemeral model-only scope.
  * The digest hides thread/project identity and the in-memory session remains ephemeral. */
 export function modelOnlyTransportSessionId(purpose:ModelPurpose,scope:unknown):string{
- return purpose+'-'+createHash('sha256').update(JSON.stringify(scope)).digest('hex').slice(0,40);
+ return purpose+'-'+sha256Json(scope).slice(0,40);
 }
 export const PREDICTION_MAX_PROMPT_BYTES=24*1024;
 export const PREDICTION_MAX_OUTPUT_BYTES=4096;

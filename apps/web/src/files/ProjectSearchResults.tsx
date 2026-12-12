@@ -1,4 +1,5 @@
 import { useCallback, useRef } from "react";
+import { FilesSkeleton } from "./FilesSkeleton";
 import { File } from "lucide-react";
 import { useListNavigation } from "../../../../packages/ui-shell/list-navigation";
 import { displayFilePath } from "./FilesView";
@@ -104,11 +105,7 @@ export function ProjectSearchResults({
 				</div>
 			)}
 			{!page.value && page.pending && (
-				<div className="files-skeleton" aria-hidden="true">
-					<i />
-					<i />
-					<i />
-				</div>
+				<FilesSkeleton />
 			)}
 			<ul
 				aria-label="Project search results"

@@ -19,7 +19,7 @@ async function setup() {
  return {service,store,base,send,threadId,events:()=>callbacks!,run:()=>run!,ctx:()=>({threadId,runId:run.runId,epoch:run.epoch}) as RunContext};
 }
 const spec={root:"main",elements:{main:{type:"Text",props:{text:"Evidence"}}}};
-const compactable=async()=>{
+const settledRun=async()=>{
  const x=await setup();
  await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
  const initial=x.run();
@@ -29,6 +29,10 @@ const compactable=async()=>{
  x.events().onEvent({...initial,type:'input.processing',inputIds});
  x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
  x.events().onEvent({...initial,type:'settled',aborted:false});
+ return x;
+};
+const compactable=async()=>{
+ const x=await settledRun();
  const receipt=await x.send('run.compact',{},x.threadId);
  return {x,ctx:receipt.result as RunContext};
 };
@@ -114,15 +118,7 @@ describe("thread and UI integrity",()=>{
   [{aborted:false,errorMessage:'compaction failed'},'failed'],
   [{aborted:false,willRetry:true,errorMessage:'compaction failed'},'failed'],
  ] as const)('projects a typed %s compaction outcome without persisting it in usage',async(endFields,status)=>{
-  const x=await setup();
-  await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
-  const initial=x.run();
-  x.events().onEvent({...initial,type:'session',sessionPath:'/session.json'});
-  x.events().onEvent({...initial,type:'usage',usage:{contextTokens:604100,contextWindow:800000}});
-  const inputIds=initial.inputIds??[initial.inputId];
-  x.events().onEvent({...initial,type:'input.processing',inputIds});
-  x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
-  x.events().onEvent({...initial,type:'settled',aborted:false});
+  const x=await settledRun();
   expect(x.service.thread(x.threadId)).toMatchObject({status:'ready',runId:null,sessionPath:'/session.json'});
   const receipt=await x.send('run.compact',{},x.threadId),ctx=receipt.result as RunContext;
   x.events().onEvent({...ctx,type:'compaction.start'});

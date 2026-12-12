@@ -1,5 +1,4 @@
 import {mkdir,readdir,lstat,writeFile} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {sha256Hex,sha256Json as sha256} from '../core/hash.ts';
@@ -39,7 +38,7 @@ type EvidenceProvenance=Record<string,unknown>;
 async function writeEvidenceProvenance(store:Store,kind:string,serialized:string,provenance:EvidenceProvenance):Promise<void>{
  const directory=join(store.dataDir,'hermes','host-evidence-provenance');
  await mkdir(directory,{recursive:true});
- const digest=createHash('sha256').update(kind+String.fromCharCode(0)+serialized).digest('hex');
+ const digest=sha256Hex(kind+String.fromCharCode(0)+serialized);
  await writeFile(join(directory,digest+'.json'),JSON.stringify({version:1,kind,...provenance})+String.fromCharCode(10));
 }
 type RetrievalExcerpt={path:string;line:number;text:string;sha256:string;fileSha256:string;truncated?:true};
@@ -81,7 +80,7 @@ async function largeFileRetrievalExcerpts(store:Store,grant:ResourceGrant,files:
     const normalized=normalizedRetrievalLine(line);
     if(normalized)counts.set(normalized,(counts.get(normalized)??0)+1);
    }
-   const fileSha256=createHash('sha256').update(bytes).digest('hex'),ranked:{score:number;index:number;line:string}[]=[];
+   const fileSha256=sha256Hex(bytes),ranked:{score:number;index:number;line:string}[]=[];
    for(const [index,line] of lines.entries()){
     if(!line.trim())continue;
     const score=retrievalScore(line,counts.get(normalizedRetrievalLine(line))??0,terms);
@@ -89,7 +88,7 @@ async function largeFileRetrievalExcerpts(store:Store,grant:ResourceGrant,files:
    }
    for(const candidate of ranked.sort((a,b)=>b.score-a.score||a.index-b.index).slice(0,2)){
     const excerpt=candidate.line.length<=300?candidate.line:candidate.line.slice(0,300);
-    selected.push({score:candidate.score,excerpt:{path,line:candidate.index+1,text:excerpt,sha256:createHash('sha256').update(excerpt).digest('hex'),fileSha256,...(excerpt.length<candidate.line.length?{truncated:true as const}:{})}});
+    selected.push({score:candidate.score,excerpt:{path,line:candidate.index+1,text:excerpt,sha256:sha256Hex(excerpt),fileSha256,...(excerpt.length<candidate.line.length?{truncated:true as const}:{})}});
    }
   }catch{
    // Retrieval is an optimization; unreadable or changing files remain on normal tools.
@@ -134,7 +133,7 @@ async function compactRepositoryInventory(store:Store,grant:ResourceGrant,thread
   for(const path of paths){
    try{
     const {bytes}=await readResourceGrant(grant,store.dataDir,path,2048,new AbortController().signal);
-    evidenceFiles[path]={sha256:createHash('sha256').update(bytes).digest('hex'),text:decoder.decode(bytes)};
+    evidenceFiles[path]={sha256:sha256Hex(bytes),text:decoder.decode(bytes)};
    }catch{
     // Binary, unreadable, or changing files remain on the normal repository_read path.
    }
@@ -273,12 +272,14 @@ const directLaneTool = <T extends { name: string; parameters: Record<string, unk
 };
 const DIRECT_AUTHORITY_HISTORY_TASK = /\b(?:access(?:ible|ibility|ed)?|cached?|admissions?|admitted|admits?|admitting|approvals?|approved|approves?|approving|revocations?|revoked|revokes?|revoking|permissions?|permitted|permits?|permitting|denials?|denied|denies|denying|bindings?|recover(?:y|ies|ed|ing)?|scopes?|scoped|scoping|grants?|granted|granting|usable|invocations?|withdrawn|withdraws?|withdrawing|withdrawals?|interrupts?|interrupted|interrupting|interruptions?|resumes?|resumed|resuming|resumptions?|replays?|replayed|replaying|authorized|authorised|authorization|authorisation|authority|authorities)\b/i;
 const DIRECT_AUTHORITY_HISTORY_RULES = ' For admission/revocation/permission/binding/recovery evidence, distinguish current access and actual invocations from mentions, denied admissions and stale cache; admission decisions are not invocations; count only attempted uses; cached former-scope values are historical unless re-granted.';
+const DIRECT_SMALL_RECORD_CUSTODY_TASK = /\b(?:current owned evidence|receipts?|transitions?|admissions?|admitted|invocations?|permissions?|bindings?|recover(?:y|ies)|ownership|revocations?|stale revision|source inputs|final status|operation disposition|delivered)\b/i;
 const readOnlyRepositorySystemPrompt = (hasActiveSkills: boolean, taskText = '', primedEvidence = false, inventoryComplete = false, inventoryShape: { hasUnprimedCompact?: boolean; hasRetrieval?: boolean; hasLargeFiles?: boolean } = {}) => {
  const authorityHistory = DIRECT_AUTHORITY_HISTORY_TASK.test(taskText);
+ const smallRecordCustody = DIRECT_SMALL_RECORD_CUSTODY_TASK.test(taskText);
  const discovery = inventoryComplete
   ? ' Complete inventory replaces repository_files; if insufficient, fixed-string search the rarest exact key/identifier/structural token.'
   : ' Without an exact path, use repository_files once when target/structure is unknown or ' + (authorityHistory ? 'admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership' : 'receipt/transition/ownership') + ' evidence may matter; otherwise use bounded fixed-string repository_search for the rarest exact target/key/identifier/ordinal/structural token, probing a requested key or the rarest exact identifier first.';
- const smallRecordRule = inventoryShape.hasUnprimedCompact
+ const smallRecordRule = inventoryShape.hasUnprimedCompact && smallRecordCustody
   ? ' Before final evidence, authorization or current-state answers, repository_read once each explicitly identified standalone small event/receipt/revision/transition record and each other ' + (primedEvidence ? 'unprimed ' : '') + 'compact control-like or uncertain inventory file under 1 KiB; excerpts do not establish whole-file context.'
   : '';
  const largeFileRule = inventoryShape.hasRetrieval

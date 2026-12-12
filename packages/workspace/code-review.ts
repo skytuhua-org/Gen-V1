@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sha256Json } from "../core/hash.ts";
 import { lstat, open } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -24,7 +25,7 @@ export interface LocalReviewContext {
   signal: AbortSignal;
   owner: string;
 }
-export const reviewHash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+export const reviewHash = (value: unknown) => sha256Json(value);
 export const comparisonError = (error: unknown): ComparisonRead => ({
   state: "error",
   error: {

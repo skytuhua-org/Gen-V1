@@ -1,4 +1,5 @@
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {StringDecoder} from 'node:string_decoder';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -76,7 +77,7 @@ export function createHermesAcpServer(options:Options):{closed:Promise<void>;clo
      publish(value.text);return;
     }
     if(value.type==='final'){
-     if(finalReceived||!Number.isSafeInteger(value.contentBytes)||value.contentBytes!==Buffer.byteLength(streamed)||typeof value.contentSha256!=='string'||!/^[0-9a-f]{64}$/.test(value.contentSha256)||createHash('sha256').update(streamed,'utf8').digest('hex')!==value.contentSha256)throw new RpcError(-32001,'The model broker stream did not exactly match its final source output.');
+     if(finalReceived||!Number.isSafeInteger(value.contentBytes)||value.contentBytes!==Buffer.byteLength(streamed)||typeof value.contentSha256!=='string'||!/^[0-9a-f]{64}$/.test(value.contentSha256)||sha256Hex(streamed)!==value.contentSha256)throw new RpcError(-32001,'The model broker stream did not exactly match its final source output.');
      finalReceived=true;finalUsage=value.usage;return;
     }
     if(value.type==='error'){

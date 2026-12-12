@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../../packages/core/hash.ts';
 import type {Session, WebContents} from 'electron';
 import {stat, writeFile} from 'node:fs/promises';
 import type {DesktopMemoryExportResult} from '../../packages/desktop-contract/index.ts';
@@ -23,7 +23,7 @@ function prepare(serialized: unknown) {
   if (bytes > MAX_BYTES) throw error('the canonical export exceeds its byte bound.');
   // IDs permit colons; Windows filenames do not. The fixed prefix avoids device names.
   const filename = 'project-memory-' + value.scope.projectId.replaceAll(':', '_') + '.json';
-  return {value, content, filename, bytes, sha256: createHash('sha256').update(content).digest('hex')};
+  return {value, content, filename, bytes, sha256: sha256Hex(content)};
 }
 interface MemoryPermit extends ExportPermit {
   fullyReceived: boolean;

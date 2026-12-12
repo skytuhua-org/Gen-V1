@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../packages/core/hash.ts';
 import { chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -64,7 +64,7 @@ export async function runQualityGraderDriver(options: QualityGraderDriverOptions
   const costCap = options.costCap ?? 8;
   if (!Number.isFinite(costCap) || costCap <= 0) throw new Error('costCap must be a positive number');
   const evidenceBytes = await readFile(join(inputDir, 'blind-packages.json'));
-  const evidenceDigest = createHash('sha256').update(evidenceBytes).digest('hex');
+  const evidenceDigest = sha256Hex(evidenceBytes);
   const all = JSON.parse(evidenceBytes.toString('utf8')) as Record<string, unknown>;
   const maxPackages = options.maxPackages === undefined ? undefined : positiveInteger(options.maxPackages, 'maxPackages', 1_000_000);
   const keys = Object.keys(all).sort(compareText).slice(0, maxPackages);

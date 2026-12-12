@@ -268,7 +268,7 @@ it('preserves read-only automatic skill admission in a direct lane when active s
   expect(repositoryLane.answerLane).toBe('readonly-repository');
   expect(repositoryLane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false });
   expect(repositoryLane.systemPrompt).toContain('skill_view');
-  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(1391);
+  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(1099);
 
   const codingTask = 'Fix the exported solve function in src/solve.mjs. Sum price multiplied by quantity. Preserve the signature, keep edits within that file, and leave any verification files untouched.';
   const codingLane = await hermesSettings(store, { ...input, prompt: 'Input input:\n' + codingTask, resources: [grant('project', true)] }, optedIn);
@@ -495,7 +495,8 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(searchProperties?.maxMatches).toMatchObject({ minimum: 1, maximum: 100 });
   expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(expect.arrayContaining(['path']));
   expect(lane.systemPrompt).not.toContain('skill_view');
-  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(1264);
+  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(972);
+  expect(lane.systemPrompt).not.toContain('repository_read once each explicitly identified standalone small event/receipt/revision/transition record');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for required handoffs or final answers.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
