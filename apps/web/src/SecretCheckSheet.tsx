@@ -3,6 +3,7 @@ import { Bot, Copy, ExternalLink, FileCode2, Info, OctagonAlert, RefreshCw, Shie
 import { Modal } from '../../../packages/ui-shell/Modal.tsx';
 import { toast } from '../../../packages/ui-shell/Toast.tsx';
 import { approveSecretScan, preflightSecretScan, type SecretScanFinding, type SecretScanResult } from './secret-scan-api.ts';
+import { getJson } from './api.ts';
 import './secret-check.css';
 
 export type SecretCheckAction = 'commit' | 'push' | 'publish';
@@ -99,7 +100,18 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
     setPhase('rechecking');
     setStatusError('');
     try {
-      const fresh = await preflightSecretScan(projectId, { threadId, scope, ...preflightInput });
+      // Rebind the concurrency fence to current content before scanning:
+      // preflightInput carries the render-time revision/head, which the edits
+      // a re-check is meant to cover have already advanced past. Fetching the
+      // fresh status keeps the race fence intact (the server still rejects a
+      // scan racing concurrent modification) while no longer dead-ending on
+      // the stale originally-scanned revision.
+      const status = await getJson<{ revision?: unknown; head?: unknown }>(
+        `/api/projects/${encodeURIComponent(projectId)}/git?` + new URLSearchParams({ threadId }));
+      const fence: { revision?: string; head?: string } = {};
+      if (preflightInput.revision !== undefined) fence.revision = typeof status.revision === 'string' ? status.revision : preflightInput.revision;
+      if (preflightInput.head !== undefined) fence.head = typeof status.head === 'string' ? status.head : preflightInput.head;
+      const fresh = await preflightSecretScan(projectId, { threadId, scope, ...fence });
       const clean = fresh.result.findings.length === 0 && fresh.result.incomplete === false;
       setScan({ scanId: fresh.scanId, result: fresh.result });
       setPhase(clean ? 'clean' : 'blocked');
