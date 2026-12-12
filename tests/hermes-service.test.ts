@@ -174,7 +174,8 @@ it('carries an actual approved replacement privately to the next idle source tur
  const receipts=x.store.all<{path:string;beforeDigest:string|null;afterDigest:string;beforeIdentity:{dev:string;ino:string}|null;boundedBlobRefs:unknown[]}>('workspaceEditReceipt',thread.id);
  expect(receipts).toHaveLength(1);expect(receipts[0]).toMatchObject({path:'App.tsx',beforeDigest:sha256Hex('before'),afterDigest:sha256Hex('after')});
  expect(receipts[0]!.beforeIdentity).toEqual({dev:expect.any(String),ino:expect.any(String)});expect(receipts[0]!.boundedBlobRefs.length).toBeGreaterThanOrEqual(2);
- await new Promise(resolve=>setTimeout(resolve,20));expect(x.starts).toHaveLength(1);
+ // Negative causal settlement: every start-triggering input (send, dispatchOperation) is test-controlled and already awaited, so draining past a macrotask boundary is the exact settle point - a wrongly minted start would already be causally visible.
+ await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));expect(x.starts).toHaveLength(1);
  await x.send('message.send',{content:'Ordinary steering still works',modelId:'openai/source-test'},thread.id);await vi.waitFor(()=>expect(x.starts).toHaveLength(2));expect(x.starts[1].runId).toBe(run.runId);expect(x.starts[1].completedWrites).toBeUndefined();
  const ids=x.starts.flatMap(input=>input.inputIds??[input.inputId]);x.callbacks.onEvent({...run,type:'input.processing',inputIds:ids});x.callbacks.onEvent({...run,type:'assistant.message',content:'Ready',inputIds:ids});x.callbacks.onEvent({...run,type:'settled'});
  await vi.waitFor(()=>expect(x.starts).toHaveLength(3));expect(x.starts[2].runId).not.toBe(run.runId);expect(x.starts[2].completedWrites).toMatchObject([{operationId:op.id,revision:op.revision,path,bytes:5,sha256:sha256Hex('after'),origin:{runId:run.runId,epoch:run.epoch},delivery:{runId:x.starts[2].runId,epoch:x.starts[2].epoch}}]);

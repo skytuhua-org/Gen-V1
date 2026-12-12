@@ -29,7 +29,8 @@ it('serializes approved effects across threads and executes a queued duplicate o
   const running = x.service.dispatchOperation(first.id); await entered.promise;
   const waiting = x.service.dispatchOperation(second.id), duplicate = x.service.dispatchOperation(second.id);
   try {
-    await new Promise(resolve => setTimeout(resolve, 0));
+    // Negative causal settlement: the queue is in-process microtask work and the only releasing event (first's completion) is test-gated on release.promise, so draining past a macrotask boundary is the exact settle point - a wrongly ordered dispatch would already be causally visible.
+    await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
     expect(calls).toEqual(['first']);
     expect(x.store.get<Operation>('operation', second.id)?.status).toBe('prepared');
   } finally { release.resolve(); await Promise.allSettled([running, waiting, duplicate]); }

@@ -174,7 +174,8 @@ describe("durable command storage", () => {
       const pending = new Promise<never>((_, reject) => { rejectApply = reject; });
       expect(() => store.internal("runtime.async", null, () => pending)).toThrow("Async work cannot run in a SQLite transaction");
       rejectApply(new Error("late rejection"));
-      await new Promise(resolve => setTimeout(resolve, 0));
+      // Negative causal settlement: the rejection is test-controlled and Node surfaces unhandledRejection within the following macrotask turn, so draining past a macrotask boundary is the exact settle point.
+      await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
       expect(unhandled).toEqual([]); expect(store.eventsAfter(0)).toEqual([]);
     } finally { process.off("unhandledRejection", onUnhandled); }
   });
