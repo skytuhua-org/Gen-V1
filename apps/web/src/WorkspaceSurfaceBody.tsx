@@ -293,7 +293,7 @@ export const validateLinkNumber=(raw:string):number|null=>{const trimmed=raw.tri
 export function PullRequestsBody({base,projectId,query,active,threadId,journalKey,linked,reviewRequest,onReviewHandled,onConnect,connectable=true,timeFormat}:{base:string;projectId?:string;query:URLSearchParams;active:boolean;threadId?:string;journalKey:string;linked:boolean;reviewRequest?:ReviewRequest;onReviewHandled?:(id:number)=>void;onConnect?:()=>void;connectable?:boolean;timeFormat:TimeFormat}){
  const listQuery=new URLSearchParams(query);if(linked)listQuery.set('linked','1');
  const{value,error,errorCode,load,setError}=useProjectRequest(base+'/pull-requests?'+listQuery,active,projectPullRequestListResponseSchema),git=useProjectRequest<GitStatus>(base+'/git?'+query,active);
- const[secretScanRefusal,setSecretScanRefusal]=useState<{scan:SecretCheckScan;payload:Record<string,unknown>}|null>(null),composerInsert=useComposerInsert();
+ const[secretScanRefusal,setSecretScanRefusal]=useState<{scan:SecretCheckScan;payload:Record<string,unknown>}|null>(null),composerInsert=useComposerInsert(threadId);
  const runCreatePr=async(payload:Record<string,unknown>)=>{try{await action('create-pr',payload);await refresh();}catch(cause){
   const details=(cause as {details?:{scanId?:string|null;result?:SecretScanResult}})?.details,code=(cause as {code?:string})?.code;
   if((code==='SECRET_DETECTED'||code==='SECRET_SCAN_FAILED')&&details?.result&&payload.push===true){setSecretScanRefusal({scan:{scanId:details.scanId??null,result:details.result},payload});return;}
@@ -406,7 +406,7 @@ Your copy: ${currentDetails.head}`}>{checks.length>0?'These checks ran on the pu
    initialScan={secretScanRefusal.scan}
    preflightInput={{head:String(secretScanRefusal.payload.head??'')}}
    onRetry={async secretApprovalId=>{await runCreatePr({...secretScanRefusal.payload,...(secretApprovalId?{secretApprovalId}:{})});setSecretScanRefusal(null);}}
-   onAskAgent={composerInsert&&threadId&&composerInsert.threadId===threadId?text=>composerInsert.insert(text):undefined}
+   onAskAgent={composerInsert&&threadId&&composerInsert?text=>composerInsert.insert(text):undefined}
   />}
   </div>;
 }

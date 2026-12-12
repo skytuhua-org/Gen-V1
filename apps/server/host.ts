@@ -1,7 +1,7 @@
 import {resolve,join,dirname,basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
-import {resolveDataDir} from '../../packages/host-environment/index.ts';
+import {resolveDataDir,resolvePluginDir} from '../../packages/host-environment/index.ts';
 import {Store} from '../../packages/storage/store.ts';
 import {Service} from '../../packages/core/service.ts';
 import {createRuntime} from '../../packages/runtime/index.ts';
@@ -163,7 +163,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   // custody still match exactly; otherwise no backend is synthesized.
   const {configuredBackends,approvedBackendId}=await selectIsolationBackends(options,()=>capabilityEnabled('plugins.isolatedV1')?loadProvenWindowsContainerBackend({}):Promise.resolve(null));
   service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[],...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}),...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{})});
-  const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
+  const pluginRoot=resolve(options.pluginDir??resolvePluginDir(process.env,homedir()));
   const version=await readPackageVersion();
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
   const pluginFailures=plugins?.failures?.()??[];if(pluginFailures.length)pluginLoadFailed=true;

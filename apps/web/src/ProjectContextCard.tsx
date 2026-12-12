@@ -39,7 +39,7 @@ export interface ProjectContextCardProps {
 export function ProjectContextCard({picker=false,context,loading,error,threadTitle,plan,planOpen=false,onTogglePlan,fullPlanVisible=false,onAction,onSelectThread,onShowChanges,onConnect,snapshot,threadId,onOpenDetailedPlan,automationItems=[],automationsAvailable=false,composerChangesAvailable=false,connectable:connectableProp=true,modelDefault,onSaveModelDefault,loadDefaultCatalog,modelDefaultOpen,loadSuggestions}:ProjectContextCardProps){
  const planId=useId(),[expanded,setExpanded]=useState<'scripts'|'branch'|'commit'|'lineage'|'model'|null>(null),[busy,setBusy]=useState(false),[actionError,setActionError]=useState(''),[scriptName,setScriptName]=useState(''),[scriptCommand,setScriptCommand]=useState(''),[branch,setBranch]=useState(''),[commit,setCommit]=useState(''),[undoOpen,setUndoOpen]=useState(false),[notice,setNotice]=useState('');
  const [secretScanRefusal,setSecretScanRefusal]=useState<{scan:SecretCheckScan;payload:Record<string,unknown>;actionKind:SecretCheckAction;scope:'commit'|'push'}|null>(null);
- const composerInsert=useComposerInsert();
+ const composerInsert=useComposerInsert(threadId);
  const [modelDraft,setModelDraft]=useState({modelId:'',thinking:''}),[catalog,setCatalog]=useState<ModelInfo[]|undefined>(),[catalogError,setCatalogError]=useState(''),[modelSaved,setModelSaved]=useState('');
  useEffect(()=>{if(modelDefaultOpen)setExpanded('model');},[modelDefaultOpen]);
  useEffect(()=>{if(expanded==='model')setModelDraft({modelId:modelDefault?.modelId??'',thinking:modelDefault?.thinkingLevel??''});},[expanded,modelDefault]);
@@ -142,7 +142,7 @@ export function ProjectContextCard({picker=false,context,loading,error,threadTit
    initialScan={secretScanRefusal.scan}
    preflightInput={{revision:context.revision??''}}
    onRetry={async secretApprovalId=>{await onAction?.('commit',{...secretScanRefusal.payload,...(secretApprovalId?{secretApprovalId}:{})});setSecretScanRefusal(null);setExpanded(null);setCommit('');}}
-   onAskAgent={composerInsert&&threadId&&composerInsert.threadId===threadId?text=>composerInsert.insert(text):undefined}
+   onAskAgent={composerInsert&&threadId&&composerInsert?text=>composerInsert.insert(text):undefined}
    onShowChanges={onShowChanges}
   />}
  </div>;

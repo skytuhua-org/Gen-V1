@@ -34,7 +34,7 @@ export const descriptions: Record<ToolName, string> = {
   repository_status: "Read actual git status of the granted repository; no staging or commits.",
   repository_diff: "Read actual git diff, with external diff, textconv and fsmonitor disabled.",
   repository_log: "Read bounded real repository commit history.",
-  file_replace_prepare: "Prepare a single existing UTF-8 file replacement conditional on its exact SHA-256; execution requires approval.",
+  file_replace_prepare: "Prepare repository/project UTF-8 file edit/write/patch/mutation at exact SHA-256; approval executes.",
   repository_test_prepare: "Prepare exactly node --test -- <named testFile> in a granted project. Approval authorizes running that file's code with local user privileges; no arbitrary shell recipe.",
   text_import: "Import a granted UTF-8 source document as reusable data with exact SHA-256 provenance. No network fetch.",
   knowledge_publish: "Publish derived structured data referencing granted source documents and their hashes. Provenance identifies synthesis, not independently verified truth.",

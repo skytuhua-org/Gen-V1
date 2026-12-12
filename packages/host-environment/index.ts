@@ -19,3 +19,11 @@ export function resolveDataDir(env: HostEnvironment, home: string): string {
 export function defaultDesktopProfileDir(env: HostEnvironment, home: string): string {
   return join(env.APPDATA ?? home, 'GenerativeHarnessDesktop');
 }
+
+export function defaultPluginDir(env: HostEnvironment, home: string): string {
+  return join(env.LOCALAPPDATA ?? home, 'GenV1', 'plugins');
+}
+
+export function resolvePluginDir(env: HostEnvironment, home: string): string {
+  return resolve(env.HARNESS_PLUGIN_DIR ?? defaultPluginDir(env, home));
+}
