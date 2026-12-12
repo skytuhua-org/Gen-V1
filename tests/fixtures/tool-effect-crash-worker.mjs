@@ -4,7 +4,7 @@ const { Store } = await import('../../packages/storage/store.ts');
 const { buildToolRegistry, ToolAuthority } = await import('../../packages/core/tool-authority.ts');
 const { __setEffectFaultHookForTests, createToolEffectFlags, ToolEffectLedger } = await import('../../packages/core/tool-effects.ts');
 const { recoverEffects } = await import('../../packages/core/effect-recovery.ts');
-const { createEffectAuthenticator } = await import('../../packages/core/host-effect-authenticator.ts');
+const { createEffectAuthenticator, initializeEffectKey, openEffectKey } = await import('../../packages/core/host-effect-authenticator.ts');
 const { randomBytes, randomUUID } = await import('node:crypto');
 
 const [mode, root, phase] = process.argv.slice(2);
@@ -15,7 +15,16 @@ const store = new Store(join(root, 'state'));
 // runs are separate processes, so the fixture keeps one key in its own root:
 // otherwise recovery refuses for a key mismatch instead of the durable state
 // under test.
-function effectSigner() {
+let nativeCustody = null;
+async function effectSigner() {
+  if (process.env.GEN_NATIVE_EFFECT_AUTHORITY === '1') {
+    if (!existsSync(join(root, 'effect-authority', 'key.json'))) {
+      const initialized = await initializeEffectKey(root);
+      await initialized.close();
+    }
+    nativeCustody = await openEffectKey(root);
+    return nativeCustody.authenticator;
+  }
   const path = join(root, 'effect-signer.json');
   if (existsSync(path)) {
     const { keyId, key } = JSON.parse(readFileSync(path, 'utf8'));
@@ -24,6 +33,12 @@ function effectSigner() {
   const keyId = randomUUID(), key = randomBytes(32);
   durableWrite(path, JSON.stringify({ keyId, key: key.toString('hex') }));
   return createEffectAuthenticator(key, keyId);
+}
+async function closeNativeCustody() {
+  if (!nativeCustody) return;
+  const custody = nativeCustody;
+  nativeCustody = null;
+  await custody.close().catch(() => {});
 }
 const thread = {
   id: 'crash-thread', title: 'Crash fixture', projectName: null, createdAt: '', updatedAt: '',
@@ -55,8 +70,9 @@ function effectCount() {
   return existsSync(counter) ? readFileSync(counter, 'utf8').trim().split('\n').filter(Boolean).length : 0;
 }
 
+const signer = await effectSigner();
 const ledger = new ToolEffectLedger(store, new ToolAuthority(buildToolRegistry()),
-  createToolEffectFlags({ 'audit.effectsV1': true, 'security.authorityV1': true }), effectSigner());
+  createToolEffectFlags({ 'audit.effectsV1': true, 'security.authorityV1': true }), signer);
 
 if (mode === 'crash') {
   const approval = ledger.issueApproval(operation, thread);
@@ -91,6 +107,7 @@ if (mode === 'crash') {
   durableWrite(counter, 'effect\n', true);
   pauseAt('external-committed');
   ledger.settle(invocationId, { value: { effects: 1 } }, 'SUCCEEDED');
+  await closeNativeCustody();
   throw new Error('Selected crash point was not reached');
 }
 
@@ -110,7 +127,7 @@ if (after) {
 const recoveredApproval = ledger.approvalFor(operation.id);
 let approvalAuthenticated = false;
 if (recoveredApproval?.hostAuthenticator) {
-  const signer = effectSigner(), { hostAuthenticator, ...fields } = recoveredApproval;
+  const { hostAuthenticator, ...fields } = recoveredApproval;
   approvalAuthenticated = hostAuthenticator.keyId === signer.keyId && signer.verify('grant', fields, hostAuthenticator.tag);
 }
 const result = {
@@ -121,5 +138,6 @@ const result = {
   externalEffects: effectCount(), readmissionStarted, readmissionState, readmissionError,
   uncertain: recovery.uncertain, sequence: store.sequence,
 };
+await closeNativeCustody();
 store.close();
 process.stdout.write(JSON.stringify(result) + '\n');

@@ -97,7 +97,7 @@ Turn a multi-step session-store migration into an interactive checklist and chec
   <img src="docs/public/media/readme-migration-checklist-anim.webp" width="100%" alt="Animated demo of checking off steps in an interactive migration checklist in Gen V1" />
 </p>
 
-<p><sub><em>All clips use scripted responses and sample data; simulated PR checks and merges do not touch GitHub. See <a href="docs/public/media/launch-demos.md">workflow transcripts and capture notes</a> for details.</em></sub></p>
+<p><sub><em>All clips use scripted responses and sample data; simulated PR checks and merges do not touch GitHub. See <a href="docs/public/media/launch-demos.md">workflow transcripts and capture notes</a> for details. The thread publish flow is not depicted in these clips; its real-user verification record (a real draft pull request created from a reviewed managed working copy on Windows x64, with currently open defects) is linked from the capture notes.</em></sub></p>
 
 ---
 

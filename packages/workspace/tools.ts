@@ -480,7 +480,18 @@ export class ProjectTools{
      catch(error){throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was written.',{cause:String(error)});}
      scanHost.enforce({projectId,threadId:threadId??'',scope:'commit',binding:{revision:current.revision},result:scanResult,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{})});
     }
-    beforeWrite?.();await git(['-c','commit.gpgsign=false','commit','-m',message]);
+    // The host nulls global and system git configuration for every spawn, so
+    // identity resolves only from the imported family config — which carries it
+    // solely when the source clone was repo-locally configured. Anything else
+    // (the ordinary user machine) would fail every managed commit with
+    // "Author identity unknown". Respect configured identity per key and fall
+    // back to the product identity selective-commit already uses.
+    const identity:string[]=[];
+    for(const[key,fallback]of[['user.name','Gen V1'],['user.email','gen-v1@localhost']]as const){
+     try{if(!(await git(['config','--get',key])).trim())throw new Error('unset');}
+     catch{identity.push('-c',key+'='+fallback);}
+    }
+    beforeWrite?.();await git(['-c','commit.gpgsign=false',...identity,'commit','-m',message]);
    }
    else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);beforeWrite?.();await git(['switch','-c',branch]);}
    else if(input.type==='discard')await this.discardFile(projectId,threadId,paths,current,input.operationId,signal,path,git);
