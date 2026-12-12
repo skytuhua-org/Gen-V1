@@ -8,10 +8,7 @@ createInterface({input:process.stdin}).on('line',line=>{
  const {id,method,params}=message;
  if(method==='never')return;
  if(method==='invalid'){process.stdout.write('invalid protocol\n');return;}
- if(method==='stderr-exit'){process.stderr.write('x'.repeat(10000)+'
-traceback line
-ModuleNotFoundError: pinned dependency missing
-');setImmediate(()=>process.exit(7));return;}
+ if(method==='stderr-exit'){process.stderr.write('x'.repeat(10000)+'\ntraceback line\u0007\nModuleNotFoundError: pinned dependency missing\n');setImmediate(()=>process.exit(7));return;}
  if(method==='host'){pending.set('host-1',{id});write({hostCall:{id:'host-1',name:'fixture.read',args:params,ctx:{threadId:'thread',runId:'run',epoch:1}}});return;}
  if(method==='host-envelope'){pending.set('host-1',{id,envelope:true});write({hostCall:{id:'host-1',name:'fixture.read',args:params,ctx:{threadId:'thread',runId:'run',epoch:1}}});return;}
  if(method==='event'){write({event:'fixture.event',ctx:{threadId:'thread',runId:'run',epoch:1},data:params});write({id,result:true});return;}
