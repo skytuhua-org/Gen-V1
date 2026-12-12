@@ -49,6 +49,7 @@
       "id": "Q02",
       "requirement": "Read the actual Service-to-runtime observation path. Assert observable bytes and known sources match the captured request; a flattened native context is labeled OPAQUE_NATIVE_CONTEXT and does not acquire invented role messages. Changed owner or stale observation cannot become the current view. A scripted adapter is not native proof.",
       "testSources": [
+        "tests/hermes-native-context-observation.test.ts",
         "tests/context-request-observation.test.ts",
         "tests/context-contract-preservation-v6.test.ts"
       ],
@@ -58,10 +59,10 @@
         "projects only metadata for admitted host input without changing the model-visible prompt",
         "M04-U01-tabs-and-opaque-native-notes"
       ],
-      "evidenceArtifact": "docs/implementation/v3/M04-native-context-observation-20261203.json",
+      "evidenceArtifact": "docs/implementation/v3/M04-native-context-observation-20261212.json",
       "observedResult": "PARTIAL_CASE_COVERAGE",
-      "platform": "Windows targeted real-Service/real-Hermes-engine/Python-ACP/native-local-openai loopback evidence merged through #3427; installed-desktop native evidence remains an explicit platform hold",
-      "explicitHold": "Positive native observation evidence is merged, but production task-pool local-openai routing bypasses Hermes and no supported installed native runtime/credential prerequisite is available in this environment; the installed lane remains explicitly held in #3385 rather than converted into a PASS.",
+      "platform": "Windows Server 2022 x64 (Python 3.14.11) real-Service/real-Hermes-engine/Python-ACP/native-local-openai loopback positive and stale/changed-owner negative evidence; installed-desktop native evidence remains an explicit platform hold",
+      "explicitHold": "Current-source positive and stale/changed-owner negative native observation evidence is verified under Python 3.14.11, but local Windows desktop packaging is blocked by missing Visual Studio C++ Build Tools (required by scripts/build-windows-credential-lease.ts); the installed desktop lane remains explicitly NOT_RUN/BLOCKED in #3385 rather than converted into a PASS.",
       "remainingOwner": "#3385",
       "productionCaller": "packages/core/service.ts request observation projection and packages/runtime-hermes adapter boundary",
       "fixture": "in-test Service/runtime observation fixture",
@@ -676,12 +677,13 @@
     "M05": "#1026 and #2051 closed after merged #2948. Independent enabled installed-memory evidence is recorded in M05-verification.json and reconciled in this supplement; seven-day elapsed retention remains explicitly NOT_RUN under user waiver and the measured local live study outcome is negative rather than beneficial.",
     "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; focused supplements #3372/#3373 merged at 17585d1940908289760d71ef7b3af8aa20df2c48/57a001cbf4d7743cf8bba6b575e3d4c31f6b718b, and #2054/#1030 are closed with explicit platform and activation boundaries.",
     "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed.",
-    "M04": "Q02 positive native opaque-context observation evidence is supplied by #3427; Q03/Q04/Q23 exact merged evidence is supplied by #3376/#3377; Q09 exact preview-byte evidence is supplied by #3383; #3382 repairs the verification-host settlement runner wait and browser merge-gate timeout. Remaining installed-desktop native and provider/tokenizer gaps are explicit #3385/#3386 holds."
+    "M04": "Q02 current-source positive and stale/changed-owner negative native opaque-context observation evidence is recorded in M04-native-context-observation-20261212.json (extending #3427); Q03/Q04/Q23 exact merged evidence is supplied by #3376/#3377; Q09 exact preview-byte evidence is supplied by #3383; #3382 repairs the verification-host settlement runner wait and browser merge-gate timeout. Remaining installed-desktop native and provider/tokenizer gaps are explicit #3385/#3386 holds."
   },
   "outcome": "PARTIAL_WITH_EXPLICIT_HOLDS",
   "evidenceArtifactDigests": {
     "docs/implementation/v3/M04-M06-evidence-supplement-20261203.json": "6df9fa67fc48085f4dd88b4519e75761a2e47c2573d56503173e7e33b84f008c",
     "docs/implementation/v3/M04-native-context-observation-20261203.json": "9ee8695651a315f61e85ec6fc7bdf5c1ecdde28b27f9f0fda7e3f3a721fa984a",
+    "docs/implementation/v3/M04-native-context-observation-20261212.json": "e748022b820533ac247cafd3a235de88eef36ea75d4c3fa5887d6233b8772817",
     "docs/implementation/v3/M04-verification.json": "87159ed6468e9871b3343c953ab94a56b6b6116f438a7054c59234b2d14ea5ec",
     "docs/implementation/v3/M05-verification.json": "28c499a049e3390db0d95b85ae5f69a3e77575fbdefb1fd8d69e6fd6e4b82eae",
     "docs/implementation/v3/M06-recovery-20261203.json": "1f6d076768eaf703c74dd5ab4137324ff3cad124e35256ec1bf32e103b152a2f"
