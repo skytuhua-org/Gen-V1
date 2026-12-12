@@ -62,7 +62,7 @@ try{
  const main=app.windows().find(page=>page.url().startsWith('http://127.0.0.1:'+hostPort+'/'))!;
  main.on('pageerror',error=>console.error('RENDERER',error.message));
  await expect(main.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:30000});
- try{await expect.poll(()=>main.evaluate(surfaces=>window.harnessDesktop!.list().then(windows=>windows.length===surfaces.length&&windows.every(window=>window.ready)),savedSurfaces),{timeout:30000}).toBe(true);}catch(pollFailure){const listed=await main.evaluate(()=>window.harnessDesktop!.list()).catch(error=>String(error));console.error('READY-DUMP',JSON.stringify({listed,appUrls:app!.windows().map(page=>page.url())}));throw pollFailure;}
+ try{await expect.poll(()=>main.evaluate(surfaces=>window.harnessDesktop!.list().then(windows=>windows.length===surfaces.length&&windows.every(window=>window.ready)),savedSurfaces),{timeout:30000}).toBe(true);}catch(pollFailure){const listed=await main.evaluate(()=>window.harnessDesktop!.list()).catch(String);console.error('READY-DUMP',JSON.stringify({listed,appUrls:app!.windows().map(page=>page.url())}));throw pollFailure;}
  await expect.poll(()=>app!.windows().length).toBe(savedSurfaces.length);
  const planPage=await surfacePage({kind:'plan',threadId:'task-thread'});
  const usagePage=await surfacePage({kind:'usage',threadId:'task-thread'});
