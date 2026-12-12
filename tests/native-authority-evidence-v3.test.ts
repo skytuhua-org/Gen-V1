@@ -26,6 +26,7 @@ it('publishes every required native authority and residual T05 lane exactly once
   expect(evidence.schemaVersion).toBe(1);
   expect(evidence.kind).toBe('NATIVE_AUTHORITY_RESIDUAL_EVIDENCE_V1');
   expect(evidence.evidenceClass).toBe('COMMAND_BOUND_CURRENT_SOURCE_TEST_MATRIX');
+  expect(evidence.platform).toBe('win32');
   expect(evidence.lanes.map(lane => lane.id).sort()).toEqual([...requiredLanes].sort());
   expect(new Set(evidence.lanes.map(lane => lane.id)).size).toBe(requiredLanes.length);
   for (const lane of evidence.lanes) {
@@ -45,6 +46,7 @@ it('keeps every PASS lane bound to a zero-exit command and truthful limitations'
       const command = commands.get(id);
       expect(command, `${lane.id} missing ${id}`).toBeDefined();
       expect(command?.exitCode).toBe(0);
+      expect(command?.passedTests).toBeGreaterThan(0);
       expect(command?.signal).toBeNull();
       expect(command?.durationMs).toBeGreaterThan(0);
       expect(command?.argv).toContain('run');
@@ -56,6 +58,7 @@ it('keeps every PASS lane bound to a zero-exit command and truthful limitations'
   expect(limitations).toContain('No production provider credentials');
   expect(limitations).toContain('no organizational signer custody');
   expect(limitations).toContain('no live OSV/network advisory proof');
+  expect(limitations).toContain('skipped native tests never count as PASS');
 });
 
 it('pins the evidence to the current source files it exercised', async () => {
@@ -75,6 +78,7 @@ it('pins the evidence to the current source files it exercised', async () => {
     'tests/secret-resolution-races-v3.test.ts',
     'packages/core/host-effect-authenticator.ts',
     'packages/core/tool-effects.ts',
+    'scripts/native-authority-evidence.ts',
   ]) expect(evidence.sourceInputs.map(input => input.path)).toContain(path);
 });
 

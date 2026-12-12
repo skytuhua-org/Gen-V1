@@ -1,9 +1,9 @@
 # Native authority and residual T05 evidence
 
 - Generator command: `pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md`
-- Generated: 2026-12-12T01:18:23.995Z
+- Generated: 2026-12-12T01:28:42.536Z
 - Platform/Node: win32 / v24.22.2
-- Git HEAD at generation: `083007d52135dd49aa1a857f79c06d168fae2d6f`
+- Git HEAD at generation: `2649b4ea1af5116cd87de71d8178fbbf4f11fd98`
 - Evidence class: command-bound current-source test matrix. This is not milestone acceptance, independent review, operator approval, activation or production-backend proof.
 
 | Lane | Status | Commands | Boundary |
@@ -24,108 +24,123 @@
 
 - Purpose: real Windows DPAPI effect-key custody signs, spends, persists and reopens one approved effect without redispatch
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "signed single-use" --maxWorkers=1`
-- Exit: 0; duration: 15634 ms; started: 2026-12-12T01:15:29.441Z
+- Exit: 0; duration: 15508 ms; started: 2026-12-12T01:25:51.462Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
+- Passed tests counted as evidence: 1
 ### `t02-stale-forged-zero-dispatch`
 
 - Purpose: forged and stale authenticated grants are denied before host dispatch
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "forged and stale" --maxWorkers=1`
-- Exit: 0; duration: 12922 ms; started: 2026-12-12T01:15:45.076Z
+- Exit: 0; duration: 13177 ms; started: 2026-12-12T01:26:06.971Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
+- Passed tests counted as evidence: 1
 ### `t02-hard-kill-restart-counts`
 
 - Purpose: actual hard-kill/restart effect counts at five durability boundaries with real Windows effect-key custody
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t "actual Windows effect-key custody" --maxWorkers=1`
-- Exit: 0; duration: 92104 ms; started: 2026-12-12T01:15:57.998Z
+- Exit: 0; duration: 90546 ms; started: 2026-12-12T01:26:20.148Z
 - Test Files  1 passed (1)
 - Tests  5 passed | 10 skipped (15)
+- Passed tests counted as evidence: 5
 ### `t02-cancel-late-publication`
 
 - Purpose: live revocation prevents late publication while retaining the known counted effect
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "live revocation prevents late publication" --maxWorkers=1`
-- Exit: 0; duration: 13301 ms; started: 2026-12-12T01:17:30.102Z
+- Exit: 0; duration: 12915 ms; started: 2026-12-12T01:27:50.694Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
+- Passed tests counted as evidence: 1
 ### `t05-native-settlement-worker`
 
 - Purpose: native worker settlement authority, replacement fencing and terminal ownership behavior
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1`
-- Exit: 0; duration: 2328 ms; started: 2026-12-12T01:17:43.403Z
+- Exit: 0; duration: 2245 ms; started: 2026-12-12T01:28:03.609Z
 - Test Files  1 passed (1)
 - Tests  9 passed (9)
+- Passed tests counted as evidence: 9
 ### `t05-concurrent-advisory-denial`
 
 - Purpose: asynchronous/concurrent advisory lookup failure, denial and source mutation cannot mutate installation authority
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1`
-- Exit: 0; duration: 956 ms; started: 2026-12-12T01:17:45.731Z
+- Exit: 0; duration: 937 ms; started: 2026-12-12T01:28:05.854Z
 - Test Files  1 passed (1)
 - Tests  7 passed (7)
+- Passed tests counted as evidence: 7
 ### `t05-concurrent-advisory-cache-denial`
 
 - Purpose: durable advisory cache retains concurrent and stale known-bad denials without granting trust
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/package-screening-cache-v3.test.ts -t "concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if" --maxWorkers=1`
-- Exit: 0; duration: 641 ms; started: 2026-12-12T01:17:46.687Z
+- Exit: 0; duration: 617 ms; started: 2026-12-12T01:28:06.791Z
 - Test Files  1 passed (1)
 - Tests  7 passed | 32 skipped (39)
+- Passed tests counted as evidence: 7
 ### `t05-live-revocation-context-read`
 
 - Purpose: owner revocation during an awaited host read prevents late bytes and releases only after settlement
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/context-result-host.test.ts -t "revokes an owner during an awaited context read" --maxWorkers=1`
-- Exit: 0; duration: 2234 ms; started: 2026-12-12T01:17:47.329Z
+- Exit: 0; duration: 2142 ms; started: 2026-12-12T01:28:07.408Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 43 skipped (44)
+- Passed tests counted as evidence: 1
 ### `t05-live-revocation-agent-work`
 
 - Purpose: live parent revocation fences delegated dispatch and keeps late child results historical
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/agent-work-v3.test.ts -t "revokes dispatch before cancelling children" --maxWorkers=1`
-- Exit: 0; duration: 779 ms; started: 2026-12-12T01:17:49.564Z
+- Exit: 0; duration: 747 ms; started: 2026-12-12T01:28:09.550Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 79 skipped (80)
+- Passed tests counted as evidence: 1
 ### `t05-loaded-host-identity`
 
 - Purpose: production protected-host composition loads actual Windows DPAPI effect-key custody across restart and refuses lost custody
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t "actual product DPAPI custody" --maxWorkers=1`
-- Exit: 0; duration: 13882 ms; started: 2026-12-12T01:17:50.344Z
+- Exit: 0; duration: 13140 ms; started: 2026-12-12T01:28:10.297Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 21 skipped (22)
+- Passed tests counted as evidence: 1
 - stderr tail: see JSON artifact
 ### `t05-appcontainer-loaded-host-identity`
 
 - Purpose: operator host composition binds actual running source, launcher and worker identities and never accepts self-consistent fabricated source blobs
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/windows-appcontainer-host-wiring.test.ts -t "self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good" --maxWorkers=1`
-- Exit: 0; duration: 2959 ms; started: 2026-12-12T01:18:04.226Z
+- Exit: 0; duration: 2811 ms; started: 2026-12-12T01:28:23.437Z
 - Test Files  1 passed (1)
 - Tests  4 passed | 22 skipped (26)
+- Passed tests counted as evidence: 4
 ### `t05-appcontainer-live-approval-fence`
 
 - Purpose: approval expiry, statement/key revocation, epoch floor and unavailable trust anchor latch closed without revival
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/windows-appcontainer-approval-fence.test.ts --maxWorkers=1`
-- Exit: 0; duration: 626 ms; started: 2026-12-12T01:18:07.185Z
+- Exit: 0; duration: 560 ms; started: 2026-12-12T01:28:26.248Z
 - Test Files  1 passed (1)
 - Tests  9 passed (9)
+- Passed tests counted as evidence: 9
 ### `t05-secret-positive-approved-delivery`
 
 - Purpose: positive SecretRef delivery through the real approved operation lifecycle reaches an owned child exactly once after signed approval
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t "delivers the exact configured credential once" --maxWorkers=1`
-- Exit: 0; duration: 4263 ms; started: 2026-12-12T01:18:07.811Z
+- Exit: 0; duration: 4154 ms; started: 2026-12-12T01:28:26.808Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 22 skipped (23)
+- Passed tests counted as evidence: 1
 ### `t05-live-revocation-secret-delivery`
 
 - Purpose: native loss, key revocation and Stop drain a real pending secret-delivery child while preserving uncertainty
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t "drains a real pending child" --maxWorkers=1`
-- Exit: 0; duration: 7919 ms; started: 2026-12-12T01:18:12.074Z
+- Exit: 0; duration: 7780 ms; started: 2026-12-12T01:28:30.962Z
 - Test Files  1 passed (1)
 - Tests  3 passed | 20 skipped (23)
+- Passed tests counted as evidence: 3
 ### `t05-secret-delivery-coverage`
 
 - Purpose: secret reference resolution, approval lifetime, contract and HTTP redaction/boundary coverage
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-http-v3.test.ts --maxWorkers=1`
-- Exit: 0; duration: 3944 ms; started: 2026-12-12T01:18:19.993Z
+- Exit: 0; duration: 3751 ms; started: 2026-12-12T01:28:38.742Z
 - Test Files  4 passed (4)
 - Tests  51 passed (51)
+- Passed tests counted as evidence: 51
 
 ## Lane limitations
 
@@ -144,3 +159,4 @@
 - This artifact is command-bound current-source test evidence, not milestone acceptance, independent security review, operator approval, production activation or installed multi-host proof.
 - No production provider credentials, default-off production flags or live network advisory/provider services are used.
 - A PASS lane is bounded by its evidenceBoundary and limitations; it is not broader native, installed, organizational custody or production-backend proof.
+- Evidence generation is Windows-only; skipped native tests never count as PASS because every command must record at least one passed test.

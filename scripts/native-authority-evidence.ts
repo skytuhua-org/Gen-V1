@@ -32,6 +32,7 @@ interface CommandEvidence {
   testFiles: string[];
   testNamePattern: string | null;
   summary: string[];
+  passedTests: number;
 }
 
 interface LaneEvidence {
@@ -185,6 +186,7 @@ const productionInputs = [
   'apps/server/hermes-service.ts',
   'apps/server/integration-host.ts',
   'apps/server/host.ts',
+  'scripts/native-authority-evidence.ts',
   'scripts/windows-appcontainer-approval-tooling.ts',
   'scripts/prove-windows-appcontainer-backend.ts',
   'tests/fixtures/tool-effect-crash-worker.mjs',
@@ -209,6 +211,15 @@ function summary(output: string): string[] {
   return output.split(/\r?\n/).filter(line => /^\s*(Test Files|Tests)\s/.test(line)).map(line => line.trim());
 }
 
+function passedTests(rows: readonly string[]): number {
+  let total = 0;
+  for (const row of rows) {
+    const match = /^Tests\s+(\d+) passed/.exec(row);
+    if (match) total += Number(match[1]);
+  }
+  return total;
+}
+
 async function runCommand(spec: CommandSpec): Promise<CommandEvidence> {
   const args = [vitestEntry, 'run', ...spec.testFiles];
   if (spec.testNamePattern) args.push('-t', spec.testNamePattern);
@@ -230,6 +241,7 @@ async function runCommand(spec: CommandSpec): Promise<CommandEvidence> {
     child.once('close', (exitCode, signal) => {
       const endedAt = new Date();
       if (overflow) stderr += '\n[evidence output truncated by runner bound]\n';
+      const rows = summary(stdout);
       resolveEvidence({
         id: spec.id,
         purpose: spec.purpose,
@@ -245,7 +257,8 @@ async function runCommand(spec: CommandSpec): Promise<CommandEvidence> {
         stderrTail: tails(stderr),
         testFiles: spec.testFiles,
         testNamePattern: spec.testNamePattern ?? null,
-        summary: summary(stdout),
+        summary: rows,
+        passedTests: passedTests(rows),
       });
     });
   });
@@ -262,13 +275,17 @@ async function gitHead(): Promise<string> {
 }
 
 export async function buildNativeAuthorityEvidence(now = () => new Date()): Promise<NativeAuthorityEvidence> {
+  if (process.platform !== 'win32') throw new Error('Native authority evidence generation requires Windows; skipped native lanes are not PASS evidence.');
   const commands: CommandEvidence[] = [];
   for (const spec of specs) commands.push(await runCommand(spec));
   const inputPaths = [...new Set([...specs.flatMap(spec => spec.testFiles), ...productionInputs])].sort();
   const sourceInputs = [];
   for (const path of inputPaths) sourceInputs.push({ path, sha256: sha256(await readFile(path)) });
   const laneEvidence: LaneEvidence[] = lanes.map(lane => {
-    const failed = lane.commandIds.some(id => commands.find(command => command.id === id)?.exitCode !== 0);
+    const failed = lane.commandIds.some(id => {
+      const command = commands.find(value => value.id === id);
+      return !command || command.exitCode !== 0 || command.passedTests < 1;
+    });
     return { ...lane, status: failed ? 'FAIL' : 'PASS' };
   });
   return {
@@ -287,6 +304,7 @@ export async function buildNativeAuthorityEvidence(now = () => new Date()): Prom
       'This artifact is command-bound current-source test evidence, not milestone acceptance, independent security review, operator approval, production activation or installed multi-host proof.',
       'No production provider credentials, default-off production flags or live network advisory/provider services are used.',
       'A PASS lane is bounded by its evidenceBoundary and limitations; it is not broader native, installed, organizational custody or production-backend proof.',
+      'Evidence generation is Windows-only; skipped native tests never count as PASS because every command must record at least one passed test.',
     ],
   };
 }
@@ -309,6 +327,7 @@ function markdown(evidence: NativeAuthorityEvidence): string {
   for (const command of evidence.commands) {
     lines.push(`### \`${command.id}\``, '', `- Purpose: ${command.purpose}`, `- Command: \`${command.display}\``, `- Exit: ${command.exitCode}; duration: ${command.durationMs} ms; started: ${command.startedAt}`);
     for (const row of command.summary) lines.push(`- ${row}`);
+    lines.push(`- Passed tests counted as evidence: ${command.passedTests}`);
     if (command.stderrTail.trim()) lines.push('- stderr tail: see JSON artifact');
   }
   lines.push('', '## Lane limitations', '');
