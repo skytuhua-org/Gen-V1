@@ -421,6 +421,8 @@ test('R10-M05 cancel controls do not mutate memory or discard the composer draft
   await openReview(page);
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
   await expect(page.getByRole('button', {name: 'Project memory', exact: true})).toBeFocused();
+  const picker = page.getByRole('dialog', {name: 'Select project', exact: true});
+  if (await picker.isVisible()) { await page.keyboard.press('Escape'); await expect(picker).toHaveCount(0); }
   await composer(page).click();
   await expect(composer(page)).toHaveValue(draft);
   await expect(composer(page)).toBeFocused();

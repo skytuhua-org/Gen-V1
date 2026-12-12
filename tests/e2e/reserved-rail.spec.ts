@@ -90,6 +90,8 @@ test('live usage stays compact on narrow screens',async({page})=>{
 test('the usage summary stays in its rail until an explicit artifact panel takes over',async({page})=>{
  const frame=page.locator('.split-root-workarea .split-workspace');
  await page.setViewportSize({width:1600,height:1000});await open(page);await showUsage(page);await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();const main=(await frame.boundingBox())!,dock=(await page.getByRole('complementary',{name:'Conversation summaries',exact:true}).boundingBox())!;expect(dock.y).toBeGreaterThanOrEqual(main.y+main.height-1);expect(dock.x+dock.width).toBeCloseTo(main.x+main.width,0);expect(dock.height).toBeLessThanOrEqual(110);
+ const planClose=page.locator('.floating-task-plan').getByRole('button',{name:'Close Task plan',exact:true});
+ if(await planClose.isVisible())await planClose.click();
  await page.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();await expect.poll(async()=>{const main=await frame.boundingBox(),panel=await page.locator('.workspace-right').boundingBox();return panel&&main?panel.x>main.x+main.width-1&&panel.x+panel.width>1580&&main.width<1100:null;}).toBe(true);
 });
 

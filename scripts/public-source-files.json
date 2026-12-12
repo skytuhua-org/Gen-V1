@@ -132,7 +132,6 @@
     "apps/web/src/BackgroundWork.tsx",
     "apps/web/src/BrowserBookmarks.tsx",
     "apps/web/src/CanvasThread.tsx",
-    "apps/web/src/ChatScrollIndicator.tsx",
     "apps/web/src/CiFailurePanel.tsx",
     "apps/web/src/CodeIntelligencePanel.tsx",
     "apps/web/src/CompactSettings.tsx",
