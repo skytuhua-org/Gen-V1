@@ -135,7 +135,10 @@ test('push variant shows guidance and commit suffix rows', async ({ page }) => {
   await expect(sheet).toContainText('Possible secrets in commits you’re pushing');
   await expect(sheet).toContainText('These commits aren’t pushed yet. Remove the secret from the commit history before pushing, and rotate any real key.');
   const rows = sheet.locator('.secret-check-row');
-  await expect(rows.nth(1).locator('.secret-check-commit')).toHaveText('in commit 1a2b3c4');
+  // #4136 item 5: the commit suffix names the commit by sha and subject so
+  // multi-commit pushes are distinguishable.
+  await expect(rows.nth(1).locator('.secret-check-commit')).toHaveText('in commit 1a2b3c4: wire the deploy tokens');
+  await expect(rows.nth(2).locator('.secret-check-commit')).toHaveText('in commit 2b3c4d5: rotate the aws keys');
   await expect(rows.nth(0).locator('.secret-check-commit')).toHaveCount(0);
   await expect(sheet.getByRole('button', { name: 'Push anyway' })).toBeVisible();
 });

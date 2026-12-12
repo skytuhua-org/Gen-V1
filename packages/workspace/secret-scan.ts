@@ -113,7 +113,7 @@ interface SecretFindingV1 {
   line: number;
   preview: string;
   fingerprint: string;
-  commit?: { sha: string };
+  commit?: { sha: string; subject: string };
 }
 
 type SecretScanIncompleteReason =
@@ -136,7 +136,7 @@ export interface SecretScanResultV1 {
 export interface SecretScanOptions {
   scope: "commit" | "push";
   fingerprintKey: string | Buffer;
-  commit?: { sha: string };
+  commit?: { sha: string; subject: string };
   fileCapBytes?: number;
   totalCapBytes?: number;
   preSkipped?: { path: string; reason: "binary" | "not-utf8" | "too-large" }[];
@@ -333,7 +333,7 @@ export function scanDiff(input: string, options: SecretScanOptions): SecretScanR
         findings.push({
           id, ruleId: rule.id, ruleLabel: rule.label, confidence: rule.confidence,
           path, line: lineNo, preview: maskedPreview(rule.id, value), fingerprint,
-          ...(options.commit ? { commit: { sha: options.commit.sha } } : {}),
+          ...(options.commit ? { commit: { sha: options.commit.sha, subject: options.commit.subject } } : {}),
         });
       }
     }

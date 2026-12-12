@@ -24,6 +24,19 @@ export async function scanOutgoingPushCommits(
 ): Promise<SecretScanResultV1> {
   const outgoingEntries = (await git(['rev-list', '--parents', '-n', '201', head, '--not', '--remotes'])).trim().split('\n').filter(Boolean).slice(0, 201);
   const commitCap = 200, capped = outgoingEntries.length > commitCap, scanEntries = (capped ? outgoingEntries.slice(0, commitCap) : outgoingEntries).reverse().map(line => line.split(' '));
+  // One extra read-only walk maps each outgoing commit to its subject line so
+  // findings can name the commit they belong to (#4136 item 5). Subjects are
+  // user-controlled content: stripped of NULs, truncated to the contract bound
+  // and round-tripped through UTF-8 so lone surrogates cannot fail the
+  // contract's unicode refinement client-side.
+  const sanitizeSubject = (raw: string) => new TextDecoder('utf-8').decode(new TextEncoder().encode(raw.replace(/\0/g, '').slice(0, 200)));
+  const subjects = new Map<string, string>();
+  try {
+    for (const line of (await git(['log', '--no-decorate', '--format=%H%x00%s', '-n', '201', head, '--not', '--remotes'])).split('\n')) {
+      const sep = line.indexOf('\0');
+      if (sep > 0) subjects.set(line.slice(0, sep), sanitizeSubject(line.slice(sep + 1)));
+    }
+  } catch { /* subject enrichment is best-effort; the scan itself must not fail */ }
   const merged = { findings: [] as SecretScanResultV1['findings'], skipped: [] as SecretScanResultV1['skipped'], incompleteReasons: new Set<string>() };
   if (capped) merged.incompleteReasons.add('commit-cap');
   for (const entry of scanEntries) {
@@ -43,7 +56,7 @@ export async function scanOutgoingPushCommits(
       if (error instanceof HarnessError && error.code === 'RESOURCE_LIMIT') { merged.incompleteReasons.add('unreadable'); continue; }
       throw error;
     }
-    const part = scanDiff(diff, { scope: 'push', fingerprintKey, commit: { sha } });
+    const part = scanDiff(diff, { scope: 'push', fingerprintKey, commit: { sha, subject: subjects.get(sha) ?? '' } });
     merged.findings.push(...part.findings);
     merged.skipped.push(...part.skipped);
     if (part.incomplete !== false) for (const reason of part.incomplete.reasons) merged.incompleteReasons.add(reason);

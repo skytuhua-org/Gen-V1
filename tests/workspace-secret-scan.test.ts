@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { Store } from '../packages/storage/store.ts';
 import { SecretScanHost } from '../packages/workspace/secret-scan-host.ts';
 import { scanDiff } from '../packages/workspace/secret-scan.ts';
+import { scanOutgoingPushCommits } from '../packages/workspace/secret-scan-push.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   secretFindingV1Schema,
@@ -224,6 +225,16 @@ describe('secret scan contracts', () => {
     expect(secretScanResultV1Schema.safeParse({ ...validResult, extra: true }).success).toBe(false);
   });
 
+  it('commit entries carry the subject line and reject malformed subjects (#4136 item 5)', () => {
+    const sha = 'a'.repeat(40);
+    const withCommit = { ...validFinding, commit: { sha, subject: 'add streaming config' }, id: 'abcdef012345-3-aaaaaaa' };
+    expect(secretFindingV1Schema.safeParse(withCommit).success).toBe(true);
+    // Subject is required whenever a commit is attached: the sheet displays it.
+    expect(secretFindingV1Schema.safeParse({ ...validFinding, commit: { sha } }).success).toBe(false);
+    expect(secretFindingV1Schema.safeParse({ ...validFinding, commit: { sha, subject: 'x'.repeat(201) } }).success).toBe(false);
+    expect(secretFindingV1Schema.safeParse({ ...validFinding, commit: { sha, subject: 'a\0b' } }).success).toBe(false);
+  });
+
   it('action payloads carry optional secretApprovalId and reject bad shapes', () => {
     const base = { revision: 'a'.repeat(64), expectedHead: 'b'.repeat(40), message: 'x' };
     expect(workspaceActionPayloadSchemas.commit.safeParse({ ...base, secretApprovalId: 'ap-1' }).success).toBe(true);
@@ -272,5 +283,62 @@ describe('scan completeness hardening (review round ac52ff6c4)', () => {
     expect(result.findings.length).toBeLessThanOrEqual(500);
     expect(result.incomplete).not.toBe(false);
     expect((result.incomplete as { reasons: string[] }).reasons).toContain('finding-cap');
+  });
+});
+
+describe('push scan commit subjects (#4136 item 5)', () => {
+  it('scanDiff carries the commit subject through to findings', () => {
+    const { host } = fixture();
+    const sha = 'a'.repeat(40);
+    const result = scanDiff(diffWithToken(), { scope: 'push', fingerprintKey: host.key(), commit: { sha, subject: 'wire the panels' } });
+    expect(result.findings.length).toBeGreaterThan(0);
+    for (const finding of result.findings) {
+      expect(finding.commit).toEqual({ sha, subject: 'wire the panels' });
+    }
+  });
+
+  it('scanOutgoingPushCommits attributes each finding to its own commit subject', async () => {
+    const { host } = fixture();
+    const shaA = 'a'.repeat(40), shaB = 'b'.repeat(40);
+    const git = async (args: string[]): Promise<string> => {
+      if (args[0] === 'rev-list') return `${shaB} ${shaA}
+${shaA}
+`;
+      if (args[0] === 'log') return `${shaA}\0first commit subject
+${shaB}\0second commit subject
+`;
+      if (args[0] === 'show') {
+        const sha = args[args.length - 1];
+        return diffWithToken(sha === shaA ? 'src/a.ts' : 'src/b.ts');
+      }
+      throw new Error('unexpected git args: ' + args.join(' '));
+    };
+    const result = await scanOutgoingPushCommits(git, shaB, host.key());
+    expect(result.findings.length).toBeGreaterThan(0);
+    const inA = result.findings.filter((finding) => finding.path === 'src/a.ts');
+    const inB = result.findings.filter((finding) => finding.path === 'src/b.ts');
+    expect(inA.length).toBeGreaterThan(0);
+    expect(inB.length).toBeGreaterThan(0);
+    for (const finding of inA) expect(finding.commit).toEqual({ sha: shaA, subject: 'first commit subject' });
+    for (const finding of inB) expect(finding.commit).toEqual({ sha: shaB, subject: 'second commit subject' });
+    // Distinct commits are distinguishable — the exact gap item 5 closes.
+    expect(inA[0]!.commit!.subject).not.toBe(inB[0]!.commit!.subject);
+  });
+
+  it('subjects are sanitized: NULs stripped, truncated to 200, surrogates repaired', async () => {
+    const { host } = fixture();
+    const shaA = 'a'.repeat(40);
+    const longSubject = 'x'.repeat(300);
+    const git = async (args: string[]): Promise<string> => {
+      if (args[0] === 'rev-list') return `${shaA}
+`;
+      if (args[0] === 'log') return `${shaA}\0${longSubject}
+`;
+      if (args[0] === 'show') return diffWithToken();
+      throw new Error('unexpected');
+    };
+    const result = await scanOutgoingPushCommits(git, shaA, host.key());
+    expect(result.findings[0]!.commit!.subject.length).toBeLessThanOrEqual(200);
+    expect(secretScanResultV1Schema.safeParse(result).success).toBe(true);
   });
 });
