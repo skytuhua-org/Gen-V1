@@ -218,7 +218,7 @@ export class GitHubTools{
  async defaultBranch(projectId:string,threadId?:string){
   const{path,repo}=await this.repo(projectId,threadId);
   try{const data=z.object({defaultBranchRef:z.object({name:z.string().min(1).max(200)})}).parse(this.parseOutput(await this.run(path,['repo','view',repo,'--json','defaultBranchRef'])));return{base:data.defaultBranchRef.name,note:undefined as string|undefined};}
-  catch{return{base:'main',note:'The GitHub default branch could not be read, so the draft uses main as the base.'};}
+  catch{return{base:'main',note:'Default branch could not be read — check this before publishing.'};}
  }
  async create(projectId:string,threadId:string|undefined,input:Record<string,unknown>,beforeWrite?:()=>void){
   const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId);if(status.gitWrite!==true)throw new HarnessError('PROJECT_READ_ONLY','Pull request creation requires a writable managed working copy.');if(input.revision!==status.revision||input.head!==status.head)throw new HarnessError('REVISION_CHANGED','The reviewed working copy changed. Refresh before creating the pull request.');
