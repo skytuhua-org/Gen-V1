@@ -257,6 +257,32 @@ export class GitHubTools{
   return created;
   });
  }
+ /** Read-only recovery probe: the exact remote ref tip for a branch, or proof
+  * the ref does not exist. Never writes; every failure mode is 'unknown' so
+  * inspection can never confuse an unreachable remote with a missing write. */
+ async probeRemoteRef(projectId:string,threadId:string|undefined,branch:string):Promise<{state:'found';sha:string}|{state:'missing'}|{state:'unknown'}>{
+  try{
+   const{path,repo}=await this.repo(projectId,threadId);
+   let credentialConfig:string[]=[],environment:NodeJS.ProcessEnv={...this.environment(),GCM_INTERACTIVE:'never'},token:string|undefined;
+   try{token=await this.auth.token();}catch{/* anonymous read — public repositories */}
+   if(token){credentialConfig=['-c','credential.https://github.com.helper='+'!'+quote(this.executable)+' auth git-credential'];environment.GH_TOKEN=token;}
+   const output=await this.projects.git(path,[...credentialConfig,'ls-remote','--',this.remoteUrl(repo),'refs/heads/'+branch],undefined,environment);
+   const line=output.split('\n').find(text=>text.trim().length>0);
+   if(!line)return{state:'missing'};
+   const sha=/^([0-9a-f]{40})\s/.exec(line.trim())?.[1];
+   return sha?{state:'found',sha}:{state:'unknown'};
+  }catch{return{state:'unknown'};}
+ }
+ /** Read-only recovery probe: pull requests GitHub records for a head branch.
+  * Never writes; every failure mode is 'unknown'. */
+ async probePullRequests(projectId:string,threadId:string|undefined,branch:string):Promise<{state:'found';items:{number:number;url:string;headRefOid:string;state:'OPEN'|'CLOSED'|'MERGED'}[]}|{state:'missing'}|{state:'unknown'}>{
+  try{
+   const{path,repo}=await this.repo(projectId,threadId);
+   const items=checkedGithubOutput(pullRequestListSchema,this.parseOutput(await this.run(path,['pr','list','--repo',repo,'--head',branch,'--state','all','--limit','50','--json','number,title,url,state,headRefOid,headRefName,isDraft'])));
+   const matches=items.filter(item=>item.headRefName===branch).map(item=>({number:item.number,url:item.url,headRefOid:item.headRefOid,state:item.state}));
+   return matches.length?{state:'found',items:matches}:{state:'missing'};
+  }catch{return{state:'unknown'};}
+ }
  // Status reads may use persisted observations; review effects require a fresh provider read.
  async details(projectId:string,threadId:string|undefined,pullNumber:number,fresh=false){const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId),observationId=sha256Hex(`${repo}#${pullNumber}`),stored=this.projects.store.get<unknown>('prCheckObservation',observationId),storedParsed=stored===undefined?undefined:prCheckObservationSchema.safeParse(stored),current=storedParsed?.success?storedParsed.data:undefined,present=(record:PrCheckObservation,stale:boolean)=>({repo,item:record.item,head:status.head,revision:status.revision,canReview:!stale&&status.gitWrite===true&&record.headOid===status.head,checkObservation:{headOid:record.headOid,observedAt:record.observedAt,state:record.state,checks:record.checks,stale,attempt:record.attempt,nextEligibleAt:record.nextEligibleAt}});
   if(!fresh&&current&&current.nextEligibleAt>new Date().toISOString())return present(current,true);

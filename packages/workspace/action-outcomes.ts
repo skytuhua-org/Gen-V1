@@ -397,7 +397,14 @@ export class WorkspaceActionOutcomes {
       // branch below returns uncertain and the finding sheet can never surface.
       const secretRefused = error instanceof HarnessError && (error.code === 'SECRET_DETECTED' || error.code === 'SECRET_APPROVAL_INVALID' || error.code === 'SECRET_SCAN_FAILED');
       const preWrite = refused || secretRefused;
-      if (started && !preWrite) return { state: 'uncertain' };
+      if (started && !preWrite) {
+        // The outcome is genuinely uncertain, but the refusal class that fired
+        // before dying is evidence the user can act on. Only the class is safe
+        // to carry: error messages and details can embed child diagnostics that
+        // were never screened for credentials, so the message stays fixed copy.
+        if (error instanceof HarnessError) return { state: 'uncertain', reason: { code: error.code, message: 'The write was interrupted before its outcome could be confirmed. Inspect before retrying.' } };
+        return { state: 'uncertain' };
+      }
       // This invocation owns the reservation and has never entered a write tool.
       try {
         this.store.internal('project.action.not-applied', input.threadId ?? null, () => {
