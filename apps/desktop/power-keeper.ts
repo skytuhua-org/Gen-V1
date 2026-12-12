@@ -1,6 +1,6 @@
 import type {DesktopPowerState} from '../../packages/desktop-contract/index.ts';
 
-export interface PowerBlockerApi {start(type:'prevent-app-suspension'):number;isStarted(id:number):boolean;stop(id:number):void}
+interface PowerBlockerApi {start(type:'prevent-app-suspension'):number;isStarted(id:number):boolean;stop(id:number):void}
 export interface PowerActivityRead {tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean}
 export interface PowerKeeperOptions {api:PowerBlockerApi;read:()=>Promise<PowerActivityRead>;onChange?:(state:DesktopPowerState)=>void;pollMs?:number;debounceMs?:number}
 export interface PowerKeeper {schedule():void;release():void;dispose():void;state():DesktopPowerState}
