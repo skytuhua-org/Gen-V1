@@ -75,7 +75,7 @@ The recordings show the user workflows and do not test backend recovery, native 
 | Tool | What its documentation shows |
 | --- | --- |
 | [Claude Artifacts](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them) | Interactive apps and documents that can stand on their own. Apps described in the guide run on Anthropic's infrastructure. |
-| [Open WebUI Artifacts](https://docs.openwebui.com/features/chat-conversations/chat-features/code-execution/artifacts/) | HTML, CSS and JavaScript previews in a dedicated Artifacts pane. Open WebUI also supports [multi-model chats](https://docs.openwebui.com/features/chat-conversations/chat-features/multi-model-chats/). |
+| Open WebUI Artifacts | HTML, CSS and JavaScript previews in a dedicated Artifacts pane. Open WebUI also supports multi-model chats. |
 | [Notion Agent](https://www.notion.com/help/notion-agent) | Builds and edits pages and database views in the Notion workspace. |
 | Gen V1 | Typed controls inside the conversation, plus saved task state and receipts on a local Windows host, with the particular provider account retained for the thread. |
 
