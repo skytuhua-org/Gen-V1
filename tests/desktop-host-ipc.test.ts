@@ -65,6 +65,7 @@ vi.mock('electron',()=>{
  return {
   app:{setName:vi.fn(),getPath:()=>process.env.HARNESS_DESKTOP_TEST_DATA_DIR,setPath:vi.fn(),commandLine:{appendSwitch:vi.fn()},requestSingleInstanceLock:()=>true,on:runtime.appOn,whenReady:async()=>{},exit:runtime.appExit},
   BrowserWindow:TestWindow,ipcMain:{handle:runtime.handle},powerMonitor:{on:vi.fn()},
+  powerSaveBlocker:{start:vi.fn(()=>1),isStarted:vi.fn(()=>true),stop:vi.fn()},
   screen:{getAllDisplays:()=>[display],getPrimaryDisplay:()=>display,on:vi.fn()},
   Menu:{setApplicationMenu:vi.fn(),buildFromTemplate:vi.fn()},
   nativeImage:{createFromBitmap:vi.fn(),createFromDataURL:()=>({addRepresentation:vi.fn()})},
