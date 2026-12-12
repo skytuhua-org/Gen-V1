@@ -68,6 +68,13 @@ def scripted_acp() -> None:
                 content = "Project instructions: first=" + str(int(first)) + ", second=" + str(int(second))
             elif "SCOPED_RECEIPT_FIXTURE" in prompt:
                 content = "receipt sees original=" + str(int("SCOPED_WRITE_FIXTURE" in prompt))
+            elif "SCOPED_WRITE_LOOP_FIXTURE" in prompt:
+                if "scoped-read-result" in prompt:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-prepare-loop", "type": "function", "function": {"name": "file_replace_prepare", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"})}}) + '</tool_call>'
+                else:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-read-loop", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs"})}}) + '</tool_call>'
+            elif "SCOPED_TEST_LOOP_FIXTURE" in prompt:
+                content = '<tool_call>' + json.dumps({"id": "scoped-test-loop", "type": "function", "function": {"name": "repository_test_prepare", "arguments": json.dumps({"resourceId": "project", "testFile": "tests/public.test.mjs"})}}) + '</tool_call>'
             elif "SCOPED_WRITE_FIXTURE" in prompt:
                 if "scoped-prepare-result" in prompt:
                     content = "unexpected scoped final"
@@ -92,9 +99,11 @@ def scripted_acp() -> None:
                     "acpPreamble": "active ACP agent backend" in prompt,
                     "toolContract": "Available tools (OpenAI function schema)." in prompt or "Tools; emit only <tool_call>" in prompt,
                     "compactToolContract": "Tools; emit only <tool_call>" in prompt,
-                    "compactToolSchema": "host_gate(...): A fixture gate" in prompt,
+                    "compactToolSchema": "host_gate(path:string; edits:{find:string len1..100000; replace:string len<=100000}[] items1..100): A fixture gate" in prompt,
                     "compactConstraintSchema": "repository_search(query:string len<=200; caseSensitive?:bool; maxMatches?:int 1..100; path?:string)" in prompt,
                     "verboseToolSchema": '"name": "host_gate"' in prompt or '"name":"host_gate"' in prompt,
+                    "stableContinuationHeader": "Conversation transcript (continue from the latest user request):" in prompt,
+                    "trailingContinuationInstruction": prompt.rstrip().endswith("Continue the conversation from the latest user request."),
                     "system": "plain lane system" in prompt,
                     "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
                 })
@@ -191,14 +200,34 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(calls[0].function.name, 'repository_read')
         self.assertEqual(calls[0].function.arguments, '{"path": "scenario.json"}')
 
+    def test_final_tool_json_recovers_unambiguous_missing_object_closers(self):
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_patch_prepare", "arguments": {"path": "src/index.mjs", "edits": [{"find": "old", "replace": "new"}]}}})
+        missing_closers = body[:-2]
+        closed = self.parse(['safe <tool_call>' + missing_closers + '</tool_call>after'])
+        closed_calls = [value for kind, value in closed if kind == 'tool_call']
+        self.assertEqual(len(closed_calls), 1)
+        self.assertEqual(closed_calls[0].function.name, 'file_patch_prepare')
+        self.assertEqual(json.loads(closed_calls[0].function.arguments)['edits'][0]['replace'], 'new')
+        self.assertEqual(''.join(value for kind, value in closed if kind == 'text'), 'safe after')
+        unclosed_delimiter = self.parse(['safe <tool_call>' + missing_closers])
+        unclosed_calls = [value for kind, value in unclosed_delimiter if kind == 'tool_call']
+        self.assertEqual(len(unclosed_calls), 1)
+        self.assertEqual(unclosed_calls[0].function.name, 'file_patch_prepare')
+        embedded_body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_replace_prepare", "arguments": {"path": "src/index.mjs", "content": "literal </tool_call> text"}}})
+        embedded = self.parse(['safe <tool_call>' + embedded_body[:-2] + '</tool_call>after'])
+        embedded_calls = [value for kind, value in embedded if kind == 'tool_call']
+        self.assertEqual(len(embedded_calls), 1)
+        self.assertIn('literal </tool_call> text', json.loads(embedded_calls[0].function.arguments)['content'])
+        self.assertEqual(''.join(value for kind, value in embedded if kind == 'text'), 'safe after')
+
     def test_missing_close_delimiter_does_not_recover_malformed_or_nonterminal_json(self):
         valid = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}})
         nonterminal = self.parse(['safe <tool_call>' + valid + ' trailing'])
         self.assertEqual(''.join(value for kind, value in nonterminal if kind == 'text'), 'safe ')
         self.assertFalse([value for kind, value in nonterminal if kind == 'tool_call'])
-        incomplete = self.parse(['safe <tool_call>' + valid[:-1]])
-        self.assertEqual(''.join(value for kind, value in incomplete if kind == 'text'), 'safe ')
-        self.assertFalse([value for kind, value in incomplete if kind == 'tool_call'])
+        missing_value = self.parse(['safe <tool_call>' + valid[:valid.index('"arguments"')] + '"arguments":'])
+        self.assertEqual(''.join(value for kind, value in missing_value if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in missing_value if kind == 'tool_call'])
         invalid_call = valid.replace('"repository_read"', '7')
         malformed = self.parse(['safe <tool_call>' + invalid_call])
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), 'safe ')
@@ -953,6 +982,12 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertNotEqual(persistence_failure['turn_exit_reason'], 'prepared_operation_handoff')
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result({'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
 
+        patch_prepared = {'role': 'tool', 'tool_name': 'file_patch_prepare', 'content': json.dumps({'id': 'operation-patch', 'kind': 'file.replace', 'status': 'prepared'})}
+        patch_result = {'messages': [dict(assistant), patch_prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                        'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(patch_result))
+        self.assertEqual(patch_result['final_response'], handoff)
+
         completion = 'The approved replacement is written.'
         receipt_continuation = {'messages': [
             {'role': 'user', 'content': 'repair the file'}, dict(assistant), dict(prepared),
@@ -962,6 +997,139 @@ class ACPStreamParserFixture(unittest.TestCase):
             'interrupted': False, 'partial': False, 'completed': True, 'final_response': completion}
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(receipt_continuation))
         self.assertEqual(receipt_continuation['final_response'], completion)
+
+
+    def test_pending_tool_result_canonicalizes_prepared_repository_test(self):
+        handoff = self.worker_module.PROJECT_TEST_HANDOFF
+        prepared = {'role': 'tool', 'tool_name': 'repository_test_prepare', 'content': json.dumps({'id': 'operation-test', 'kind': 'repository.test', 'status': 'prepared'})}
+        assistant = {'role': 'assistant', 'content': 'test is ready'}
+        result = {'messages': [assistant, prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                  'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(result))
+        self.assertEqual(result['final_response'], handoff)
+        self.assertEqual(assistant['content'], handoff)
+        mixed = {'messages': [dict(assistant), dict(prepared), {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}],
+                 'turn_exit_reason': 'pending_tool_result', 'failed': True, 'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(mixed))
+
+        completion = 'The repository test passed; the repair is complete.'
+        receipt_continuation = {'messages': [
+            {'role': 'user', 'content': 'repair the project'}, dict(assistant), dict(prepared),
+            {'role': 'user', 'content': 'Executor receipt: operation operation-test (repository.test) is succeeded.'},
+            {'role': 'assistant', 'content': completion},
+        ], 'turn_exit_reason': 'text_response(finish_reason=stop)', 'failed': False,
+            'interrupted': False, 'partial': False, 'completed': True, 'final_response': completion}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(receipt_continuation))
+        self.assertEqual(receipt_continuation['final_response'], completion)
+
+
+    def test_project_stale_read_elision_only_replaces_reads_superseded_by_write_receipts(self):
+        large_text = 'original file contents\n' * 30
+        read = lambda path, text=large_text: {'role': 'tool', 'tool_name': 'repository_read', 'content': json.dumps({'value': {'text': text, 'path': path}})}
+        receipt = {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is succeeded.  Replacement path: "src/changed.mjs". Prepared change summary (untrusted model-authored text): "x".'}
+        messages = [
+            {'role': 'user', 'content': 'repair the project'},
+            read('src/changed.mjs'),
+            read('src/unmodified.mjs'),
+            receipt,
+            read('src/changed.mjs', 'current file contents\n' * 30),
+        ]
+        del messages[1]['tool_name']
+        rendered = self.worker_module.project_stale_read_elided_messages(messages)
+        first = json.loads(rendered[1]['content'])
+        self.assertIn('stale pre-write repository_read elided', first['value']['text'])
+        self.assertTrue(first['value']['stalePreWriteReadElided'])
+        self.assertEqual(first['value']['path'], 'src/changed.mjs')
+        self.assertIn('original file contents', json.loads(rendered[2]['content'])['value']['text'])
+        self.assertIn('current file contents', json.loads(rendered[4]['content'])['value']['text'])
+        unreceipted = messages[:3]
+        self.assertIs(self.worker_module.project_stale_read_elided_messages(unreceipted), unreceipted)
+        failed = [messages[0], messages[1], {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is failed.  Replacement path: "src/changed.mjs".'}]
+        self.assertIs(self.worker_module.project_stale_read_elided_messages(failed), failed)
+
+    def test_project_state_tool_call_arguments_are_rendered_for_write_continuity(self):
+        write_arguments = {'resourceId': 'resource', 'baseSha256': 'a' * 64, 'path': 'src/changed.mjs', 'content': 'export const current = true;\n', 'changeSummary': 'update current state'}
+        patch_arguments = {'path': 'src/index.mjs', 'edits': [{'find': 'old', 'replace': 'new'}], 'changeSummary': 'patch entrypoint'}
+        assistant = {'role': 'assistant', 'content': 'writes prepared', 'tool_calls': [
+            {'id': 'write', 'type': 'function', 'function': {'name': 'file_replace_prepare', 'arguments': json.dumps(write_arguments)}},
+            {'id': 'patch', 'type': 'function', 'function': {'name': 'file_patch_prepare', 'arguments': patch_arguments}},
+            {'id': 'read', 'type': 'function', 'function': {'name': 'repository_read', 'arguments': {'path': 'src/changed.mjs'}}},
+        ]}
+        test_call = {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 'test', 'type': 'function', 'function': {'name': 'repository_test_prepare', 'arguments': json.dumps({'resourceId': 'resource', 'testFile': 'tests/repair.test.mjs'})}}]}
+        messages = [{'role': 'user', 'content': 'repair'}, assistant, test_call]
+        rendered = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        self.assertIsNot(rendered[1], assistant)
+        self.assertEqual(assistant['content'], 'writes prepared')
+        self.assertIn('writes prepared', rendered[1]['content'])
+        self.assertIn('Prepared state-changing tool-call arguments for continuity', rendered[1]['content'])
+        self.assertIn('file_replace_prepare: {"path":"src/changed.mjs"', rendered[1]['content'])
+        self.assertIn('export const current = true;\\n', rendered[1]['content'])
+        self.assertIn('file_patch_prepare: {"path":"src/index.mjs"', rendered[1]['content'])
+        self.assertNotIn('resourceId', rendered[1]['content'])
+        self.assertNotIn('baseSha256', rendered[1]['content'])
+        self.assertNotIn('repository_read:', rendered[1]['content'])
+        self.assertIn('repository_test_prepare: {"testFile":"tests/repair.test.mjs"}', rendered[2]['content'])
+        self.assertIs(self.worker_module.project_state_tool_call_rendered_messages([messages[0]])[0], messages[0])
+
+    def test_terminal_write_receipts_compact_large_confirmed_write_payloads(self):
+        large_content = 'export const current = "' + ('x' * 400) + '";\n'
+        write_arguments = {'path': 'src/changed.mjs', 'content': large_content, 'changeSummary': 'replace current state'}
+        patch_arguments = {'path': 'src/index.mjs', 'edits': [{'find': 'old', 'replace': 'new'}], 'changeSummary': 'patch entrypoint'}
+        assistant = {'role': 'assistant', 'content': 'writes prepared', 'tool_calls': [
+            {'id': 'write', 'type': 'function', 'function': {'name': 'file_replace_prepare', 'arguments': json.dumps(write_arguments)}},
+            {'id': 'patch', 'type': 'function', 'function': {'name': 'file_patch_prepare', 'arguments': patch_arguments}},
+        ]}
+        prepared = {'role': 'tool', 'tool_call_id': 'write', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
+        receipt = {'role': 'user', 'content': 'Executor receipt: operation operation-write (file.replace) is succeeded.  Replacement path: "src/changed.mjs". Prepared change summary (untrusted model-authored text): "replace current state".'}
+        messages = [{'role': 'user', 'content': 'repair'}, assistant, prepared, receipt]
+        immediate = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        self.assertIn('x' * 100, immediate[1]['content'])
+        self.assertNotIn('"terminalReceiptContentElided":true', immediate[1]['content'])
+        later_messages = messages + [{'role': 'assistant', 'content': 'continuing'}]
+        rendered = self.worker_module.project_state_tool_call_rendered_messages(later_messages)
+        self.assertNotIn('x' * 100, rendered[1]['content'])
+        self.assertIn('file_replace_prepare: {"path":"src/changed.mjs"', rendered[1]['content'])
+        self.assertIn('"terminalReceiptContentElided":true', rendered[1]['content'])
+        self.assertIn('"changeSummary":"replace current state"', rendered[1]['content'])
+        self.assertIn('"edits":[{"find":"old","replace":"new"}]', rendered[1]['content'])
+        unreceipted = self.worker_module.project_state_tool_call_rendered_messages(messages[:3])
+        self.assertIn('x' * 100, unreceipted[1]['content'])
+        for status in ('failed', 'cancelled', 'unknown'):
+            unsuccessful_receipt = {'role': 'user', 'content': receipt['content'].replace(' is succeeded.', ' is ' + status + '.')}
+            unsuccessful = self.worker_module.project_state_tool_call_rendered_messages(messages[:3] + [unsuccessful_receipt, {'role': 'assistant', 'content': 'continuing'}])
+            self.assertIn('x' * 100, unsuccessful[1]['content'], status)
+            self.assertNotIn('"terminalReceiptContentElided":true', unsuccessful[1]['content'], status)
+
+    def test_false_prepared_handoff_correction_requires_preparation_after_latest_user(self):
+        user = {'role': 'user', 'content': 'repair the project'}
+        prepared_write = {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
+        prepared_test = {'role': 'tool', 'tool_name': 'repository_test_prepare', 'content': json.dumps({'id': 'operation-test', 'kind': 'repository.test', 'status': 'prepared'})}
+        false_write = {'messages': [user], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(false_write), self.worker_module.FALSE_PREPARED_WRITE_CORRECTION)
+        actual_write = {'messages': [user, prepared_write], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction(actual_write))
+        stale_write = {'messages': [prepared_write, user], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(stale_write), self.worker_module.FALSE_PREPARED_WRITE_CORRECTION)
+        false_test = {'messages': [user], 'final_response': self.worker_module.PROJECT_TEST_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(false_test), self.worker_module.FALSE_PREPARED_TEST_CORRECTION)
+        actual_test = {'messages': [user, prepared_test], 'final_response': self.worker_module.PROJECT_TEST_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction(actual_test))
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction({'messages': [user], 'final_response': 'ordinary final', 'failed': False}))
+
+    def test_host_tools_create_a_resolvable_harness_toolset(self):
+        from tools.registry import registry
+        from toolsets import resolve_toolset
+        worker = self.worker_module.Worker()
+        worker.registry = registry
+        try:
+            worker.register_host_tools([{'name': 'repository_read', 'description': 'fixture read', 'parameters': {'type': 'object', 'properties': {}}}])
+            self.assertIn('repository_read', resolve_toolset('harness'))
+            worker.register_host_tools([])
+            self.assertNotIn('repository_read', resolve_toolset('harness'))
+        finally:
+            for name in list(worker.host_names):
+                registry.deregister(name)
+            worker.host_names.clear()
 
 
 class ContextCaptureFixture(unittest.TestCase):
@@ -1071,7 +1239,7 @@ class AutomaticContainmentFixture(unittest.TestCase):
             {"role": "assistant", "content": None, "tool_calls": [{"id": "active-read"}]},
             {"role": "tool", "tool_call_id": "active-read", "content": "exact active evidence"},
         ]
-        self.assertEqual(self.protection.selection(active), ([0, 2, 3, 4], [], 1))
+        self.assertEqual(self.protection.selection(active), ([2, 3, 4], [], 1))
         completed = [
             {"role": "user", "content": "original"},
             {"role": "assistant", "content": None, "tool_calls": [{"id": "complete-read"}]},
@@ -1079,7 +1247,7 @@ class AutomaticContainmentFixture(unittest.TestCase):
             {"role": "assistant", "content": "completed prose"},
             {"role": "user", "content": "recent"},
         ]
-        self.assertEqual(self.protection.selection(completed), ([0, 1, 4], [2], 1))
+        self.assertEqual(self.protection.selection(completed), ([1, 4], [2], 1))
         projection = self.protection._tool_result_projection(completed[2], "native-record:" + "d" * 64 + ":2")
         evidence = json.loads(projection["content"])
         exact = "exact evidence 界"
@@ -1088,7 +1256,7 @@ class AutomaticContainmentFixture(unittest.TestCase):
         self.assertIsNone(evidence["contextHandle"])
         structured = json.loads(json.dumps(completed))
         structured[2]["content"] = {"z": 1, "a": "界"}
-        self.assertEqual(self.protection.selection(structured), ([0, 1, 2, 4], [], 1))
+        self.assertEqual(self.protection.selection(structured), ([1, 2, 4], [], 1))
 
     def test_all_native_call_shapes_refuse_without_replacing_or_mutating_the_live_list(self):
         before = json.loads(json.dumps(self.messages))
@@ -1310,6 +1478,8 @@ class WorkerFixture(unittest.TestCase):
                     result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                     if self.scoped_prepare_failed:
                         result["status"] = "failed"
+                if call["name"] == "repository_test_prepare":
+                    result = {"id": "scoped-test-result", "threadId": "scoped-write", "revision": 1, "kind": "repository.test", "status": "prepared", "args": {"resourceId": "project", "testFile": "tests/public.test.mjs", "recipe": "node-test"}, "resourceIds": ["project"], "preconditions": {"testSha256": "before"}, "description": "fixture repository test", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                 if call["name"] == "$context.compaction.commit":
                     if self.on_compaction_commit is not None:
                         self.on_compaction_commit()
@@ -1347,6 +1517,8 @@ class WorkerFixture(unittest.TestCase):
                     result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                     if self.scoped_prepare_failed:
                         result["status"] = "failed"
+                if call["name"] == "repository_test_prepare":
+                    result = {"id": "scoped-test-result", "threadId": "scoped-write", "revision": 1, "kind": "repository.test", "status": "prepared", "args": {"resourceId": "project", "testFile": "tests/public.test.mjs", "recipe": "node-test"}, "resourceIds": ["project"], "preconditions": {"testSha256": "before"}, "description": "fixture repository test", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                 self.proc.stdin.write(json.dumps({"hostResult": {"id": call["id"], "result": result}}) + "\n")
                 self.proc.stdin.flush()
             else:
@@ -1395,13 +1567,13 @@ class WorkerFixture(unittest.TestCase):
         self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
         settled = self.until_settled()[-1]["data"]
         shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": True, "user": True})
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": True, "user": True})
         self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
         settled = self.until_settled()[-1]["data"]
         full_shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": False, "user": True})
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": False, "user": True})
         tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [
-            {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "properties": {}}},
+            {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "additionalProperties": False, "required": ["edits", "path"], "properties": {"path": {"type": "string"}, "edits": {"minItems": 1, "maxItems": 100, "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["find", "replace"], "properties": {"find": {"type": "string", "minLength": 1, "maxLength": 100000}, "replace": {"type": "string", "maxLength": 100000}}}}}}},
             {"name": "repository_search", "description": "Fixed-string search granted UTF-8 files; bounded excerpts and hashes.", "parameters": {"additionalProperties": False, "type": "object", "required": ["query"], "properties": {"caseSensitive": {"type": "boolean"}, "maxMatches": {"maximum": 100, "minimum": 1, "type": "integer"}, "path": {"type": "string"}, "query": {"maxLength": 200, "type": "string"}}}},
         ], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("tool-shape")}
         self.request("agent.start", tool_params)
@@ -1415,7 +1587,7 @@ class WorkerFixture(unittest.TestCase):
         fallback_params = dict(tool_params)
         fallback_params["ctx"] = {"threadId": "fallback-tool-shape", "runId": "four"}
         fallback_params["sessionPath"] = self.session_path("fallback-tool-shape")
-        fallback_params["hostTools"] = tool_params["hostTools"] + [{"name": "nested_gate", "description": "A nested fixture gate", "parameters": {"type": "object", "additionalProperties": False, "properties": {"nested": {"type": "object", "properties": {"value": {"type": "string"}}}}}}]
+        fallback_params["hostTools"] = tool_params["hostTools"] + [{"name": "nested_gate", "description": "A nested fixture gate", "parameters": {"type": "object", "additionalProperties": False, "properties": {"nested": {"type": "object", "oneOf": [{"type": "string"}], "properties": {"value": {"type": "string"}}}}}}]
         self.request("agent.start", fallback_params)
         fallback_shape = json.loads(self.until_settled()[-1]["data"]["result"]["final_response"])
         self.assertFalse(fallback_shape["compactToolContract"])
@@ -1471,6 +1643,33 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
         for key in ("error", "failure_reason", "failure_retryable"):
             self.assertNotIn(key, result)
+
+    def test_project_coding_lane_stops_write_loop_immediately_after_successful_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "project-write-loop-stop"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_LOOP_FIXTURE", "hostTools": tools,
+                  "maxIterations": 6, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "project-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
+        self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+        self.assertEqual(self.host_calls.count("file_replace_prepare"), 1, self.host_calls)
+
+    def test_project_coding_lane_stops_test_loop_immediately_after_successful_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "project-test-loop-stop"
+        tools = [{"name": "repository_test_prepare", "description": "Prepare a repository test", "parameters": {"type": "object", "properties": {}}}]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_TEST_LOOP_FIXTURE", "hostTools": tools,
+                  "maxIterations": 6, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "project-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertEqual(result["final_response"], "The repository test is prepared for approval. I will confirm the test receipt before calling it complete.")
+        self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+        self.assertEqual(self.host_calls.count("repository_test_prepare"), 1, self.host_calls)
 
     def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
@@ -1715,7 +1914,7 @@ class WorkerFixture(unittest.TestCase):
         self.assertLess(len(applied["messages"]), len(snapshot["messages"]))
         self.assertEqual(applied["messages"], json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))["messages"])
 
-    def protected_compaction_fixture(self, distinct_turns=True, extra_user_text="", abort_on_summary_failure=True, tool_output="M04_SOURCE_EVIDENCE: verified revision 7", include_old_prose=True):
+    def protected_compaction_fixture(self, distinct_turns=True, extra_user_text="", abort_on_summary_failure=True, tool_output="M04_SOURCE_EVIDENCE: verified revision 7", include_old_prose=True, recent_user_extra=""):
         self.hello(config={"compression": {"enabled": True, "protect_first_n": 0, "protect_last_n": 2, "abort_on_summary_failure": abort_on_summary_failure}, "auxiliary": {"background_review": {"enabled": False}}})
         history = [{"role": "user", "content": "M04_UNRESOLVED_REQUIREMENT: retain the old API and evidence source src/api.ts revision 7." + extra_user_text}]
         if include_old_prose:
@@ -1725,7 +1924,7 @@ class WorkerFixture(unittest.TestCase):
                     history += [{"role": "user", "content": f"Completed question {index}; continue with the retained API constraint."}]
         history += [{"role": "assistant", "content": None, "tool_calls": [{"id": "m04-read", "type": "function", "function": {"name": "repository_read", "arguments": '{"resourceId":"approved"}'}}]},
                     {"role": "tool", "tool_call_id": "m04-read", "content": tool_output},
-                    {"role": "user", "content": "M04_RECENT_USER: preserve this exact 日本語 text."}]
+                    {"role": "user", "content": "M04_RECENT_USER: preserve this exact 日本語 text." + recent_user_extra}]
         params = {"ctx": {"threadId": "m04-protected", "runId": "first", "epoch": 1}, "modelId": "fixture-model", "accountId": None, "prompt": "PLAIN_REPLY_ONLY", "history": history,
                   "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("m04-protected")}
         self.request("agent.start", params)
@@ -1733,7 +1932,7 @@ class WorkerFixture(unittest.TestCase):
         source = self.request("agent.history", {})
         last_user = max(index for index, message in enumerate(source["messages"]) if message.get("role") == "user")
         projected = [index for index, message in enumerate(source["messages"]) if message.get("role") == "tool" and index < last_user]
-        kept = [index for index, message in enumerate(source["messages"]) if message.get("role") in ("user", "system", "developer") or message.get("tool_calls") or index >= last_user]
+        kept = [index for index, message in enumerate(source["messages"]) if message.get("role") in ("system", "developer") or message.get("tool_calls") or index >= last_user]
         plan = {"version": 1, "candidateId": "candidate-protected", "owner": {"threadId": "m04-protected", "runId": "compact-run", "epoch": 2, "workspaceId": "workspace", "modelId": "fixture-model", "accountId": None,
                  "generation": 1, "instructionDigest": "b" * 64, "toolRegistryDigest": "c" * 64}, "sourceSha256": source["historySha256"], "retainedIndices": kept, "projectedToolResultIndices": projected,
                 "references": [{"kind": "PENDING_APPROVAL", "id": "request:approval", "revision": 3, "digest": "d" * 64},
@@ -1911,7 +2110,7 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))["messages"], source["messages"])
 
     def test_m04_protection_overflow_never_starts_summary_or_native_mutation(self):
-        params, source, _plan, compact = self.protected_compaction_fixture(extra_user_text="x" * 65536)
+        params, source, _plan, compact = self.protected_compaction_fixture(recent_user_extra="x" * 65536)
         calls = list(self.host_calls)
         failure = self.request("agent.compact", compact, error_code="ProtectionError")
         self.assertIn("PROTECTION_LIMIT", failure["message"])

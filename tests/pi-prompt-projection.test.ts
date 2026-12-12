@@ -7,7 +7,7 @@ import { expect, it, vi } from 'vitest';
 import type { RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
 import * as envelope from '../packages/runtime-pi/input-envelope.ts';
 import { dispatchInput, installInputProjection } from '../packages/runtime-pi/delivery.ts';
-import { openTaskSession } from '../packages/runtime-pi/session.ts';
+import { openTaskSession, piTaskPathIdentity } from '../packages/runtime-pi/session.ts';
 
 const doubles = vi.hoisted(() => ({ selectModel: vi.fn(), spawn: vi.fn() }));
 vi.mock('../packages/runtime-pi/models.ts', async original => ({
@@ -195,7 +195,7 @@ it('projects only current transport IDs out of exact provider messages and prese
   const second = await capture('second', true);
   expect(providerUserText(baseline.request)).toBe(baseline.wire);
   expect(providerUserText(first.request)).toBe(providerUserText(second.request));
-  expect(JSON.parse(providerUserText(first.request)!)).toEqual({ prompt, resources: [] });
+  expect(providerUserText(first.request)).toBe(prompt);
   expect(providerUserText(first.request)).not.toContain('run-first');
   const instruction = (request: ProviderRequest) => request.input.find(message => message.role === 'system' || message.role === 'developer')?.content;
   const firstSystem = instruction(first.request);
@@ -210,10 +210,15 @@ it('projects only current transport IDs out of exact provider messages and prese
 
 it('uses an explicit host transport session as provider cache affinity', async () => {
   const stable = 'hermes-' + 'a'.repeat(56);
-  const first = await capture('cache-first', true, false, undefined, stable);
-  const second = await capture('cache-second', true, false, undefined, stable);
-  expect(first.request.prompt_cache_key).toBe(stable);
-  expect(second.request.prompt_cache_key).toBe(stable);
+  const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-transport-prefix-'));
+  try {
+    const first = await capture('cache-first', true, false, undefined, stable, undefined, dataDir);
+    const second = await capture('cache-second', true, false, undefined, stable, undefined, dataDir);
+    const instruction = (request: ProviderRequest) => request.input.find(message => message.role === 'system' || message.role === 'developer')?.content;
+    expect(first.request.prompt_cache_key).toBe(stable);
+    expect(second.request.prompt_cache_key).toBe(stable);
+    expect(instruction(first.request)).toEqual(instruction(second.request));
+  } finally { await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 
 it('uses host transport identity for ephemeral model-only sessions', async () => {
@@ -224,6 +229,11 @@ it('uses host transport identity for ephemeral model-only sessions', async () =>
       const manager = await openTaskSession(dataDir, { threadId: 'thread-' + purpose, sessionPath: null, transportSessionId: id }, purpose);
       expect(manager.getSessionId()).toBe(id);
     }
+    const transportOnly = 'hermes-transport-' + 'c'.repeat(40);
+    expect(piTaskPathIdentity({ threadId: 'thread-transport-only', transportSessionId: transportOnly })).toBe(transportOnly);
+    const manager = await openTaskSession(dataDir, { threadId: 'thread-transport-only', sessionPath: null, transportSessionId: transportOnly });
+    expect(manager.getSessionId()).toBe(transportOnly);
+    expect(manager.isPersisted()).toBe(true);
   } finally { await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 
@@ -259,10 +269,10 @@ it('keeps the existing SDK context output if it changed the staged envelope', as
 it('keeps cancellation and owner fences through the real opt-in worker path', async () => {
   await capture('before', true, false, 'before-dispatch');
   const result = await capture('after', true, false, 'after-dispatch');
-  expect(JSON.parse(providerUserText(result.request)!)).toEqual({ prompt, resources: [] });
+  expect(providerUserText(result.request)).toBe(prompt);
 });
 
-it('projects exact raw prompt bytes for purpose-scoped empty-resource inputs only', async () => {
+it('projects exact raw prompt bytes for empty-resource inputs only', async () => {
   type Transform = NonNullable<AgentSession['agent']['transformContext']>;
   const previous: Transform = async messages => structuredClone(messages);
   const agent = { transformContext: previous };

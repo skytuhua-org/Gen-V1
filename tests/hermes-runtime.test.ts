@@ -223,6 +223,10 @@ it('passes scoped coding lane controls to the owned source',async()=>{
   const input=run();
   await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
   expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
+  await f.runtime.followUp({...input,inputId:'operation-result:receipt',prompt:'Input operation-result:receipt:\nExecutor receipt: operation receipt (repository.test) is succeeded.'});
+  expect(f.source().calls.filter(call=>call.method==='agent.followUp')).toHaveLength(1);
+  await expect(f.runtime.followUp({...input,inputId:'mixed',inputIds:['mixed','operation-result:other'],prompt:'Input mixed:\nUser steering plus a receipt.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
+  expect(f.source().calls.filter(call=>call.method==='agent.followUp')).toHaveLength(1);
   await f.settle();
  }finally{await f.runtime.dispose();}
 });
@@ -305,14 +309,17 @@ it('clears direct read duplicate suppression when scoped coding prepares a repla
  const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
  const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
  const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'src/solve.mjs'},provenance:'resource:grant/src/solve.mjs; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
- f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>call.name==='repository_read'?full:{prepared:true},onBeforeInference:()=>{}});
+ const preparedOperation={id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/solve.mjs',expectedSha256:hash,content:'fixed large content',changeSummary:'fix'}};
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>call.name==='repository_read'?full:preparedOperation,onBeforeInference:()=>{}});
  try{
   await f.runtime.start(run({resources:[grant]}));
   const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1},args={path:'src/solve.mjs'};
   await hostCall({id:'first',name:'repository_read',args,ctx});
   const duplicate=await hostCall({id:'second',name:'repository_read',args,ctx}) as {value:Record<string,unknown>};
   expect(duplicate.value.duplicateOfPriorResult).toBe(true);
-  await hostCall({id:'prepare',name:'file_replace_prepare',args:{path:'src/solve.mjs',replacement:'fixed',changeSummary:'fix'},ctx});
+  const prepared=await hostCall({id:'prepare',name:'file_replace_prepare',args:{path:'src/solve.mjs',replacement:'fixed',changeSummary:'fix'},ctx}) as Record<string,unknown>;
+  expect(prepared).toEqual({id:'operation',kind:'file.replace',status:'prepared',approved:false,path:'src/solve.mjs',expectedSha256:hash,changeSummary:'fix'});
+  expect(JSON.stringify(prepared)).not.toContain('fixed large content');
   await expect(hostCall({id:'after-prepare',name:'repository_read',args,ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'src/solve.mjs'}});
   await f.settle();
  }finally{await f.runtime.dispose();}
@@ -336,6 +343,63 @@ it('fails closed when an implicit direct resource grant is absent and leaves ful
   expect(result).toEqual(fullResult);
   await full.settle();
  }finally{await full.runtime.dispose();}
+});
+
+it('enforces the bounded project coding write-path allowlist, host hash custody, and iteration budget',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_read','file_replace_prepare','file_patch_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/allowed.mjs']})});
+ const hash='a'.repeat(64),readResult={id:'data',threadId:'thread',revision:1,value:{text:'source',sha256:hash,resourceId:'grant',path:'src/allowed.mjs'},provenance:'resource:grant/src/allowed.mjs; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ const calls:{name:string;args:Record<string,unknown>}[]=[];let failNextWrite=true;
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});if(call.name!=='repository_read'&&failNextWrite){failNextWrite=false;throw new Error('synthetic preparation failure');}return call.name==='repository_read'?readResult:{id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/allowed.mjs',expectedSha256:hash,content:'large content'}};},onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  expect(f.start()).toMatchObject({answerLane:'project-coding',maxIterations:8});
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
+  await expect(hostCall({id:'denied',name:'file_replace_prepare',args:{path:'src/denied.mjs'},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  await expect(hostCall({id:'denied-patch',name:'file_patch_prepare',args:{path:'src/denied.mjs'},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  await expect(hostCall({id:'unread',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx})).rejects.toMatchObject({code:'PRECONDITION_FAILED'});
+  await expect(hostCall({id:'copied-hash',name:'file_replace_prepare',args:{path:'src/allowed.mjs',expectedSha256:hash},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  const read=await hostCall({id:'read',name:'repository_read',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
+  expect(read).toEqual({value:{text:'source',path:'src/allowed.mjs'}});
+  await expect(hostCall({id:'allowed-failed-preparation',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx})).rejects.toThrow('synthetic preparation failure');
+  const prepared=await hostCall({id:'allowed',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
+  await hostCall({id:'reread',name:'repository_read',args:{path:'src/allowed.mjs'},ctx});
+  const patch=await hostCall({id:'allowed-patch',name:'file_patch_prepare',args:{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}]},ctx}) as Record<string,unknown>;
+  expect(calls.filter(call=>call.name!=='repository_read').map(call=>call.args)).toEqual([{path:'src/allowed.mjs',expectedSha256:hash,resourceId:'grant'},{path:'src/allowed.mjs',expectedSha256:hash,resourceId:'grant'},{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}],expectedSha256:hash,resourceId:'grant'}]);
+  expect(prepared).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
+  expect(patch).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
+  expect(prepared.expectedSha256).toBeUndefined();
+  expect(patch.expectedSha256).toBeUndefined();
+  expect(JSON.stringify(prepared)).not.toContain('large content');
+  expect(JSON.stringify(patch)).not.toContain('large content');
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('carries host hash custody across an operation receipt continuation only',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({approvedWriteHooks:true,projectRoot:'C:/repo',settings:input=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/one.mjs','docs/notes.md'],...(input?.inputId.startsWith('operation-result:')?{projectCodingWriteReceiptHashes:{'docs/notes.md':'c'.repeat(64)}}:{})})});
+ const hashes:Record<string,string>={'src/one.mjs':'a'.repeat(64),'docs/notes.md':'b'.repeat(64)},calls:{name:string;args:Record<string,unknown>}[]=[];
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});if(call.name==='repository_read'){const path=String(call.args.path),sha256=hashes[path];return{id:'data',threadId:'thread',revision:1,value:{text:'source',sha256,resourceId:'grant',path},provenance:'resource:grant/'+path+'; sha256:'+sha256,createdAt:'2026-01-01T00:00:00Z'};}return{id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:String(call.args.path),expectedSha256:String(call.args.expectedSha256),content:'large content'}};},onBeforeInference:()=>{}});
+ try{
+  const first=run({resources:[grant]});await f.runtime.start(first);
+  let ctx={threadId:'thread',runId:'run',epoch:1};
+  await f.source().options.onHostCall!({id:'read-notes',name:'repository_read',args:{path:'docs/notes.md'},ctx});
+  const session=f.start().sessionPath as string;await f.settle();
+  const second=run({runId:'after',epoch:2,inputId:'operation-result:op',sessionPath:session,resources:[grant]});
+  await f.runtime.start(second);
+  ctx={threadId:'thread',runId:'after',epoch:2};
+  const prepared=await f.source().options.onHostCall!({id:'write-notes',name:'file_replace_prepare',args:{path:'docs/notes.md'},ctx}) as Record<string,unknown>;
+  expect(prepared).toMatchObject({path:'docs/notes.md'});
+  expect(calls.at(-1)?.args).toMatchObject({path:'docs/notes.md',expectedSha256:'c'.repeat(64),resourceId:'grant'});
+  await f.settle();
+  await f.runtime.start({...second,runId:'unrelated',epoch:3,inputId:'new-user-input',completedWrites:undefined});
+  ctx={threadId:'thread',runId:'unrelated',epoch:3};
+  await expect(f.source().options.onHostCall!({id:'write-notes-unrelated',name:'file_replace_prepare',args:{path:'docs/notes.md'},ctx})).rejects.toMatchObject({code:'PRECONDITION_FAILED'});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
 });
 
 it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{

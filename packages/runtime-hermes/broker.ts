@@ -1,6 +1,6 @@
 import {createServer,type ServerResponse} from 'node:http';
 import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
-import {sha256Hex} from '../core/hash.ts';
+import {sha256Hex,sha256Json} from '../core/hash.ts';
 import {EMPTY_USAGE,HarnessError,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage,type StartRun,type NativeAttemptUsageV1,type RunContext} from '../contracts/index.ts';
 import type {ModelRequestObservationV1,ModelRequestUsageV1} from '../contracts/model-request.ts';
 import {MODEL_ONLY_MAX_PROMPT_BYTES,MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
@@ -77,8 +77,11 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    if(closed||response.destroyed||active||!pending)throw invalid();
    const metadata=pending,streaming=body.stream===true;pending=undefined;
    const ensureStreamHeaders=()=>{if(streaming&&!response.headersSent&&!response.destroyed)response.writeHead(200,{'content-type':'application/x-ndjson','cache-control':'no-store'});};
-   // ACP model sessions are short-lived per inference; the broker-owned outer thread is the stable cache namespace.
-   const id=randomUUID(),transportDigest=sha256Hex(input.threadId),nativeInput:StartRun={threadId:'hermes-model-'+transportDigest,runId:id,epoch:1,inputId:id,modelId:input.modelId,accountId:input.accountId??null,thinkingLevel:input.thinkingLevel,sessionPath:null,prompt:body.prompt,resources:[],transportSessionId:'hermes-'+transportDigest.slice(0,56)};
+   // ACP model sessions are short-lived per inference. Custody stays per outer
+   // thread, while OpenAI cache affinity uses the stable static transport scope:
+   // exact-prefix matching still prevents cross-task content substitution, and
+   // a shared scope lets fresh sessions reuse the unchanged transport prefix.
+   const id=randomUUID(),transportDigest=sha256Hex(input.threadId),cacheDigest=sha256Json([input.modelId,input.accountId??null,input.thinkingLevel??null]),cacheScope=input.modelId.startsWith('openai/')?'hermes-transport-'+cacheDigest.slice(0,40):'hermes-'+transportDigest.slice(0,56),nativeInput:StartRun={threadId:'hermes-model-'+transportDigest,runId:id,epoch:1,inputId:id,modelId:input.modelId,accountId:input.accountId??null,thinkingLevel:input.thinkingLevel,sessionPath:null,prompt:body.prompt,resources:[],transportSessionId:cacheScope};
    const providerId=input.modelId.split('/')[0];
    const metrics=new RequestMetrics({version:1,requestId:id,owner:{threadId:input.threadId,runId:input.runId,epoch:input.epoch,sequence:metadata.sequence,inputIds:[...metadata.inputIds],phase:metadata.phase==='foreground'?'foreground':'background'},binding:{providerId,modelId:input.modelId,accountId:input.accountId??null},measurementSource:'hermes-broker'});
    const stage=(name:ModelRequestStage,observedAt?:number)=>{if(metrics.mark(name,observedAt)!==null){try{options.onStage?.(name,metadata);}catch{/* Stage observers cannot release a live request. */}}};
