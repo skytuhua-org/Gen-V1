@@ -358,6 +358,63 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiTarget.plainAnswerPrompt).not.toContain('Target-file evidence JSON');
   expect(multiTarget.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
 
+  const multiFileTask = 'Repair this multi-file inventory reconciliation project. Implement every requirement in docs/reconcile-spec.md through the exported solve(input) function in src/index.mjs, coordinating the existing modules instead of bypassing the project structure. Keep input objects immutable. You may edit src/index.mjs, src/normalize.mjs, src/reconcile.mjs, src/report.mjs and docs/implementation-notes.md only; leave verification files untouched.';
+  const multiFile = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + multiFileTask }, optedIn);
+  expect(multiFile.plainAnswerLane).toBeUndefined();
+  expect(multiFile.answerLane).toBeUndefined();
+  expect(multiFile.hostTools?.length).toBeGreaterThan(3);
+  expect(multiFile.hostTools?.map(tool => tool.name)).toContain('file_replace_prepare');
+
+  const multiWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only; leave verification files untouched.';
+  const multiWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + multiWriteTargetTask }, optedIn);
+  expect(multiWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(multiWriteTarget.answerLane).toBeUndefined();
+
+  const backtickWriteTargetTask = 'Implement the project repair in `src/index.mjs`. You may edit `src/index.mjs` and `src/helper.mjs` only; leave verification files untouched.';
+  const backtickWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + backtickWriteTargetTask }, optedIn);
+  expect(backtickWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(backtickWriteTarget.answerLane).toBeUndefined();
+
+  const mixedWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit `src/index.mjs` and `src/helper.mjs` only; leave verification files untouched.';
+  const mixedWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + mixedWriteTargetTask }, optedIn);
+  expect(mixedWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(mixedWriteTarget.answerLane).toBeUndefined();
+
+  const quotedWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit "src/index.mjs" and "src/helper.mjs" only; leave verification files untouched.';
+  const quotedWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + quotedWriteTargetTask }, optedIn);
+  expect(quotedWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(quotedWriteTarget.answerLane).toBeUndefined();
+
+  const parenthesizedWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit (src/index.mjs and src/helper.mjs) only; leave verification files untouched.';
+  const parenthesizedWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + parenthesizedWriteTargetTask }, optedIn);
+  expect(parenthesizedWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(parenthesizedWriteTarget.answerLane).toBeUndefined();
+
+  const bareMixedWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit src/index.mjs and helper.mjs only; leave verification files untouched.';
+  const bareMixedWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + bareMixedWriteTargetTask }, optedIn);
+  expect(bareMixedWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(bareMixedWriteTarget.answerLane).toBeUndefined();
+
+  const editOnlyBeforeWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit only src/index.mjs and src/helper.mjs; leave verification files untouched.';
+  const editOnlyBeforeWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + editOnlyBeforeWriteTargetTask }, optedIn);
+  expect(editOnlyBeforeWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(editOnlyBeforeWriteTarget.answerLane).toBeUndefined();
+
+  const mayOnlyEditWriteTargetTask = 'Implement the project repair in src/index.mjs. You may only edit src/index.mjs and src/helper.mjs; leave verification files untouched.';
+  const mayOnlyEditWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + mayOnlyEditWriteTargetTask }, optedIn);
+  expect(mayOnlyEditWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(mayOnlyEditWriteTarget.answerLane).toBeUndefined();
+
+  const onlyFilenameWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit src/only.mjs and src/helper.mjs only; leave verification files untouched.';
+  const onlyFilenameWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + onlyFilenameWriteTargetTask }, optedIn);
+  expect(onlyFilenameWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(onlyFilenameWriteTarget.answerLane).toBeUndefined();
+
+  const prohibitedPathTask = 'Implement the project repair in src/index.mjs. You may edit src/index.mjs only. Do not edit src/helper.mjs; leave verification files untouched.';
+  const prohibitedPath = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + prohibitedPathTask }, optedIn);
+  expect(prohibitedPath.answerLane).toBe('scoped-coding');
+
+
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
   expect(deniedCoding.answerLane).toBe('scoped-coding');
