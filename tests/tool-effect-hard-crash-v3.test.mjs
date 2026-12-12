@@ -14,10 +14,10 @@ const require = createRequire(join(process.cwd(), 'package.json'));
 const loader = pathToFileURL(require.resolve('tsx')).href;
 const worker = join(process.cwd(), 'tests/fixtures/tool-effect-crash-worker.mjs');
 
-async function runWorker(root, mode, phase = '') {
+async function runWorker(root, mode, phase = '', native = false) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', loader, worker, mode, root, phase],
-      { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'] });
+      { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'pipe'], env: native ? { ...process.env, GEN_NATIVE_EFFECT_AUTHORITY: '1' } : process.env });
     let stdout = '', stderr = '', timedOut = false, overflow = false;
     let checking = false, killAccepted = false, pauseMarker = null, pauseError = null;
     let poll;
@@ -101,4 +101,26 @@ it.each(cases)('retains exact effect certainty after hard termination at $phase'
     state: first.state, transitions: first.transitions, externalEffects: expected.effects,
     remainingUses: expected.uses, approvalAuthenticated: true, sequence: first.sequence, readmissionStarted: 0, uncertain: [],
   });
+});
+
+const nativeCases = cases.filter(row => ['admission-commit', 'before-external', 'external-committed', 'settlement-record', 'settlement-commit'].includes(row.phase));
+const nativeIt = process.platform === 'win32' ? it : it.skip;
+nativeIt.each(nativeCases)('uses actual Windows effect-key custody after hard termination at $phase', async expected => {
+  const root = await mkdtemp(join(tmpdir(), 'native-effect-hard-crash-'));
+  roots.push(root);
+  const crash = await runWorker(root, 'crash', expected.phase, true);
+  expect(crash, JSON.stringify(crash)).toMatchObject({ code: null, signal: 'SIGKILL', killAccepted: true, pauseMarker: expected.phase + '\n' });
+  expect(await readFile(join(root, 'termination-point.txt'), 'utf8')).toBe(expected.phase + '\n');
+  const recovered = await runWorker(root, 'recover', '', true);
+  expect(recovered, recovered.stderr).toMatchObject({ code: 0, signal: null });
+  const first = JSON.parse(recovered.stdout);
+  expect(first).toMatchObject({
+    state: expected.state, externalEffects: expected.effects, remainingUses: expected.uses, approvalAuthenticated: true,
+    beforeState: expected.state === 'SUCCEEDED' ? 'SUCCEEDED' : 'DISPATCHED',
+    uncertain: expected.state === 'UNKNOWN_EXTERNAL_OUTCOME' ? ['operation:counted-write@1'] : [],
+    readmissionStarted: 0,
+    readmissionState: expected.state === 'SUCCEEDED' ? 'SUCCEEDED' : null,
+    readmissionError: expected.state === 'UNKNOWN_EXTERNAL_OUTCOME' ? 'INVOCATION_IN_FLIGHT' : null,
+  });
+  expect(first.transitions).toEqual(['PREPARED', 'DISPATCHED', expected.state]);
 });

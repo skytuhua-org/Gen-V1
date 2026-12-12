@@ -1,0 +1,520 @@
+{
+  "schemaVersion": 1,
+  "kind": "NATIVE_AUTHORITY_RESIDUAL_EVIDENCE_V1",
+  "evidenceClass": "COMMAND_BOUND_CURRENT_SOURCE_TEST_MATRIX",
+  "command": "pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md",
+  "generatedAt": "2026-12-12T00:47:55.325Z",
+  "platform": "win32",
+  "nodeVersion": "v24.22.2",
+  "gitHead": "1bf56bf280c01c43ceefc251ba9ee5ccc58416c0",
+  "sourceInputs": [
+    {
+      "path": "packages/core/agent-work-authority.ts",
+      "sha256": "3e48a76d7a704af0f4a277a28d4c00e590cfb0689a94293d59065847307411df"
+    },
+    {
+      "path": "packages/core/agent-work.ts",
+      "sha256": "a986a81d598045cdc8c6bda8658f57d00b806be9989dabedd4329ea32db51275"
+    },
+    {
+      "path": "packages/core/effect-recovery.ts",
+      "sha256": "c367c169a5685c5c96956ae9e5fbd39186679db5df655c3fc353907976ff3145"
+    },
+    {
+      "path": "packages/core/host-effect-authenticator.ts",
+      "sha256": "225072759077d47d1ec10dda46259f708ca7b4a328ee571caaeb070c184df8a0"
+    },
+    {
+      "path": "packages/core/service.ts",
+      "sha256": "a756e33d7803ae0daedad4277679b57d82dd1139abf81b4a5084b5d1757734ff"
+    },
+    {
+      "path": "packages/core/tool-authority.ts",
+      "sha256": "0664b5f53e5218da4df4a74be7cc7eeecfb2366d54caa7d5eb1dc2d3dd3a89e6"
+    },
+    {
+      "path": "packages/core/tool-effects.ts",
+      "sha256": "655b745936835626f954730d6ce6024735310f64ea54ee9db810ea7766ffac3c"
+    },
+    {
+      "path": "packages/plugins/installation.ts",
+      "sha256": "58c1dba4901894606ee36ab5c5f89a57d2f017123eafe2a6bc45ffc68800092e"
+    },
+    {
+      "path": "packages/plugins/osv-advisory.ts",
+      "sha256": "2bc034a9ae5d7c17b6af8fff409ee973f711b0a039150aeb058dfa2c07d69aa2"
+    },
+    {
+      "path": "packages/plugins/screening-cache.ts",
+      "sha256": "d4f58912c97bdf923a653c683f445522e0388d125d2d24dd7a209c829c018ab8"
+    },
+    {
+      "path": "tests/agent-work-v3.test.ts",
+      "sha256": "ea0d274d0ca87772ff3e49a08f6c667380b7db21d6943db40877d02c1a24f14e"
+    },
+    {
+      "path": "tests/context-result-host.test.ts",
+      "sha256": "105a719858cf3e221e7ec75d8f4a933fc2d5014e270092654b36c9d38456bbae"
+    },
+    {
+      "path": "tests/fixtures/tool-effect-crash-worker.mjs",
+      "sha256": "47a62e8cdf4f969bdcdf1dd70787a0a9ec7843f4aa93344e226e65290b797116"
+    },
+    {
+      "path": "tests/integration-secret-reference-contract-v3.test.ts",
+      "sha256": "c907ca24c06d01eb31e77995a6ed070d892e2b69411146ee99ebf15d4797529c"
+    },
+    {
+      "path": "tests/integration-secret-reference-http-v3.test.ts",
+      "sha256": "e7c1d45a26c5108394c429e098e6716a86e389621503a9f2151b8ee6a6ffd4af"
+    },
+    {
+      "path": "tests/native-authority-proof-v3.test.mjs",
+      "sha256": "f26ecc6ab6713fcb1fcd550f827f53423bcb319f8aca50d442bc7a5979bbfff4"
+    },
+    {
+      "path": "tests/plugin-advisory-composition-v3.test.ts",
+      "sha256": "fafe2b4cc8c412111870337a525a022012f2bbbade823d32903166be0e9c65ea"
+    },
+    {
+      "path": "tests/protected-effect-host-v3.test.mjs",
+      "sha256": "ceb75882d4f9cd8c8faf9399592fc494b30d0e154c79d77abe6e8e01a6de5943"
+    },
+    {
+      "path": "tests/runtime-worker-settlement.test.ts",
+      "sha256": "a5e06c6d02d6cd8eb6463ce23073b5a665ceee0e15e1034ebacb229bf203da19"
+    },
+    {
+      "path": "tests/secret-approval-lifetime-v3.test.ts",
+      "sha256": "c2d5d62099e012e3b79738b9a18413564214f84339a942f2fceed82df91139f3"
+    },
+    {
+      "path": "tests/secret-resolution-races-v3.test.ts",
+      "sha256": "e4eb52b78c31f63aec1d0da9fb436173e71849bd5913f34e2ebb33e1074b3eca"
+    },
+    {
+      "path": "tests/tool-effect-hard-crash-v3.test.mjs",
+      "sha256": "b9d638b7d1c5abd084489cccc34976f17b34581199432d4d961dd04c8d43e667"
+    }
+  ],
+  "commands": [
+    {
+      "id": "t02-positive-single-use-restart",
+      "purpose": "real Windows DPAPI effect-key custody signs, spends, persists and reopens one approved effect without redispatch",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/native-authority-proof-v3.test.mjs",
+        "-t",
+        "signed single-use",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"signed single-use\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:45:21.794Z",
+      "endedAt": "2026-12-12T00:45:37.008Z",
+      "durationMs": 15214,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  00:45:22\n   Duration  14.88s (tests 90%, transform 6%, import 4%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/native-authority-proof-v3.test.mjs"
+      ],
+      "testNamePattern": "signed single-use",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 2 skipped (3)"
+      ]
+    },
+    {
+      "id": "t02-stale-forged-zero-dispatch",
+      "purpose": "forged and stale authenticated grants are denied before host dispatch",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/native-authority-proof-v3.test.mjs",
+        "-t",
+        "forged and stale",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"forged and stale\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:45:37.009Z",
+      "endedAt": "2026-12-12T00:45:49.719Z",
+      "durationMs": 12710,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  00:45:37\n   Duration  12.38s (tests 88%, transform 7%, import 4%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/native-authority-proof-v3.test.mjs"
+      ],
+      "testNamePattern": "forged and stale",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 2 skipped (3)"
+      ]
+    },
+    {
+      "id": "t02-hard-kill-restart-counts",
+      "purpose": "actual hard-kill/restart effect counts at five durability boundaries with real Windows effect-key custody",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/tool-effect-hard-crash-v3.test.mjs",
+        "-t",
+        "actual Windows effect-key custody",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t \"actual Windows effect-key custody\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:45:49.719Z",
+      "endedAt": "2026-12-12T00:47:18.966Z",
+      "durationMs": 89247,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  00:45:50\n   Duration  88.94s (tests 100%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/tool-effect-hard-crash-v3.test.mjs"
+      ],
+      "testNamePattern": "actual Windows effect-key custody",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  5 passed | 10 skipped (15)"
+      ]
+    },
+    {
+      "id": "t02-cancel-late-publication",
+      "purpose": "live revocation prevents late publication while retaining the known counted effect",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/native-authority-proof-v3.test.mjs",
+        "-t",
+        "live revocation prevents late publication",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"live revocation prevents late publication\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:47:18.966Z",
+      "endedAt": "2026-12-12T00:47:31.719Z",
+      "durationMs": 12753,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  00:47:19\n   Duration  12.41s (tests 88%, transform 7%, import 4%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/native-authority-proof-v3.test.mjs"
+      ],
+      "testNamePattern": "live revocation prevents late publication",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 2 skipped (3)"
+      ]
+    },
+    {
+      "id": "t05-native-settlement-worker",
+      "purpose": "native worker settlement authority, replacement fencing and terminal ownership behavior",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/runtime-worker-settlement.test.ts",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:47:31.719Z",
+      "endedAt": "2026-12-12T00:47:34.061Z",
+      "durationMs": 2342,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  00:47:32\n   Duration  2.01s (tests 98%, import 1%, transform 1%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/runtime-worker-settlement.test.ts"
+      ],
+      "testNamePattern": null,
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  9 passed (9)"
+      ]
+    },
+    {
+      "id": "t05-concurrent-advisory-denial",
+      "purpose": "asynchronous/concurrent advisory lookup failure, denial and source mutation cannot mutate installation authority",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/plugin-advisory-composition-v3.test.ts",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:47:34.061Z",
+      "endedAt": "2026-12-12T00:47:34.992Z",
+      "durationMs": 931,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  00:47:34\n   Duration  614ms (tests 54%, transform 23%, import 22%, worker 1%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/plugin-advisory-composition-v3.test.ts"
+      ],
+      "testNamePattern": null,
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  7 passed (7)"
+      ]
+    },
+    {
+      "id": "t05-live-revocation-context-read",
+      "purpose": "owner revocation during an awaited host read prevents late bytes and releases only after settlement",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/context-result-host.test.ts",
+        "-t",
+        "revokes an owner during an awaited context read",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context-result-host.test.ts -t \"revokes an owner during an awaited context read\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:47:34.993Z",
+      "endedAt": "2026-12-12T00:47:37.266Z",
+      "durationMs": 2273,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  00:47:35\n   Duration  1.94s (transform 55%, import 35%, tests 10%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/context-result-host.test.ts"
+      ],
+      "testNamePattern": "revokes an owner during an awaited context read",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 43 skipped (44)"
+      ]
+    },
+    {
+      "id": "t05-live-revocation-agent-work",
+      "purpose": "live parent revocation fences delegated dispatch and keeps late child results historical",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/agent-work-v3.test.ts",
+        "-t",
+        "revokes dispatch before cancelling children",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/agent-work-v3.test.ts -t \"revokes dispatch before cancelling children\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:47:37.266Z",
+      "endedAt": "2026-12-12T00:47:38.088Z",
+      "durationMs": 822,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 79 skipped (80)\n   Start at  00:47:37\n   Duration  499ms (transform 46%, import 36%, tests 17%, worker 1%)\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/agent-work-v3.test.ts"
+      ],
+      "testNamePattern": "revokes dispatch before cancelling children",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 79 skipped (80)"
+      ]
+    },
+    {
+      "id": "t05-loaded-host-identity",
+      "purpose": "production protected-host composition loads actual Windows DPAPI effect-key custody across restart and refuses lost custody",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/protected-effect-host-v3.test.mjs",
+        "-t",
+        "actual product DPAPI custody",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t \"actual product DPAPI custody\" --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:47:38.088Z",
+      "endedAt": "2026-12-12T00:47:51.287Z",
+      "durationMs": 13199,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  00:47:38\n   Duration  12.87s (tests 86%, transform 8%, import 5%)\n\n",
+      "stderrTail": "Protected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE\n",
+      "testFiles": [
+        "tests/protected-effect-host-v3.test.mjs"
+      ],
+      "testNamePattern": "actual product DPAPI custody",
+      "summary": [
+        "Test Files  1 passed (1)",
+        "Tests  1 passed | 21 skipped (22)"
+      ]
+    },
+    {
+      "id": "t05-secret-delivery-coverage",
+      "purpose": "secret reference resolution, approval lifetime, contract and HTTP redaction/boundary coverage",
+      "argv": [
+        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "node_modules\\vitest\\vitest.mjs",
+        "run",
+        "tests/secret-resolution-races-v3.test.ts",
+        "tests/secret-approval-lifetime-v3.test.ts",
+        "tests/integration-secret-reference-contract-v3.test.ts",
+        "tests/integration-secret-reference-http-v3.test.ts",
+        "--maxWorkers=1"
+      ],
+      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-http-v3.test.ts --maxWorkers=1",
+      "cwd": "C:\\Users\\Administrator\\repos\\gen-layout-tolerance-wt",
+      "startedAt": "2026-12-12T00:47:51.287Z",
+      "endedAt": "2026-12-12T00:47:55.305Z",
+      "durationMs": 4018,
+      "exitCode": 0,
+      "signal": null,
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/gen-layout-tolerance-wt\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  00:47:51\n   Duration  3.69s (transform 47%, import 32%, tests 21%)\n\n    Isolate  4 workers spawned · ~105ms startup each (spawn + environment, per file)\n             at least ~316ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
+      "stderrTail": "",
+      "testFiles": [
+        "tests/secret-resolution-races-v3.test.ts",
+        "tests/secret-approval-lifetime-v3.test.ts",
+        "tests/integration-secret-reference-contract-v3.test.ts",
+        "tests/integration-secret-reference-http-v3.test.ts"
+      ],
+      "testNamePattern": null,
+      "summary": [
+        "Test Files  4 passed (4)",
+        "Tests  51 passed (51)"
+      ]
+    }
+  ],
+  "lanes": [
+    {
+      "id": "T02-SIGNED-SINGLE-USE-APPROVAL-DURABLE-RECEIPT",
+      "requirement": "signed single-use approval, positive observed owned call, durable receipt and at-most-one dispatch through actual native key custody",
+      "commandIds": [
+        "t02-positive-single-use-restart"
+      ],
+      "evidenceBoundary": "Direct Service host-operation lane using the production Service, ToolEffectLedger and actual current-user Windows DPAPI effect-key custody.",
+      "limitations": [
+        "Single Windows test host; no organizational signer custody, production HKLM trust anchor, multi-host proof or activation is claimed."
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "T02-STALE-FORGED-GRANT-ZERO-DISPATCH",
+      "requirement": "stale or forged grant has zero dispatch",
+      "commandIds": [
+        "t02-stale-forged-zero-dispatch"
+      ],
+      "evidenceBoundary": "Authenticated grant verification at the real Service operation dispatch boundary with actual Windows DPAPI custody.",
+      "limitations": [
+        "The forged/stale inputs are local test mutations; they are not a production signing-key compromise drill."
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "T02-HARD-KILL-RESTART-EFFECT-COUNTS",
+      "requirement": "actual hard kill at durability boundaries, restart recovery and exact external effect counts",
+      "commandIds": [
+        "t02-hard-kill-restart-counts"
+      ],
+      "evidenceBoundary": "Separate child processes are SIGKILLed inside real Store/ledger durability pauses, then independently recovered using actual Windows DPAPI effect-key custody.",
+      "limitations": [
+        "Five representative durability boundaries are native-custody evidence; the complete ten-phase matrix remains separately covered with deterministic fixture signing."
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "T02-CANCEL-LATE-PUBLICATION-RETENTION",
+      "requirement": "cancel prevents new admission and late publication while retaining known historical outcome",
+      "commandIds": [
+        "t02-cancel-late-publication"
+      ],
+      "evidenceBoundary": "Real Service runtime cancellation, owner revocation, late executor progress suppression and durable successful effect retention with actual Windows DPAPI custody.",
+      "limitations": [
+        "The external effect is a controlled fixture write; it is not production provider or operating-system process confinement evidence."
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "T05-NATIVE-SETTLEMENT",
+      "requirement": "native settlement residual service-boundary coverage",
+      "commandIds": [
+        "t05-native-settlement-worker",
+        "t02-hard-kill-restart-counts"
+      ],
+      "evidenceBoundary": "Runtime worker settlement authority plus native-custody tool-effect settlement after hard kill and restart.",
+      "limitations": [
+        "Runtime worker evidence uses controlled fake/native-worker protocol fixtures rather than production vendor credentials or an installed production model provider."
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "T05-CONCURRENT-ADVISORY-DENIAL",
+      "requirement": "concurrent advisory denial residual service-boundary coverage",
+      "commandIds": [
+        "t05-concurrent-advisory-denial"
+      ],
+      "evidenceBoundary": "Asynchronous advisory lookups race package source mutation/interruption; unavailable or denied advisory results cannot mutate the installed package index or prior installation.",
+      "limitations": [
+        "Offline advisory database fixtures only; no live OSV/network advisory proof is claimed."
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "T05-LIVE-REVOCATION",
+      "requirement": "live revocation residual service-boundary coverage",
+      "commandIds": [
+        "t02-cancel-late-publication",
+        "t05-live-revocation-context-read",
+        "t05-live-revocation-agent-work"
+      ],
+      "evidenceBoundary": "Live owner revocation is observed across direct tool effects, awaited context reads and delegated agent work.",
+      "limitations": [
+        "These are service-boundary authority lanes; they do not prove external operating-system process cleanup beyond owned fixture/child behavior."
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "T05-ACTUAL-LOADED-HOST-IDENTITY",
+      "requirement": "actual loaded host identity residual service-boundary coverage",
+      "commandIds": [
+        "t05-loaded-host-identity"
+      ],
+      "evidenceBoundary": "Production protected-host composition initializes/opens real current-user Windows DPAPI effect-key custody, preserves identity across restart and refuses signing after custody loss.",
+      "limitations": [
+        "Current-user DPAPI custody only; no organizational key custody, production HKLM trust anchor, independent review or activation is claimed."
+      ],
+      "status": "PASS"
+    },
+    {
+      "id": "T05-SECRET-DELIVERY-COVERAGE",
+      "requirement": "secret-delivery residual service-boundary coverage",
+      "commandIds": [
+        "t05-secret-delivery-coverage"
+      ],
+      "evidenceBoundary": "Secret resolution races, approval lifetime accounting, integration reference contract and HTTP redaction/boundary tests execute as a current-source command-bound group.",
+      "limitations": [
+        "Local integration fixtures only; no production provider credentials or live secret-backend network proof is used or claimed."
+      ],
+      "status": "PASS"
+    }
+  ],
+  "limitations": [
+    "This artifact is command-bound current-source test evidence, not milestone acceptance, independent security review, operator approval, production activation or installed multi-host proof.",
+    "No production provider credentials, default-off production flags or live network advisory/provider services are used.",
+    "A PASS lane is bounded by its evidenceBoundary and limitations; it is not broader native, installed, organizational custody or production-backend proof."
+  ]
+}
