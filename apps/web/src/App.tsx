@@ -69,6 +69,7 @@ import {prepareEditorHandoff} from './editor-handoff';
 import {SideChat, type SideChatHandle} from './SideChat';
 import {ChatView, ChatHeaderTargetContext} from '../../../packages/ui-shell/ChatView';
 import {createConversationScroll, createHistoryAnchor} from './conversation-scroll';
+import './chat-scroll-indicator.css';
 import {usePromptNavigation} from './usePromptNavigation';
 import {useConversationKeyboardShortcuts} from './useConversationKeyboardShortcuts';
 import {WorkspaceCanvas} from './WorkspaceCanvas';
