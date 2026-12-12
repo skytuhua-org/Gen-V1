@@ -1780,6 +1780,24 @@ class Worker:
         config["plugins"] = {"enabled": False}
         from agent.safe_worker_policy import _bind_worker_config
         _bind_worker_config(config)
+        # Extraction-bias compaction guidance is host policy, not upstream source:
+        # the vendored engine stays byte-pristine per third-party/hermes-agent
+        # custody, and this wrap inserts the instruction at the exact position the
+        # summary builder concatenates it, producing identical prompt text.
+        import agent.context_compressor as context_compressor
+        _EXTRACTION_BIAS_GUIDANCE = (
+            "Bulk reference material (data tables, log extracts, listings, inventories the conversation itself marks as reference-only or background) must be collapsed to a single line naming its nature and row count, never reproduced row-by-row; what must survive verbatim instead are corrections, overrides, assignments, counters, identifiers, and user-stated state - whenever the conversation corrects or supersedes a value, the summary carries the final corrected value and drops the superseded one. "
+        )
+        _SUMMARY_PREAMBLE_ANCHOR = "Produce only the structured summary; do not add a greeting, preamble, or prefix. "
+        _upstream_build_summary_prompt = context_compressor.ContextCompressor._build_summary_prompt
+
+        def _extraction_biased_build_summary_prompt(self, *args, **kwargs):
+            prompt = _upstream_build_summary_prompt(self, *args, **kwargs)
+            if _EXTRACTION_BIAS_GUIDANCE in prompt or _SUMMARY_PREAMBLE_ANCHOR not in prompt:
+                return prompt
+            return prompt.replace(_SUMMARY_PREAMBLE_ANCHOR, _SUMMARY_PREAMBLE_ANCHOR + _EXTRACTION_BIAS_GUIDANCE, 1)
+
+        context_compressor.ContextCompressor._build_summary_prompt = _extraction_biased_build_summary_prompt
         agent_config = config.get("agent") or {}
         if agent_config.get("runtime_environment") is False:
             import agent.prompt_builder as prompt_builder
