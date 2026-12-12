@@ -18,12 +18,12 @@ import {terminalDirectoryProofs} from './terminal-directory.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {secretPathName} from './checkpoints.ts';
 import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
-import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,readLegacyGitConfig,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
+import {directoryIdentity,importGitFamily,nativeGit,nativeGitResult,privateFamilyForBinding,readLegacyGitConfig,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
 import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
 import {buildWorkspacePatch} from './patch-export.ts';
 import {workspacePatchQuerySchema} from '../contracts/workspace-patch.ts';
-import {undoneCommitResultSchema} from '../contracts/workspace-action-outcomes.ts';
+import {undoneCommitResultSchema,type StashEntry,type StashFile,type StashList} from '../contracts/workspace-action-outcomes.ts';
 import {type LineAttributionPreview,type LineAttributionRequest,type LineAttributionResult} from '../contracts/file-line-attribution.ts';
 import {moveToRecycleBin} from './recycle-bin.ts';
 import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison,readLocalComparisonFile} from './code-review.ts';
@@ -462,7 +462,11 @@ export class ProjectTools{
    return readHistoryFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.comparisonId,input.path);
   }));
  }
- async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string;operationId?:string;secretApprovalId?:string},beforeWrite?:()=>void){
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:'stash-push';revision:string;message?:string;operationId?:string},beforeWrite?:()=>void):Promise<{status:GitStatus;result:{created:StashEntry}}>;
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:'stash-apply'|'stash-pop';revision:string;oid:string;stashRevision:string;operationId?:string},beforeWrite?:()=>void):Promise<{status:GitStatus;result:{restored:'clean'|'conflicts';conflicts:string[];dropped:boolean}}>;
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:'stash-drop';revision:string;oid:string;stashRevision:string;operationId?:string},beforeWrite?:()=>void):Promise<{status:GitStatus;result:{dropped:true}}>;
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string;operationId?:string;secretApprovalId?:string},beforeWrite?:()=>void):Promise<GitStatus&{undo?:{undoneHead:string;head:string;message:string}}>;
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string;operationId?:string;secretApprovalId?:string;oid?:string;stashRevision?:string},beforeWrite?:()=>void):Promise<unknown>{
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    const current=await this.status(metadata,path,signal,managed);if(input.revision!==current.revision)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh the review before applying this action.');const paths=z.array(pathName).min(1).max(1000).optional().parse(input.paths),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
@@ -511,6 +515,69 @@ export class ProjectTools{
     let after:GitStatus;try{after=await this.status(metadata,path,signal,managed);}catch{after={...current,head:(await git(['rev-parse','--verify','HEAD'])).trim()};}
     return{...after,undo:{undoneHead:eligibility.head!,head:after.head,message}};
    }
+   else if(input.type==='stash-push'||input.type==='stash-apply'||input.type==='stash-pop'||input.type==='stash-drop'){
+    const runActive=()=>this.workspaceBusy(binding)||isRunActive(threadId?storedWorkspaceCustodyThread(this.store,threadId):undefined);
+    if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the active run to finish before changing stashes.');
+    const stashGit=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal,{LC_ALL:'C'});
+    if(input.type==='stash-push'){
+     if(current.files.length===0)throw new HarnessError('NOTHING_TO_STASH','There are no changes to stash.');
+     const message=z.string().trim().min(1).max(200).parse(input.message);
+     const hasUntracked=current.files.some(file=>file.untracked);
+     // .harness-directory-guard is a deny-delete pin the path guard plants in
+     // writable directories: stashing it fails cleanup on Windows and a restore
+     // would break the next pin. It must never leave the worktree. Omit
+     // --include-untracked and pathspecs when no untracked files exist so Git
+     // <2.45 does not fail with "No valid patches in input" on index-only edits.
+     beforeWrite?.();await stashGit(hasUntracked?['stash','push','--include-untracked','-m',message,'--',':!.harness-directory-guard',':!**/.harness-directory-guard']:['stash','push','-m',message]);
+     const created=await this.stashEntries(stashGit),top=created[0];
+     if(!top)throw new HarnessError('GIT_ERROR','The stash entry was not recorded.');
+     const detail=await this.stashFiles(stashGit,top.oid);return{status:await this.status(metadata,path,signal,managed),result:{created:{...top,files:detail.files,filesTruncated:detail.truncated}}};
+    }
+    const entries=await this.stashEntries(stashGit),stashRevision=hash(entries.map(entry=>entry.oid).join('\n'));
+    if(input.stashRevision!==stashRevision)throw new HarnessError('STASH_CHANGED','The stash list changed. Refresh it before retrying.');
+    const index=entries.findIndex(entry=>entry.oid===input.oid);
+    if(index<0)throw new HarnessError('STASH_CHANGED','That stash entry is no longer present. Refresh the list before retrying.');
+    const ref=`stash@{${index}}`;
+    if((await stashGit(['rev-parse','--verify',ref])).trim()!==input.oid)throw new HarnessError('STASH_CHANGED','The stash entry moved. Refresh the list before retrying.');
+    if(input.type==='stash-drop'){beforeWrite?.();await stashGit(['stash','drop',ref]);return{status:await this.status(metadata,path,signal,managed),result:{dropped:true}};}
+    // Runs are admitted without this lock, so re-fence immediately around the
+    // restore write just like undo. A run that starts during the write makes
+    // the outcome uncertain rather than confirming or dropping the stash.
+    if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
+    beforeWrite?.();let result=await nativeGitResult(this.gitExecutable(),metadata,path,['stash','apply','--index',ref],signal,{LC_ALL:'C'});
+    if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.',{writeStarted:true});
+    if(result.exitCode!==0&&result.stderr.includes('conflicts in index')){
+     const distinctIndex=await this.distinctStashIndexPaths(stashGit,input.oid!);
+     if(distinctIndex.length===0){
+      if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.');
+      result=await nativeGitResult(this.gitExecutable(),metadata,path,['stash','apply',ref],signal,{LC_ALL:'C'});
+      if(runActive())throw new HarnessError('RUN_ACTIVE','Wait for the run to finish.',{writeStarted:true});
+     }else{
+      const fresh=await this.status(metadata,path,signal,managed);
+      if(fresh.revision===current.revision)throw new HarnessError('STASH_WOULD_OVERWRITE','Applying this stash would conflict with the index and discard distinct staged changes.',{paths:distinctIndex});
+      throw new HarnessError('GIT_ERROR','Git operation did not complete.',result);
+     }
+    }
+    const fresh=await this.status(metadata,path,signal,managed);
+    if(result.exitCode!==0){
+     const unmergedSet=new Set(['DD','AU','UD','UA','DU','AA','UU']),conflicts=fresh.files.filter(file=>unmergedSet.has(file.index+file.worktree)).map(file=>file.path);
+     if(conflicts.length===0){
+      if((result.stderr.includes('would be overwritten')||result.stderr.includes('already exists, no checkout'))&&fresh.revision===current.revision){
+       const conflictPaths=result.stderr.split('\n').map(line=>line.startsWith('\t')?line.trim():'').filter(Boolean);
+       throw new HarnessError('STASH_WOULD_OVERWRITE','Applying the stash would overwrite local edits.',{paths:conflictPaths});
+      }
+      throw new HarnessError('GIT_ERROR','Git operation did not complete.',result);
+     }
+     // Conflict state: the entry stays in the list so nothing is lost.
+     return{status:fresh,result:{restored:'conflicts' as const,conflicts,dropped:false}};
+    }
+    let dropped=false;
+    // A run admitted during the post-apply status read revokes the outcome
+    // fence: keep the backup entry rather than deleting it behind an
+    // uncertain restore.
+    if(input.type==='stash-pop'&&!runActive()&&(await stashGit(['rev-parse','--verify',ref])).trim()===input.oid){await stashGit(['stash','drop',ref]);dropped=true;}
+    return{status:fresh,result:{restored:'clean' as const,conflicts:[],dropped}};
+   }
    else throw new HarnessError('INVALID_INPUT','Unknown Git action.');return this.status(metadata,path,signal,managed);
   }));
  }
@@ -556,6 +623,53 @@ export class ProjectTools{
    }
    else await git(['restore','--source=HEAD','--staged','--worktree','--',literal(file.path)]);
   }
+ }
+ private async stashEntries(git:(args:string[])=>Promise<string>):Promise<Omit<StashEntry,'files'|'filesTruncated'>[]>{
+  // -z output is fully NUL-separated: each entry emits oid, subject, createdAt.
+  const fields=(await git(['stash','list','-z','--format=%H%x00%gs%x00%cI'])).split('\0'),entries:Omit<StashEntry,'files'|'filesTruncated'>[]=[];
+  for(let i=0;i+2<fields.length;i+=3){
+   const entryOid=fields[i]!,subject=(fields[i+1]??'').replace(/\s+/g,' '),createdAt=fields[i+2]??'';
+   if(!entryOid||!/^[0-9a-f]{40}$/.test(entryOid))continue;
+   const match=/^(?:WIP on|On) ([^:]+):\s*(.*)$/.exec(subject);
+   entries.push({oid:entryOid,index:entries.length,message:match?match[2]||subject:subject,branch:match?match[1]??null:null,createdAt});
+  }
+  return entries;
+ }
+ private async distinctStashIndexPaths(git:(args:string[])=>Promise<string>,oid:string):Promise<string[]>{
+  try{
+   const staged=new Set((await git(['diff','--no-renames','--name-only','-z',oid+'^1',oid+'^2'])).split('\0').filter(Boolean));
+   if(staged.size===0)return[];
+   return(await git(['diff','--no-renames','--name-only','-z',oid+'^2',oid])).split('\0').filter(name=>name&&staged.has(name));
+  }catch{return[];}
+ }
+ private async stashFiles(git:(args:string[])=>Promise<string>,oid:string):Promise<{files:StashFile[];truncated:boolean}>{
+  const untracked=new Set<string>(),seen=new Set<string>(),files:StashFile[]=[];
+  try{for(const name of (await git(['ls-tree','-r','-z','--name-only',oid+'^3'])).split('\0'))if(name)untracked.add(name);}catch{/* No untracked parent. */}
+  const add=(raw:string)=>{
+   const fields=raw.split('\0');
+   for(let i=0;i<fields.length;i++){
+    const status=fields[i];if(!status)continue;const letter=status[0]!;
+    const path=fields[++i];if(!path)break;
+    if(letter==='R'||letter==='C'){const oldPath=path,next=fields[++i];if(!next)break;if(seen.has(next))continue;seen.add(next);files.push({path:next,oldPath,status:'R' as const,untracked:untracked.has(next)});}
+    else if(letter==='A'||letter==='M'||letter==='D'||letter==='T'){if(seen.has(path))continue;seen.add(path);files.push({path,status:(letter==='T'?'M':letter) as 'A'|'M'|'D',untracked:untracked.has(path)});}
+    // R-caps: at most 1000 files per entry; the caller reports truncation honestly.
+    if(files.length>=1000)return true;
+   }
+   return false;
+  };
+  if(add(await git(['stash','show','--name-status','-z','--include-untracked',oid])))return{files,truncated:true};
+  try{if(add(await git(['diff','--name-status','-z',oid+'^1',oid+'^2'])))return{files,truncated:true};}catch{/* No index parent. */}
+  return{files,truncated:false};
+ }
+ async stashList(projectId:string,threadId?:string):Promise<StashList>{
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed)=>{
+   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal,{LC_ALL:'C'}),entries=await this.stashEntries(git),list:StashEntry[]=[];
+   // R-caps: file details are fetched for at most 50 entries; `total` and the
+   // guarding revision still cover the complete reflog so a change beyond the
+   // cap is never silently missed. The section shows "Showing 50 of N".
+   for(const entry of entries.slice(0,50)){const detail=await this.stashFiles(git,entry.oid);list.push({...entry,files:detail.files,filesTruncated:detail.truncated});}
+   return{stashRevision:hash(entries.map(entry=>entry.oid).join('\n')),entries:list,total:entries.length,gitWrite:managed??false};
+  }));
  }
  async context(projectId:string,threadId?:string):Promise<ProjectContext>{
   const admitted=await this.binding(projectId,threadId),project=admitted.project,captured=threadId?storedWorkspaceCustodyThread(this.store,threadId):undefined,threadRevision=captured?threadNavigationRevision(captured):undefined;

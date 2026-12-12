@@ -163,6 +163,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
    throw error;
   }
  });
+ app.get('/api/projects/:projectId/git/stashes',async(request,reply)=>{reply.header('Cache-Control','no-store');const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.stashList(projectId,threadId);});
  app.get('/api/projects/:projectId/script-suggestions',async(request,reply)=>{reply.header('Cache-Control','no-store');const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);return projects.scriptSuggestions(projectId,threadId);});
  // Local-only remote sync read (plan #1626 R1/R7): never fetches; always recompute.
  app.get('/api/projects/:projectId/git/sync',async(request,reply)=>{

@@ -175,6 +175,29 @@ it.each(['before write','after write'] as const)('keeps credential-bearing %s fa
  expect(publicAndDurable).not.toContain(encoded);
 },routeTestTimeoutMs);
 
+it('serves stash list reads and routes stash writes with specific refusal codes',async()=>{
+ const f=await fixture(),app=Fastify(),service={store:f.store} as Service;
+ registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});registerWorkspaceRoutes(app,service);cleanup.push(()=>app.close());
+ const empty=await app.inject({method:'GET',url:'/api/projects/'+f.projectId+'/git/stashes?threadId='+f.thread.id});
+ expect(empty.statusCode).toBe(200);expect(empty.headers['cache-control']).toBe('no-store');
+ expect(empty.json()).toMatchObject({entries:[],total:0,gitWrite:true});expect(empty.json().stashRevision).toMatch(/^[0-9a-f]{64}$/);
+ const url='/api/projects/'+f.projectId+'/actions',status=await f.projects.gitStatus(f.projectId,f.thread.id);
+ const nothing=await app.inject({method:'POST',url,payload:{id:randomUUID(),type:'stash-push',threadId:f.thread.id,payload:{revision:status.revision,expectedHead:status.head,message:'x'}}});
+ expect(nothing.statusCode).toBe(409);expect(nothing.json().error.code).toBe('NOTHING_TO_STASH');
+ await writeFile(join(f.binding.path,'dirty.txt'),'x\n');
+ const dirty=await f.projects.gitStatus(f.projectId,f.thread.id);
+ const pushed=await app.inject({method:'POST',url,payload:{id:randomUUID(),type:'stash-push',threadId:f.thread.id,payload:{revision:dirty.revision,expectedHead:dirty.head,message:'kept'}}});
+ expect(pushed.statusCode).toBe(200);
+ const listed=await app.inject({method:'GET',url:'/api/projects/'+f.projectId+'/git/stashes?threadId='+f.thread.id});
+ expect(listed.json().entries).toHaveLength(1);expect(listed.json().entries[0].message).toBe('kept');
+ expect(listed.json().entries[0].files.map((file:{path:string})=>file.path)).toContain('dirty.txt');
+ const oid=listed.json().entries[0].oid,afterPush=await f.projects.gitStatus(f.projectId,f.thread.id),stale=await app.inject({method:'POST',url,payload:{id:randomUUID(),type:'stash-drop',threadId:f.thread.id,payload:{revision:afterPush.revision,expectedHead:afterPush.head,oid,stashRevision:'0'.repeat(64)}}});
+ expect(stale.statusCode).toBe(409);expect(stale.json().error.code).toBe('STASH_CHANGED');
+ const legacyPath=join(f.root,'legacy-stash');await mkdir(legacyPath);
+ const connected=await f.projects.connect({id:randomUUID(),type:'workspace.project.connect',payload:{name:'LegacyStash',path:legacyPath}}),legacyId=(connected.result as {projects:{id:string}[]}).projects[0]!.id;
+ const legacyList=await app.inject({method:'GET',url:'/api/projects/'+legacyId+'/git/stashes'});
+ expect(legacyList.statusCode).toBe(200);expect(legacyList.json().gitWrite).toBe(false);
+},routeTestTimeoutMs);
 it('serves the local-only sync read at /git/sync with no-store, 4xx on unknown project, READ_ONLY on legacy',async()=>{
  const f=await fixture(),app=Fastify(),service={store:f.store} as Service;
  registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});

@@ -35,6 +35,8 @@ interface Intent {
   ownerFence: string;
   status: 'prepared' | 'started' | 'confirmed' | 'not-applied';
   result?: unknown;
+  reason?: { code: string; message: string; details?: unknown };
+  stashEvidence?: { beforeOids?: string[]; beforeConflicts?: string[] };
   /** Cross-process recovery lease: the host instance token that owns the
    * close-out/retry of this envelope generation and the ISO instant that
    * lease expires. Present on every prepared reservation; the lease is the
@@ -56,6 +58,12 @@ const hostCommandStateSchema = z.looseObject({
   threadId: z.string().optional(),
   payload: z.record(z.string(), z.unknown()),
 });
+/** Codes a stash tool only raises before it has written anything; they read
+ * as not-applied refusals with their own code/message rather than uncertain. */
+const preWriteRefusals = new Set(['REVISION_CHANGED', 'RUN_ACTIVE', 'NOTHING_TO_STASH', 'STASH_CHANGED', 'STASH_WOULD_OVERWRITE']);
+/** Bounded replayable receipt for the stash write types: fresh status + the
+ * action result (restored/conflicts/dropped/created). */
+const stashActionResultSchema = z.strictObject({ status: z.json(), result: z.json() });
 const workspaceActionIntentSchema = z.looseObject({
   version: z.literal(1),
   command: hostCommandStateSchema,
@@ -64,6 +72,8 @@ const workspaceActionIntentSchema = z.looseObject({
   result: z.unknown().optional(),
   leaseOwner: z.string().min(1).optional(),
   leaseExpiresAt: z.string().min(1).optional(),
+  reason: z.strictObject({ code: z.string(), message: z.string(), details: z.unknown().optional() }).optional(),
+  stashEvidence: z.strictObject({ beforeOids: z.array(z.string()).optional(), beforeConflicts: z.array(z.string()).optional() }).optional(),
 });
 const legacyWorkspaceActionSchema = z.looseObject({ command: hostCommandStateSchema.optional() });
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
@@ -262,7 +272,7 @@ export class WorkspaceActionOutcomes {
       return command.type === 'project.create-pr' && receipt && created.success && created.data.repo === fence.repo && created.data.head === command.payload.head && created.data.revision === command.payload.revision ? {state:'confirmed',receipt} : {state:'uncertain'};
     }
     if (intent.version !== 1 || intent.ownerFence !== fence.hash) return { state: 'revoked' };
-    if (intent.status === 'not-applied') return { state: 'not-applied' };
+    if (intent.status === 'not-applied') return { state: 'not-applied', ...(intent.reason ? { reason: intent.reason } : {}) };
     if (intent.status === 'confirmed') {
       const receipt = this.store.receipt(command),
         summary = receipt?.result;
@@ -275,7 +285,60 @@ export class WorkspaceActionOutcomes {
   private summary(command: HostCommand, state: WorkspaceActionOutcome['state']) {
     return { operationId: command.id, operation: command.type.slice('project.'.length), state };
   }
+  /** T04 recovery: classify a stash intent left 'started' by process loss using
+   * readback evidence. push: top-entry readback against the pre-op reflog;
+   * drop: oid absence; pop: oid absence plus unmerged paths; apply: only
+   * unmerged-path proof. Anything ambiguous stays 'started' (reads uncertain). */
+  private async classifyStashStarted(projectId: string, input: WorkspaceActionEnvelope, command: HostCommand, intent: Intent): Promise<void> {
+    if (!command.type.startsWith('project.stash-') || intent.status !== 'started') return;
+    const type = command.type.slice('project.'.length), payload = input.payload as { oid?: string; message?: string };
+    try {
+      const list = await this.projects.stashList(projectId, input.threadId), entries = list.entries, unmerged = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
+      let verdict: 'confirmed' | 'not-applied' | undefined, result: unknown;
+      if (type === 'stash-push') {
+        const before = intent.stashEvidence?.beforeOids ?? [], top = entries[0], message = payload.message?.trim();
+        if (top && !before.includes(top.oid) && top.message === message) { verdict = 'confirmed'; result = { created: top }; }
+        else if (!top || before.includes(top.oid)) verdict = 'not-applied';
+      } else if (type === 'stash-drop') {
+        if (!entries.some((entry) => entry.oid === payload.oid) && list.total <= entries.length) { verdict = 'confirmed'; result = { dropped: true }; }
+      } else {
+        const status = await this.projects.gitStatus(projectId, input.threadId), conflicts = status.files.filter((file) => unmerged.has(file.index + file.worktree)).map((file) => file.path);
+        // Absence proofs require the complete reflog: beyond the detail cap an
+        // unseen oid is not a dropped oid. Conflict proofs require conflicts
+        // that did not exist before the write: pre-existing unmerged paths
+        // would otherwise bless a pop/apply that never ran.
+        const complete = list.total <= entries.length, before = new Set(intent.stashEvidence?.beforeConflicts ?? []);
+        const fresh = conflicts.filter((path) => !before.has(path));
+        const present = entries.some((entry) => entry.oid === payload.oid);
+        if (type === 'stash-pop') {
+          if (!present && complete && conflicts.length === 0) { verdict = 'confirmed'; result = { restored: 'clean', conflicts: [], dropped: true }; }
+          else if (present && fresh.length > 0) { verdict = 'confirmed'; result = { restored: 'conflicts', conflicts, dropped: false }; }
+        } else if (type === 'stash-apply' && fresh.length > 0) {
+          verdict = 'confirmed'; result = { restored: 'conflicts', conflicts, dropped: false };
+        }
+      }
+      if (!verdict) return;
+      const status = await this.projects.gitStatus(projectId, input.threadId);
+      const recovered = { status, result };
+      const writeRecovery = () => {
+        const current = this.read(command);
+        if (!current || current.status !== 'started' || current.ownerFence !== intent.ownerFence) throw denied();
+        if (verdict === 'confirmed') {
+          this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'confirmed', result: recovered });
+          return this.receiptResult(command, 'confirmed', recovered);
+        }
+        this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'not-applied' });
+        return this.summary(command, 'not-applied');
+      };
+      if (verdict === 'confirmed') this.store.command(command, writeRecovery);
+      else this.store.internal('project.action.recovered', input.threadId ?? null, writeRecovery);
+    } catch { /* Readback is best effort; an unreadable worktree stays uncertain. */ }
+  }
   private receiptResult(command: HostCommand, state: WorkspaceActionOutcome['state'], result: unknown, repo?: string) {
+    if (state === 'confirmed' && command.type.startsWith('project.stash-')) {
+      const stash = stashActionResultSchema.parse(result);
+      return { ...this.summary(command, state), status: stash.status, result: stash.result };
+    }
     if (command.type === 'project.undo' && state === 'confirmed') {
       const undone = undoneCommitResultSchema.parse((result as { undo?: unknown })?.undo);
       if (undone.undoneHead !== command.payload.expectedHead) throw denied();
@@ -301,6 +364,7 @@ export class WorkspaceActionOutcomes {
     if (!this.current(fence)) return { state: 'revoked' };
     const existing = this.read(command);
     if (existing || input.type === 'create-pr' && this.store.receipt(command)) {
+      if (existing?.status === 'started') await this.classifyStashStarted(projectId, input, command, existing);
       try {
         const result = await this.withFence(projectId, input, (fresh) => {
           const current = this.read(command);
@@ -337,6 +401,7 @@ export class WorkspaceActionOutcomes {
       return current ? this.result(command, current, fence) : { state: 'uncertain' };
     }
     let started = false;
+    let stashEvidence: { beforeOids?: string[]; beforeConflicts?: string[] } | undefined;
     try {
       const write = async () => {
         if ((await this.fence(projectId, input)).hash !== fence.hash || !this.current(fence)) throw denied();
@@ -352,12 +417,24 @@ export class WorkspaceActionOutcomes {
           if (!started) this.store.internal('project.action.started', input.threadId ?? null, () => {
             const current = this.read(command);
             if (!current || current.status !== 'prepared' || current.ownerFence !== fence.hash) throw denied();
-            this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'started' });
+            this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'started', ...(stashEvidence ? { stashEvidence } : {}) });
             return this.summary(command, 'uncertain');
           });
           started = true;
           if (!this.current(fence)) throw denied(); // Store subscribers run before internal() returns.
         };
+        // Recovery evidence (T04): a push's before-state is the pre-op reflog;
+        // the top-entry readback can then prove whether the push landed. Other
+        // stash types carry their target oid in the payload already.
+        if (input.type === 'stash-push') {
+          try { stashEvidence = { beforeOids: (await this.projects.stashList(projectId, input.threadId)).entries.map((entry) => entry.oid) }; } catch { /* Best effort: recovery degrades to uncertain without it. */ }
+        }
+        if (input.type === 'stash-apply' || input.type === 'stash-pop') {
+          try {
+            const pre = await this.projects.gitStatus(projectId, input.threadId), xy = new Set(['DD', 'AU', 'UD', 'UA', 'DU', 'AA', 'UU']);
+            stashEvidence = { ...(stashEvidence ?? {}), beforeConflicts: pre.files.filter((file) => xy.has(file.index + file.worktree)).map((file) => file.path) };
+          } catch { /* Best effort: conflict confirmation degrades to uncertain without it. */ }
+        }
         if (input.type !== 'create-pr' && input.type !== 'undo' && input.type !== 'fetch' && input.type !== 'pull') beginWrite();
         let result: unknown;
         if (input.type === 'review-pr') result = await this.github.review(projectId, input.threadId, input.payload);
@@ -389,7 +466,11 @@ export class WorkspaceActionOutcomes {
       return this.current(fence) ? result : { state: 'revoked' };
     } catch (error) {
       // Provably pre-write refusals (auth negotiation fails before any ref update) may roll a 'started' marker back to not-applied and surface the real error code.
-      const refused = error instanceof HarnessError && error.code === 'GITHUB_AUTH_REQUIRED';
+      const postWriteRunRace = error instanceof HarnessError && error.code === 'RUN_ACTIVE' && typeof error.details === 'object' && error.details !== null && (error.details as { writeStarted?: unknown }).writeStarted === true;
+      const refused = !postWriteRunRace && error instanceof HarnessError && (error.code === 'GITHUB_AUTH_REQUIRED' || command.type.startsWith('project.stash-') && preWriteRefusals.has(error.code));
+      const stashRefusal = refused && command.type.startsWith('project.stash-') && error instanceof HarnessError
+        ? { code: error.code, message: error.message, ...(error.details === undefined ? {} : { details: error.details }) }
+        : undefined;
       // R08/R16: the commit secret-scan gate provably runs before any git write
       // (the scan of verified bytes precedes beforeWrite and the commit itself in
       // gitAction), so its refusals stay pre-write even though beginWrite already
@@ -410,13 +491,13 @@ export class WorkspaceActionOutcomes {
         this.store.internal('project.action.not-applied', input.threadId ?? null, () => {
           const current = this.read(command);
           if (!current || current.ownerFence !== fence.hash || (preWrite ? current.status !== 'prepared' && current.status !== 'started' : current.status !== 'prepared')) throw denied();
-          this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'not-applied' });
+          this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'not-applied', ...(stashRefusal ? { reason: stashRefusal } : {}) });
           return this.summary(command, this.current(fence) ? 'not-applied' : 'revoked');
         });
       } catch {
         return { state: 'uncertain' };
       }
-      if (refused) throw error;
+      if (refused && !stashRefusal) throw error;
       // R08/R16: secret-scan refusals surface their real code and masked
       // details so the route can answer 409 with the finding sheet payload.
       const secretReason = error instanceof HarnessError && (error.code === 'SECRET_DETECTED' || error.code === 'SECRET_APPROVAL_INVALID' || error.code === 'SECRET_SCAN_FAILED')
@@ -425,7 +506,8 @@ export class WorkspaceActionOutcomes {
       const state = this.current(fence) ? ('not-applied' as const) : ('revoked' as const);
       // A revoked caller no longer has workspace access: surface the state
       // without the scan details, which belong to the workspace they left.
-      return secretReason && state === 'not-applied' ? { state, reason: secretReason } : { state };
+      if (secretReason && state === 'not-applied') return { state, reason: secretReason };
+      return stashRefusal && state === 'not-applied' ? { state, reason: stashRefusal } : { state };
     }
   }
   /** Host-internal read-only journal lookup by command id. Never writes, never
