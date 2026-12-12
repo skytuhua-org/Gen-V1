@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { mkdtemp, readdir, rm, lstat, readFile, writeFile, mkdir } from "node:fs/promises";
+import { mkdtemp, readdir, rm, lstat, readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -49,15 +49,12 @@ vi.mock("../packages/core/file-access.ts", async (importActual) => {
   };
 });
 
-afterEach(() => {
-  race.failure = undefined;
-  race.winner = undefined;
-});
-
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const roots: string[] = [];
 const stores: Store[] = [];
 afterEach(async () => {
+  race.failure = undefined;
+  race.winner = undefined;
   for (const store of stores.splice(0)) store.close();
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
 });
@@ -103,8 +100,13 @@ it("accepts a digest-equal winner that installed a fresh inode over a pre-existi
   await writeFile(target, bytes);
   const plantedIno = (await lstat(target, { bigint: true })).ino;
   race.winner = async (destination) => {
-    await rm(destination, { force: true });
-    await writeFile(destination, bytes);
+    // Winners publish exactly like production: stage verified bytes beside the
+    // target, then rename over it. The staged file coexists with the destination
+    // until the rename, so its inode is provably distinct on every filesystem
+    // (unlink+create can recycle the same inode number on ext4).
+    const staging = destination + ".winner-staging";
+    await writeFile(staging, bytes);
+    await rename(staging, destination);
   };
   race.failure = Object.assign(new Error("simulated loser rename failure"), { code: "EPERM" });
   const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });

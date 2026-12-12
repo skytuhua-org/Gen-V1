@@ -128,7 +128,13 @@ it("accepts a digest-equal winner that installed a fresh inode over a pre-existi
   write(target, data); // pre-existing object
   const { lstat } = await import("node:fs/promises");
   const plantedIno = (await lstat(target, { bigint: true })).ino;
-  state.raceWinner = winnerTarget => { unlinkSync(winnerTarget); write(winnerTarget, data); };
+  // Winners publish exactly like production: stage verified bytes beside the
+  // target, then rename over it - the staged inode provably differs on every
+  // filesystem (unlink+create can recycle the same inode number on ext4).
+  // The winner install must use the real rename: the mock intercepts every
+  // renameSync including this one, and the staged rename is the winner's own.
+  const realFs = await vi.importActual<typeof import("node:fs")>("node:fs");
+  state.raceWinner = winnerTarget => { write(winnerTarget + ".winner-staging", data); realFs.renameSync(winnerTarget + ".winner-staging", winnerTarget); };
   state.renameFailure = Object.assign(new Error("simulated loser rename failure"), { code: "EPERM" });
   expect(journal.writeBlob(data)).toBe(ref);
   const visibleIno = (await lstat(target, { bigint: true })).ino;
