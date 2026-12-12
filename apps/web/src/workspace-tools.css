@@ -17,13 +17,13 @@
 .stash-panel .stash-name-button{border:0;background:transparent;color:var(--text);font-size:13px;padding:0;justify-content:flex-start;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 .stash-actions{display:flex;gap:4px;flex-wrap:wrap}
 .stash-panel .stash-actions button{font-size:12px;padding:2px 6px;min-height:24px}
-.stash-drop{color:var(--danger,var(--text))}
+.stash-drop{color:var(--danger-fg)}
 .stash-files{list-style:none;margin:0;padding:0 0 6px 22px;width:100%;font:12px/1.7 var(--font-mono,monospace)}
 .stash-files li{display:flex;align-items:center;gap:8px}
 .stash-panel .stash-files button{border:0;background:transparent;color:var(--text);padding:0;cursor:pointer;text-decoration:underline}
 .stash-file-status{width:16px;color:var(--muted);flex:none;text-align:center}
 .stash-files small{color:var(--muted)}
-.stash-conflict{margin:4px 12px 8px;padding:8px 12px;border:1px solid var(--warning,var(--border));border-radius:8px;font-size:12px}
+.stash-conflict{margin:4px 12px 8px;padding:8px 12px;border:1px solid var(--warning-fg);border-radius:8px;font-size:12px}
 .stash-conflict p{display:flex;align-items:center;gap:6px;margin:0 0 4px}
 .stash-conflict ul{list-style:none;margin:4px 0 0;padding:0}
 .stash-panel .stash-conflict ul button{border:0;background:transparent;color:var(--text);font-family:var(--font-mono,monospace);font-size:12px;padding:0;text-decoration:underline;cursor:pointer}
