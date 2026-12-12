@@ -99,7 +99,10 @@ describe("M10-T03 generation fencing, transactional cancellation and drain recon
       f.store.put("backgroundOccurrence", key, null, { ...current, claimGeneration: current.claimGeneration + 1, updatedAt: iso(f.now()) });
     });
     resolveDelivery();
-    await new Promise(resolve => setTimeout(resolve, 300));
+    // Negative causal settlement: the stale delivery resolution is test-controlled and its
+    // settlement processing is in-process microtask work, so draining past a macrotask boundary
+    // is the exact settle point - a wrongful overwrite would already be causally visible.
+    await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
     const after = f.store.get<BackgroundOccurrenceV1>("backgroundOccurrence", key)!;
     expect(after.state).toBe("CLAIMED");
     expect(after.claimGeneration).toBe(claimed.claimGeneration + 1);

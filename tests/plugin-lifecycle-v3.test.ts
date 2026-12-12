@@ -315,10 +315,12 @@ describe('M13 STARTING generation revocation',()=>{
   const transport=new HeldHelloTransport();
   const host=build({launch:async()=>transport},1500);
   const outcome=host.activate('sample-ext').catch(error=>error);
-  await new Promise(resolve=>setTimeout(resolve,5));
+  // The handshake progression is deterministic in-process work (launch resolves immediately),
+  // so draining past a macrotask boundary is the exact convergence point for both assertions.
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
   expect(transport.held).not.toBeNull();
   const stopping=host.disable('sample-ext');
-  await new Promise(resolve=>setTimeout(resolve,5));
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
   expect(host.record('sample-ext')?.lease?.registrations).toEqual([]);
   await expect(host.activate('sample-ext')).rejects.toThrowError(expect.objectContaining({code:'INVALID_STATE'}));
   transport.releaseHello();
