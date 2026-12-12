@@ -311,3 +311,68 @@ it('an approved completed replacement reaches Problems with the succeeded operat
  const problems=(await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'})).json().problems;
  expect(problems).toHaveLength(1);expect(problems[0].operationId).toBe(operation.id);expect(problems[0].introduced[0].message).toBe('new error');
 });
+
+it('a prepared anchored file_patch_prepare operation builds an exact preview, approves, writes, and settles APPLIED',async()=>{
+ const f=await fixture(),path=join(f.root,'patch.ts'),before='const alpha = 1;\nconst keep = 2;\n',after='const beta = 1;\nconst keep = 2;\n';
+ await writeFile(path,before);
+ const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path:f.root,kind:'project',writable:true}})).result as {id:string};
+ const operation:Operation={
+  id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'patch patch.ts',
+  args:{resourceId:grant.id,path:'patch.ts',edits:[{find:'const alpha = 1;',replace:'const beta = 1;'}],expectedSha256:sha(before)},
+  resourceIds:[grant.id],preconditions:{sha256:sha(before),outputSha256:sha(after)},status:'prepared',approved:false,createdAt:new Date().toISOString(),
+ };
+ f.service.store.internal('fixture.patch-op','thread-a',()=>{f.service.store.put('operation',operation.id,'thread-a',operation);return operation.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
+ for(let attempt=0;attempt<40;attempt++){
+  const listed=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
+  if(listed[0]?.state==='READY_UNAPPLIED')break;await wait(25);
+ }
+ let previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
+ expect(previews).toHaveLength(1);
+ expect(previews[0].state).toBe('READY_UNAPPLIED');
+ expect(previews[0].targetFiles[0].beforeDigest).toBe(sha(before));
+ expect(previews[0].targetFiles[0].proposedDigest).toBe(sha(after));
+ await f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:operation.id,revision:1}});
+ for(let attempt=0;attempt<120;attempt++){
+  if(f.service.store.get<Operation>('operation',operation.id)?.status==='succeeded')break;await wait(25);
+ }
+ const terminal=f.service.store.get<Operation>('operation',operation.id);
+ expect(terminal?.status,terminal?.error ?? '').toBe('succeeded');
+ expect(await readFile(path,'utf8')).toBe(after);
+ for(let attempt=0;attempt<40;attempt++){
+  previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
+  if(previews[0]?.state==='APPLIED')break;await wait(25);
+ }
+ expect(previews[0]?.state).toBe('APPLIED');
+});
+
+it('rejects ambiguous anchor edits and pre-drifted targets before sealing or approving a write',async()=>{
+ const f=await fixture(),path=join(f.root,'ambig.ts'),before='dup\ndup\n';
+ await writeFile(path,before);
+ const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path:f.root,kind:'project',writable:true}})).result as {id:string};
+ const ambiguous:Operation={
+  id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'ambiguous patch',
+  args:{resourceId:grant.id,path:'ambig.ts',edits:[{find:'dup',replace:'once'}],expectedSha256:sha(before)},
+  resourceIds:[grant.id],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString(),
+ };
+ f.service.store.internal('fixture.ambig-op','thread-a',()=>{f.service.store.put('operation',ambiguous.id,'thread-a',ambiguous);return ambiguous.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(ambiguous);
+ await wait(50);
+ expect((await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews).toHaveLength(0);
+ await expect(f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:ambiguous.id,revision:1}}))
+  .rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
+ expect(await readFile(path,'utf8')).toBe(before);
+
+ const drifted:Operation={
+  id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'stale replace',
+  args:{resourceId:grant.id,path:'ambig.ts',content:'fresh\n',expectedSha256:sha('different-baseline\n')},
+  resourceIds:[grant.id],preconditions:{sha256:sha('different-baseline\n')},status:'prepared',approved:false,createdAt:new Date().toISOString(),
+ };
+ f.service.store.internal('fixture.drifted-op','thread-a',()=>{f.service.store.put('operation',drifted.id,'thread-a',drifted);return drifted.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(drifted);
+ await wait(50);
+ expect((await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews).toHaveLength(0);
+ await expect(f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:drifted.id,revision:1}}))
+  .rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
+ expect(await readFile(path,'utf8')).toBe(before);
+});
