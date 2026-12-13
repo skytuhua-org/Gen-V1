@@ -319,6 +319,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     try{await runAction(async () => {
       setError('');
       const submittedDraft = effectiveDraft, submittedSkills = skills.slice(), submittedThinking = thinkingLatest.current || null;
+      const submittedAttachmentIds = resources.filter(item => item.kind === 'attachment' && !item.consumedByInputId).map(item => item.id);
       const submittedGeneration = journalGeneration(`draft:${key}`), submittedExcerptGeneration = journalGeneration(excerptDraftKey(key)), submittedPasteGeneration = journalGeneration(pasteDraftKey(key));
       let submittedPrompt = submittedDraft;
       let failedSend: SendErrorPayload | undefined, accepted = false, submittedThreadId: string | undefined;
@@ -334,13 +335,13 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
 
         if (sharedComposers) {
           const target: ConversationComposerTarget = {kind: 'conversation', projectId:thread?.projectId, workspaceId:thread?.workspaceId, threadId: id, modelId, working};
-          await sharedComposers.prepare(target); await sharedComposers.submit(target, {sourceContextVisible:Boolean(workbench?.draft&&workbench.owner?.threadId===id),thinkingLevel: submittedThinking, ...(requestContextId ? {requestContextId} : {}),submission:{content:submittedDraft,generation:id===key?submittedGeneration:migrated&&migrated.source?.generation===submittedGeneration?migrated.generation:undefined,skills:submittedSkills,excerpts:submittedExcerpts,excerptGeneration:submittedExcerptGeneration,pastes:submittedPastes,pasteGeneration:submittedPasteGeneration}});
+          await sharedComposers.prepare(target); await sharedComposers.submit(target, {sourceContextVisible:Boolean(workbench?.draft&&workbench.owner?.threadId===id),thinkingLevel: submittedThinking, ...(requestContextId ? {requestContextId} : {}),submission:{content:submittedDraft,generation:id===key?submittedGeneration:migrated&&migrated.source?.generation===submittedGeneration?migrated.generation:undefined,attachmentIds:submittedAttachmentIds,skills:submittedSkills,excerpts:submittedExcerpts,excerptGeneration:submittedExcerptGeneration,pastes:submittedPastes,pasteGeneration:submittedPasteGeneration}});
           const completion=sharedComposers.getSnapshot(target);
           queueFocusRestore(id,!completion.error&&!completion.retry);
           await refresh(); return;
         }
         if(workbench?.draft?.sourceRefs.length||workbench?.draft?.sendMode==='AFTER_CURRENT')throw Error('Source-aware sending is unavailable in this composer. The draft was retained.');
-        const sendPayload = { content: submittedPrompt, modelId, thinkingLevel:submittedThinking, ...(requestContextId ? {requestContextId} : {}), ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
+        const sendPayload = { content: submittedPrompt, modelId, attachmentIds: submittedAttachmentIds, thinkingLevel:submittedThinking, ...(requestContextId ? {requestContextId} : {}), ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
         failedSend = {content:submittedPrompt,modelId,threadId:id,retry:()=>command('message.send',sendPayload,id,pendingSend.current.issue({type:'message.send',threadId:id,payload:sendPayload})),accepted:async()=>{
           pendingSend.current.settle();
           await clearAcceptedSkills(skillDraftKey(id),submittedSkills);
