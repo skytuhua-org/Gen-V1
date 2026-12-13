@@ -32,6 +32,7 @@ async function host(page:Page,legacyTitle?:string){
    if(path.endsWith('/dependency-check/capability'))return route.fulfill({json:{available:false}});
    if(path.endsWith('/publish')||path.endsWith('/publish/draft'))return route.fulfill({status:403,json:{error:{code:'CAPABILITY_DENIED',message:'Workspace publishing is disabled.'}}});
    if(path.endsWith('/context'))return route.fulfill({json:{...projectContext,threadId:'one',workingCopy}});
+   if(path.endsWith('/git/stashes'))return route.fulfill({json:{stashRevision:'c'.repeat(64),entries:[],total:0,gitWrite:false}});
    if(path.endsWith('/git'))return route.fulfill({json:{head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[{path:'capture.txt',added:4,removed:2,index:' ',worktree:'M',staged:false}],diff:'Live same-owner diff',stagedDiff:'',truncated:false,gitWrite:false}});
    if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false,bindingId:workingCopy.id}});
    if(path.endsWith('/intelligence/capability'))return shellRoute(route,snapshot,false);
