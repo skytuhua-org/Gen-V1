@@ -3,7 +3,7 @@ import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir,release} from 'node:os';
 import {join} from 'node:path';
 import {sha256Hex, sha256Hex as sha256} from '../packages/core/hash.ts';
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
+import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 import {createWindowsAppContainerBackend,sweepWindowsAppContainerOrphans,windowsAppContainerConfigurationSha256,type WindowsAppContainerApprovedBackendConfiguration} from '../packages/core/windows-appcontainer-backend.ts';
 import {WindowsTaskSchedulerSupervisor} from '../packages/core/windows-task-scheduler-supervisor.ts';
 import {hasCurrentPlatformProof,selectBackend} from '../packages/core/execution-policy.ts';
@@ -205,6 +205,11 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     await expect(backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','beat.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never)).rejects.toMatchObject({code:'APPROVAL_LAPSED'});
     expect(calls).toBe(3);
     const size=()=>existsSync(join(f.workspace,'beat.txt'))?statSync(join(f.workspace,'beat.txt')).size:0;
+    // Intentional calibrated residual (H18): this negative has no causal drain —
+    // the rejected launch returns no handle to a possibly-spawned child, so the
+    // only evidence of an orphaned writer is the absence of new beats. 600 ms is
+    // 12x the 50 ms beat interval, far beyond worst-case write latency after the
+    // rejection; shrinking it further would not change what is being awaited.
     const before=size();await new Promise(resolve=>setTimeout(resolve,600));
     expect(size()).toBe(before);
   },120_000);
@@ -366,8 +371,9 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     // A late external cleanup for the dead service must no longer erase the live waiter's grant.
     const late=spawnSync(launcher,['cleanup','--profile',firstProfile,'--ledger',first.ledger,'--rw',f.workspace],{encoding:'utf8',windowsHide:true,timeout:60_000});
     expect(late.status).toBe(0);
-    await new Promise(resolve=>setTimeout(resolve,350));
-    expect(statSync(beatPath).size).toBeGreaterThan(sizeBefore);
+    // Causal positive liveness: poll for the next beat instead of guessing a
+    // fixed window; the live waiter appends on its own beat interval.
+    await vi.waitFor(()=>expect(statSync(beatPath).size).toBeGreaterThan(sizeBefore),{timeout:5000,interval:25});
     const revoke=spawnSync(launcher,['revoke','--profile',secondProfile,'--ledger',second.ledger],{encoding:'utf8',windowsHide:true,timeout:60_000});
     expect(revoke.status).toBe(0);
     expect(dacl(f.workspace)).toBe(before);

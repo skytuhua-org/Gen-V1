@@ -158,8 +158,13 @@ it('does not replace terminal evidence when a completed bootstrap task is run ag
   const firstOutput=readFileSync(stdoutPath,'utf8');
   expect(firstOutput).toBe(String(firstReceipt.childPid));
   expect(existsSync(join(directory,'worker-instance.lock'))).toBe(true);
-  await runBootstrap();
-  await new Promise(resolve=>setTimeout(resolve,500));
+  // Causal no-replay drain: run the second worker in the foreground so its
+  // terminal refusal is directly observed instead of guessing at a timing
+  // window for the detached grandchild. The retained worker-instance.lock
+  // makes the second worker exit 73 before opening any output; awaiting its
+  // close is the completed-work drain for the negative assertions below.
+  const secondRun=spawn(process.execPath,[workerPath,'--worker',specPath],{stdio:'ignore',windowsHide:true});
+  expect(await new Promise(resolve=>secondRun.once('close',resolve))).toBe(73);
   expect(readFileSync(stdoutPath,'utf8')).toBe(firstOutput);
   expect(JSON.parse(readFileSync(receiptPath,'utf8'))).toEqual(firstReceipt);
   expect(JSON.parse(readFileSync(statusPath,'utf8'))).toEqual(firstStatus);
