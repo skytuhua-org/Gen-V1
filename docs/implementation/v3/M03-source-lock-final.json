@@ -1,11 +1,11 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "5d29dd2a33647e97272c4576b0be8d9d7b28f6c5",
-  "executionBaseSha": "a2e9c9c689f96359680b99bb63ca0af379667b2d",
+  "executionBaseSha": "9c306c07a246f0275f140b257a8591cd6944636b",
   "inspectedPaths": [
     {
       "path": "apps/server/host.ts",
-      "blobSha": "4fa661c680f8332490e0a7d761cad19cad93b6be"
+      "blobSha": "0f55a0d244ae52fc8d79fbdbca8f94424d0ffd38"
     },
     {
       "path": "apps/server/main.ts",
@@ -61,7 +61,7 @@
     },
     {
       "path": "packages/core/windows-appcontainer-backend.ts",
-      "blobSha": "43e4b7185ae6fed7a0b6a655148f6b1664a943f1"
+      "blobSha": "b7670b1639fb357284ad327af85b7399fe7c87d6"
     },
     {
       "path": "packages/core/windows-appcontainer-host-config.ts",
@@ -169,7 +169,7 @@
     },
     {
       "path": "tests/windows-appcontainer-backend.test.ts",
-      "blobSha": "1b349c26a3d4435cb2f4c121a2216211bb3761d3"
+      "blobSha": "6d19eb9724fb04c7ce10a4c433b6288eebc3159f"
     },
     {
       "path": "tests/windows-appcontainer-host-wiring.test.ts",

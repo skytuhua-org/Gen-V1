@@ -11,11 +11,11 @@
   ],
   "cwdIdentity": "C:\\m03-proof-run",
   "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-  "startedAt": "2026-12-11T20:23:55.952Z",
-  "endedAt": "2026-12-11T20:25:38.265Z",
+  "startedAt": "2026-12-13T18:47:30.213Z",
+  "endedAt": "2026-12-13T18:48:45.587Z",
   "exitCode": 0,
   "termination": "NONE",
   "status": "PASS",
   "boundedLogRef": "docs/implementation/v3/m03-final/logs/wiring.log",
-  "logDigest": "66d30340dedf2ef59552289ad6a300125ed4a149412435f533ae887a37c780c5"
+  "logDigest": "cb3fefc4abb933e35db26572a1855a460157e136d62f03007ff6666f5a2356e2"
 }
