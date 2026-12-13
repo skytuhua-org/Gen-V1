@@ -87,18 +87,26 @@ export async function runProcess(command: string, args: string[], cwd: string, s
       if (evicted) stripOrphanedUtf8Continuations();
     };
     const capture = (stream: NodeJS.ReadableStream, streamIndex: 0 | 1) => {
-      let text = '', bytes = 0, full = false;
+      let text = '', bytes = 0, full = false, finalized = false;
       const decoder = new StringDecoder('utf8');
       stream.on('data', (data: Buffer) => {
         pushOutputEvent(streamIndex, data);
-        if (full) return;
+        if (full || finalized) return;
         const remaining = outputLimit - bytes;
         if (data.length > remaining) { truncated = true; full = true; data = data.subarray(0, remaining); }
         if (!data.length) return;
         bytes += data.length;
         text += decoder.write(data);
       });
-      return { current: () => text, final: () => text + (full ? "" : decoder.end()) };
+      return {
+        current: () => text,
+        final: () => {
+          if (finalized) return text;
+          finalized = true;
+          if (!full) text += decoder.end();
+          return text;
+        },
+      };
     };
     const captureRaw = (stream: NodeJS.ReadableStream) => {
       const chunks: Buffer[] = [];
@@ -157,9 +165,9 @@ export async function runProcess(command: string, args: string[], cwd: string, s
       outputEvents: async () => ({ start: outputEventsStart[0] + outputEventsStart[1], streamStart: [...outputEventsStart] as [number, number], events: outputEvents }),
     };
     const timer = setTimeout(() => {
-      if (settled) return;
+      if (settled || cancelled || signal.aborted) return;
       if (!foregroundTimeout) { timedOut = true; stop(); return; }
-      const offer: ForegroundProcessTimeoutOffer = { command, args: [...args], cwd, pid: child.pid, startedAtMs, process: handle, settled: () => settled || child.exitCode !== null || child.signalCode !== null };
+      const offer: ForegroundProcessTimeoutOffer = { command, args: [...args], cwd, pid: child.pid, startedAtMs, process: handle, settled: () => settled || cancelled || signal.aborted || child.exitCode !== null || child.signalCode !== null };
       void Promise.resolve()
         .then(() => foregroundTimeout(offer))
         .then(decision => {
@@ -178,8 +186,9 @@ export async function runProcess(command: string, args: string[], cwd: string, s
     child.once("spawn", () => { report(`Started ${command === process.execPath ? "node --test" : "git"} (PID ${child.pid})`); if (signal.aborted) onAbort(); });
     child.once("error", error => { if (settled) return; settled = true; cleanup(); reject(error); });
     child.once("close", async (exitCode, terminationSignal) => {
-      if (transferred) return;
-      cleanup(); await treeKill; settled = true; report(`Process exited: ${exitCode ?? terminationSignal ?? "unknown"}`);
+      if (transferred || settled) return;
+      settled = true;
+      cleanup(); await treeKill; report(`Process exited: ${exitCode ?? terminationSignal ?? "unknown"}`);
       resolve({ status: cancelled ? "cancelled" : !timedOut && exitCode === 0 ? "succeeded" : "failed", exitCode, signal: terminationSignal, cancelled, timedOut, stdout: rawStdout ? '' : (stdout as {final():string}).final(), stdoutBytes: rawStdout ? (stdout as () => Buffer)() : undefined, stderr: stderr.final(), truncated, pid: child.pid });
     });
   });

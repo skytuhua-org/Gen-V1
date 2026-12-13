@@ -166,7 +166,8 @@ export class MysqlAdapter implements DatabaseAdapter {
       let columns: DatabaseColumn[] = [], rows: unknown[][] = [], bytes = 2, truncated = false, truncatedReason: RawQueryResult['truncatedReason'], settled = false;
       const finish = () => { if (settled) return; settled = true; resolve({ columns, rows, truncated, truncatedReason }); };
       const stop = (reason: RawQueryResult['truncatedReason']) => { truncated = true; truncatedReason = reason; session.retire(); finish(); };
-      const command = session.connection.execute({ sql, values, rowsAsArray: true, timeout: session.remaining() });
+      const run = values.length ? session.connection.execute.bind(session.connection) : session.connection.query.bind(session.connection);
+      const command = run({ sql, values, rowsAsArray: true, timeout: session.remaining() });
       command.on('fields', (fields: FieldPacket[]) => {
         columns = fields.slice(0, DATABASE_LIMITS.maxColumns).map(field => ({ name: field.name, type: field.columnType === undefined ? 'unknown' : FIELD_TYPES[field.columnType] ?? String(field.columnType) }));
         bytes += Buffer.byteLength(JSON.stringify(columns));
