@@ -60,6 +60,11 @@ describe("sidebar thread-row insertion motion (spec C1)", () => {
 		// Insertion marks are cleared when the mount animation ends so later
 		// reparenting remounts never replay the insertion (#4547).
 		expect(shell).toContain("event.animationName === 'ui-item-in'");
+		// Reduced motion substitutes ui-popover-fade for ui-item-in on insertion
+		// rows (sidebar-context.css), and animationend reports the substitute —
+		// the clearing must accept both names or reduced-motion users keep
+		// replaying the insertion on every reparenting remount (#4547 review).
+		expect(shell).toContain("event.animationName === 'ui-popover-fade'");
 		expect(shell).toContain('insertedSidebarThreads.current.delete(item.id)');
 		// Rows bind the attribute from the insertion set, excluding leaving ghosts.
 		expect(shell).toMatch(

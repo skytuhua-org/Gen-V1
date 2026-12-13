@@ -519,7 +519,10 @@ export function ShellSidebar({
         data-leaving={leavingGhost || undefined}
         aria-hidden={leavingGhost || undefined}
         inert={leavingGhost || undefined}
-        onAnimationEnd={event => { if (event.animationName === 'ui-item-in') insertedSidebarThreads.current.delete(item.id); if (leavingGhost && event.target === event.currentTarget) finishLeaving(item.id); }}
+        // Accept both animation names: the reduced-motion media query in
+        // sidebar-context.css substitutes ui-popover-fade for ui-item-in on
+        // insertion rows, and the substitution is what animationend reports.
+        onAnimationEnd={event => { if (event.animationName === 'ui-item-in' || event.animationName === 'ui-popover-fade') insertedSidebarThreads.current.delete(item.id); if (leavingGhost && event.target === event.currentTarget) finishLeaving(item.id); }}
         data-reorder-locked={locked || undefined}
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
