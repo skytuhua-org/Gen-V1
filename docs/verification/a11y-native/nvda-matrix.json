@@ -1,0 +1,824 @@
+{
+  "generated": "2026-12-13T06:52:46.159Z",
+  "rows": [
+    {
+      "id": "F4-CHIPS",
+      "passed": true,
+      "details": {
+        "reachedChipByTab": true,
+        "chipSpeechSteps": 2,
+        "steps": [
+          {
+            "action": "tab-0",
+            "focusLabel": "Copy message",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Done. ']"
+            ]
+          },
+          {
+            "action": "tab-1",
+            "focusLabel": "Sources and evidence",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Copy message', 'button']"
+            ]
+          },
+          {
+            "action": "tab-2",
+            "focusLabel": "Source delivery mode",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'section', 'Prompt source context', 'region', 'Sources and evidence', 'button']",
+              "Speaking [LangChangeCommand ('en_US'), 'Source delivery mode', 'combo box', 'Now', 'collapsed', 'opens list', 'Now', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "tab-3",
+            "focusLabel": "Open source Assistant message",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Open source Assistant message', 'button']"
+            ]
+          },
+          {
+            "action": "tab-next-chip-control",
+            "focusLabel": "Remove source Assistant message",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Remove source Assistant message', 'button']"
+            ]
+          }
+        ],
+        "deviation": "source attachment setup is synthetic-exact DOM selection; chip traversal itself is genuine keyboard"
+      },
+      "film": "nvda-f4-chips.mp4"
+    },
+    {
+      "id": "F1-MODAL",
+      "passed": true,
+      "details": {
+        "reachedOpenerByTab": true,
+        "dialogOpen": true,
+        "selectedTabFocusedOnOpen": true,
+        "focusReturned": true,
+        "dialogGone": true,
+        "spokeDialogOrTab": true,
+        "steps": [
+          {
+            "action": "tab-0",
+            "focusLabel": "Saved drafts",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Project and runtime', 'grouping', 'Saved drafts', 'button', 'collapsed', 'opens dialog', 'No saved drafts yet. Save one from here']"
+            ]
+          },
+          {
+            "action": "tab-1",
+            "focusLabel": "Snippets",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'clickable', 'Conversation workspace', 'main landmark', 'Chat', 'main landmark', 'section', 'Project and runtime', 'grouping', 'button', 'collapsed', 'opens dialog', 'Insert reusable text at the cursor']"
+            ]
+          },
+          {
+            "action": "tab-2",
+            "focusLabel": "Attach files",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'nsert reusab', 'button', 'collapsed', 'opens dialog']"
+            ]
+          },
+          {
+            "action": "tab-3",
+            "focusLabel": "Reusable task surfaces, Select project",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Reusable task surfaces, Select project', 'button', 'Select project · Reusable task surfaces']"
+            ]
+          },
+          {
+            "action": "tab-4",
+            "focusLabel": "Task mode: Build. Switch to Plan.",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Task mode: Build. Switch to Plan.', 'toggle button', 'not pressed']"
+            ]
+          },
+          {
+            "action": "tab-5",
+            "focusLabel": "Show live usage",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Show live usage', 'toggle button', 'not pressed']"
+            ]
+          },
+          {
+            "action": "tab-6",
+            "focusLabel": "Model",
+            "focusRole": "combobox",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Model, voice and draft tools', 'grouping', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Model', 'combo box', 'Fixture', 'collapsed', 'opens dialog', 'Fixture', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "tab-7",
+            "focusLabel": "Inspect context usage",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Inspect context usage', 'button', 'collapsed']"
+            ]
+          },
+          {
+            "action": "tab-8",
+            "focusLabel": "Start voice input",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Start voice input', 'toggle button', 'not pressed', 'Dictate into your draft']"
+            ]
+          },
+          {
+            "action": "tab-9",
+            "focusLabel": "Skip to main contentGen V1Showing all threadsShowing all threadsPinned0Pin a thread from i",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Gen V1 - Google Chrome for Testing', 'region', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Tab search', 'button', 'collapsed', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "tab-10",
+            "focusLabel": "Skip to main contentGen V1Showing all threadsShowing all threadsPinned0Pin a thread from i",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'tool bar', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'View site information', 'button', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "tab-11",
+            "focusLabel": "Skip to main contentGen V1Showing all threadsShowing all threadsPinned0Pin a thread from i",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Address and search bar', 'edit', 'Search Google or type a URL. Press up or down arrow for auto completions. Type to autocomplete..', 'Ctrl+', CharacterModeCommand(True), 'L', CharacterModeCommand(False), CancellableSpeech (still valid), 'selected 127.0.0.1:549"
+            ]
+          },
+          {
+            "action": "tab-12",
+            "focusLabel": "Skip to main contentGen V1Showing all threadsShowing all threadsPinned0Pin a thread from i",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Bookmark this tab', 'button', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "tab-13",
+            "focusLabel": "Skip to main content",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Gen V1', 'document', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'toggle button', 'not pressed', 'Start voice input']",
+              "Speaking [LangChangeCommand ('en_US'), 'Skip to main content', 'same page', 'link']"
+            ]
+          },
+          {
+            "action": "tab-14",
+            "focusLabel": "App controls",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Thread navigation', 'complementary landmark', 'App controls', 'menu button', 'collapsed', 'subMenu']"
+            ]
+          },
+          {
+            "action": "tab-15",
+            "focusLabel": "Collapse sidebar",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Collapse sidebar', 'button', 'expanded', 'Collapse sidebar (Ctrl+B)', 'Control+', CharacterModeCommand(True), 'B', CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "tab-16",
+            "focusLabel": "Search threads",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Search threads', 'edit', 'Search threads (Ctrl+K)', 'Control+', CharacterModeCommand(True), 'K', CharacterModeCommand(False), CancellableSpeech (still valid), 'Search', CancellableSpeech (still valid), 'blank']"
+            ]
+          },
+          {
+            "action": "tab-17",
+            "focusLabel": "Filter threads",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Filter threads', 'menu button', 'collapsed', 'subMenu', 'Filter threads: currently all']"
+            ]
+          },
+          {
+            "action": "tab-18",
+            "focusLabel": "Connect project",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Connect project', 'button']"
+            ]
+          },
+          {
+            "action": "tab-19",
+            "focusLabel": "New thread",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'New thread', 'button', 'New thread (Ctrl+Shift+O)', 'Control+Shift+', CharacterModeCommand(True), 'O', CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "tab-20",
+            "focusLabel": "Pinned0",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Threads', 'navigation landmark', 'Pinned', '0', 'button', 'expanded', 'heading', 'level 2']"
+            ]
+          },
+          {
+            "action": "tab-21",
+            "focusLabel": "RTReusable task surfaces1",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Reusable task surfaces', '1', 'button', 'expanded', 'heading', 'level 2']"
+            ]
+          },
+          {
+            "action": "tab-22",
+            "focusLabel": "Source-bound task fixture Ready",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Source-bound task fixture Ready', 'button', 'collapsed', 'opens dialog', 'current page', 'Reusable task surfaces', 'Alt+Enter Alt+ArrowUp Alt+ArrowDown Alt+Shift+', CharacterModeCommand(True), '1', CharacterModeCommand(False)]",
+              "Speaking [LangChangeCommand ('en_US'), 'expanded']"
+            ]
+          },
+          {
+            "action": "tab-23",
+            "focusLabel": "Thread details: Source-bound task fixture",
+            "focusRole": "dialog",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'test/model', CallbackCommand(name=say-all:lineReached)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Activity', CallbackCommand(name=say-all:lineReached)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Ready', CallbackCommand(name=say-all:lineReached)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Last activity', CallbackCommand(name=say-all:lineReached)]",
+              "Speaking [LangChangeCommand ('en_US'), '44d']",
+              "Speaking [CallbackCommand(name=say-all:stop)]"
+            ]
+          },
+          {
+            "action": "tab-24",
+            "focusLabel": "Archive Source-bound task fixture",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'button', 'collapsed', 'opens dialog', 'current page', 'Alt+Enter Alt+ArrowUp Alt+ArrowDown Alt+Shift+', CharacterModeCommand(True), '1', CharacterModeCommand(False), 'Source-bound task fixture Ready']",
+              "Speaking [LangChangeCommand ('en_US'), 'Archive Source-bound task fixture', 'button', 'Archive']"
+            ]
+          },
+          {
+            "action": "tab-25",
+            "focusLabel": "Options for Source-bound task fixture",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Options for Source-bound task fixture', 'menu button', 'collapsed', 'subMenu']"
+            ]
+          },
+          {
+            "action": "tab-26",
+            "focusLabel": "Settings",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Settings', 'button', 'Settings (Ctrl+,)', 'Control+comma']"
+            ]
+          },
+          {
+            "action": "tab-27",
+            "focusLabel": "Resize sidebar",
+            "focusRole": "separator",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), '232', 'Resize sidebar', 'separator']"
+            ]
+          },
+          {
+            "action": "tab-28",
+            "focusLabel": "Retry",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Conversation workspace', 'main landmark', 'Retry', 'button']"
+            ]
+          },
+          {
+            "action": "tab-29",
+            "focusLabel": "Workspace",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Workspace', 'toggle button', 'pressed']"
+            ]
+          },
+          {
+            "action": "tab-30",
+            "focusLabel": "All Agents",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'All Agents', 'toggle button', 'not pressed']"
+            ]
+          },
+          {
+            "action": "tab-31",
+            "focusLabel": "Expand Project overview",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Project overview window', 'region', 'Expand Project overview', 'button', 'collapsed', 'Project overview']"
+            ]
+          },
+          {
+            "action": "tab-32",
+            "focusLabel": "Open workspace panel",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Open workspace panel', 'toggle button', 'not pressed', 'Open right panel (Ctrl+Shift+B)', 'Control+Shift+', CharacterModeCommand(True), 'B', CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "tab-33",
+            "focusLabel": "Layouts",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Layouts', 'button', 'collapsed', 'opens dialog']"
+            ]
+          },
+          {
+            "action": "tab-34",
+            "focusLabel": "Split or open area menu",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Source-bound task fixture', 'region', 'Split or open area menu', 'menu button', 'subMenu', 'Drag to split, or press Enter for area actions.']"
+            ]
+          },
+          {
+            "action": "tab-35",
+            "focusLabel": "Move or detach Source-bound task fixture",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Move or detach Source-bound task fixture', 'menu button', 'collapsed', 'subMenu', 'Drag to detach this conversation; drag onto an area edge to dock it back']"
+            ]
+          },
+          {
+            "action": "tab-36",
+            "focusLabel": "Area actions",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Area actions', 'menu button', 'collapsed', 'subMenu']"
+            ]
+          },
+          {
+            "action": "tab-37",
+            "focusLabel": "Minimize area",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Minimize area', 'button', 'expanded']"
+            ]
+          },
+          {
+            "action": "tab-38",
+            "focusLabel": "Find in conversation",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'clickable', 'Reusable task surfaces / Source-bound task fixture', 'region', 'Find in conversation', 'button', 'Find in conversation (Ctrl+F)', 'Control+', CharacterModeCommand(True), 'F', CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "tab-39",
+            "focusLabel": "History",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'History', 'menu button', 'collapsed', 'subMenu']"
+            ]
+          },
+          {
+            "action": "tab-40",
+            "focusLabel": "Export as Markdown",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Export as Markdown', 'button', 'Export as Markdown…']"
+            ]
+          },
+          {
+            "action": "tab-41",
+            "focusLabel": "Conversation",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Chat', 'main landmark', 'Assistant', 'Visible exact source sentence for the workbench.', 'Selectable source. Use Shift plus arrow keys to select text, Control A to select all, Shift F10 for actions.', 'Copy message', 'button', '11:00 PM']"
+            ]
+          },
+          {
+            "action": "tab-42",
+            "focusLabel": "Visible exact source sentence for the workbench.",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Visible exact source sentence for the workbench.']"
+            ]
+          },
+          {
+            "action": "tab-43",
+            "focusLabel": "Copy message",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), '.', 'Copy messag']"
+            ]
+          },
+          {
+            "action": "tab-44",
+            "focusLabel": "Sources and evidence",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'section', 'Prompt source context', 'region', 'Sources and evidence', 'button']"
+            ]
+          },
+          {
+            "action": "enter-open-dialog",
+            "focusLabel": "Sources",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Workbench views', 'tab control', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'selected']",
+              "Speaking [LangChangeCommand ('en_US'), 'Sources', 'tab', 'selected', '4 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Sources and evidence', 'dialog', 'Task \\ntask-thread\\n · Workspace \\nnone', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Workbench views', 'tab control', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Sources', 'tab', 'selected', '4 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "arrow-right-1",
+            "focusLabel": "Evidence",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Evidence', 'tab', 'selected', '5 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Evidence', 'tab', 'selected', '5 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'All', 'tab', 'selected', '1 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "arrow-right-2",
+            "focusLabel": "Last request",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Last request', 'tab', 'selected', '1 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Last request', 'tab', 'selected', '1 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'No prepared request has been recorded. Tokens, tool use, and cache outcomes are not reported. ']"
+            ]
+          },
+          {
+            "action": "arrow-left-1",
+            "focusLabel": "Evidence",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Evidence', 'tab', 'selected', '5 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Evidence', 'tab', 'selected', '5 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'All', 'tab', 'selected', '1 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "end-key",
+            "focusLabel": "Evidence",
+            "focusRole": "tab",
+            "speech": []
+          },
+          {
+            "action": "home-key",
+            "focusLabel": "Last request",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Last request', 'tab', 'selected', '1 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Last request', 'tab', 'selected', '1 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'No prepared request has been recorded. Tokens, tool use, and cache outcomes are not reported. ']"
+            ]
+          },
+          {
+            "action": "tab-into-panel",
+            "focusLabel": "No prepared request has been recorded. Tokens, tool use, and cache outcomes are not report",
+            "focusRole": "tabpanel",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Last request', 'property page', 'No prepared request has been recorded. Tokens, tool use, and cache outcomes are not reported.']"
+            ]
+          },
+          {
+            "action": "escape-close",
+            "focusLabel": "Sources and evidence",
+            "focusRole": null,
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'out of region', 'out of section', 'clickable', 'same page', 'link', 'Skip to main content']",
+              "Speaking [LangChangeCommand ('en_US'), 'Conversation workspace', 'main landmark', 'Chat', 'main landmark', 'section', 'Prompt source context', 'region', 'Sources and evidence', 'button']"
+            ]
+          }
+        ],
+        "deviation": "no audio device; speech-text capture from NVDA log; audible NOT_RUN"
+      },
+      "film": "nvda-f1-modal.mp4"
+    },
+    {
+      "id": "F2-FILTER",
+      "passed": true,
+      "details": {
+        "filterTabCount": 5,
+        "filterTabs": [
+          {
+            "label": "All",
+            "selected": "true"
+          },
+          {
+            "label": "Requirements",
+            "selected": "false"
+          },
+          {
+            "label": "Checks",
+            "selected": "false"
+          },
+          {
+            "label": "Artifacts",
+            "selected": "false"
+          },
+          {
+            "label": "Sources",
+            "selected": "false"
+          }
+        ],
+        "reachedFilterStrip": true,
+        "spokeFilterOrEvidence": true,
+        "steps": [
+          {
+            "action": "focus-already-on-target",
+            "focusLabel": "Sources and evidence",
+            "focusRole": null,
+            "speech": []
+          },
+          {
+            "action": "enter-open-dialog",
+            "focusLabel": "Evidence",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Sources and evidence', 'dialog', 'Task \\ntask-thread\\n · Workspace \\nnone\\nReported is a claim. Observed is a recorded event or result. Verified requires linked verification evidence.', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Workbench views', 'tab control', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Sources and evidence', 'dialog', 'Task \\ntask-thread\\n · Workspace \\nnone\\nReported is a claim. Observed is a recorded event or result. Verified requires linked verification evidence.', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Workbench views', 'tab control', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Evidence', 'tab', 'selected', '5 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Evidence', 'tab', 'selected', '5 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "end-to-evidence-tab",
+            "focusLabel": "Evidence",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'All', 'tab', 'selected', '1 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "tab-into-evidence-panel",
+            "focusLabel": "Reported is a claim. Observed is a recorded event or result. Verified requires linked veri",
+            "focusRole": "tabpanel",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Evidence', 'property page', 'Reported is a claim. Observed is a recorded event or result. Verified requires linked verification evidence.', 'Historical log and screenshot opening is unsupported here: the owning verification service has no authorized retained-a"
+            ]
+          },
+          {
+            "action": "tab-toward-filter-0",
+            "focusLabel": "All",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Evidence categories', 'tab control', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'All', 'tab', 'selected', '1 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "filter-arrow-right",
+            "focusLabel": "Requirements",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Requirements', 'tab', 'selected', '2 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Requirements', 'tab', 'selected', '2 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "filter-arrow-right-2",
+            "focusLabel": "Checks",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Checks', 'tab', 'selected', '3 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Checks', 'tab', 'selected', '3 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "filter-arrow-left",
+            "focusLabel": "Requirements",
+            "focusRole": "tab",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Requirements', 'tab', 'selected', '2 of 5', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Requirements', 'tab', 'selected', '2 of 5', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "escape-close",
+            "focusLabel": "Requirements",
+            "focusRole": "tab",
+            "speech": []
+          }
+        ]
+      },
+      "film": "nvda-f2-filter.mp4"
+    },
+    {
+      "id": "F3-BACKGROUND",
+      "passed": true,
+      "details": {
+        "tabOrder": [
+          "Refresh",
+          "Open child task for Nightly verification",
+          "Cancel Nightly verification",
+          "Output for Nightly verification",
+          "Open child task for Event-dependent cleanup",
+          "Cancel Event-dependent cleanup",
+          "Output for Event-dependent cleanup",
+          "Open child task for Owned command",
+          "Cancel Owned command",
+          "Output for Owned command",
+          "Open child task for Blocked external step",
+          "Cancel Blocked external step",
+          "Output for Blocked external step",
+          "",
+          "Decline response for Blocked external step",
+          "Respond to human step for Blocked external step",
+          "Open child task for Credential step",
+          "Cancel Credential step"
+        ],
+        "refreshFirst": 0,
+        "openChildTaskAfterRefresh": 1,
+        "stepsWithSpeech": 18,
+        "totalSteps": 19,
+        "steps": [
+          {
+            "action": "tab-0",
+            "focusLabel": "Refresh",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Synthetic background work fixture', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'clickable', 'main landmark', 'Refresh', 'button']"
+            ]
+          },
+          {
+            "action": "tab-1",
+            "focusLabel": "Open child task for Nightly verification",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Owned background work', 'region', 'Open child task for Nightly verification', 'button']"
+            ]
+          },
+          {
+            "action": "tab-2",
+            "focusLabel": "Cancel Nightly verification",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Cancel Nightly verification', 'button']"
+            ]
+          },
+          {
+            "action": "tab-3",
+            "focusLabel": "Output for Nightly verification",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Output for Nightly verification', 'button', 'collapsed']"
+            ]
+          },
+          {
+            "action": "tab-4",
+            "focusLabel": "Open child task for Event-dependent cleanup",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Open child task for Event-dependent cleanup', 'button']"
+            ]
+          },
+          {
+            "action": "tab-5",
+            "focusLabel": "Cancel Event-dependent cleanup",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Cancel Event-dependent cleanup', 'button']"
+            ]
+          },
+          {
+            "action": "tab-6",
+            "focusLabel": "Output for Event-dependent cleanup",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Output for Event-dependent cleanup', 'button', 'collapsed']"
+            ]
+          },
+          {
+            "action": "tab-7",
+            "focusLabel": "Open child task for Owned command",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Open child task for Owned command', 'button']"
+            ]
+          },
+          {
+            "action": "tab-8",
+            "focusLabel": "Cancel Owned command",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Cancel Owned command', 'button']"
+            ]
+          },
+          {
+            "action": "tab-9",
+            "focusLabel": "Output for Owned command",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Output for Owned command', 'button', 'collapsed']"
+            ]
+          },
+          {
+            "action": "tab-10",
+            "focusLabel": "Open child task for Blocked external step",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Open child task for Blocked external step', 'button']"
+            ]
+          },
+          {
+            "action": "tab-11",
+            "focusLabel": "Cancel Blocked external step",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Cancel Blocked external step', 'button']"
+            ]
+          },
+          {
+            "action": "tab-12",
+            "focusLabel": "Output for Blocked external step",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Output for Blocked external step', 'button', 'collapsed']"
+            ]
+          },
+          {
+            "action": "tab-13",
+            "focusLabel": "",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Human step for Blocked external step', 'region', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'form landmark', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Response for Blocked external step', 'grouping', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Answer', 'edit', 'required', CancellableSpeech (still valid), 'blank']"
+            ]
+          },
+          {
+            "action": "tab-14",
+            "focusLabel": "Decline response for Blocked external step",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Decline response for Blocked external step', 'button']"
+            ]
+          },
+          {
+            "action": "tab-15",
+            "focusLabel": "Respond to human step for Blocked external step",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Respond to human step for Blocked external step', 'button']"
+            ]
+          },
+          {
+            "action": "tab-16",
+            "focusLabel": "Open child task for Credential step",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Open child task for Credential step', 'button']"
+            ]
+          },
+          {
+            "action": "tab-17",
+            "focusLabel": "Cancel Credential step",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Cancel Credential step', 'button']"
+            ]
+          },
+          {
+            "action": "reset",
+            "focusLabel": "Cancel Credential step",
+            "speech": []
+          }
+        ]
+      },
+      "film": "nvda-f3-background.mp4"
+    }
+  ],
+  "checks": [
+    {
+      "name": "vite-servers",
+      "passed": true
+    },
+    {
+      "name": "app-boot",
+      "passed": true
+    },
+    {
+      "name": "flows-complete",
+      "passed": true
+    }
+  ],
+  "diagnostics": [
+    {
+      "time": 1797144749069,
+      "vite": "\u001b[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - import \"../../vite.config\" without a file extension (tests/e2e/vite.config.ts:5:27). Add the file extension\nSet `VITE_CONFIG_NATIVE_"
+    },
+    {
+      "time": 1797144749096,
+      "vite": "\u001b[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - import \"./vite.config\" without a file extension (tests/e2e/background-work.vite.config.ts:1:29). Add the file extension\n  - import \""
+    },
+    {
+      "time": 1797144751585,
+      "pageerror": "__name is not defined"
+    }
+  ]
+}
