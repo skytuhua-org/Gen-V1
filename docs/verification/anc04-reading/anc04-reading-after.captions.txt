@@ -1,0 +1,6 @@
+ANC04 reading-anchor evidence film: after
+source_sha: 6e28306bea39d2df1d7bff444e3a51cb01b97033
+scenario: actual-App transcript, genuine wheel-detached reading position, then the transcript column width narrows so every row rewraps
+expectation: the reading row keeps its viewport offset within 1px (scroll compensates)
+format: 1920x1080, 30fps, H.264, no titles/overlays
+sha256: 64f510feff24c0e8eb17df548a761ec650240321a1079a2db5af8fda579e8e82
