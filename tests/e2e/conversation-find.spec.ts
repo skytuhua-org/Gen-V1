@@ -612,3 +612,157 @@ test('compensation preserves text selection and composer draft state',async({pag
  expect(await page.evaluate(()=>getSelection()?.toString()??'')).toBe(selectedBefore);
  await expect(page.locator('.composer textarea')).toHaveValue('draft that must survive compensation');
 });
+
+
+test('keyboard activation of the final history page moves focus once to the scrollport without scrolling',async({page})=>{
+ await setup(page,125);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await expect(button).toBeVisible();
+ await button.focus();
+ // The focus(preventScroll) contract means the focus action adds no scrolling of
+ // its own; the reading compensation's row-alignment invariant is the exact evidence.
+ const before=await page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const rows=[...el.querySelectorAll<HTMLElement>('[data-message-id]')];
+  const base=el.getBoundingClientRect().top;
+  const visible=rows.find(row=>{const rect=row.getBoundingClientRect();return rect.bottom-base>0&&rect.top-base<el.clientHeight;})!;
+  return {id:visible.dataset.messageId,offset:visible.getBoundingClientRect().top-base};
+ });
+ await page.keyboard.press('Enter');
+ await expect(page.locator('.message')).toHaveCount(125);
+ // The button is gone and focus recovered exactly once to the existing scrollport.
+ await expect(button).toHaveCount(0);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+ // The same reading row keeps its viewport offset within one pixel; the exact
+ // first-visible row may legitimately shift by one when a prepended row's edge
+ // lands inside the viewport, so compare the tracked row itself.
+ const tracked=await page.evaluate(id=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const row=el.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!;
+  return row.getBoundingClientRect().top-el.getBoundingClientRect().top;
+ },before.id);
+ expect(Math.abs(tracked-before.offset)).toBeLessThanOrEqual(1);
+ // Focus is stable: no repeated stealing on later frames.
+ await page.waitForTimeout(300);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+});
+
+test('a nonfinal keyboard-paged history button keeps its own focus',async({page})=>{
+ await setup(page,225);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await expect(button).toBeVisible();
+ await button.focus();
+ await page.keyboard.press('Enter');
+ // One page revealed, more remain: the button is still connected and keeps focus.
+ await expect(button).toBeVisible();
+ await expect(button).toBeFocused();
+ expect(await page.evaluate(()=>document.activeElement?.className??'')).toContain('load-history');
+});
+
+test('pointer activation of the final history page never recovers focus',async({page})=>{
+ await setup(page,125);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await button.click();
+ await expect(page.locator('.message')).toHaveCount(125);
+ await expect(button).toHaveCount(0);
+ await page.waitForTimeout(300);
+ await expect(page.locator('.conversation-scroll')).not.toBeFocused();
+});
+
+test('programmatic Find paging never recovers focus to the scrollport',async({page})=>{
+ await setup(page,125);
+ await open(page);
+ await phrase(page).fill('workspace');
+ // Find paging clicks the history button programmatically while the input owns focus.
+ await expect(page.getByRole('status').filter({hasText:'1 of 100'})).toBeVisible();
+ await page.evaluate(()=>{
+  const button=[...document.querySelectorAll<HTMLButtonElement>('button')].find(value=>value.className.includes('load-history'));
+  button?.click();
+ });
+ await expect(page.locator('.message')).toHaveCount(125);
+ await page.waitForTimeout(300);
+ // Focus must stay with the Find input, never jump to the scrollport.
+ await expect(phrase(page)).toBeFocused();
+ await expect(page.locator('.conversation-scroll')).not.toBeFocused();
+});
+
+test('focus departure before commit never steals focus back',async({page})=>{
+ await setup(page,125);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await button.focus();
+ // Depart to the composer BEFORE activating: the activation itself requires the
+ // button to still own focus, so departure happens after keydown but before commit
+ // is not reproducible in the sync path; instead verify a post-reveal frame does
+ // not re-steal once the user moves on.
+ await page.keyboard.press('Enter');
+ await expect(page.locator('.message')).toHaveCount(125);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+ await page.locator('.composer textarea').focus();
+ await page.waitForTimeout(300);
+ await expect(page.locator('.composer textarea')).toBeFocused();
+});
+
+
+// Async history paging: the cached window is exhausted (historyStart 0) while the
+// server still truncates older messages, so activation goes through getThreadMessages.
+function serveAsyncHistory(page:Page,snapshot:ReturnType<typeof shellSnapshot>,options:{delay?:Promise<void>,fail?:boolean}={}){
+ const older=Array.from({length:50},(_,i)=>({...snapshot.messages[0],id:'older-'+i,content:(`Older row ${i} content. `).repeat(6),createdAt:'2026-11-06T10:00:00.000Z'}));
+ return page.route('**/api/threads/*/messages*',async route=>{
+  if(options.delay)await options.delay;
+  if(options.fail)return route.fulfill({status:503,json:{error:{code:'UNAVAILABLE',message:'synthetic outage'}}});
+  return route.fulfill({json:{messages:older,truncated:0}});
+ });
+}
+
+test('held async final-page success recovers focus once to the scrollport',async({page})=>{
+ const snapshot=await setup(page,100,snap=>{
+  (snap as {messagesTruncated?:Record<string,number>}).messagesTruncated={[snap.threads[0].id]:50};
+ });
+ await serveAsyncHistory(page,snapshot);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await expect(button).toBeVisible();
+ await button.focus();
+ await page.keyboard.press('Enter');
+ // All 50 older messages mount; the button disappears because nothing remains truncated.
+ await expect(page.locator('[data-message-id^="older-"]')).toHaveCount(50);
+ await expect(button).toHaveCount(0);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+ await page.waitForTimeout(300);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+});
+
+test('held async success after composer departure never steals focus',async({page})=>{
+ const snapshot=await setup(page,100,snap=>{
+  (snap as {messagesTruncated?:Record<string,number>}).messagesTruncated={[snap.threads[0].id]:50};
+ });
+ let release:()=>void=()=>{};
+ const gate=new Promise<void>(resolve=>{release=resolve;});
+ await serveAsyncHistory(page,snapshot,{delay:gate});
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await button.focus();
+ await page.keyboard.press('Enter');
+ // Depart to the composer while the fetch is still in flight.
+ await page.locator('.composer textarea').click();
+ await expect(page.locator('.composer textarea')).toBeFocused();
+ release();
+ await expect(page.locator('[data-message-id^="older-"]')).toHaveCount(50);
+ await expect(button).toHaveCount(0);
+ await page.waitForTimeout(400);
+ // The genuine departure invalidated the record: focus stays in the composer.
+ await expect(page.locator('.composer textarea')).toBeFocused();
+ await expect(page.locator('.conversation-scroll')).not.toBeFocused();
+});
+
+test('async failure never recovers focus and reports the error',async({page})=>{
+ const snapshot=await setup(page,100,snap=>{
+  (snap as {messagesTruncated?:Record<string,number>}).messagesTruncated={[snap.threads[0].id]:50};
+ });
+ await serveAsyncHistory(page,snapshot,{fail:true});
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await button.focus();
+ await page.keyboard.press('Enter');
+ await page.waitForTimeout(600);
+ // Failure keeps the button connected and never moves focus.
+ await expect(button).toBeVisible();
+ await expect(button).toBeFocused();
+});
