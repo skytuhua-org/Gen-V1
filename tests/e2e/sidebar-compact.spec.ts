@@ -38,8 +38,11 @@ test('active filter shows a visible chip that clears back to all',async({page})=
  await chip.getByRole('button',{name:'Clear thread filter'}).click();
  await expect(chip).toHaveCount(0);
 });
-test('brand menu invokes supplied actions and the single updater while plug-in navigation survives',async({page})=>{
- await expect(page.locator('.sidebar-footer')).toHaveCount(0);
+test('sidebar footer and brand menu invoke supplied actions while plug-in navigation survives',async({page})=>{
+ const footerSettings=page.locator('.sidebar-footer').getByRole('button',{name:'Settings',exact:true});
+ await expect(footerSettings).toBeVisible();await expect(footerSettings).toContainText('Ctrl+,');await footerSettings.click();
+ expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['settings']);
+ await page.evaluate(()=>{(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls.length=0;});
  for(const name of ['Settings','Pull requests','Usage','Check for updates']){
   await page.getByRole('button',{name:'App controls',exact:true}).click();
   await page.getByRole('menuitem',{name,exact:true}).click();

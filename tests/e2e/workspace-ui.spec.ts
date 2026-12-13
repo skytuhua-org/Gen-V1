@@ -118,9 +118,10 @@ test('picker context follows the composer owner rather than the selected main th
  await overview.getByRole('button',{name:'Open full plan',exact:true}).click();await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toBeHidden();
  await expect.poll(()=>host.envelope.state.canvases[0].panels.filter(value=>value.kind==='plan').map(value=>value.binding.threadId)).toEqual(['side']);
 });
-test('workspace controls live in the brand menu instead of a footer',async({page})=>{
+test('workspace controls live in the brand menu with a footer Settings shortcut',async({page})=>{
  await fixture(page,[],undefined,'workspace');
- await expect(page.locator('.sidebar-footer')).toHaveCount(0);
+ const footerSettings=page.locator('.sidebar-footer').getByRole('button',{name:'Settings',exact:true});
+ await expect(footerSettings).toBeVisible();await expect(footerSettings).toBeEnabled();await expect(footerSettings).toContainText('Ctrl+,');
  const controls=page.locator('.brand-row').getByRole('button',{name:'App controls',exact:true});
  await controls.click();await expect(page.getByRole('menuitem',{name:'Settings',exact:true})).toBeVisible();
  await expect(page.getByRole('menuitem',{name:'Pull requests',exact:true})).toBeVisible();
