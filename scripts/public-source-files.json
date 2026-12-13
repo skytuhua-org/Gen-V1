@@ -2876,6 +2876,7 @@
     "tests/e2e/workspace-panel-focus.spec.ts",
     "tests/e2e/workspace-ui.spec.ts",
     "tests/e2e/workspace.playwright.config.ts",
+    "tests/edit-preview-acceptance-ui.test.tsx",
     "tests/edit-preview-v3.test.ts",
     "tests/editor-handoff.test.ts",
     "tests/effect-recovery-v3.test.ts",
