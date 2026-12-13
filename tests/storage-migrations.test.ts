@@ -35,6 +35,22 @@ describe("crash-safe migrations", () => {
     store.close();
   });
 
+  it("fails closed with STORAGE_INIT_FAILED when WAL journal mode cannot be verified for a file-backed store", () => {
+    const d = dir();
+    const originalPrepare = DatabaseSync.prototype.prepare;
+    const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql === "PRAGMA journal_mode=WAL") {
+        return { get: () => ({ journal_mode: "delete" }) } as unknown as ReturnType<DatabaseSync["prepare"]>;
+      }
+      return originalPrepare.call(this, sql);
+    });
+    try {
+      expect(() => new Store(d)).toThrowError(expect.objectContaining({ code: "STORAGE_INIT_FAILED" }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("rejects a newer store before initialization creates or replaces schema objects", () => {
     const d = dir();
     const seed = database(d);

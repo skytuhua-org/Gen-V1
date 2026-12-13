@@ -46,3 +46,57 @@ it('does not scan all roots to project a newly created conversation',async()=>{
   expect(created.result).toMatchObject({title:'New conversation'});
  }finally{prepare.mockRestore();}
 });
+
+it('caches hot projection SQL statements across incremental updates, history, and content reads',()=>{
+ const x=setup();
+ const prepare=vi.spyOn(x.store.db,'prepare');
+ try{
+  x.callbacks.onEvent({...x.ctx,type:'activity',messageId:'activity-cached',content:'Cached statement activity'});
+  expect(x.projection.inventory({}).items[0].currentAction).toBe('Cached statement activity');
+  const page=x.projection.history({agentId:'thread:parent'});
+  const longMsg=page.messages.find(m=>m.id==='history-long')!;
+  const slice=x.projection.content({agentId:'thread:parent',cursor:longMsg.nextContentCursor!});
+  expect(slice.contentOffset).toBe(4096);
+  expect(prepare).not.toHaveBeenCalled();
+ }finally{prepare.mockRestore();}
+});
+
+it('evicts cached per-thread actions and empty groups when a thread is removed',()=>{
+ const x=setup();
+ expect(x.projection.inventory({}).items.map(i=>i.agentId)).toEqual(['thread:parent']);
+ const actions=Reflect.get(x.projection,'actions') as Map<string,string|null>;
+ const groups=Reflect.get(x.projection,'groups') as Map<string,unknown[]>;
+ expect(actions.has('parent')).toBe(true);
+ expect(groups.has('parent')).toBe(true);
+
+ x.store.internal('thread.delete','parent',()=>x.store.remove('thread','parent'));
+ expect(x.projection.inventory({}).items).toEqual([]);
+ expect(actions.has('parent')).toBe(false);
+ expect(groups.has('parent')).toBe(false);
+});
+
+it('preserves previous projection items, actions, and sequence when a recovery rebuild fails',()=>{
+ const x=setup();
+ const before=x.projection.inventory({});
+ const actionsBefore=new Map(Reflect.get(x.projection,'actions') as Map<string,string|null>);
+ expect(before.items).toHaveLength(1);
+ expect(actionsBefore.get('parent')).toBe('Previous activity');
+
+ // Inject a corrupt thread row directly, then trigger a workspace.recovered rebuild.
+ x.store.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES('thread','corrupt','corrupt','{not-json')").run();
+ x.store.internal('workspace.recovered',null,()=>{});
+
+ // Rebuild failed: previous items, actions, and sequence must remain intact until fixed.
+ expect((Reflect.get(x.projection,'items') as Map<string,unknown>).size).toBe(1);
+ expect((Reflect.get(x.projection,'actions') as Map<string,string|null>).get('parent')).toBe('Previous activity');
+ expect(Reflect.get(x.projection,'sequence')).toBe(before.sequence);
+ expect(Reflect.get(x.projection,'rebuildRequired')).toBe(true);
+
+ // Repair the corrupt row: next read recovers cleanly.
+ x.store.db.prepare("DELETE FROM entities WHERE kind='thread' AND id='corrupt'").run();
+ const after=x.projection.inventory({});
+ expect(after.items).toHaveLength(1);
+ expect(after.items[0].currentAction).toBe('Previous activity');
+ expect(after.sequence).toBe(x.store.sequence);
+ expect(Reflect.get(x.projection,'rebuildRequired')).toBe(false);
+});
