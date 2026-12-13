@@ -2618,6 +2618,7 @@
     "tests/e2e/integration-secret-references.spec.ts",
     "tests/e2e/interaction-tools.spec.ts",
     "tests/e2e/journal-reload.spec.ts",
+    "tests/e2e/latency.playwright.config.ts",
     "tests/e2e/latency.spec.ts",
     "tests/e2e/m08-pr-checks.spec.ts",
     "tests/e2e/m08-restore-fixture.tsx",

@@ -11,7 +11,7 @@ export const rootBrowserSpecs = [
   'operation-execution-advice.spec.ts',
   'artifact-acknowledgment.spec.ts', 'clarity-data-work.spec.ts', 'dark-default.spec.ts',
   'integration-secret-references.spec.ts',
-  'document-window.spec.ts', 'host-loop.spec.ts', 'background-work-host.spec.ts', 'journal-reload.spec.ts', 'latency.spec.ts',
+  'document-window.spec.ts', 'host-loop.spec.ts', 'background-work-host.spec.ts', 'journal-reload.spec.ts',
   'map-theme.spec.ts', 'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',
   'plan-timeline.spec.ts', 'review-capture-theme.spec.ts', 'shell-micro-motion.spec.ts',
   'signing-motion.spec.ts', 'skills.spec.ts', 'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
@@ -36,6 +36,9 @@ export function shardBrowserSuites(suites:BrowserSuite[], shard:number, shards:n
 // Assign each spec once. Named configurations retain their fixture roots, browser
 // channels and timeouts; their overlapping caller projects run in their full suites.
 export const browserSuites:BrowserSuite[] = [
+  // Run the strict wall-clock latency measurement before composite browser
+  // suites accumulate artifact IO; its strict local/CI budgets are unchanged.
+  {name:'latency', config:'tests/e2e/latency.playwright.config.ts', specs:['latency.spec.ts'], lane:'gate'},
   {name:'root', config:'playwright.config.ts', specs:rootBrowserSpecs, lane:'gate'},
   suite('workbench'),
   suite('workbench-app'),
