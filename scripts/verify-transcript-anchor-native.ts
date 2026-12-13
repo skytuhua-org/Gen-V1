@@ -198,8 +198,6 @@ try{
  {
    const film=await startFilm('anc06-a-focus-final');
    // Scroll back to bottom first with real wheel so the history button is in its natural place.
-   const scrollRect=await screenRect(main,'.conversation-scroll');
-   const cx=scrollRect.x+scrollRect.width/2,cy=scrollRect.y+scrollRect.height/2;
    // Position keyboard focus on the history button. Keyboard modality first (real Shift),
    // then DOM focus as navigation setup — the activation itself is a genuine OS keypress.
    await main.evaluate(()=>{
