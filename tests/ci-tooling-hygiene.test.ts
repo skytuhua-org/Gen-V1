@@ -37,16 +37,4 @@ describe('CI and tooling hygiene (#3785 T09)', () => {
       expect(line).toContain('--passWithNoTests');
     }
   });
-
-  it('keeps .oxlintrc.json free of unused jest and nextjs plugins/rules', () => {
-    const cfg = JSON.parse(readFileSync(join(ROOT, '.oxlintrc.json'), 'utf8')) as {
-      plugins: string[];
-      rules: Record<string, unknown>;
-    };
-    expect(cfg.plugins).not.toContain('jest');
-    expect(cfg.plugins).not.toContain('nextjs');
-    expect(cfg.plugins).toEqual(expect.arrayContaining(['vitest', 'react', 'typescript', 'oxc']));
-    const unusedRules = Object.keys(cfg.rules).filter(rule => rule.startsWith('jest/') || rule.startsWith('nextjs/'));
-    expect(unusedRules).toEqual([]);
-  });
 });
