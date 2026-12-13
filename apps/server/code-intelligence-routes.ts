@@ -174,7 +174,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         intelligence: hostFlagEnabled('coding.intelligenceV1', env),
         rename: hostFlagEnabled('coding.renameV1', env),
         debugger: hostFlagEnabled('coding.debuggerV1', env),
-        languageServers: approvedLanguageServerAvailability(languageServerExecutionAvailable),
+        languageServers: await approvedLanguageServerAvailability(languageServerExecutionAvailable),
         executionBackend: backendSelection.status === 'SELECTED' && backendSelection.backend && hasCurrentPlatformProof(backendSelection.backend) ? 'available' : backendSelection.status,
         debuggerBackend: debug !== null,
       };
