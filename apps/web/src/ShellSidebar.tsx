@@ -296,6 +296,24 @@ export function ShellSidebar({
     ...(settledFolded ? [] : visibleSettled),
   ];
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
+  // C1 insertion arrival (spec 1182 rev2): the first loaded list is priming,
+  // not insertion — rows present then never animate. Rows that appear in
+  // `matching` only after priming are genuine insertions and mount with
+  // ui-item-in once, mirroring the liveMessages pattern in App.tsx. Gating on
+  // `loaded` keeps the initial empty-then-populated startup from animating
+  // the whole list.
+  const knownSidebarThreads = useRef<Set<string> | null>(null);
+  const insertedSidebarThreads = useRef(new Set<string>());
+  if (loaded) {
+    if (knownSidebarThreads.current === null) {
+      knownSidebarThreads.current = new Set(matching.map(item => item.id));
+    } else {
+      for (const item of matching) {
+        if (!knownSidebarThreads.current.has(item.id)) insertedSidebarThreads.current.add(item.id);
+        knownSidebarThreads.current.add(item.id);
+      }
+    }
+  }
   const fallbackThreadIndex = selectedId ? navigableIndexes.get(selectedId) ?? 0 : 0;
   const rovingThreadIndex = navigableThreads.length ? Math.min(activeThreadIndex ?? fallbackThreadIndex, navigableThreads.length - 1) : 0;
   const focusThreadRow = (index: number) => {
@@ -488,6 +506,7 @@ export function ShellSidebar({
       <div
         key={leavingGhost ? `leaving-${item.id}` : item.id}
         data-thread-id={item.id}
+        data-arrival={!leavingGhost && insertedSidebarThreads.current.has(item.id) ? 'true' : undefined}
         data-leaving={leavingGhost || undefined}
         aria-hidden={leavingGhost || undefined}
         inert={leavingGhost || undefined}
