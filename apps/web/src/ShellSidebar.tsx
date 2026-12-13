@@ -299,21 +299,30 @@ export function ShellSidebar({
   // C1 insertion arrival (spec 1182 rev2): the first loaded list is priming,
   // not insertion — rows present then never animate. Rows that appear in
   // `matching` only after priming are genuine insertions and mount with
-  // ui-item-in once, mirroring the liveMessages pattern in App.tsx. Gating on
-  // `loaded` keeps the initial empty-then-populated startup from animating
-  // the whole list.
+  // ui-item-in once. Bookkeeping lives in a layout effect, never in render:
+  // abandoned concurrent renders must not consume insertion marks for rows
+  // that never committed. The effect adds the marks and forces one pre-paint
+  // re-render, so the animation property is applied before first paint.
+  // Each mark is cleared when its mount animation ends — sidebar rows are
+  // reparented across sections in normal use, and an enduring mark would
+  // replay the insertion on every later remount (#4547).
   const knownSidebarThreads = useRef<Set<string> | null>(null);
   const insertedSidebarThreads = useRef(new Set<string>());
-  if (loaded) {
+  const [, forceInsertionMark] = useState(0);
+  const matchingKey = matching.map(item => item.id).join('|');
+  useLayoutEffect(() => {
+    if (!loaded) return;
     if (knownSidebarThreads.current === null) {
-      knownSidebarThreads.current = new Set(matching.map(item => item.id));
-    } else {
-      for (const item of matching) {
-        if (!knownSidebarThreads.current.has(item.id)) insertedSidebarThreads.current.add(item.id);
-        knownSidebarThreads.current.add(item.id);
-      }
+      knownSidebarThreads.current = new Set(matchingKey.split('|').filter(Boolean));
+      return;
     }
-  }
+    let inserted = false;
+    for (const id of matchingKey.split('|').filter(Boolean)) {
+      if (!knownSidebarThreads.current.has(id)) { insertedSidebarThreads.current.add(id); inserted = true; }
+      knownSidebarThreads.current.add(id);
+    }
+    if (inserted) forceInsertionMark(tick => tick + 1);
+  }, [loaded, matchingKey]);
   const fallbackThreadIndex = selectedId ? navigableIndexes.get(selectedId) ?? 0 : 0;
   const rovingThreadIndex = navigableThreads.length ? Math.min(activeThreadIndex ?? fallbackThreadIndex, navigableThreads.length - 1) : 0;
   const focusThreadRow = (index: number) => {
@@ -510,7 +519,7 @@ export function ShellSidebar({
         data-leaving={leavingGhost || undefined}
         aria-hidden={leavingGhost || undefined}
         inert={leavingGhost || undefined}
-        onAnimationEnd={leavingGhost ? event => { if (event.target === event.currentTarget) finishLeaving(item.id); } : undefined}
+        onAnimationEnd={event => { if (event.animationName === 'ui-item-in') insertedSidebarThreads.current.delete(item.id); if (leavingGhost && event.target === event.currentTarget) finishLeaving(item.id); }}
         data-reorder-locked={locked || undefined}
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
