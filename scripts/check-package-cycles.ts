@@ -49,15 +49,6 @@ export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
     plannedCut: 'Move shared workspace path helper imported by capabilities into leaf contract/util',
   },
   {
-    pair: ['contracts', 'plugins'],
-    maxRuntimeAtoB: 1,
-    maxTypeAtoB: 0,
-    maxRuntimeBtoA: 20,
-    maxTypeBtoA: 3,
-    owner: 'area:runtime',
-    plannedCut: 'Move plugin contract types referenced by packages/contracts/workspace.ts into packages/contracts',
-  },
-  {
     pair: ['core', 'integrations'],
     maxRuntimeAtoB: 1,
     maxTypeAtoB: 0,
@@ -149,31 +140,22 @@ export interface TransitiveSccBaselineEntry {
 
 /**
  * Packages that participate in a 3+-node transitive cycle without a direct mutual 2-cycle.
- * Breaking contracts -> plugins / contracts -> desktop-contract and storage -> capabilities removes them.
+ * Breaking contracts -> plugins / contracts -> desktop-contract (#3784 T01) removed desktop-contract and ui-catalog.
+ * Breaking storage -> capabilities removes the remaining entry.
  */
 export const HISTORICAL_TRANSITIVE_SCC_MEMBERS: readonly TransitiveSccBaselineEntry[] = [
-  {
-    pkg: 'desktop-contract',
-    cyclePath: 'contracts -> desktop-contract -> plugins -> contracts',
-    owner: 'area:runtime',
-    plannedCut: 'Invert desktop-contract -> plugins edge by moving shared plugin manifest type into contracts',
-  },
   {
     pkg: 'storage',
     cyclePath: 'storage -> capabilities -> core -> storage',
     owner: 'area:runtime',
     plannedCut: 'Replace storage -> capabilities runtime helper import with a narrow injected seam or contracts helper',
   },
-  {
-    pkg: 'ui-catalog',
-    cyclePath: 'ui-catalog -> contracts -> plugins -> core -> ui-catalog',
-    owner: 'area:runtime',
-    plannedCut: 'Eliminate contracts -> plugins edge so contracts + ui-catalog sit strictly below core/plugins',
-  },
 ];
 
 export const FORBIDDEN_EDGES: readonly (readonly [string, string, string])[] = [
   ['contracts', 'storage', 'PR #4435 broke the contracts -> storage cycle (#3737); contracts must stay below storage'],
+  ['contracts', 'plugins', '#3784 T01 moved plugin identity/surface schemas into packages/contracts; contracts is a leaf'],
+  ['contracts', 'desktop-contract', '#3784 T01 moved desktop layout parsers/types into packages/contracts; contracts is a leaf'],
 ];
 
 const SOURCE_FILE_RE = /\.(ts|tsx|mts|js|mjs)$/;
