@@ -19,6 +19,19 @@ export class RequestRateLimit {
     return this.retryAfter(key, limit) === null;
   }
 
+  isLimited(key: string, limit: number): boolean {
+    const now = this.now();
+    if (now >= this.resetsAt) {
+      this.hits.clear();
+      this.overflow = 0;
+      this.resetsAt = now + this.windowMs;
+      return false;
+    }
+    const existing = this.hits.get(key);
+    if (existing === undefined && this.hits.size === MAX_IDENTITIES) return this.overflow >= limit;
+    return (existing ?? 0) >= limit;
+  }
+
   /** Charge one request, returning whole seconds until the window resets if denied. */
   retryAfter(key: string, limit: number): number | null {
     const now = this.now();
