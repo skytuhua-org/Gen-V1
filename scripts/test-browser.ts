@@ -101,8 +101,13 @@ export function browserTestMain(args:string[]):number {
       index++;
     }
     else if(args[index]==='--shard'){
+      if(shard!==undefined)throw Error('--shard may be specified only once per browser test run.');
       const value=args[index+1];
       if(!value||!/^\d+\/\d+$/.test(value))throw Error('--shard requires an index/count pair such as 2/8.');
+      const [shardIndex,shardCount]=value.split('/').map(Number);
+      if(!Number.isInteger(shardIndex)||!Number.isInteger(shardCount)||shardCount<1||shardCount>16||shardIndex<1||shardIndex>shardCount){
+        throw Error('--shard requires 1 <= index <= count <= 16.');
+      }
       shard=value;
       index++;
     }
