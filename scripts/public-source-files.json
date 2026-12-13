@@ -2291,6 +2291,7 @@
     "tests/bun-check-typecheck.test.ts",
     "tests/bun-lint-config.test.ts",
     "tests/capabilities.test.ts",
+    "tests/capability-authority-hardening.test.ts",
     "tests/capture-ui/helpers-edges.test.ts",
     "tests/capture-ui/recording-cursor.test.ts",
     "tests/capture-ui/test-utils.ts",

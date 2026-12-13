@@ -57,11 +57,9 @@ export async function loadDomainTools(): Promise<ToolMetadata[]> {
   // Deliberately deferred: the capabilities module is authored concurrently and never executes tools here.
   const location = new URL("../capabilities/index.ts", import.meta.url).href;
   const module = await import(/* @vite-ignore */ location);
+  if (typeof module.enabledDomainTools === "function") return module.enabledDomainTools();
   if (!Array.isArray(module.DOMAIN_TOOLS)) throw new HarnessError("PI_TOOLS_UNAVAILABLE", "Domain capability metadata is unavailable.");
-  const flagged = module.FLAGGED_DOMAIN_TOOLS as Record<string, string> | undefined;
-  if (!flagged) return module.DOMAIN_TOOLS;
-  const { capabilityEnabled } = await import("../core/capability-flags.ts");
-  return module.DOMAIN_TOOLS.filter((tool: { name: string }) => !(tool.name in flagged) || capabilityEnabled(flagged[tool.name] as never));
+  return module.DOMAIN_TOOLS;
 }
 
 export const PLANNING_CHILD_TOOL_NAMES = ['agent_progress', 'task_finish', 'skills_list', 'skill_view', 'repository_files', 'repository_search', 'repository_read', 'repository_status', 'repository_diff', 'repository_log', 'text_import', 'knowledge_publish'] as const;
