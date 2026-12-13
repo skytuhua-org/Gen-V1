@@ -1,0 +1,73 @@
+{
+ "rows": [
+  {
+   "id": "A-RESIZE",
+   "passed": true,
+   "details": {
+    "beforeRow": {
+     "id": "m107",
+     "offset": 16.625
+    },
+    "afterRow": {
+     "id": "m107",
+     "offset": 16.84375
+    },
+    "deltaPx": 0.21875,
+    "scrollTopBefore": 12459,
+    "scrollTopAfter": 17193,
+    "deviation": "filmed at 1600x1200 desktop, not 1920x1080; resize-driven native reflow"
+   },
+   "film": "anc06-a-resize.mp4"
+  },
+  {
+   "id": "A-INTENT",
+   "passed": true,
+   "details": {
+    "scrollTopBefore": 13259,
+    "scrollTopAfter": 14459,
+    "note": "real OS wheel via SendInput; correction must subordinate to physical input",
+    "deviation": "filmed at 1600x1200 desktop"
+   },
+   "film": "anc06-a-intent.mp4"
+  },
+  {
+   "id": "A-NVDA",
+   "passed": false,
+   "details": {
+    "speechLines": [],
+    "deviation": "no audio device; speech-text captured from NVDA log, audible output NOT_RUN"
+   },
+   "film": "anc06-a-focus-final.mp4"
+  },
+  {
+   "id": "A-FOCUS-FINAL",
+   "passed": false,
+   "details": {
+    "armed": {
+     "activeClass": "load-history quiet",
+     "historyButtons": 1
+    },
+    "after": {
+     "rows": 125,
+     "historyButtons": 0,
+     "scrollportFocused": false,
+     "activeClass": "",
+     "activeTag": "BODY",
+     "hidden": false,
+     "hasFocus": true,
+     "scrollTop": 3751
+    },
+    "stableFocused": false,
+    "deviation": "filmed at 1600x1200 desktop; focus positioning synthetic-exact, activation keypress genuine OS input"
+   },
+   "film": "anc06-a-focus-final.mp4"
+  }
+ ],
+ "checks": [
+  {
+   "name": "boot+transcript",
+   "passed": true
+  }
+ ],
+ "diagnostics": []
+}
