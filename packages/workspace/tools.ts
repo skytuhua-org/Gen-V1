@@ -207,7 +207,7 @@ export class ProjectTools{
  async releaseManagedChildWorkspace(input:{workId:string;confirm:string;expectedRevision:number}){
   return this.managedChildRetention().release(input);
  }
- private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string)=>Promise<T>,requestSignal?:AbortSignal):Promise<T>{
+ private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string)=>Promise<T>,requestSignal?:AbortSignal,options?:{worktree?:boolean}):Promise<T>{
   const binding=await this.binding(projectId,threadId),family=binding.workspace?privateFamilyForBinding(this.store,binding.workspace):undefined,signal=requestSignal??new AbortController().signal;
   if(family){const workspace=binding.workspace!;const owner=hash('gen-viewed-owner:v1\0'+JSON.stringify(['managed',projectId,workspace.id,workspace.familyId??'',workspace.identity.dev,workspace.identity.ino]));return withPrivateGitFamily(family,signal,(metadata,path,active)=>action(metadata,path,active,true,owner));}
   if(write)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
@@ -222,7 +222,7 @@ export class ProjectTools{
   const expected=binding.workspace?.identity??storedWorkspaceProjectRoot(this.store,projectId)?.identity;
   if(!expected)throw new HarnessError('CAPABILITY_DENIED','Project identity is unavailable.');
   const owner=hash('gen-viewed-owner:v1\0'+JSON.stringify(['legacy',projectId,expected.dev,expected.ino]));
-  return withLegacyGitView(imported,binding.path,binding.workspace,this.gitExecutable(),signal,(metadata,path,active)=>action(metadata,path,active,false,owner),expected);
+  return withLegacyGitView(imported,binding.path,binding.workspace,this.gitExecutable(),signal,(metadata,path,active)=>action(metadata,path,active,false,owner),expected,options);
  }
  private async fileReview(file:GitFile,index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal,worktreeOutcome?:WorktreeDigestOutcome):Promise<{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>{
   return extractedFileReview(file,index,headIndex,root,signal,worktreeOutcome);
@@ -446,21 +446,21 @@ export class ProjectTools{
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal)=>{
    const owner=JSON.stringify([projectId,threadId??null,binding.path]);
    return readHistoryPage({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.cursor);
-  }));
+  },undefined,{worktree:false}));
  }
  async gitHistoryCommit(projectId:string,threadId:string|undefined,input:{snapshotId:string;oid:string}):Promise<GitHistoryCommitDetail>{
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal)=>{
    const owner=JSON.stringify([projectId,threadId??null,binding.path]);
    return readHistoryCommit({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.snapshotId,input.oid);
-  }));
+  },undefined,{worktree:false}));
  }
  async gitHistoryFile(projectId:string,threadId:string|undefined,input:{comparisonId:string;path:string}):Promise<GitHistoryPatch>{
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal)=>{
    const owner=JSON.stringify([projectId,threadId??null,binding.path]);
    return readHistoryFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.comparisonId,input.path);
-  }));
+  },undefined,{worktree:false}));
  }
  async gitAction(projectId:string,threadId:string|undefined,input:{type:'stash-push';revision:string;message?:string;operationId?:string},beforeWrite?:()=>void):Promise<{status:GitStatus;result:{created:StashEntry}}>;
  async gitAction(projectId:string,threadId:string|undefined,input:{type:'stash-apply'|'stash-pop';revision:string;oid:string;stashRevision:string;operationId?:string},beforeWrite?:()=>void):Promise<{status:GitStatus;result:{restored:'clean'|'conflicts';conflicts:string[];dropped:boolean}}>;
@@ -669,7 +669,7 @@ export class ProjectTools{
    // cap is never silently missed. The section shows "Showing 50 of N".
    for(const entry of entries.slice(0,50)){const detail=await this.stashFiles(git,entry.oid);list.push({...entry,files:detail.files,filesTruncated:detail.truncated});}
    return{stashRevision:hash(entries.map(entry=>entry.oid).join('\n')),entries:list,total:entries.length,gitWrite:managed??false};
-  }));
+  },undefined,{worktree:false}));
  }
  async context(projectId:string,threadId?:string):Promise<ProjectContext>{
   const admitted=await this.binding(projectId,threadId),project=admitted.project,captured=threadId?storedWorkspaceCustodyThread(this.store,threadId):undefined,threadRevision=captured?threadNavigationRevision(captured):undefined;

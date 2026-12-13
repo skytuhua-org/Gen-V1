@@ -2,7 +2,7 @@ import {afterEach,expect,it} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
-import {link,lstat,mkdir,mkdtemp,open,readFile,rename,rm,writeFile} from 'node:fs/promises';
+import {link,lstat,mkdir,mkdtemp,open,readdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
@@ -268,4 +268,70 @@ it('preserves cancellation raised during review identity computation',async()=>{
  try{
   await expect(inner.status(binding.workspace!.gitDirectory,binding.path,controller.signal,true,'owner')).rejects.toMatchObject({code:'CANCELLED'});
  }finally{inner.fileReview=original;}
+},30000);
+
+it('avoids projecting tracked files for metadata-only legacy reads, matches managed history, and cleans up on failure (#3719)',async()=>{
+ const f=await fixture();
+ await mkdir(join(f.path,'nested','deep'),{recursive:true});
+ await mkdir(join(f.path,'assets'),{recursive:true});
+ await writeFile(join(f.path,'nested','deep','file.txt'),'nested line 1\n');
+ await writeFile(join(f.path,'assets','blob.bin'),Buffer.from([0,1,2,3,4,255]));
+ f.git('add','.');f.git('commit','-qm','add nested and binary');
+ const managedBinding=await f.add('managed-compare');
+ // Leave dirty tracked + untracked worktree state in the legacy repo to verify reads never mutate it.
+ await writeFile(join(f.path,'one.txt'),'dirty legacy worktree\n');
+ await writeFile(join(f.path,'untracked-note.txt'),'keep me untouched\n');
+ const indexBefore=f.git('ls-files','--stage'),statusBefore=f.git('status','--porcelain=v1');
+ const family=f.store.get<PrivateGitFamily>('workspaceGitFamily',f.projectId)!;
+ const rootId=await directoryIdentity(f.path);
+ const gitExe=process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'git';
+
+ // Metadata-only legacy view must contain only .git (no tracked working-tree copies) and clean up after itself.
+ let metaSnapshot='';
+ const metaEntries=await withLegacyGitView(family,f.path,undefined,gitExe,new AbortController().signal,async(_metadata,worktree)=>{
+  metaSnapshot=worktree;
+  return (await readdir(worktree)).sort();
+ },rootId,{worktree:false});
+ expect(metaEntries).toEqual(['.git']);
+ await expect(lstat(metaSnapshot)).rejects.toMatchObject({code:'ENOENT'});
+
+ // Action failure in metadata-only view must still remove the temporary view cleanly.
+ let failedSnapshot='';
+ await expect(withLegacyGitView(family,f.path,undefined,gitExe,new AbortController().signal,async(_metadata,worktree)=>{
+  failedSnapshot=worktree;
+  throw new Error('injected metadata read failure');
+ },rootId,{worktree:false})).rejects.toThrow('injected metadata read failure');
+ await expect(lstat(failedSnapshot)).rejects.toMatchObject({code:'ENOENT'});
+
+ // Repeated metadata-only tool reads (history + commit + file + stash) match managed outputs and leave source untouched.
+ const [legacyHistory,managedHistory,legacyHistoryAgain]=await Promise.all([
+  f.tools.gitHistory(f.projectId,undefined,{}),
+  f.tools.gitHistory(f.projectId,'managed-compare',{}),
+  f.tools.gitHistory(f.projectId,undefined,{}),
+ ]);
+ expect(legacyHistory.commits.map(c=>({oid:c.oid,subject:c.subject}))).toEqual(managedHistory.commits.map(c=>({oid:c.oid,subject:c.subject})));
+ expect(legacyHistoryAgain.commits.map(c=>c.oid)).toEqual(legacyHistory.commits.map(c=>c.oid));
+ const topOid=legacyHistory.commits[0]!.oid;
+ expect(legacyHistory.snapshotId).toBeTruthy();
+ expect(managedHistory.snapshotId).toBeTruthy();
+ const legacyCommit=await f.tools.gitHistoryCommit(f.projectId,undefined,{snapshotId:legacyHistory.snapshotId!,oid:topOid});
+ const managedCommit=await f.tools.gitHistoryCommit(f.projectId,'managed-compare',{snapshotId:managedHistory.snapshotId!,oid:topOid});
+ expect(legacyCommit.files.map(file=>file.path).sort()).toEqual(managedCommit.files.map(file=>file.path).sort());
+ expect(legacyCommit.files.map(file=>file.path)).toContain('nested/deep/file.txt');
+ expect(legacyCommit.files.map(file=>file.path)).toContain('assets/blob.bin');
+ const legacyPatch=await f.tools.gitHistoryFile(f.projectId,undefined,{comparisonId:legacyCommit.comparisonId,path:'nested/deep/file.txt'});
+ const managedPatch=await f.tools.gitHistoryFile(f.projectId,'managed-compare',{comparisonId:managedCommit.comparisonId,path:'nested/deep/file.txt'});
+ expect(legacyPatch.text).toBe(managedPatch.text);
+ expect(legacyPatch.text).toContain('+nested line 1');
+ const legacyBinPatch=await f.tools.gitHistoryFile(f.projectId,undefined,{comparisonId:legacyCommit.comparisonId,path:'assets/blob.bin'});
+ const managedBinPatch=await f.tools.gitHistoryFile(f.projectId,'managed-compare',{comparisonId:managedCommit.comparisonId,path:'assets/blob.bin'});
+ expect(legacyBinPatch.state).toBe(managedBinPatch.state);
+ const stashes=await f.tools.stashList(f.projectId);
+ expect(stashes).toMatchObject({total:0,entries:[],gitWrite:false});
+ // Source worktree, untracked file, and Git index remain completely unchanged.
+ expect(f.git('ls-files','--stage')).toBe(indexBefore);
+ expect(f.git('status','--porcelain=v1')).toBe(statusBefore);
+ expect(await readFile(join(f.path,'one.txt'),'utf8')).toBe('dirty legacy worktree\n');
+ expect(await readFile(join(f.path,'untracked-note.txt'),'utf8')).toBe('keep me untouched\n');
+ expect(managedBinding.path).not.toBe(f.path);
 },30000);
