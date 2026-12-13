@@ -30,12 +30,18 @@ function loadWorkflow(relativePath: string): { raw: string; doc: WorkflowDoc } {
 }
 
 describe('workflow security configuration (#3785 T03)', () => {
-  it('hardens CodeQL with persist-credentials:false, merge_group, and JS/TS + Python + Actions coverage', () => {
+  it('hardens CodeQL with persist-credentials:false and JS/TS + Python + Actions coverage', () => {
     const { doc } = loadWorkflow('../.github/workflows/codeql.yml');
     expect(doc.permissions).toEqual({ contents: 'read' });
     expect(doc.on).toHaveProperty('pull_request');
     expect(doc.on).toHaveProperty('push');
-    expect(doc.on).toHaveProperty('merge_group');
+    // No merge_group trigger (#4550): the SARIF upload targets the ephemeral
+    // gh-readonly-queue ref, which the code-scanning endpoint cannot resolve
+    // once the queue entry merges or dequeues, so every merge-group run failed
+    // deterministically at upload time with zero realized gate value — the
+    // queue's required checks never included CodeQL. pull_request analyzes the
+    // exact head and push analyzes the merged result, so coverage is unchanged.
+    expect(doc.on).not.toHaveProperty('merge_group');
     expect(doc.on).toHaveProperty('schedule');
 
     const jobs = Object.values(doc.jobs ?? {});
