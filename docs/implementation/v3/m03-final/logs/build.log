@@ -1,4 +1,4 @@
-{"argv":["pnpm","build"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-11T20:46:19.044Z","endedAt":"2026-12-11T20:46:20.581Z","gitHead":"a2e9c9c689f96359680b99bb63ca0af379667b2d","worktreeClean":true}
+{"argv":["pnpm","build"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-13T19:12:55.394Z","endedAt":"2026-12-13T19:12:56.874Z","gitHead":"9c306c07a246f0275f140b257a8591cd6944636b","worktreeClean":true}
 
 --- stdout ---
 
@@ -10,18 +10,13 @@ Plugin worker built: C:\m03-proof-run\dist\plugin-worker
 [36mvite v8.4.1 [32mbuilding client environment for production...[36m[39m
 transforming...
 transforming...
-✓ 2607 modules transformed.
-✓ 3068 modules transformed.
+✓ 2609 modules transformed.
+✓ 3076 modules transformed.
 rendering chunks...
 rendering chunks...
 computing gzip size...
 computing gzip size...
-dist/plugin-runtime/assets/pdf-draft.worker-CxAKcyrY.js    431.27 kB
-dist/plugin-runtime/runtime.css                          2,585.32 kB │ gzip: 1,627.49 kB
-dist/plugin-runtime/runtime.js                           4,984.12 kB │ gzip: 1,662.17 kB
-
-[32m✓ built in 915ms[39m
-dist/web/index.html                                                      1.31 kB │ gzip:   0.62 kB
+dist/web/index.html                                                      1.31 kB │ gzip:   0.63 kB
 dist/web/assets/KaTeX_Size3-Regular-CTq5MqoE.woff                        4.42 kB
 dist/web/assets/KaTeX_Size4-Regular-Dl5lxZxV.woff2                       4.92 kB
 dist/web/assets/dancing-script-vietnamese-400-normal-lz8MlVep.woff2      4.94 kB
@@ -116,13 +111,13 @@ dist/web/assets/WorkObjects-CY6u-CBo.css                                17.69 kB
 dist/web/assets/SoftwareDevelopment-BUWetE0c.css                        17.81 kB │ gzip:   3.78 kB
 dist/web/assets/math-renderer-Bv5fr4tV.css                              29.80 kB │ gzip:   7.97 kB
 dist/web/assets/index-CRBUx0ow.css                                      79.61 kB │ gzip:  15.71 kB
-dist/web/assets/DesktopEntry-UvuGk8kq.css                              467.74 kB │ gzip:  77.65 kB
+dist/web/assets/DesktopEntry-BTQwDTC-.css                              477.22 kB │ gzip:  79.14 kB
 dist/web/assets/pdf.worker.min-B7U8ptvh.js                               0.06 kB │ gzip:   0.08 kB
-dist/web/assets/upload-DxlRUxsN.js                                       0.25 kB │ gzip:   0.21 kB
-dist/web/assets/database-BF32xZjs.js                                     0.27 kB │ gzip:   0.21 kB
+dist/web/assets/upload-P6ieUOEr.js                                       0.25 kB │ gzip:   0.21 kB
+dist/web/assets/database-waTfNL4m.js                                     0.27 kB │ gzip:   0.22 kB
 dist/web/assets/diff-ChtP43wD.js                                         0.30 kB │ gzip:   0.23 kB
-dist/web/assets/focus-DCHxoa7_.js                                        0.36 kB │ gzip:   0.25 kB
-dist/web/assets/code-highlight-Bre1ZTZ-.js                               0.58 kB │ gzip:   0.34 kB
+dist/web/assets/focus-zMAgiyuL.js                                        0.36 kB │ gzip:   0.25 kB
+dist/web/assets/code-highlight-CRUH_12y.js                               0.58 kB │ gzip:   0.34 kB
 dist/web/assets/brainfuck-D5EjA2JK.js                                    0.59 kB │ gzip:   0.32 kB
 dist/web/assets/properties-C357ku5U.js                                   0.66 kB │ gzip:   0.34 kB
 dist/web/assets/cmake-84nbDH0I.js                                        0.75 kB │ gzip:   0.45 kB
@@ -131,14 +126,14 @@ dist/web/assets/protobuf-D1ij_kNL.js                                     0.80 kB
 dist/web/assets/http-CLVgA2GD.js                                         0.84 kB │ gzip:   0.42 kB
 dist/web/assets/solr-B78wSQJQ.js                                         0.86 kB │ gzip:   0.45 kB
 dist/web/assets/troff-C2dAgh7P.js                                        0.95 kB │ gzip:   0.43 kB
-dist/web/assets/artifact-shared-faUtNTbf.js                              0.97 kB │ gzip:   0.55 kB
+dist/web/assets/artifact-shared-DVQ48S0-.js                              0.97 kB │ gzip:   0.55 kB
 dist/web/assets/toml-BPTmHmyx.js                                         1.04 kB │ gzip:   0.53 kB
 dist/web/assets/spreadsheet-CTIncYxj.js                                  1.13 kB │ gzip:   0.53 kB
 dist/web/assets/addon-fit-DIOBYJe3.js                                    1.20 kB │ gzip:   0.49 kB
 dist/web/assets/mbox-BEMVcqjs.js                                         1.38 kB │ gzip:   0.65 kB
 dist/web/assets/rpm-gpDK5sbt.js                                          1.59 kB │ gzip:   0.81 kB
 dist/web/assets/sieve-tLWDfEkZ.js                                        1.61 kB │ gzip:   0.76 kB
-dist/web/assets/WorkbenchActivity-BO8X6LCa.js                            1.62 kB │ gzip:   0.89 kB
+dist/web/assets/WorkbenchActivity-Dr3seoTV.js                            1.62 kB │ gzip:   0.89 kB
 dist/web/assets/factor-BUvVcdpO.js                                       1.66 kB │ gzip:   0.60 kB
 dist/web/assets/eiffel-BEjRio4Q.js                                       1.69 kB │ gzip:   0.90 kB
 dist/web/assets/z80-Co3PbHdE.js                                          1.75 kB │ gzip:   0.79 kB
@@ -179,12 +174,12 @@ dist/web/assets/cypher-p9eYesGn.js                                       3.18 kB
 dist/web/assets/tiki-CvUEFusT.js                                         3.21 kB │ gzip:   1.25 kB
 dist/web/assets/vhdl-kS471soi.js                                         3.31 kB │ gzip:   1.49 kB
 dist/web/assets/sparql-Dz-mlCAC.js                                       3.33 kB │ gzip:   1.59 kB
-dist/web/assets/dist-DtpntSA0.js                                         3.35 kB │ gzip:   1.70 kB
+dist/web/assets/dist-Cm07QyWE.js                                         3.35 kB │ gzip:   1.70 kB
 dist/web/assets/mscgen-qgSLujhx.js                                       3.49 kB │ gzip:   0.97 kB
 dist/web/assets/vb-BthdM_4N.js                                           3.65 kB │ gzip:   1.81 kB
 dist/web/assets/d-DWkQyNnU.js                                            3.69 kB │ gzip:   1.67 kB
 dist/web/assets/q-B9NhS7L_.js                                            3.69 kB │ gzip:   1.69 kB
-dist/web/assets/CompactSettings-i3_OTiRE.js                              3.73 kB │ gzip:   1.60 kB
+dist/web/assets/CompactSettings-B2sLmrQ2.js                              3.73 kB │ gzip:   1.60 kB
 dist/web/assets/swift-DKB6_1j6.js                                        3.76 kB │ gzip:   1.81 kB
 dist/web/assets/coffeescript-De_zI4J0.js                                 3.84 kB │ gzip:   1.69 kB
 dist/web/assets/fortran-Bt6PBEDR.js                                      3.86 kB │ gzip:   1.93 kB
@@ -198,7 +193,7 @@ dist/web/assets/haskell-BRsoo5mP.js                                      4.15 kB
 dist/web/assets/gas-BHEdbvp9.js                                          4.55 kB │ gzip:   1.27 kB
 dist/web/assets/mllike-B45xgp2S.js                                       4.82 kB │ gzip:   1.57 kB
 dist/web/assets/ttcn-PPSTk1ow.js                                         4.84 kB │ gzip:   2.14 kB
-dist/web/assets/dist-DrIhjXLr.js                                         4.96 kB │ gzip:   2.34 kB
+dist/web/assets/dist-BPy2-HG5.js                                         4.96 kB │ gzip:   2.34 kB
 dist/web/assets/crystal-Bl6YKCG_.js                                      5.01 kB │ gzip:   2.10 kB
 dist/web/assets/ruby-ChfNwlCY.js                                         5.07 kB │ gzip:   2.15 kB
 dist/web/assets/ecl-BVIeWmwY.js                                          5.11 kB │ gzip:   2.30 kB
@@ -209,11 +204,11 @@ dist/web/assets/xquery-BKJx4mf9.js                                       6.15 kB
 dist/web/assets/cobol-bnG83MfR.js                                        6.18 kB │ gzip:   2.96 kB
 dist/web/assets/python-B_1Jd8HM.js                                       6.27 kB │ gzip:   2.67 kB
 dist/web/assets/scheme-D9qYN0V5.js                                       6.35 kB │ gzip:   2.37 kB
-dist/web/assets/ImageCompare-CtISgAvy.js                                 6.45 kB │ gzip:   2.52 kB
+dist/web/assets/ImageCompare-5U2gJGm1.js                                 6.45 kB │ gzip:   2.52 kB
 dist/web/assets/pug-BqCHZ5xT.js                                          6.61 kB │ gzip:   1.98 kB
 dist/web/assets/textile-C4jVoHG1.js                                      6.74 kB │ gzip:   2.44 kB
 dist/web/assets/nsis-BCeocq1i.js                                         7.06 kB │ gzip:   3.08 kB
-dist/web/assets/WorkbenchOutput-BsaD0Ajk.js                              7.30 kB │ gzip:   2.89 kB
+dist/web/assets/WorkbenchOutput-BnlKgaqs.js                              7.30 kB │ gzip:   2.89 kB
 dist/web/assets/nginx-C-ORUuei.js                                        7.40 kB │ gzip:   2.73 kB
 dist/web/assets/powershell-D8WpQPaX.js                                   7.68 kB │ gzip:   3.28 kB
 dist/web/assets/erlang-DSpMhKmD.js                                       7.81 kB │ gzip:   2.90 kB
@@ -226,56 +221,66 @@ dist/web/assets/perl-BkSkiI9m.js                                         9.73 kB
 dist/web/assets/idl-BUZw3wgd.js                                          9.82 kB │ gzip:   4.40 kB
 dist/web/assets/gherkin-oBAE_ms0.js                                     10.15 kB │ gzip:   5.09 kB
 dist/web/assets/dist-mOuZwdPp.js                                        11.57 kB │ gzip:   5.18 kB
-dist/web/assets/SignaturePad-DIOUoknS.js                                12.77 kB │ gzip:   4.96 kB
+dist/web/assets/SignaturePad-4VoKbozQ.js                                12.77 kB │ gzip:   4.96 kB
 dist/web/assets/dist-1RmfiK_f.js                                        14.30 kB │ gzip:   5.76 kB
-dist/web/assets/dist-BqzNTAbF.js                                        16.22 kB │ gzip:   7.46 kB
+dist/web/assets/dist-Bj283hFv.js                                        16.22 kB │ gzip:   7.46 kB
 dist/web/assets/javascript-lS2r2ifg.js                                  16.96 kB │ gzip:   5.71 kB
-dist/web/assets/WorkbenchPanelContent-CFF5-M9I.js                       17.44 kB │ gzip:   5.64 kB
-dist/web/assets/dist-Dkt5-RZi.js                                        19.57 kB │ gzip:   4.48 kB
-dist/web/assets/dist-FHGjI_e8.js                                        20.72 kB │ gzip:   9.34 kB
-dist/web/assets/ProjectMemoryReview-y6LIbz1D.js                         21.38 kB │ gzip:   6.79 kB
-dist/web/assets/dist-5Pb42lX9.js                                        21.74 kB │ gzip:  10.11 kB
+dist/web/assets/WorkbenchPanelContent-CXtfmW3z.js                       17.44 kB │ gzip:   5.63 kB
+dist/web/assets/dist-Di2erWkS.js                                        19.57 kB │ gzip:   4.48 kB
+dist/web/assets/dist-DshYN3p1.js                                        20.72 kB │ gzip:   9.34 kB
+dist/web/assets/ProjectMemoryReview-CNiG8igo.js                         21.38 kB │ gzip:   6.79 kB
+dist/web/assets/dist-BN9s7OxN.js                                        21.74 kB │ gzip:  10.11 kB
 dist/web/assets/clike-xvONpD0Z.js                                       22.04 kB │ gzip:   7.75 kB
-dist/web/assets/InteractionTools-DzofH1oN.js                            22.55 kB │ gzip:   7.33 kB
-dist/web/assets/dist-D_NNPp4J.js                                        22.95 kB │ gzip:  10.42 kB
+dist/web/assets/InteractionTools-BVZdS-bo.js                            22.55 kB │ gzip:   7.33 kB
+dist/web/assets/dist-pGosoEHE.js                                        22.95 kB │ gzip:  10.42 kB
 dist/web/assets/stylus-BOVgKnng.js                                      23.51 kB │ gzip:   8.55 kB
-dist/web/assets/CompareView-BpjVqW5y.js                                 23.76 kB │ gzip:   8.51 kB
-dist/web/assets/EverydayData-CFjjY2aB.js                                24.46 kB │ gzip:   7.85 kB
+dist/web/assets/CompareView-C5gTq1e0.js                                 23.76 kB │ gzip:   8.51 kB
+dist/web/assets/EverydayData-B6-JF_46.js                                24.46 kB │ gzip:   7.85 kB
 dist/web/assets/css-CnaYoQib.js                                         24.66 kB │ gzip:   8.25 kB
-dist/web/assets/DocumentPreview-BcZVjLcV.js                             25.33 kB │ gzip:   9.41 kB
-dist/web/assets/dist-ZsNRJh31.js                                        26.79 kB │ gzip:  12.75 kB
+dist/web/assets/DocumentPreview-BxCNe2XR.js                             25.33 kB │ gzip:   9.41 kB
+dist/web/assets/dist-BCzvgt2c.js                                        26.79 kB │ gzip:  12.75 kB
 dist/web/assets/dist-DrIY3fvU.js                                        26.87 kB │ gzip:   8.79 kB
-dist/web/assets/ExplorationTools-RCtkLXbd.js                            27.43 kB │ gzip:   8.78 kB
+dist/web/assets/ExplorationTools-BPposhF5.js                            27.43 kB │ gzip:   8.82 kB
 dist/web/assets/dist-C2HC54Y8.js                                        28.08 kB │ gzip:   9.57 kB
-dist/web/assets/dist-Car6bvHb.js                                        28.40 kB │ gzip:  11.53 kB
+dist/web/assets/dist-CAqSzjf2.js                                        28.40 kB │ gzip:  11.53 kB
 dist/web/assets/dist-B99N9vq9.js                                        30.74 kB │ gzip:  12.72 kB
 dist/web/assets/addon-search-DwgCO53y.js                                31.75 kB │ gzip:   9.65 kB
 dist/web/assets/dist-DVd8TPB-.js                                        32.13 kB │ gzip:  13.00 kB
 dist/web/assets/sql-DuQMFDvy.js                                         36.83 kB │ gzip:  10.90 kB
-dist/web/assets/WorkObjects-Cisowzg3.js                                 37.39 kB │ gzip:  11.63 kB
-dist/web/assets/SoftwareDevelopment-GC9zO8kr.js                         40.62 kB │ gzip:  11.72 kB
-dist/web/assets/dist-B-fEtA4Y.js                                        44.57 kB │ gzip:  15.32 kB
+dist/web/assets/WorkObjects-CO8vIR91.js                                 37.40 kB │ gzip:  11.65 kB
+dist/web/assets/SoftwareDevelopment-CJm3gcSw.js                         40.62 kB │ gzip:  11.71 kB
+dist/web/assets/dist-BEZk2fps.js                                        44.57 kB │ gzip:  15.32 kB
 dist/web/assets/dist-BIBOYdPB.js                                        44.60 kB │ gzip:  19.33 kB
-dist/web/assets/CodeEditor-7gBrWJei.js                                  45.03 kB │ gzip:  14.82 kB
+dist/web/assets/CodeEditor-C-Qs6Fd8.js                                  45.03 kB │ gzip:  14.82 kB
 dist/web/assets/dist-BBWgFwN_.js                                        50.34 kB │ gzip:  20.16 kB
 dist/web/assets/dist-DEWSLyC2.js                                        83.67 kB │ gzip:  30.65 kB
-dist/web/assets/dist-BzZDjiVf.js                                        84.49 kB │ gzip:  33.67 kB
-dist/web/assets/dist-B6YI0AG5.js                                        98.17 kB │ gzip:  28.78 kB
+dist/web/assets/dist-Dc_M3rDv.js                                        84.49 kB │ gzip:  33.67 kB
+dist/web/assets/dist-BGWEEOv3.js                                        98.17 kB │ gzip:  28.78 kB
 dist/web/assets/dist-nF7_eJ9F.js                                       103.89 kB │ gzip:  34.75 kB
-dist/web/assets/Settings-DNFbUDEs.js                                   195.59 kB │ gzip:  58.33 kB
-dist/web/assets/index-C6KYCens.js                                      243.40 kB │ gzip:  77.32 kB
+dist/web/assets/Settings-56nxaTKB.js                                   198.52 kB │ gzip:  59.00 kB
+dist/web/assets/index-BIuUzPFe.js                                      243.40 kB │ gzip:  77.32 kB
 dist/web/assets/math-renderer-CU1jtRok.js                              260.03 kB │ gzip:  78.15 kB
 dist/web/assets/dist-CMtK0cPp.js                                       281.79 kB │ gzip:  91.70 kB
 dist/web/assets/xterm-2Ri7-2Zo.js                                      330.72 kB │ gzip:  82.82 kB
 dist/web/assets/pdf-BtDmaPWW.js                                        500.13 kB │ gzip: 152.65 kB
-dist/web/assets/DesktopEntry-Bdg5dN2P.js                             1,895.12 kB │ gzip: 570.59 kB
+dist/web/assets/DesktopEntry-Q1dSt9-N.js                             1,928.00 kB │ gzip: 580.68 kB
 
-[32m✓ built in 930ms[39m
+[32m✓ built in 858ms[39m
+dist/plugin-runtime/assets/pdf-draft.worker-CxAKcyrY.js    431.27 kB
+dist/plugin-runtime/runtime.css                          2,586.02 kB │ gzip: 1,627.60 kB
+dist/plugin-runtime/runtime.js                           4,984.17 kB │ gzip: 1,662.22 kB
+
+[32m✓ built in 876ms[39m
 
 --- stderr ---
 
 [43m[30m WARN [39m[49m [36minlineDynamicImports[39m option is ignored because [36mcodeSplitting: false[39m is set.
 
+[33m[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
 [33m[EMPTY_IMPORT_META] `import.meta` may not be a valid syntax with the `iife` output format.
     ╭─[ apps/web/src/pdf-draft.ts:38:115 ]
     │
@@ -306,8 +311,3 @@ dist/web/assets/DesktopEntry-Bdg5dN2P.js                             1,895.12 kB
        │ Help: If you want to polyfill `import.meta.url` like Rollup does, check out the Document: https://rolldown.rs/in-depth/non-esm-output-formats#well-known-import-meta-properties
 ───────╯
 [39m
-[33m[plugin builtin:vite-reporter] 
-(!) Some chunks are larger than 500 kB after minification. Consider:
-- Using dynamic import() to code-split the application
-- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
-- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m

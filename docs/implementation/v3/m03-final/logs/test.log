@@ -1,4 +1,4 @@
-{"argv":["pnpm","test","--maxWorkers=4"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-11T20:26:32.226Z","endedAt":"2026-12-11T20:46:18.929Z","gitHead":"a2e9c9c689f96359680b99bb63ca0af379667b2d","worktreeClean":true}
+{"argv":["pnpm","test","--maxWorkers=4"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-13T18:49:42.742Z","endedAt":"2026-12-13T19:12:55.281Z","gitHead":"9c306c07a246f0275f140b257a8591cd6944636b","worktreeClean":true}
 
 --- stdout ---
 
@@ -17,110 +17,108 @@ Windows credential lease built.
 
  RUN  v5.1.2 C:/m03-proof-run
 
-{"evidence":"SYNTHETIC_ONLY","summaryCount":10000,"projects":20,"pageSize":37,"pageBytes":20541,"bootstrapMs":414.71669999999995,"firstPageMs":13.792699999999968,"scopedProgressEvents":100,"scopedProgressMs":2460.6337}
+{"evidence":"SYNTHETIC_ONLY","summaryCount":10000,"projects":20,"pageSize":37,"pageBytes":20541,"bootstrapMs":235.0616,"firstPageMs":17.04410000000007,"scopedProgressEvents":100,"scopedProgressMs":2032.3400000000001}
 
- Test Files  1029 passed | 11 skipped (1040)
-      Tests  13316 passed | 232 skipped (13548)
-   Start at  20:26:33
-   Duration  1185.24s (tests 94%, import 6%)
+ Test Files  1071 passed | 11 skipped (1082)
+      Tests  13627 passed | 232 skipped (13859)
+   Start at  18:49:44
+   Duration  1391.08s (tests 95%, import 5%)
 
-    Isolate  1040 workers spawned · ~109ms startup each (spawn + environment, per file)
-             at least ~28.23s faster with isolate: false — reuses workers across files instead of one per file
+    Isolate  1082 workers spawned · ~111ms startup each (spawn + environment, per file)
+             at least ~30.02s faster with isolate: false — reuses workers across files instead of one per file
 
 
 --- stderr ---
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'dirty.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'seed.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'new.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'seed.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'run.sh', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-(node:7584) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
+(node:2552) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:7584) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
-(node:7584) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
+(node:2552) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'dirty.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'dirty.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'nested/deep/file.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
@@ -137,6 +135,7 @@ warning: in the working copy of 'staged.txt', LF will be replaced by CRLF the ne
 warning: in the working copy of 'unstaged.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'side.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'r.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
@@ -144,20 +143,47 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'new.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 Switched to a new branch 'conflict'
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-Switched to branch 'gen/main-a5d25ee1'
+Switched to branch 'gen/main-ac411cbb'
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'lib.txt', LF will be replaced by CRLF the next time Git touches it
-Cloning into 'C:/Users/Administrator/AppData/Local/Temp/gen-project-RDThHC/data/worktrees/d5aafead-5fde-472a-a831-df4aa08c9da1/vendor/lib'...
+Cloning into 'C:/Users/Administrator/AppData/Local/Temp/gen-project-2uajbS/data/worktrees/2851149f-ac0d-4b4c-a70a-ebfc1e2596ce/vendor/lib'...
 done.
 warning: in the working copy of '.gitmodules', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 Preparing worktree (new branch 'gen/stale-0000')
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'seed.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'new.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'seed.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'run.sh', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
@@ -167,60 +193,60 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'sub', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
 warning: in the working copy of 'elsewhere.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-Uv7QbD\shallow'...
+fatal: git cat-file: could not get object info
+fatal: git cat-file: could not get object info
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: Needed a single revision
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-hyZ9qH\shallow'...
-fatal: git cat-file: could not get object info
-fatal: git cat-file: could not get object info
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: Needed a single revision
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'renamed.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'new.txt', LF will be replaced by CRLF the next time Git touches it
@@ -233,11 +259,30 @@ fatal: no upstream configured for branch 'master'
 fatal: no upstream configured for branch 'master'
 fatal: no upstream configured for branch 'master'
 fatal: no upstream configured for branch 'master'
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:32:62:
+      32 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'leak.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'inherited.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'conflict.txt', LF will be replaced by CRLF the next time Git touches it
@@ -246,11 +291,6 @@ warning: in the working copy of 'conflict.txt', LF will be replaced by CRLF the 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
 
     apps/web/src/pdf-draft.ts:32:62:
@@ -259,27 +299,39 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
-▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
-
-    apps/web/src/pdf-draft.ts:32:62:
-      32 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
-         ╵                              ~~~~~~~~~~~
-
-  You need to set the output format to "esm" for "import.meta" to work correctly.
-
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-Ba6HA1/worktree/.git/index.lock': File exists.
+fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-qJKZJR/worktree/.git/index.lock': File exists.
 
 Another git process seems to be running in this repository, e.g.
 an editor opened by 'git commit'. Please make sure all processes
 are terminated then try again. If it still fails, a git process
 may have crashed in this repository earlier:
 remove the file manually to continue.
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:32:62:
+      32 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+Protected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=CORRUPT_MARKER code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=CORRUPT_MARKER code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=CORRUPT_MARKER code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=CORRUPT_MARKER code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=CORRUPT_MARKER code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=CORRUPT_MARKER code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=FRESH code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=KEY_MISMATCH code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=RESERVATION_CHANGED code=EFFECT_KEY_UNAVAILABLE
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:32:62:
+      32 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
 warning: in the working copy of 'f0000.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'f0001.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'f0002.txt', LF will be replaced by CRLF the next time Git touches it
@@ -343,71 +395,9 @@ warning: in the working copy of 'f0059.txt', LF will be replaced by CRLF the nex
 warning: in the working copy of 'f0060.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'f0061.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'f0062.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0063.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0064.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0065.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0066.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0067.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0068.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0069.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0070.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0071.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0072.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0073.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0074.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0075.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0076.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0077.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0078.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0079.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0080.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0081.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0082.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0083.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0084.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0085.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0086.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0087.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0088.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0089.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0090.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0091.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0092.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0093.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0094.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0095.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0096.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0097.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0098.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0099.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0100.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0101.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0102.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0103.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0104.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0105.txt', LF
+warning: in the working copy of 'f0063.txt', LF will be
 [output truncated to evidence bound]
-error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"hidden-start","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":25,"error":null}
+y","elapsedMs":21,"error":null}
 HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
@@ -427,7 +417,9 @@ HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":16,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":18,"error":null}
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
 HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
@@ -437,7 +429,8 @@ HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":15,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":18,"error":null}
+Gen V1 could not persist terminal exit state.
 HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
@@ -468,6 +461,17 @@ HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output"
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+Gen V1 could not persist terminal exit state.
 HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
@@ -628,35 +632,73 @@ HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output"
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:32:62:
+      32 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be confirmed.
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'scripts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":10,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":11,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":12,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":13,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":13,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":13,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":14,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":15,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":66,"error":null}
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/usePromptHistory.ts:74:25:
+      74 │       .catch(() => { if (import.meta.env.DEV) console.warn('Prompt...
+         ╵                          ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:32:62:
+      32 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
 HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":1,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":5,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":6,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":7,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":7,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":7,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":8,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":10,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":55,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":1,"error":null}
 HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":1,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":2,"error":null}
@@ -665,17 +707,17 @@ HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":64,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":60,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":1,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":3,"error":null}
 HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":4,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":4,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":4,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":4,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":3,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":4,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":5,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":56,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":4,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":52,"error":null}
 HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":1,"error":null}
 HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":1,"error":null}
@@ -685,29 +727,17 @@ HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":54,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":63,"error":null}
 HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":1,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":1,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":65,"error":null}
-Protected effect authority unavailable: category=FOREIGN_MARKER code=EFFECT_KEY_UNAVAILABLE
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":53,"error":null}
 Gen V1 could not remove the failed terminal registration.
 Gen V1 could not remove the failed terminal registration.
 Gen V1 could not remove the failed terminal registration.
