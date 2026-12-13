@@ -86,17 +86,17 @@ export class ConversationReadModels {
   private read<T>(action: () => T): T {
     this.active();
     // A single synchronous SQLite read transaction fences cross-connection commits.
-    this.store.db.exec('BEGIN');
-    let open = true;
-    try {
+    const { sequence, value } = this.store.readTransaction(() => {
       const sequence = this.store.sequence;
       if (sequence !== this.sequence) this.reset(sequence);
-      const value = action(); this.active(); this.store.db.exec('COMMIT'); open = false;
-      // Do not release an old capture after a writer committed during its snapshot.
-      const current = this.store.sequence;
-      if (current !== sequence) {this.reset(current); throw resync();}
-      return value;
-    } catch (error) {if (open) this.store.db.exec('ROLLBACK'); throw error;}
+      const value = action();
+      this.active();
+      return { sequence, value };
+    });
+    // Do not release an old capture after a writer committed during its snapshot.
+    const current = this.store.sequence;
+    if (current !== sequence) { this.reset(current); throw resync(); }
+    return value;
   }
   // Static admission statements are prepared once per database: subscriber
   // loops re-admit scopes on every matching event.

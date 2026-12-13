@@ -24,6 +24,7 @@ import {
   BUDGET_KIND,
   WORK_KIND,
   storedAgentAdmission,
+  storedAgentAdmissionsForParent,
   storedAgentResource,
   storedAgentResources,
   storedAgentThread,
@@ -599,8 +600,7 @@ export class AgentWorkCoordinator {
   }
 
   reconstruct(parentThreadId: string): {workId: string; role: AgentWorkRole; state: AgentWorkV1['state']; childThreadId: string; childKnown: boolean; outputRef: AgentWorkV1['outputRef']}[] {
-    return storedAgentWorkRecords(this.hooks.store)
-      .filter(work => work.parentOwner.threadId === parentThreadId)
+    return storedAgentWorkRecords(this.hooks.store, parentThreadId)
       .map(work => ({
         workId: work.workId, role: work.role, state: work.state,
         childThreadId: work.childOwner.threadId,
@@ -616,8 +616,15 @@ export class AgentWorkCoordinator {
   }
 
   inspect(workId: string): AgentWorkV1 | null { return this.stored(workId) ?? null; }
-  listForParent(threadId: string): AgentWorkV1[] { return storedAgentWorkRecords(this.hooks.store).filter(work => work.parentOwner.threadId === threadId); }
+  listForParent(threadId: string): AgentWorkV1[] { return storedAgentWorkRecords(this.hooks.store, threadId); }
   dispatchedGrants(workId: string): ResourceGrant[] | null { return storedAgentAdmission(this.hooks.store, workId, this.stored(workId)?.parentOwner.threadId)?.grants ?? null; }
+  dispatchedGrantsForParent(threadId: string): Map<string, ResourceGrant[]> {
+    const grants = new Map<string, ResourceGrant[]>();
+    for (const [workId, admission] of storedAgentAdmissionsForParent(this.hooks.store, threadId)) {
+      grants.set(workId, admission.grants);
+    }
+    return grants;
+  }
   rawOutputArtifact(workId: string): WorkArtifact | null {
     return storedWorkArtifacts(this.hooks.store).filter(item => item.workId === workId && item.kind === 'raw-output').at(-1) ?? null;
   }

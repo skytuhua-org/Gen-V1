@@ -86,3 +86,9 @@ it.each([
   expect(result.ok).toBe(false);
   expect(result.errors.join('\n')).toMatch(pattern);
 });
+
+it('rejects qualification workflow missing pnpm build:widgets step', () => {
+  const withoutWidgetBuild = laneYaml.replace(/pnpm build:widgets/g, 'echo skipped');
+  const errors = validateCustodyWorkflowContract(withoutWidgetBuild, ciYaml);
+  expect(errors.join('\n')).toMatch(/pnpm build:widgets/);
+});

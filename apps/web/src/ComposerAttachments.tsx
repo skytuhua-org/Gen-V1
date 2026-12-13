@@ -44,8 +44,8 @@ const announceAdded=(arrived:readonly ResourceGrant[]):string=>{
  return prefix+names+(rest>0?`, and ${rest} more`:'');
 };
 export function ComposerAttachments({resources,excerpts=[],pastes=[],disabled=false,onEditExcerpt,onRemoveExcerpt,onEditPaste,onRemovePaste,onInsertPaste,onRemoveResource,removeBlocked,timeFormat}:{resources:readonly ResourceGrant[];excerpts?:readonly Excerpt[];pastes?:readonly PastedText[];disabled?:boolean;onEditExcerpt?:(id:string,text:string)=>Promise<void>;onRemoveExcerpt?:(id:string)=>Promise<void>;onEditPaste?:(id:string,text:string)=>Promise<void>;onRemovePaste?:(id:string)=>Promise<void>;onInsertPaste?:(id:string,text:string)=>void;onRemoveResource?:(resource:ResourceGrant)=>Promise<void>;removeBlocked?:'read-only'|'archived';timeFormat?:TimeFormat}) {
- const attachments:Attachment[]=[...resources.filter(resource=>resource.kind!=='project').map(resource=>({id:'resource:'+resource.id,resource})),...excerpts.map(excerpt=>({id:'excerpt:'+excerpt.id,excerpt})),...pastes.map(paste=>({id:'paste:'+paste.id,paste}))];
- const granted=resources.filter(resource=>resource.kind!=='project');
+ const granted=resources.filter(resource=>resource.kind!=='project'&&!resource.consumedByInputId);
+ const attachments:Attachment[]=[...granted.map(resource=>({id:'resource:'+resource.id,resource})),...excerpts.map(excerpt=>({id:'excerpt:'+excerpt.id,excerpt})),...pastes.map(paste=>({id:'paste:'+paste.id,paste}))];
  // Keep recently removed chips mounted long enough for their exit animation.
  const cache=useRef(new Map<string,Attachment>()),firstRun=useRef(true),[leaving,setLeaving]=useState<ReadonlySet<string>>(new Set());
  useLayoutEffect(()=>{

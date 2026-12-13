@@ -264,10 +264,11 @@ export async function importGitFamily(store:Store,projectId:string,root:string,w
 export async function readLegacyGitConfig(root:string,workspace:ManagedGitFamily|undefined,signal:AbortSignal,expectedRoot:Identity):Promise<GitConfigValues>{
  return capture(root,workspace,signal,async({config})=>config,undefined,expectedRoot);
 }
-/** Legacy reads use a small metadata view and an ordinary tracked-source projection. */
-export async function withLegacyGitView<T>(family:PrivateGitFamily,root:string,workspace:ManagedGitFamily|undefined,executable:string,signal:AbortSignal,action:(metadata:string,worktree:string,signal:AbortSignal)=>Promise<T>,expectedRoot:Identity):Promise<T>{
+/** Legacy reads use a small metadata view and, when needed, an ordinary tracked-source projection. */
+export async function withLegacyGitView<T>(family:PrivateGitFamily,root:string,workspace:ManagedGitFamily|undefined,executable:string,signal:AbortSignal,action:(metadata:string,worktree:string,signal:AbortSignal)=>Promise<T>,expectedRoot:Identity,options?:{worktree?:boolean}):Promise<T>{
  const snapshot=await mkdtemp(join(tmpdir(),'harness-git-view-')),owned:Owned[]=[];await remember(snapshot,true,owned);
  const controller=new AbortController(),active=AbortSignal.any([signal,controller.signal]);
+ const projectWorktree=options?.worktree??true;
  try{
   if(within(root,snapshot)||within(family.commonDirectory,snapshot))throw new HarnessError('CAPABILITY_DENIED','Legacy snapshot must stay outside source grants and private Git metadata.');
   return await withPathGuard([{path:family.commonDirectory,leaf:false,allowChildWrites:true},{path:join(family.commonDirectory,'objects'),leaf:false,allowChildWrites:true}],active,async()=>{
@@ -280,6 +281,9 @@ export async function withLegacyGitView<T>(family:PrivateGitFamily,root:string,w
   await copyEntries(entries,metadata,true,active,owned,family.commonDirectory);
   await writeOwned(join(metadata,'config'),legacyViewConfig(config),owned);await writeOwned(join(metadata,'harness-metadata-times.json'),JSON.stringify(metadataTimes),owned);await makeDirectory(join(metadata,'refs'),owned);await makeDirectory(join(metadata,'objects'),owned);await makeDirectory(join(metadata,'objects','info'),owned);
   await writeOwned(join(metadata,'objects','info','alternates'),family.commonDirectory.replaceAll('\\','/')+'/objects\n',owned);
+  if(!projectWorktree){
+   return withPathGuard([{path:snapshot,leaf:false,tree:true,readOnly:true}],active,()=>action(metadata,snapshot,active),()=>controller.abort());
+  }
   const rows=(await nativeGit(executable,metadata,snapshot,['ls-files','-z','--stage'],active)).split('\0').filter(Boolean),tracked:GuardEntry[]=[],names=new Set<string>();
   if(rows.length>10000)throw new HarnessError('RESOURCE_LIMIT','Tracked source projection exceeds 10000 entries.');let bytes=0;
   for(const row of rows){

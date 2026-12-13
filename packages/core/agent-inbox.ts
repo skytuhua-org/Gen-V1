@@ -19,6 +19,7 @@ import {
   storedInput,
   storedInputRecord,
   storedInputText,
+  storedInputTextsByIds,
   storedInputs,
   storedMessage,
   storedMessages,
@@ -202,6 +203,9 @@ export class AgentInbox {
     const input = storedInput(this.hooks.store, inputId);
     if (!input && storedInputText(this.hooks.store, inputId) !== null) invalidInboxState();
     return storedInputText(this.hooks.store, inputId, input?.taskId)?.text ?? null;
+  }
+  textsForInputs(inputs: readonly AgentInputV1[]): Map<string, string | null> {
+    return storedInputTextsByIds(this.hooks.store, inputs);
   }
 
   /** Restart: undispatched inputs fail, dispatched-but-unacked go UNKNOWN. */

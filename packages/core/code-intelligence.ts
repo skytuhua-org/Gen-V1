@@ -91,13 +91,27 @@ export class CodeIntelligence {
     this.pool = new LanguageServerPool(factory, clock);
   }
 
-  /** Debounce eligible writes for 100 ms per document. */
-  private debounce(key: string, ms = CODE_INTELLIGENCE_LIMITS.debounceMs): Promise<void> {
+  /** Debounce eligible writes for 100 ms per scoped document key. */
+  private debounce(key: string, signal: AbortSignal, ms = CODE_INTELLIGENCE_LIMITS.debounceMs): Promise<void> {
+    if (signal.aborted) return Promise.reject(new HarnessError("CANCELLED", "The diagnostic observation was cancelled."));
     const pending = this.debounced.get(key);
     if (pending) { clearTimeout(pending.timer); pending.resolve(); this.debounced.delete(key); }
-    return new Promise<void>(resolve => {
-      const timer = setTimeout(() => { this.debounced.delete(key); resolve(); }, ms);
-      this.debounced.set(key, { timer, resolve });
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        if (this.debounced.get(key)?.timer === timer) this.debounced.delete(key);
+        reject(new HarnessError("CANCELLED", "The diagnostic observation was cancelled."));
+      };
+      const done = () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        if (this.debounced.get(key)?.timer === timer) this.debounced.delete(key);
+        done();
+      }, ms);
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.debounced.set(key, { timer, resolve: done });
     });
   }
 
@@ -117,17 +131,20 @@ export class CodeIntelligence {
   async observe(input: ObserveInput): Promise<DiagnosticObservationV1> {
     const budget = input.wait === "inline" ? CODE_INTELLIGENCE_LIMITS.inlineDiagnosticMs : CODE_INTELLIGENCE_LIMITS.delayedDiagnosticMs;
     const started = this.clock();
+    const debounceKey = `${this.pool.keyFor(input.root, input.descriptor, input.profileDigest)}\0${input.workspaceIdentity}\0${input.path}`;
     try {
-      await this.debounce(input.path);
+      await this.debounce(debounceKey, input.signal);
       const remaining = budget - (this.clock() - started);
       if (remaining <= 0) return this.unavailable(input);
       const entry = await this.pool.acquire(input.root, input.descriptor, input.profileDigest);
       try {
         const document = await this.withDeadline(this.syncDocument(entry, input), remaining, input.signal);
         const raw = await this.withDeadline(entry.adapter.pullDiagnostics(document, input.signal), budget - (this.clock() - started), input.signal);
-        // A newer sync on this document makes the result superseded: report
-        // it STALE instead of CURRENT and leave the newer baseline in place.
-        const superseded = (entry.documents.get(document.uri)?.version ?? document.version) > document.version;
+        // A newer sync on this document or pool invalidation/revocation while
+        // awaiting diagnostics makes the result superseded: report STALE
+        // instead of CURRENT and never overwrite a newer baseline.
+        const superseded = !this.pool.isCurrent(entry)
+          || (entry.documents.get(document.uri)?.version ?? document.version) > document.version;
         const lines = splitLines(input.text);
         if (!Array.isArray(raw)) invalidAdapterOutput("diagnostic evidence must be an array");
         const diagnostics = raw.slice(0, CODE_INTELLIGENCE_LIMITS.diagnostics).map(item => this.normalize(checkedAdapterDiagnostic(item), input.path, lines, entry.adapter.encoding));
@@ -211,15 +228,24 @@ export class CodeIntelligence {
     return { introduced, existing, baselineStatus: "AVAILABLE" };
   }
 
-  private async withDeadline<T>(work: Promise<T>, budgetMs: number, _signal: AbortSignal): Promise<T> {
+  private async withDeadline<T>(work: Promise<T>, budgetMs: number, signal: AbortSignal): Promise<T> {
+    if (signal.aborted) throw new HarnessError("CANCELLED", "The diagnostic observation was cancelled.");
     if (budgetMs <= 0) throw new HarnessError("UNAVAILABLE", "The diagnostic observation exceeded its budget.");
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
     try {
       return await Promise.race([
         work,
-        new Promise<never>((_a, reject) => { timer = setTimeout(() => reject(new HarnessError("UNAVAILABLE", "The diagnostic observation exceeded its budget.")), budgetMs); }),
+        new Promise<never>((_a, reject) => {
+          timer = setTimeout(() => reject(new HarnessError("UNAVAILABLE", "The diagnostic observation exceeded its budget.")), budgetMs);
+          onAbort = () => reject(new HarnessError("CANCELLED", "The diagnostic observation was cancelled."));
+          signal.addEventListener("abort", onAbort, { once: true });
+        }),
       ]);
-    } finally { if (timer) clearTimeout(timer); }
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (onAbort) signal.removeEventListener("abort", onAbort);
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -250,6 +276,20 @@ export class CodeIntelligence {
         : "";
       return { locations: [], truncated: false, hover: text.slice(0, 16384) };
     }
+    const canonicalRoots = await Promise.all(input.grantedRoots.map(root => canonical(root).catch(() => resolve(root))));
+    const canonicalDocPath = await canonical(input.path).catch(() => resolve(input.path));
+    const encoding = entry.adapter.encoding;
+    const linesByPath = new Map<string, string[]>();
+    const loadLines = async (targetPath: string): Promise<string[]> => {
+      const cached = linesByPath.get(targetPath);
+      if (cached) return cached;
+      const text = targetPath === canonicalDocPath
+        ? input.text
+        : (await readBoundFile(targetPath, 32 * 1024 * 1024)).toString("utf8");
+      const lines = splitLines(text);
+      linesByPath.set(targetPath, lines);
+      return lines;
+    };
     const items = Array.isArray(raw) ? raw : raw ? [raw] : [];
     const locations: { path: string; range: CodeRange }[] = [];
     let truncated = false;
@@ -259,13 +299,23 @@ export class CodeIntelligence {
       const uri = record.uri, rawRange = record.range;
       if (uri === undefined || rawRange === undefined) invalidAdapterOutput("navigation location evidence is not a supported location");
       if (typeof uri !== "string") invalidAdapterOutput("a navigation URI must be a string");
-      const range = checkedAdapterRange(rawRange);
+      let range = checkedAdapterRange(rawRange);
       let path: string;
       try { path = await canonical(fileURLToPath(uri)); }
       catch { continue; }
       // File URIs outside every current granted root are refused.
-      if (!input.grantedRoots.some(root => inside(root, path))) continue;
+      if (!canonicalRoots.some(root => inside(root, path))) continue;
       if (locations.length >= CODE_INTELLIGENCE_LIMITS.navigationResults) { truncated = true; break; }
+      if (encoding !== "UTF16") {
+        let lines: string[];
+        try { lines = await loadLines(path); }
+        catch { continue; }
+        const convert = (pos: CodePosition): CodePosition => {
+          assertAdapterPositionInLines(pos, lines, encoding);
+          return { line: pos.line, character: toUtf16Offset(stripEol(lines[pos.line] ?? ""), pos.character, encoding) };
+        };
+        range = { start: convert(range.start), end: convert(range.end) };
+      }
       locations.push({ path, range });
     }
     if (items.length > CODE_INTELLIGENCE_LIMITS.navigationResults) truncated = true;

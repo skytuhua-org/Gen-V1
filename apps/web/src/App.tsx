@@ -6,7 +6,7 @@ import {ApiError, bootstrap, command, getSnapshot, getThreadMessages, searchThre
 import {downloadThreadMarkdown} from './thread-export-api';
 import {WorkspaceNotificationContext, WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
-import {applyRuntimeEvent, createSnapshotRefresh, reduceCompactionFeeds, type CompactionFeed} from './snapshot-events';
+import {defaultSharedSnapshotRegistry, reduceCompactionFeeds, type CompactionFeed, type SharedSnapshotTransportDeps} from './snapshot-events';
 import {journalCompareAndSwap, journalReadRecord, journalWrite} from './journal';
 import {SourceWorkbenchProvider, SourceMessage} from './SourceWorkbench';
 import {prepareSourceOwnerHandoff} from './workbench-recovery';
@@ -14,6 +14,7 @@ import {Artifact, ArtifactUndoRow} from './Artifact';
 import {Markdown} from './Markdown';
 import {formatMessageTime, messageRoleLabel} from './message-meta';
 import {CopyButton} from './CopyButton';
+import {MessageAttachments} from './MessageAttachments';
 import {TurnDuration} from './TurnDuration';
 import {groupWorkActivity, WorkActivity} from './WorkActivity';
 import {ConversationDayDivider, MessageTime, dayBreaks, useLocalNow} from './message-day';
@@ -134,6 +135,17 @@ function DeferredUnmount({open,render}:{open:boolean;render:(leaving:boolean,onE
  if(open)return render(false,()=>setLeaving(false));
  return leaving?render(true,()=>setLeaving(false)):null;
 }
+const sharedSnapshotDeps: SharedSnapshotTransportDeps = {
+  bootstrap,
+  fetchSnapshot: getSnapshot,
+  subscribe,
+  onWorkspaceEvent: event => {
+    if (event.type.startsWith('workspace.') || event.type.startsWith('project.') || event.type.startsWith('split-workspace.')) {
+      window.dispatchEvent(new Event('harness:workspace-changed'));
+    }
+  },
+};
+
 export interface AppProps {registerDock?:(el:HTMLElement|null)=>void;onDirtyWidgetChange?:(id:string,threadId:string,dirty:boolean,discard?:()=>Promise<void>)=>void;onComposerChangesAvailability?:ComposerChangesAvailability;sharedComposers?:SharedAgentComposers;embeddedThreadId?:string;embeddedActive?:boolean;onRequestThread?:(id:string)=>void;liveUsage?:{open:boolean;toggle:()=>void};modelPickerRequest?:{id:number;threadId?:string};hostWorkspaceContext?:WorkspaceContextValue;projectOverviewHost?:{planVisible:boolean;openTool:(kind:'plan'|'diff')=>void};onRequestWorkspaceTool?:(kind:WorkspaceContextValue['activeTab'],resourceId?:string,artifactId?:string)=>void;onOpenBackgroundWorkRequest?:()=>Promise<void>}
 export function App(props:AppProps={}) {
   const desktop=useDesktop();
@@ -352,14 +364,13 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       const messages=new Set(previous.messages.map(message=>message.id));for(const message of value.messages)if(!messages.has(message.id)&&message.threadId===(entryThread.current??value.activeThreadId))liveMessages.current.add(message.id);
       for (const artifact of value.artifacts) if (!known.has(artifact.id) && artifact.threadId === (entryThread.current ?? value.activeThreadId)) liveEntries.current.add(artifact.id);
     }
-    value.messages = dedupeReplayedFrames(value.messages);
+    value = { ...value, messages: dedupeReplayedFrames(value.messages) };
     snapshotRef.current = value; setSnapshot(value);
   } }, []);
-  const snapshotRefresh = useMemo(() => createSnapshotRefresh({ fetchSnapshot: getSnapshot, applySnapshot: apply, currentSeq: () => snapshotRef.current.seq }), [apply]);
+  const snapshotSessionKey = `${typeof location !== 'undefined' ? location.origin : 'local'}|${desktop?.context.windowId ?? 'web'}`;
   const refresh = useCallback(async (value?: Snapshot): Promise<void> => {
-    if (value) { apply(value); return; }
-    await snapshotRefresh.refresh();
-  }, [apply, snapshotRefresh]);
+    await defaultSharedSnapshotRegistry.get(snapshotSessionKey, sharedSnapshotDeps).refresh(value);
+  }, [snapshotSessionKey]);
   const localWorkspaceState=useWorkspaceState(loaded&&!host&&!navigationOnly&&(!pinnedThreadId||Boolean(embeddedThreadId))),workspaceState=host?.workspace??localWorkspaceState,workspaceEnvelope=workspaceState.envelope,activeCanvas=workspaceEnvelope?.state.canvases.find(canvas=>canvas.id===workspaceEnvelope.state.activeCanvasId),customDock=Boolean(activeCanvas?.preset==='custom'&&!retainedWorkspace&&!pinnedThreadId&&!navigationOnly),canvasActive=Boolean(activeCanvas&&!customDock&&(activeCanvas.preset!=='workspace'||retainedWorkspace)&&!pinnedThreadId&&!navigationOnly),canvasPanels=useMemo(()=>activeCanvas?(activeCanvas.preset==='all-agents'?liveThreadPanels(snapshot.threads,activeCanvas):activeCanvas.panels):[],[activeCanvas,snapshot.threads]);
   const splitEnabled=loaded&&!pinnedThreadId&&!navigationOnly&&(!activeCanvas||activeCanvas.preset==='workspace'),splitWorkspaceId='workspace';
   const splitProfiles=useSplitWorkspaceProfiles(splitEnabled,splitWorkspaceId);
@@ -403,13 +414,6 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     settingsOpen,
     recoverSignIn:desktop?.recoverSignIn,
   });
-  useEffect(() => {
-    let active = true;
-    const key = 'workspace-startup:'+notificationOwner;
-    const open = async () => { await bootstrap(); await refresh(); if (active) setLoaded(true); };
-    void open().catch(cause => { if (active) notifications.report(messageOf(cause), {key,title:'Couldn’t open workspace',retry:open}); });
-    return () => { active = false; for(const entry of notifications.getSnapshot())if(entry.key===key)notifications.remove(entry.id); };
-  }, [refresh, notifications, notificationOwner]);
   const trackCompactionOutcome = useCallback((event: WorkspaceEvent) => {
     if (!event.threadId || event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end') return;
     const thread = snapshotRef.current.threads.find(value => value.id === event.threadId);
@@ -424,12 +428,33 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   }, [updateCompactionFeeds]);
 
   useEffect(() => {
-    if (!loaded) return;
     let active = true;
-    const key = 'workspace-sync:'+notificationOwner;
-    const stop = subscribe(snapshotRef.current.seq, event => {if(event===null){void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});});return;}if(event.type.startsWith('workspace.')||event.type.startsWith('project.')||event.type.startsWith('split-workspace.'))window.dispatchEvent(new Event('harness:workspace-changed'));trackCompactionOutcome(event);const patched=applyRuntimeEvent(snapshotRef.current,event);if(patched)apply(patched);else void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});}); }, setOnline, refresh);
-    return () => { active = false; stop(); for(const entry of notifications.getSnapshot())if(entry.key===key)notifications.remove(entry.id); };
-  }, [loaded, refresh, apply, notifications, notificationOwner, trackCompactionOutcome]);
+    const startupKey = 'workspace-startup:' + notificationOwner;
+    const syncKey = 'workspace-sync:' + notificationOwner;
+    const transport = defaultSharedSnapshotRegistry.get(snapshotSessionKey, sharedSnapshotDeps);
+    const detach = transport.attach({
+      onSnapshot: value => { if (active) apply(value); },
+      onLoaded: () => { if (active) setLoaded(true); },
+      onEvent: event => { if (active) trackCompactionOutcome(event); },
+      onOnline: value => { if (active) setOnline(value); },
+      onError: (stage, cause, retry) => {
+        if (!active) return;
+        notifications.report(
+          messageOf(cause),
+          stage === 'startup'
+            ? { key: startupKey, title: 'Couldn’t open workspace', retry }
+            : { key: syncKey, title: 'Couldn’t update workspace', retry },
+        );
+      },
+    });
+    return () => {
+      active = false;
+      detach();
+      for (const entry of notifications.getSnapshot()) {
+        if (entry.key === startupKey || entry.key === syncKey) notifications.remove(entry.id);
+      }
+    };
+  }, [snapshotSessionKey, apply, notifications, notificationOwner, trackCompactionOutcome]);
 
   useEffect(() => { const query = matchMedia('(prefers-color-scheme: dark)'); const change = () => setSystemDark(query.matches); query.addEventListener('change', change); return () => query.removeEventListener('change', change); }, []);
   const theme = snapshot.settings.theme === 'system' ? systemDark ? 'dark' : 'light' : snapshot.settings.theme;
@@ -1242,7 +1267,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         {canLoadHistory && <button ref={historyId===activeHistoryId?activeHistoryControl:undefined} className="load-history quiet" onClick={() => { if (historyStart > 0) { captureHistoryAnchor(historyId); historyStarts.current.set(historyId, Math.max(0, historyStart - 100)); setHistoryCounts(previous => ({ ...previous, [historyId]: (previous[historyId] ?? 0) + 1 })); } else if (thread?.id) { const topId = allMessages[historyStart]?.id; const stored = olderMessages.current.get(historyId) ?? [], head = messages[0]?.id; const anchor = stored.length && lastWindowHeads.current.get(historyId) === head ? stored[0].id : head; lastWindowHeads.current.set(historyId, head); void getThreadMessages(thread.id, anchor).then(page => { const known = new Set(stored.map(item => item.id)), fresh = page.messages.filter(item => !known.has(item.id)); const merged = [...stored, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt)); olderMessages.current.set(historyId, merged); while (olderMessages.current.size > 8) { const stale = [...olderMessages.current.keys()].find(key => key !== historyId); if (stale === undefined) break; olderMessages.current.delete(stale); lastWindowHeads.current.delete(stale); historyStarts.current.delete(stale); readingPositions.current.delete(stale); } const topIndex = merged.findIndex(item => item.id === topId); historyStarts.current.set(historyId, Math.max(0, (topIndex === -1 ? merged.length : topIndex) - 100)); captureHistoryAnchor(historyId); setOlderPageTick(value => value + 1); }).catch(cause => reportError(messageOf(cause))); } }}>Load earlier messages</button>}
         {messageRows.map(({ message, updates }, rowIndex) => {
           const roleLabel = messageRoleLabel(message.role), hasTime = Boolean(!updates && formatMessageTime(message.createdAt, preferences.timeFormat));
-          return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} {...(promptOrdinals.has(message.id)?{'data-prompt-row':'',tabIndex:-1,role:'group','aria-label':`Your prompt ${promptOrdinals.get(message.id)} of ${promptOrdinals.size}`,'aria-describedby':promptNavDescription}:{})} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><span className="sr-only">{roleLabel}</span><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></SourceMessage>:message.role==='user'?<UserPromptDisclosure text={message.content}/>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{hasTime && <div className="message-meta"><MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></div>}{conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
+          return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} {...(promptOrdinals.has(message.id)?{'data-prompt-row':'',tabIndex:-1,role:'group','aria-label':`Your prompt ${promptOrdinals.get(message.id)} of ${promptOrdinals.size}`,'aria-describedby':promptNavDescription}:{})} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><span className="sr-only">{roleLabel}</span><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></SourceMessage>:message.role==='user'?<><UserPromptDisclosure text={message.content}/><MessageAttachments attachments={message.attachments}/></>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{hasTime && <div className="message-meta"><MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></div>}{conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
         })}
         {conversationArtifacts.filter(artifact => !allMessages.some(message => message.id === artifact.messageId)).map(renderConversationArtifact)}
         {requests.map(request => <InputDecision key={request.presentation?`${request.id}:${JSON.stringify(request.responseSchema)}`:`${request.id}:${request.revision}`} request={request} snapshot={snapshot} refresh={refresh} />)}{operations.map(operation => <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={thread} onOpenBackgroundWork={onOpenBackgroundWorkRequest??(()=>openBackgroundWork())} />)}

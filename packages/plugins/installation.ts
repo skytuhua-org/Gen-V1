@@ -179,14 +179,25 @@ export async function readPluginIndex(root:string):Promise<ActivePlugin[]>{
  try{await safeDirectory(root);const bytes=await boundedFile(join(root,'active.json'),128*1024),value=indexSchema.parse(JSON.parse(bytes.toString('utf8')));if(new Set(value.plugins.map(row=>row.id)).size!==value.plugins.length)throw denied();return value.plugins;}
  catch(error){if(missing(error))return [];throw error;}
 }
+const RETIRED_COMPANY_PLUGIN_IDS=new Set(['company','company-manager','gen-v1-company','gen-v1-company-manager']);
+/** True only for legacy retired Gen-V1 Company manager plug-in entries so stale
+ * installations never surface startup errors or block updates, while leaving
+ * generic third-party plug-ins (such as `example-company`) unaffected. */
+export function isRetiredCompanyPlugin(id:string,name?:string):boolean{
+ if(RETIRED_COMPANY_PLUGIN_IDS.has(id.trim().toLowerCase()))return true;
+ if(typeof name==='string'&&/^(?:gen[- ]?v1\s+)?company\s+manager$/i.test(name.trim()))return true;
+ return false;
+}
 /** Reverify the live inventory without activating another host or runtime. */
 export async function checkInstalledCompatibility(root:string,version:string):Promise<PluginCompatibility>{
  const blockers:PluginCompatibility['blockers']=[];
  if(!validGenVersion(version))return {compatible:false,blockers:[{pluginId:'gen',reason:'The offered Gen version is invalid.'}]};
  const before=await readPluginIndex(root);
  for(const record of before){
+  if(isRetiredCompanyPlugin(record.id))continue;
   const manifest=await validatePluginPackage(join(root,record.id,record.version),record.digest);
   if(manifest.id!==record.id||manifest.version!==record.version)throw denied();
+  if(isRetiredCompanyPlugin(manifest.id,manifest.name))continue;
   if(!versionCompatible(manifest,version))blockers.push({pluginId:record.id,reason:'Update this plug-in before installing that Gen version.'});
  }
  if(JSON.stringify(before)!==JSON.stringify(await readPluginIndex(root)))throw Error('The installed plug-in inventory changed. Retry the compatibility check.');
