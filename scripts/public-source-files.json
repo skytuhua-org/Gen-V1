@@ -3340,6 +3340,7 @@
     "tests/storage-migrations.test.ts",
     "tests/store-backed-helpers.test.ts",
     "tests/store-read-benchmark-cleanup.test.ts",
+    "tests/store-transaction-ownership.test.ts",
     "tests/store-transactions.test.ts",
     "tests/store.test.ts",
     "tests/subscription-connections.test.ts",
