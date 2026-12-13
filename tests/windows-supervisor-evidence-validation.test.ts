@@ -124,8 +124,12 @@ it('does not replay the payload when the completed bootstrap task is run again',
   for(let attempt=0;attempt<100&&(!existsSync(stdoutPath)||readFileSync(stdoutPath,'utf8')!==expected);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
   expect(readFileSync(stdoutPath,'utf8')).toBe(expected);
   const firstStatus=JSON.parse(readFileSync(statusPath,'utf8'));
-  await runBootstrap();
-  await new Promise(resolve=>setTimeout(resolve,500));
+  // Causal no-replay drain (same pattern as the terminal-evidence test below):
+  // foreground the second worker so its exit-73 lock refusal is directly
+  // observed — the first worker still holds worker-instance.lock, and awaiting
+  // the second worker's close is the completed-work drain for the negatives.
+  const replayRun=spawn(process.execPath,[workerPath,'--worker',specPath],{stdio:'ignore',windowsHide:true});
+  expect(await new Promise(resolve=>replayRun.once('close',resolve))).toBe(73);
   expect(readFileSync(stdoutPath,'utf8')).toBe(expected);
   expect(JSON.parse(readFileSync(statusPath,'utf8'))).toMatchObject({workerPid:firstStatus.workerPid,childPid:firstStatus.childPid});
   writeFileSync(stopPath,'stop');
