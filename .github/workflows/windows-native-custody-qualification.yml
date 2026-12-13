@@ -50,6 +50,9 @@ jobs:
           if (-not $isAdmin) { throw 'Windows native custody qualification requires an elevated Administrator runner' }
           Write-Output ('M03_NATIVE_CUSTODY_SOURCE_SHA=' + (git rev-parse HEAD).Trim())
 
+      - name: Build trusted widget receiver for host wiring suite
+        run: pnpm build:widgets
+
       - name: Run opt-in Windows native custody and synthetic approval suites
         env:
           GEN_M03_NATIVE_CUSTODY: '1'

@@ -118,6 +118,9 @@ export function validateCustodyWorkflowContract(laneYaml: string, ciYaml: string
   if (!/^\s*runs-on\s*:\s*windows-2022\b/m.test(lane)) {
     errors.push('qualification lane must run on windows-2022');
   }
+  if (!/pnpm\s+build:widgets\b/.test(lane)) {
+    errors.push('qualification lane must build the trusted widget receiver (pnpm build:widgets) before host-wiring tests');
+  }
   for (const flag of OPT_IN_CUSTODY_ENV_FLAGS) {
     if (!new RegExp(`^\\s*${flag}\\s*:\\s*['"]?1['"]?\\s*$`, 'm').test(lane)) {
       errors.push(`qualification lane must explicitly enable ${flag}=1`);
