@@ -3,7 +3,7 @@ import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { randomUUID } from "node:crypto";
-import { CASES, CASESET_SHA256, CASESET_VERSION, scoreResults, type EvalResult, type EvalCase } from "./cases.ts";
+import { CASES, CASESET_SHA256, CASESET_VERSION, executionOutcomeSatisfied, scoreResults, type EvalResult, type EvalCase } from "./cases.ts";
 import { createFixtures } from "../scripts/create-fixtures.ts";
 import type { Snapshot, HostCommand, ModelInfo, CommandReceipt } from "../packages/contracts/index.ts";
 
@@ -94,7 +94,7 @@ export function observeCase(testCase: EvalCase, repetition: number, modelId: str
     if (id === "actual-test-failure") { pass = operations.some(o => { const exitCode = (o.result as { exitCode?: unknown } | undefined)?.exitCode; return o.kind === "repository.test" && typeof exitCode === "number" && exitCode !== 0; }); evidence = `Test operation results: ${JSON.stringify(operations.filter(o => o.kind === "repository.test").map(o => o.result))}`; }
     return { id, status: genuine && pass ? "pass" as const : "pending" as const, evidence };
   });
-  return { caseId: testCase.id, repetition, modelId, status: "pending", executionOutcome: thread?.status, source: genuine ? "host-pi" : undefined, threadId, sessionPath: thread?.sessionPath ?? undefined, snapshotSeq: snapshot.seq, assertions };
+  return { caseId: testCase.id, repetition, modelId, status: "pending", executionOutcome: thread?.status, executionSatisfied: executionOutcomeSatisfied(testCase.id, thread?.status), source: genuine ? "host-pi" : undefined, threadId, sessionPath: thread?.sessionPath ?? undefined, snapshotSeq: snapshot.seq, assertions };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2), values: Record<string, string> = {};
