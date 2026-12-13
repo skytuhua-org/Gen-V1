@@ -164,8 +164,32 @@ it('classifies every suite into exactly one lane and requires evidence for unsup
     expect(()=>browserTestMain(['--lane','nowhere'])).toThrow(/gate, scheduled or unsupported/);
     expect(()=>browserTestMain(['--shard','2/8'])).toThrow(/requires an explicit --lane/);
     expect(()=>browserTestMain(['--suite','root','--lane','gate'])).toThrow(/cannot combine/);
-    expect(()=>browserTestMain(['--lane','gate','--shard','0/8','--list'])).toThrow();
+    expect(()=>browserTestMain(['--suite','root','--shard','1/5'])).toThrow(/cannot combine/);
+    expect(()=>browserTestMain(['--lane','gate','--shard','0/8','--list'])).toThrow(/1 <= index <= count <= 16/);
+    expect(()=>browserTestMain(['--lane','scheduled','--shard','6/5','--list'])).toThrow(/1 <= index <= count <= 16/);
+    expect(()=>browserTestMain(['--lane','scheduled','--shard','1/17','--list'])).toThrow(/1 <= index <= count <= 16/);
+    expect(()=>browserTestMain(['--lane','scheduled','--shard','1/5','--shard','2/5','--list'])).toThrow(/--shard may be specified only once/);
     expect(()=>browserTestMain(['--lane','gate','--shard','x/y'])).toThrow(/index\/count/);
+    expect(spawnSync).not.toHaveBeenCalled();
+  });
+
+  it('partitions scheduled suites into disjoint exact-union 5-way shards and matches workflow coverage',()=>{
+    const lane=browserSuites.filter(suite=>suite.lane==='scheduled');
+    const shards=[1,2,3,4,5].map(index=>shardBrowserSuites(lane,index,5));
+    const names=shards.flat().map(suite=>suite.name);
+    expect(names.length).toBe(lane.length);
+    expect(new Set(names).size).toBe(lane.length);
+    for(let a=0;a<shards.length;a++)for(let b=a+1;b<shards.length;b++){
+      expect(shards[a].filter(suite=>shards[b].includes(suite))).toEqual([]);
+    }
+    const log=vi.spyOn(console,'log').mockImplementation(()=>{});
+    try{
+      expect(browserTestMain(['--lane','scheduled','--shard','1/5','--list'])).toBe(0);
+      expect(vi.mocked(spawnSync).mock.calls.length).toBe(shards[0].length);
+      vi.mocked(spawnSync).mockClear();
+      expect(browserTestMain(['--lane','scheduled','--shard','5/5','--list'])).toBe(0);
+      expect(vi.mocked(spawnSync).mock.calls.length).toBe(shards[4].length);
+    }finally{log.mockRestore();}
   });
 
 describe('retry outcome visibility (#3730)',()=>{

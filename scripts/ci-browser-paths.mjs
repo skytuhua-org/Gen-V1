@@ -13,7 +13,7 @@ function affectsBrowser(path) {
   return /^(?:apps\/(?:web|desktop|server)|packages\/(?:ui-shell|widgets|contracts|core)|tests\/(?:e2e|browser|fixtures?)|fixtures?)\//i.test(path)
     || /^tests\/split-[^/]*\.test\.ts$/i.test(path)
     || (/^tests\//i.test(path) && /[-_/.]fixtures?(?:[-_/.]|$)/i.test(path))
-    || /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|\.npmrc|\.nvmrc|vite\.config\.[cm]?[jt]s|playwright\.config\.[cm]?[jt]s|scripts\/(?:build\.mjs|build-widgets\.mjs|build-plugin-runtime\.mjs|build-plugin-worker\.mjs|test-browser\.ts|browser-suites\.ts|ci-browser-paths\.mjs)|\.github\/actions\/setup\/action\.yml|\.github\/workflows\/ci\.yml)$/i.test(path);
+    || /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|\.npmrc|\.nvmrc|vite\.config\.[cm]?[jt]s|playwright\.config\.[cm]?[jt]s|scripts\/(?:build[^/]*\.mjs|test-browser\.ts|browser-suites\.ts|ci-browser-paths\.mjs)|\.github\/actions\/setup\/.+|\.github\/workflows\/ci\.yml)$/i.test(path);
 }
 
 function affectsAgentsEvidence(path) {
