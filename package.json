@@ -20,6 +20,7 @@
     "audit:dead-code": "knip --config knip.json",
     "audit:supply-chain": "node scripts/check-production-audit.mjs",
     "check:docs-links": "node scripts/check-doc-links.mjs",
+    "check:package-boundaries": "node scripts/check-package-boundaries.mjs",
     "test:ui-guard": "vitest run tests/ui-guard.test.ts tests/ui-numeric-children.test.ts --maxWorkers=1",
     "test": "pnpm build:credential-lease && pnpm build:widgets && vitest run",
     "test:no-lease": "pnpm build:widgets && vitest run",

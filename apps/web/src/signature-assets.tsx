@@ -68,17 +68,18 @@ const Context = createContext<Assets | null>(null);
 export const useDocumentAssets = () => useContext(Context);
 
 /** Write-ahead PNG journal survives refresh; replay uses the same host command ID. */
-export function DocumentAssetProvider({ threadId, stateId = '', active = true, children }: { threadId: string; stateId?: string; active?: boolean; children: ReactNode }) {
+export function DocumentAssetProvider({ threadId, stateId = '', artifactId, artifactTitle, active = true, children }: { threadId: string; stateId?: string; artifactId?: string; artifactTitle?: string; active?: boolean; children: ReactNode }) {
   const store = useStateStore(), key = keyFor(threadId, stateId);
   const revision = useSyncExternalStore(subscribe, () => version);
   useEffect(() => {
     if (!active) return;
     let alive = true;
+    const provenance = artifactId && artifactTitle ? { kind: 'artifact' as const, artifactId, artifactTitle } : undefined;
     for (const record of recover(key)) {
       if (record.resourceId) { store.set(pathFor(record.stateKey), { kind: 'image', resourceId: record.resourceId }); write(key, read(key).filter(item => item.id !== record.id)); continue; }
       if (record.error || inFlight.has(record.id)) continue;
       inFlight.add(record.id);
-      void Promise.resolve().then(() => { validateSignaturePng(base64Bytes(record.base64)); return command('resource.upload', { name: 'signature.png', mimeType: 'image/png', base64: record.base64 }, threadId, record.id); }).then(receipt => {
+      void Promise.resolve().then(() => { validateSignaturePng(base64Bytes(record.base64)); return command('resource.upload', { name: 'signature.png', mimeType: 'image/png', base64: record.base64, ...(provenance ? { provenance } : {}) }, threadId, record.id); }).then(receipt => {
         const grant = receipt.result as ResourceGrant;
         if (!grant || grant.threadId !== threadId || grant.kind !== 'attachment' || typeof grant.id !== 'string') throw new Error('The host did not return a signature resource for this thread.');
         const current = read(key); if (!current.some(item => item.id === record.id)) return;

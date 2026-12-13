@@ -270,7 +270,7 @@ export const removeCredentialSlot=(scope:CredentialScope,key:string,version:numb
 export function subscribe(after: number, accept: (event: WorkspaceEvent | null) => void, connectivity: (online: boolean) => void, reconnect: () => Promise<void> = async () => {}) {
   const desktop=window.harnessDesktop;
   if(desktop?.onWorkspaceChanged){
-    let closed=false,pending=false,again=false,connected=true,retry=250,timer:ReturnType<typeof setTimeout>|undefined;
+    let closed=false,pending=false,again=false,connected=true,retry=250,sequence=after,timer:ReturnType<typeof setTimeout>|undefined;
     const resync=async()=>{
       if(closed||!connected)return;
       if(pending){again=true;return;}pending=true;
@@ -279,7 +279,30 @@ export function subscribe(after: number, accept: (event: WorkspaceEvent | null) 
       catch{if(!closed){connectivity(false);if(connected){timer=setTimeout(()=>void resync(),retry);retry=Math.min(retry*2,5000);}}}
       finally{pending=false;}
     };
-    const remove=desktop.onWorkspaceChanged(change=>{if(closed)return;connected=change.connected;connectivity(connected);if(connected)void resync();else clearTimeout(timer);});
+    const remove=desktop.onWorkspaceChanged(change=>{
+      if(closed)return;
+      const wasConnected=connected;
+      connected=change.connected;
+      connectivity(connected);
+      if(!connected){clearTimeout(timer);return;}
+      if(change.event!==undefined&&!change.gap){
+        const parsed=workspaceEventSchema.safeParse(change.event);
+        if(parsed.success){
+          const event=parsed.data as WorkspaceEvent;
+          if(event.seq<=sequence)return;
+          if(wasConnected&&!pending&&event.seq===sequence+1){
+            sequence=event.seq;
+            accept(event);
+            return;
+          }
+          sequence=Math.max(sequence,event.seq);
+          void resync();
+          return;
+        }
+      }
+      if(change.sequence>sequence)sequence=change.sequence;
+      void resync();
+    });
     // Register before refreshing so a change between the initial snapshot and
     // this subscription cannot be missed. No persistent renderer socket opens.
     void resync();

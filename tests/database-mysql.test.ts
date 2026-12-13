@@ -139,7 +139,7 @@ describe('MySQL request ownership and read-only execution', () => {
   });
   it.each(['SHOW TABLES', 'DESCRIBE orders', 'EXPLAIN SELECT * FROM orders', 'TABLE orders', 'VALUES ROW(1), ROW(2)'])('streams admitted read-only syntax directly without an invalid derived-table wrapper: %s', async sql => {
     const result = await adapter().query(query({ sql }));
-    expect(sessions[0].prepared.at(-1)?.sql).toBe(sql); expect(result.rows).toHaveLength(2); expect(result.truncated).toBe(true); expect(sessions[0].destroy).toHaveBeenCalledOnce();
+    expect(sessions[0].calls.at(-1)?.sql).toBe(sql); expect(sessions[0].prepared).toHaveLength(0); expect(result.rows).toHaveLength(2); expect(result.truncated).toBe(true); expect(sessions[0].destroy).toHaveBeenCalledOnce();
   });
   it('stops the exact read transport on lookahead and never reuses it', async () => {
     const db = adapter(), result = await db.query(query());

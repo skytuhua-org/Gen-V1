@@ -1563,8 +1563,17 @@ export class Service {
       const name = text(p, "name", 200);
       const base64 = text(p, "base64", 28 * 1024 * 1024);
       if (!/^[a-zA-Z0-9+/]*={0,2}$/.test(base64)) throw new HarnessError("INVALID_INPUT", "Invalid attachment encoding");
+      let provenance: ResourceGrant["provenance"];
+      if (p.provenance !== undefined) {
+        if (!p.provenance || typeof p.provenance !== "object" || Array.isArray(p.provenance)) throw new HarnessError("INVALID_INPUT", "Invalid attachment provenance");
+        const source = p.provenance as Record<string, unknown>;
+        if (source.kind !== "artifact" || typeof source.artifactId !== "string" || typeof source.artifactTitle !== "string") throw new HarnessError("INVALID_INPUT", "Invalid attachment provenance");
+        const artifactId = source.artifactId.trim(), artifactTitle = source.artifactTitle.trim();
+        if (!artifactId || artifactId.length > 200 || !artifactTitle || artifactTitle.length > 200) throw new HarnessError("INVALID_INPUT", "Invalid attachment provenance");
+        provenance = { kind: "artifact", artifactId, artifactTitle };
+      }
       const bytes = Buffer.from(base64, "base64");
-      const { grant, created } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes);
+      const { grant, created } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes, provenance ? { provenance } : undefined);
       try {
         return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
       } catch (error) {

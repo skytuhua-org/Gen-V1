@@ -120,7 +120,12 @@ export class Store {
   private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
     this.connection.exec("PRAGMA busy_timeout=5000");
     this.preflightSchemaVersion();
-    this.connection.exec("PRAGMA journal_mode=WAL");
+    const journalMode = this.connection.prepare("PRAGMA journal_mode=WAL").get() as { journal_mode?: unknown } | undefined;
+    const fileBacked = (this.connection.prepare("PRAGMA database_list").all() as { name: string; file: string }[])
+      .some(row => row.name === "main" && row.file !== "");
+    if (fileBacked && String(journalMode?.journal_mode ?? "").toLowerCase() !== "wal") {
+      throw new HarnessError("STORAGE_INIT_FAILED", `Expected WAL journal mode for file-backed store, got ${String(journalMode?.journal_mode ?? "unknown")}.`);
+    }
     this.connection.exec("PRAGMA foreign_keys=ON");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);

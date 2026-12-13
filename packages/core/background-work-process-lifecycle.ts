@@ -221,7 +221,7 @@ export class BackgroundWorkProcessLifecycle {
     }
     const identity: ProcessIdentityV1 = {
       pid: processHandle.pid,
-      creationToken: processHandle.identityToken ?? captureCreationToken(processHandle.pid),
+      creationToken: processHandle.identityToken ?? await captureCreationToken(processHandle.pid),
       platform: process.platform,
       capturedAt: iso(this.options.now()),
     };
@@ -483,7 +483,7 @@ export class BackgroundWorkProcessLifecycle {
     // PID+creation-token match before any stop attempt.
     const backendOwned = identity.creationToken?.startsWith("windows-container:") === true || identity.creationToken?.startsWith("windows-appcontainer:") === true || identity.creationToken?.startsWith("windows-task-scheduler:") === true;
     if (!backendOwned) {
-      const verdict = verifyProcessIdentity(identity);
+      const verdict = await verifyProcessIdentity(identity);
       if (verdict !== "MATCH") {
         this.options.store.internal("background.command.identity", null, () => {
           const current = this.options.requireWork(workId);

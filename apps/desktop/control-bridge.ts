@@ -2,7 +2,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {closeSync,lstatSync,openSync,readSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {basename,isAbsolute} from 'node:path';
-import {CONTROL_GRANT_TTL_MS} from '../../packages/contracts/interactive-control.ts';
+import {CONTROL_GRANT_TTL_MS,CREDENTIAL_PARAMETER,controlTypeParametersV1Schema} from '../../packages/contracts/interactive-control.ts';
 import {fileSha256} from '../../packages/core/security.ts';
 
 /** M16 C3/C4 first-party Windows control bridge — the desktop-main half of the
@@ -354,23 +354,26 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
       const contents = browser.contents;
       const kind = String(action.action);
       if (kind === 'CLICK') {
-        const x = Number(params.x), y = Number(params.y);
-        if (!Number.isFinite(x) || !Number.isFinite(y)) fail('INVALID_INPUT', 'A click needs numeric coordinates.');
+        if (typeof params.x !== 'number' || !Number.isFinite(params.x) || typeof params.y !== 'number' || !Number.isFinite(params.y)) fail('INVALID_INPUT', 'A click needs numeric coordinates.');
+        const x = params.x, y = params.y;
         contents.sendInputEvent({ type: 'mouseMove', x, y });
         contents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
         contents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
       } else if (kind === 'TYPE') {
-        const text = String(params.text ?? '');
-        if (!text.length || text.length > 2000) fail('INVALID_INPUT', 'Typed text must be 1-2000 characters.');
-        for (const char of text) contents.sendInputEvent({ type: 'char', keyCode: char });
+        if (Object.keys(params).some(key => CREDENTIAL_PARAMETER.test(key))) fail('CAPABILITY_DENIED', 'Credentials must use the secure human handoff.');
+        const parsed = controlTypeParametersV1Schema.safeParse(params);
+        if (!parsed.success) fail('INVALID_INPUT', 'Typed text must be 1-2000 characters.');
+        if (CREDENTIAL_PARAMETER.test(parsed.data.text)) fail('CAPABILITY_DENIED', 'Credentials must use the secure human handoff.');
+        for (const char of parsed.data.text) contents.sendInputEvent({ type: 'char', keyCode: char });
       } else if (kind === 'KEYPRESS') {
-        const keyCode = String(params.key ?? '');
-        if (!/^[A-Za-z0-9]{1,32}$/.test(keyCode)) fail('INVALID_INPUT', 'A keypress needs a single named key.');
+        if (typeof params.key !== 'string' || !/^[A-Za-z0-9]{1,32}$/.test(params.key)) fail('INVALID_INPUT', 'A keypress needs a single named key.');
+        const keyCode = params.key;
         const modifiers = Array.isArray(params.modifiers) ? (params.modifiers as unknown[]).filter((m): m is string => typeof m === 'string' && ['shift', 'control', 'alt', 'meta'].includes(m)) : [];
         contents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
         contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
       } else if (kind === 'NAVIGATE') {
-        const url = String(params.url ?? '');
+        if (typeof params.url !== 'string' || !params.url.length || params.url.length > 4096) fail('INVALID_INPUT', 'Navigation requires a valid URL string.');
+        const url = params.url;
         if (!(await deps.allowNavigateUrl(url))) fail('CAPABILITY_DENIED', 'Only public HTTP and HTTPS pages are allowed.');
         const { browser: liveBrowser } = requireLiveBrowser(target);
         if (!liveBrowser.focused()) fail('TARGET_MISMATCH', 'The consented browser target no longer holds proven focus.');

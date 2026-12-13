@@ -14,6 +14,7 @@ export type DesktopSurface =
   | {kind:'browser';browserId:string}
   | {kind:'quick-ask'};
 
+export interface DesktopWorkspaceEvent {seq:number;id:string;type:string;threadId:string|null;payload:unknown;occurredAt:string}
 export interface DesktopBounds {x:number;y:number;width:number;height:number}
 export interface DesktopLayoutEntry {surface:DesktopSurface;bounds:DesktopBounds;visible:boolean;alwaysOnTop:boolean;dockedBrowserId?:string;displayId?:string;placement?:{displayId:string;workArea:DesktopBounds;bounds:DesktopBounds}}
 export interface DesktopLayout {version:1;windows:DesktopLayoutEntry[]}

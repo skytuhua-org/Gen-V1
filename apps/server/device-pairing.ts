@@ -57,12 +57,22 @@ interface RateDeps { now?: () => number; submitInputAvailable?: () => boolean }
 
 export class DevicePairingHost {
   private readonly failures = new Map<string, number[]>();
+  private grantIndex: Map<string, { grantId: string; revoked: boolean }> | null = null;
   constructor(private readonly store: Store, private readonly deps: RateDeps = {}) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
   private inputAvailable(): boolean { return capabilityEnabled('remote.submitInputV1') && this.deps.submitInputAvailable?.() === true; }
 
   private requests(): PairingRequestV1[] { return pairingRows(this.store, 'pairingRequest').map(row => checkedPairingRequest(row.value, row.id, row.threadId)); }
   private grants(): DeviceGrantV1[] { return pairingRows(this.store, 'deviceGrant').map(row => checkedDeviceGrant(row.value, row.id, row.threadId)); }
+  private indexOfGrants(): Map<string, { grantId: string; revoked: boolean }> {
+    if (this.grantIndex) return this.grantIndex;
+    const next = new Map<string, { grantId: string; revoked: boolean }>();
+    for (const grant of this.grants()) {
+      next.set(grant.deviceTokenDigest, { grantId: grant.grantId, revoked: grant.revokedAt !== null });
+    }
+    this.grantIndex = next;
+    return next;
+  }
 
   /** D02: failed attempts are bounded per authenticated session/client
    * binding. The caller supplies the binding from its authenticated context —
@@ -217,6 +227,7 @@ export class DevicePairingHost {
       this.store.put('deviceGrant', grant.grantId, null, grant);
       return grant;
     });
+    this.grantIndex?.set(outcome.deviceTokenDigest, { grantId: outcome.grantId, revoked: false });
     return { grant: outcome, deviceToken: token };
   }
 
@@ -237,12 +248,14 @@ export class DevicePairingHost {
     const grant = storedDeviceGrant(this.store, grantId);
     if (!grant) throw new HarnessError('NOT_FOUND', 'Unknown device grant.');
     if (grant.revokedAt) return grant;
-    return writeStoreEvent(this.store,'device.grant.revoked', () => {
+    const outcome = writeStoreEvent(this.store,'device.grant.revoked', () => {
       const live = storedDeviceGrant(this.store, grantId)!;
       const revoked: DeviceGrantV1 = { ...live, revokedAt: iso(this.now()), grantGeneration: live.grantGeneration + 1 };
       this.store.put('deviceGrant', grantId, null, revoked);
       return revoked;
     });
+    this.grantIndex?.set(outcome.deviceTokenDigest, { grantId: outcome.grantId, revoked: true });
+    return outcome;
   }
 
   /** G03 rollback: disable remote access by revoking every active grant.
@@ -259,24 +272,39 @@ export class DevicePairingHost {
    * is the UI's last-seen display (U01) and is written at most once a minute. */
   authenticateDevice(token: string): DeviceGrantV1 {
     if (!/^[a-f0-9]{64}$/.test(token)) throw new HarnessError('CAPABILITY_DENIED', 'A device credential is required.');
-    const digest = Buffer.from(sha256Hex(token), 'utf8');
-    let found: DeviceGrantV1 | null = null;
-    for (const grant of this.grants()) {
-      const expected = Buffer.from(grant.deviceTokenDigest, 'utf8');
-      if (expected.length === digest.length && timingSafeEqual(expected, digest)) { found = grant; break; }
+    const digestHex = sha256Hex(token);
+    const index = this.indexOfGrants();
+    const entry = index.get(digestHex);
+    if (!entry) throw new HarnessError('CAPABILITY_DENIED', 'The device credential was not recognized.');
+    if (entry.revoked) throw new HarnessError('DEVICE_GRANT_REVOKED', 'This device grant was revoked.');
+    const found = storedDeviceGrant(this.store, entry.grantId);
+    if (!found) {
+      index.delete(digestHex);
+      throw new HarnessError('CAPABILITY_DENIED', 'The device credential was not recognized.');
     }
-    if (!found) throw new HarnessError('CAPABILITY_DENIED', 'The device credential was not recognized.');
-    if (found.revokedAt) throw new HarnessError('DEVICE_GRANT_REVOKED', 'This device grant was revoked.');
+    const digest = Buffer.from(digestHex, 'utf8');
+    const expected = Buffer.from(found.deviceTokenDigest, 'utf8');
+    if (expected.length !== digest.length || !timingSafeEqual(expected, digest)) {
+      index.delete(digestHex);
+      throw new HarnessError('CAPABILITY_DENIED', 'The device credential was not recognized.');
+    }
+    if (found.revokedAt) {
+      entry.revoked = true;
+      throw new HarnessError('DEVICE_GRANT_REVOKED', 'This device grant was revoked.');
+    }
     if (found.expiresAt && Date.parse(found.expiresAt) <= this.now()) throw new HarnessError('CAPABILITY_DENIED', 'This device grant expired.');
     if (!found.lastSeenAt || Date.parse(found.lastSeenAt) < this.now() - 60_000) {
       const seen = writeStoreEvent(this.store,'device.grant.seen', () => {
-        const live = storedDeviceGrant(this.store, found!.grantId);
+        const live = storedDeviceGrant(this.store, found.grantId);
         if (!live || live.revokedAt) return live!;
         const updated = { ...live, lastSeenAt: iso(this.now()) };
         this.store.put('deviceGrant', live.grantId, null, updated);
         return updated;
       });
-      if (seen.revokedAt) throw new HarnessError('DEVICE_GRANT_REVOKED', 'This device grant was revoked.');
+      if (seen.revokedAt) {
+        entry.revoked = true;
+        throw new HarnessError('DEVICE_GRANT_REVOKED', 'This device grant was revoked.');
+      }
       return seen;
     }
     return found;

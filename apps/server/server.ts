@@ -56,6 +56,19 @@ import {homedir} from 'node:os';
 import {AgentProjection} from '../../packages/agent-projection/index.ts';
 import type {PersonalAgentInventory} from '../../packages/contracts/agent-inventory.ts';
 import {registerDesktopSessionSecurity} from './session-security.ts';
+import {RequestRateLimit} from './request-rate-limit.ts';
+import {controlTypeParametersV1Schema} from '../../packages/contracts/interactive-control.ts';
+
+const LAUNCH_TOKEN_PATTERN = /^[a-f0-9]{32,128}$/i;
+const controlActionBodySchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('TYPE'), parameters: controlTypeParametersV1Schema }),
+  z.strictObject({ action: z.literal('CLICK'), parameters: z.strictObject({ x: z.number().finite(), y: z.number().finite() }) }),
+  z.strictObject({ action: z.literal('KEYPRESS'), parameters: z.strictObject({ key: z.string().min(1).max(64), modifiers: z.array(z.string().min(1).max(32)).max(8).optional() }) }),
+  z.strictObject({ action: z.literal('NAVIGATE'), parameters: z.strictObject({ url: z.string().url().max(2048) }) }),
+]);
+const SEARCH_MAX_ROWS_PER_REQUEST = 50_000;
+const SEARCH_MAX_BYTES_PER_REQUEST = 32 * 1024 * 1024;
+const SEARCH_RATE_LIMIT_PER_MINUTE = 60;
 
 type Mount = { artifactId: string; revision: number; expiresAt: number };
 const shellPreferencesSchema=z.object({...preferencesSchema.shape,keybindings:z.object(preferencesSchema.shape.keybindings.shape)});
@@ -69,7 +82,11 @@ const TRUSTED_RUNTIME_ASSET_MAX_BYTES = 8 * 1024 * 1024;
 const STATIC_WEB_ASSET_MAX_BYTES = 32 * 1024 * 1024;
 
 export async function buildServer(service: Service, options: ServerOptions) {
+  if (options.launchToken !== undefined && !LAUNCH_TOKEN_PATTERN.test(options.launchToken)) {
+    throw new HarnessError('INVALID_INPUT', 'HARNESS_DESKTOP_LAUNCH_TOKEN must be 32 to 128 hexadecimal characters.');
+  }
   const app = Fastify({ logger: false, bodyLimit: 29 * 1024 * 1024 });
+  const searchRateLimit = new RequestRateLimit(60_000);
   // Node's server.close() ends only sockets idle after a completed request. A
   // browser's preconnected socket, or one whose response ends during shutdown,
   // would otherwise hold close() open until the client drops it.
@@ -261,9 +278,16 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
     if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
-    return { seq: service.store.sequence, ...(await service.controlAction(id, (request.body ?? {}) as Record<string, unknown>)) };
+    const parsed = controlActionBodySchema.parse(request.body);
+    return { seq: service.store.sequence, ...(await service.controlAction(id, parsed)) };
   });
-  app.get<{ Querystring: { q?: string; threads?: string } }>('/api/threads/search', async (request) => {
+  app.get<{ Querystring: { q?: string; threads?: string } }>('/api/threads/search', async (request, reply) => {
+    const budgetKey = liveSession(request)?.budgetKey ?? request.raw.socket.remoteAddress ?? 'unknown';
+    const retryAfter = searchRateLimit.retryAfter(budgetKey, SEARCH_RATE_LIMIT_PER_MINUTE);
+    if (retryAfter !== null) {
+      return reply.header('Retry-After', retryAfter).header('Cache-Control', 'no-store').code(429)
+        .send({ error: { code: 'RATE_LIMITED', message: 'Too many search requests. Wait before retrying.' } });
+    }
     if ((request.query.q !== undefined && typeof request.query.q !== 'string') || (request.query.threads !== undefined && typeof request.query.threads !== 'string')) throw new HarnessError('INVALID_INPUT', 'Search parameters must be single values');
     if (request.query.threads === undefined) throw new HarnessError('INVALID_INPUT', 'Deep thread search requires an explicit threads scope');
     const query = (request.query.q ?? '').slice(0, 500).toLocaleLowerCase();
@@ -272,10 +296,11 @@ export async function buildServer(service: Service, options: ServerOptions) {
     // Sequential per-thread scan: the same rows in the same input order as the
     // synchronous filter, but each large history now yields inside
     // messageContentIncludes so concurrent routes stay responsive.
+    const budget = { remainingRows: SEARCH_MAX_ROWS_PER_REQUEST, remainingBytes: SEARCH_MAX_BYTES_PER_REQUEST };
     const threadIds: string[] = [];
     for (const id of ids) {
       if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) continue;
-      if (await messageContentIncludes(service.store, id, query)) threadIds.push(id);
+      if (await messageContentIncludes(service.store, id, query, budget)) threadIds.push(id);
     }
     return { threadIds };
   });

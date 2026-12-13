@@ -14,7 +14,7 @@ import { validateCanonicalPng } from './signature-png.ts';
 import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
 import { CodeIntelligence } from '../core/code-intelligence.ts';
 import { renamePlanV1Schema } from '../contracts/code-intelligence.ts';
-import { capabilityEnabled } from "../core/capability-flags.ts";
+import { capabilityEnabled, type CapabilityFlagKey } from "../core/capability-flags.ts";
 export interface DomainContext {
   threadId: string;
   signal: AbortSignal;
@@ -38,7 +38,15 @@ export interface DomainContext {
 }
 export const DOMAIN_TOOLS = Object.entries(toolSchemas).map(([name, schema]) => ({ name, description: descriptions[name as ToolName], parameters: z.toJSONSchema(schema) as Record<string, unknown> }));
 /** Domain tools hidden from discovery and denied at execution while their flag is off. */
-export const FLAGGED_DOMAIN_TOOLS: Readonly<Record<string, string>> = Object.freeze({ dependency_check_read: 'workspace.dependencyCheckV1' });
+export const FLAGGED_DOMAIN_TOOLS: Readonly<Partial<Record<ToolName, CapabilityFlagKey>>> = Object.freeze({ dependency_check_read: 'workspace.dependencyCheckV1' });
+
+/** Domain tools currently enabled under the active host capability flags. */
+export function enabledDomainTools() {
+  return DOMAIN_TOOLS.filter(tool => {
+    const flag = FLAGGED_DOMAIN_TOOLS[tool.name as ToolName];
+    return !flag || capabilityEnabled(flag);
+  });
+}
 
 function active(ctx: DomainContext) { if (ctx.signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled"); }
 function parse<N extends ToolName>(name: N, args: unknown): z.infer<(typeof toolSchemas)[N]> {
@@ -145,25 +153,109 @@ function unquoteGitPath(raw: string): string {
   }
   return Buffer.from(bytes).toString("utf8");
 }
+function stripDiffPrefix(raw: string): string | null {
+  const unquoted = unquoteGitPath(raw);
+  if (!unquoted || unquoted === "/dev/null") return null;
+  if (unquoted.startsWith("a/") || unquoted.startsWith("b/")) return unquoted.slice(2);
+  return unquoted;
+}
 function diffPath(line: string): string | null {
   const raw = unquoteGitPath(line.slice(4).split(String.fromCharCode(9))[0]!);
   if (raw === "/dev/null") return null;
   const prefix = raw.startsWith("a/") ? "a/" : raw.startsWith("b/") ? "b/" : null;
   return prefix ? raw.slice(2) : null;
 }
-function assertDiffPatchAllowed(ctx: DomainContext, patch: string): void {
+function readGitToken(text: string, start: number): { token: string; next: number } | null {
+  let index = start;
+  while (index < text.length && text[index] === " ") index += 1;
+  if (index >= text.length) return null;
+  if (text[index] === '"') {
+    let end = index + 1;
+    while (end < text.length) {
+      if (text[end] === "\\") { end += 2; continue; }
+      if (text[end] === '"') { end += 1; break; }
+      end += 1;
+    }
+    return { token: text.slice(index, end), next: end };
+  }
+  const space = text.indexOf(" ", index);
+  const end = space < 0 ? text.length : space;
+  return { token: text.slice(index, end), next: end };
+}
+function diffHeaderPaths(line: string): string[] {
+  if (line.startsWith("--- ") || line.startsWith("+++ ")) {
+    const path = diffPath(line);
+    return path ? [path] : [];
+  }
+  for (const prefix of ["rename from ", "rename to ", "copy from ", "copy to "]) {
+    if (line.startsWith(prefix)) {
+      const path = unquoteGitPath(line.slice(prefix.length).trim());
+      return path ? [path] : [];
+    }
+  }
+  if (line.startsWith("Binary files ") && line.endsWith(" differ")) {
+    const inner = line.slice("Binary files ".length, -" differ".length);
+    const split = inner.indexOf(" and ");
+    if (split > 0) {
+      return [stripDiffPrefix(inner.slice(0, split)), stripDiffPrefix(inner.slice(split + 5))].filter((p): p is string => Boolean(p));
+    }
+    return [];
+  }
+  if (line.startsWith("diff --git ")) {
+    const rest = line.slice("diff --git ".length);
+    if (rest.startsWith('"')) {
+      const first = readGitToken(rest, 0);
+      const second = first ? readGitToken(rest, first.next) : null;
+      return [first?.token, second?.token].map(t => (t ? stripDiffPrefix(t) : null)).filter((p): p is string => Boolean(p));
+    }
+    const split = rest.indexOf(" b/");
+    if (split > 0) {
+      return [stripDiffPrefix(rest.slice(0, split)), stripDiffPrefix(rest.slice(split + 1))].filter((p): p is string => Boolean(p));
+    }
+  }
+  return [];
+}
+export function assertDiffPatchAllowed(ctx: Pick<DomainContext, 'denyFilePath'>, patch: string): void {
   let inHunk = false;
-  for (const line of patch.split(String.fromCharCode(10))) {
+  for (const rawLine of patch.split(String.fromCharCode(10))) {
+    const line = rawLine.endsWith(String.fromCharCode(13)) ? rawLine.slice(0, -1) : rawLine;
     if (line.startsWith("diff --git ")) inHunk = false;
     else if (line.startsWith("@@ ")) { inHunk = true; continue; }
-    if (inHunk || (!line.startsWith("--- ") && !line.startsWith("+++ "))) continue;
-    const path = diffPath(line);
-    if (path && ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+    if (inHunk) continue;
+    for (const path of diffHeaderPaths(line)) {
+      if (ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+    }
   }
 }
+export function filterPorcelainStatus(stdout: string, denyFilePath: (grantRelativePath: string) => boolean): string {
+  const isDenied = (raw: string): boolean => {
+    const unquoted = unquoteGitPath(raw.trim());
+    if (!unquoted) return false;
+    const trimmed = unquoted.endsWith("/") ? unquoted.slice(0, -1) : unquoted;
+    return denyFilePath(unquoted) || (trimmed !== unquoted && denyFilePath(trimmed));
+  };
+  const lines = stdout.split(String.fromCharCode(10));
+  const kept: string[] = [];
+  for (const rawLine of lines) {
+    const cr = rawLine.endsWith(String.fromCharCode(13));
+    const line = cr ? rawLine.slice(0, -1) : rawLine;
+    if (line.length < 4) { kept.push(rawLine); continue; }
+    const status = line.slice(0, 2);
+    const payload = line.slice(3);
+    let denied = false;
+    if ((status[0] === "R" || status[0] === "C" || status[1] === "R" || status[1] === "C") && payload.includes(" -> ")) {
+      const arrow = payload.indexOf(" -> ");
+      denied = isDenied(payload.slice(0, arrow)) || isDenied(payload.slice(arrow + 4));
+    } else {
+      denied = isDenied(payload);
+    }
+    if (!denied) kept.push(rawLine);
+  }
+  return kept.join(String.fromCharCode(10));
+}
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
-  const flag = FLAGGED_DOMAIN_TOOLS[name];
-  if (flag && !capabilityEnabled(flag as never)) throw new HarnessError("CAPABILITY_DENIED", "This domain tool is disabled");
+  const flag = FLAGGED_DOMAIN_TOOLS[name as ToolName];
+  if (flag && !capabilityEnabled(flag)) throw new HarnessError("CAPABILITY_DENIED", "This domain tool is disabled");
   active(ctx);
   if (!Object.hasOwn(toolSchemas, name)) throw new HarnessError("UNKNOWN_TOOL", `Unknown domain tool ${name}`);
   // Dispatch parses each schema explicitly, preserving type narrowing and rejecting unknown props.
@@ -264,11 +356,26 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       for (const source of a.sources) { const file = await readResource(ctx, source.resourceId, source.path); utf8(file.bytes); sources.push({ ...source, sha256: file.sha256 }); }
       return publish(ctx, { title: a.title, value: a.value, sources }, `Derived synthesis; ${sources.map(s => provenance(s.resourceId, s.path, s.sha256)).join("; ")}`);
     }
-    case "repository_status": { const a = parse("repository_status", rawArgs); return git(ctx, a.resourceId, ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=all"]); }
+    case "repository_status": {
+      const a = parse("repository_status", rawArgs);
+      const result = await gitExec(ctx, a.resourceId, ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=all"]);
+      const filtered = ctx.denyFilePath && result.exitCode === 0 && !result.cancelled && !result.timedOut
+        ? { ...result, stdout: filterPorcelainStatus(result.stdout, ctx.denyFilePath) }
+        : result;
+      return publish(ctx, filtered, `resource:${a.resourceId}; git status; actual exit:${filtered.exitCode}`);
+    }
     case "repository_diff": {
       const a = parse("repository_diff", rawArgs), base = ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : [])];
       const selectors = ["--", ...(a.path ? [a.path] : [])];
       if (a.path) await ctx.resolveResource(a.resourceId, a.path, false);
+      if (ctx.denyFilePath) {
+        const names = await gitExec(ctx, a.resourceId, [...base, "--name-only", "-z", ...selectors]);
+        if (names.exitCode === 0 && !names.cancelled && !names.timedOut) {
+          for (const path of names.stdout.split("\0")) {
+            if (path && ctx.denyFilePath(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+          }
+        }
+      }
       const result = await gitExec(ctx, a.resourceId, [...base, ...selectors]);
       if (ctx.denyFilePath && result.exitCode === 0 && !result.cancelled && !result.timedOut) assertDiffPatchAllowed(ctx, result.stdout);
       return publish(ctx, result, `resource:${a.resourceId}; git diff; actual exit:${result.exitCode}`);

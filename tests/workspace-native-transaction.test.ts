@@ -1,4 +1,4 @@
-import {describe,expect,it} from 'vitest';
+import {describe,expect,it,vi} from 'vitest';
 import {applyNativeLayout,requestNativeClose,type NativeCloseOwner} from '../apps/desktop/layout-transaction.ts';
 import {desktopSurfaceKey,type DesktopLayoutEntry} from '../packages/desktop-contract/index.ts';
 const entry=(threadId?:string):DesktopLayoutEntry=>({surface:threadId?{kind:'plan',threadId}:{kind:'main'},bounds:{x:0,y:0,width:800,height:700},visible:true,alwaysOnTop:false});
@@ -12,8 +12,42 @@ describe('native profile transaction',()=>{
  it('does not resurrect a window closed during the transaction',async()=>{const f=fixture([entry(),entry('old')]);f.adapter.open=async value=>{if(value.surface.kind==='plan'&&value.surface.threadId==='fail')throw Error('readiness failed');if(value.surface.kind==='plan'&&value.surface.threadId==='staged')f.records.delete(desktopSurfaceKey(entry('old').surface));f.records.set(desktopSurfaceKey(value.surface),value);};await expect(applyNativeLayout({version:1,windows:[entry(),entry('old'),entry('staged'),entry('fail')]},f.adapter)).rejects.toThrow('readiness');expect(f.records.has(desktopSurfaceKey(entry('old').surface))).toBe(false);});
  it('restores geometry and pin state after a staged placement failure',async()=>{const original=[entry(),entry('old')],f=fixture(original);let failed=false;f.adapter.apply=async value=>{if(!failed&&value.alwaysOnTop){failed=true;throw Error('placement refused');}f.records.set(desktopSurfaceKey(value.surface),value);};const changed={...entry(),alwaysOnTop:true,bounds:{x:100,y:100,width:900,height:600}};await expect(applyNativeLayout({version:1,windows:[changed,entry('new')]},f.adapter)).rejects.toThrow('placement');expect([...f.records.values()]).toEqual(original);});
  it('returns a docked view to its original owner before destroying a staged browser window',async()=>{const original={...entry(),dockedBrowserId:'browser-one'},f=fixture([original]);const browser={...entry(),surface:{kind:'browser' as const,browserId:'browser-one'}},view={owner:'main',destroyed:false};f.adapter.open=async value=>{if(value.surface.kind==='plan')throw Error('readiness failed');view.owner='staged';f.records.set(desktopSurfaceKey(value.surface),value);};f.adapter.apply=async value=>{if(value.dockedBrowserId)view.owner='main';f.records.set(desktopSurfaceKey(value.surface),value);};f.adapter.close=async value=>{if(value.surface.kind==='browser'&&view.owner==='staged')view.destroyed=true;f.records.delete(desktopSurfaceKey(value.surface));};await expect(applyNativeLayout({version:1,windows:[entry(),browser,entry('fail')]},f.adapter)).rejects.toThrow('readiness');expect(view).toEqual({owner:'main',destroyed:false});});
+ it('re-opens windows closed by the transaction when a later close fails and calls resume once',async()=>{
+  const original=[entry(),entry('old-a'),entry('old-b')],f=fixture(original);
+  const baseClose=f.adapter.close;
+  f.adapter.close=async value=>{
+   if(value.surface.kind==='plan'&&value.surface.threadId==='old-b')throw Error('close refused');
+   await baseClose(value);
+  };
+  await expect(applyNativeLayout({version:1,windows:[entry(),entry('new')]},f.adapter)).rejects.toThrow('close refused');
+  expect([...f.records.keys()].sort()).toEqual(original.map(value=>desktopSurfaceKey(value.surface)).sort());
+  expect(f.events.filter(value=>value==='resume')).toHaveLength(1);
+ });
+ it('throws AggregateError with original and rollback errors while still calling resume once',async()=>{
+  const original=[entry(),entry('old')],f=fixture(original);
+  const cause=Error('staged open failed'),rollbackError=Error('staged close failed');
+  f.adapter.open=async value=>{
+   if(value.surface.kind==='plan'&&value.surface.threadId==='fail')throw cause;
+   f.records.set(desktopSurfaceKey(value.surface),structuredClone(value));
+  };
+  f.adapter.close=async value=>{
+   if(value.surface.kind==='plan'&&value.surface.threadId==='staged')throw rollbackError;
+   f.records.delete(desktopSurfaceKey(value.surface));
+  };
+  let caught:unknown;
+  try{await applyNativeLayout({version:1,windows:[entry(),entry('staged'),entry('fail')]},f.adapter);}
+  catch(error){caught=error;}
+  expect(caught).toBeInstanceOf(AggregateError);
+  const aggregate=caught as AggregateError;
+  expect(aggregate.errors).toEqual([cause,rollbackError]);
+  expect(f.events.filter(value=>value==='resume')).toHaveLength(1);
+ });
+ it('calls resume exactly once on successful layout commit',async()=>{
+  const f=fixture([entry(),entry('old')]);
+  await applyNativeLayout({version:1,windows:[entry(),entry('new')]},f.adapter);
+  expect(f.events.filter(value=>value==='resume')).toHaveLength(1);
+ });
 });
-
 
 it('treats a failed native close delivery as a refusal and allows a fresh request',async()=>{
  const owner:NativeCloseOwner={};
@@ -28,4 +62,25 @@ it('treats a failed native close delivery as a refusal and allows a fresh reques
  owner.closeRequest!.resolve(true);
  await expect(next).resolves.toBe(true);
  expect(owner.closePromise).toBeUndefined();
+});
+
+it('ignores stale close acknowledgments and refuses automatically on timeout',async()=>{
+ vi.useFakeTimers();
+ try{
+  const owner:NativeCloseOwner={};
+  const first=requestNativeClose(owner,()=>{});
+  const staleResolve=owner.closeRequest!.resolve;
+  staleResolve(true);
+  await expect(first).resolves.toBe(true);
+  const second=requestNativeClose(owner,()=>{});
+  // Calling the resolved first request's callback must not settle the newer request.
+  staleResolve(true);
+  expect(owner.closeRequest).toBeDefined();
+  vi.advanceTimersByTime(15000);
+  await expect(second).resolves.toBe(false);
+  expect(owner.closeRequest).toBeUndefined();
+  expect(owner.closePromise).toBeUndefined();
+ }finally{
+  vi.useRealTimers();
+ }
 });
