@@ -17,7 +17,7 @@ Hermes does NOT expose one flat catalog. Settings construction (`packages/runtim
 `settings.ts:847-848` (line numbers at enumeration base):
 1. `createHostTools(await loadDomainTools(), <deny-all executor>, [], {profile})` — same composition as the Pi/official catalog (family 4), minus program tools (empty array passed).
 2. `.filter(tool => !['skills_list','skill_view','skill_manage'].includes(tool.name))` — the three skill-management entries are EXCLUDED from the Hermes base catalog.
-3. `session_search` is **renamed** to `harness_session_search` in the exposed metadata (settings.ts:848).
+3. `session_search` is **renamed** to `harness_session_search` in the exposed metadata (settings.ts:849).
 4. Read-only determination (~settings.ts:846): `thread.mode==='plan'` OR `thread.sideParentId` OR active child `work` OR profile `planning_child`/`side` — read-only runs then receive `skillPolicy.allowWrites:false` and `integrations` emptied (`index.ts:230`).
 
 ## 3. Lane classifiers and per-lane subsets (Surface A)
