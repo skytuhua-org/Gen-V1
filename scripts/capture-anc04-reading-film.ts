@@ -6,7 +6,7 @@
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync} from 'node:fs';
-import {join, resolve} from 'node:path';
+import {join} from 'node:path';
 import {chromium} from '@playwright/test';
 import {shellInit, shellRoute, shellSnapshot} from './capture-ui/shell-api';
 import {serveTaskSplitLayout} from '../tests/e2e/task-interface-fixture';
