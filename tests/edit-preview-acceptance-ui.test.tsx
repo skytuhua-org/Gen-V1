@@ -91,6 +91,10 @@ it('the actionable confirmation is keyboard-operable and dispatches operation.ap
   await expect.poll(() => commands.filter(type => type === 'operation.approve').length).toBe(1);
   const decline = page.getByRole('button', { name: /Decline operation/ });
   await expect(decline).toBeVisible();
+  // The approve dispatch flips the decision into its busy state, which disables
+  // both buttons until the command settles; a disabled element cannot take
+  // focus, so wait out the transition before exercising keyboard custody.
+  await expect(decline).toBeEnabled();
   await decline.focus();
   await expect(decline).toBeFocused();
   // Focus custody: the confirmation control is a native button — tabbable,
