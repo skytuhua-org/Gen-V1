@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HarnessError, type ArtifactRecord, type DataRecord, type ResourceGrant, type Thread } from '../../packages/contracts/index.ts';
 import { AgentInputV1Schema, type AgentInputV1 } from '../../packages/contracts/agent-work.ts';
 import type { Store } from '../../packages/storage/store.ts';
+import { durableStateRowsByIds } from '../../packages/storage/durable-rows.ts';
 
 /** Server routes use durable rows as authorization and capability evidence.
  * Validate the fields a route interprets plus exact row identity/custody before
@@ -114,6 +115,15 @@ export function readServerThread(store: Store, threadId: string): Thread | null 
   if (thread.id !== threadId || stored.threadId !== threadId) invalidServerState();
   return thread;
 }
+export function readServerThreadsByIds(store: Store, threadIds: readonly string[]): Map<string, Thread> {
+  const result = new Map<string, Thread>();
+  for (const [threadId, stored] of durableStateRowsByIds(store, 'thread', threadIds, invalidServerState)) {
+    const thread = checked(serverThreadSchema, stored.value) as unknown as Thread;
+    if (thread.id !== threadId || stored.threadId !== threadId) invalidServerState();
+    result.set(threadId, thread);
+  }
+  return result;
+}
 
 const dataRecordSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(),
@@ -126,6 +136,15 @@ export function readServerDataRecord(store: Store, dataId: string): DataRecord |
   if (record.id !== dataId || record.threadId !== stored.threadId) invalidServerState();
   return record;
 }
+export function readServerDataRecordsByIds(store: Store, dataIds: readonly string[]): Map<string, DataRecord> {
+  const result = new Map<string, DataRecord>();
+  for (const [dataId, stored] of durableStateRowsByIds(store, 'data', dataIds, invalidServerState)) {
+    const record = checked(dataRecordSchema, stored.value) as unknown as DataRecord;
+    if (record.id !== dataId || record.threadId !== stored.threadId) invalidServerState();
+    result.set(dataId, record);
+  }
+  return result;
+}
 
 const workspaceBindingSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().min(1), path: z.string(), branch: z.string().optional(),
@@ -137,6 +156,15 @@ export function readServerWorkspaceBinding(store: Store, bindingId: string): {id
   if (binding.id !== bindingId || binding.threadId !== stored.threadId) invalidServerState();
   return binding;
 }
+export function readServerWorkspaceBindingsByIds(store: Store, bindingIds: readonly string[]): Map<string, {id: string; threadId: string; projectId: string; path: string; branch?: string}> {
+  const result = new Map<string, {id: string; threadId: string; projectId: string; path: string; branch?: string}>();
+  for (const [bindingId, stored] of durableStateRowsByIds(store, 'workspaceBinding', bindingIds, invalidServerState)) {
+    const binding = checked(workspaceBindingSchema, stored.value);
+    if (binding.id !== bindingId || binding.threadId !== stored.threadId) invalidServerState();
+    result.set(bindingId, binding);
+  }
+  return result;
+}
 
 const workspaceProjectSchema = z.looseObject({ id: z.string().min(1), name: z.string().optional() });
 export function readServerWorkspaceProject(store: Store, projectId: string): {id: string; name?: string} | null {
@@ -146,13 +174,26 @@ export function readServerWorkspaceProject(store: Store, projectId: string): {id
   if (project.id !== projectId || stored.threadId !== null) invalidServerState();
   return project;
 }
+export function readServerWorkspaceProjectsByIds(store: Store, projectIds: readonly string[]): Map<string, {id: string; name?: string}> {
+  const result = new Map<string, {id: string; name?: string}>();
+  for (const [projectId, stored] of durableStateRowsByIds(store, 'workspaceProject', projectIds, invalidServerState)) {
+    const project = checked(workspaceProjectSchema, stored.value);
+    if (project.id !== projectId || stored.threadId !== null) invalidServerState();
+    result.set(projectId, project);
+  }
+  return result;
+}
 
-export function readServerAgentInputs(store: Store): AgentInputV1[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('agentInputV1') as {id: string; threadId: string | null; body: string}[]).map(stored => {
+export function readServerAgentInputs(store: Store, taskId?: string): AgentInputV1[] {
+  const rows = (taskId === undefined
+    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('agentInputV1')
+    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('agentInputV1', taskId)
+  ) as {id: string; threadId: string | null; body: string}[];
+  return rows.map(stored => {
     let value: unknown;
     try { value = JSON.parse(stored.body); } catch { invalidServerState(); }
     const input = checked(AgentInputV1Schema, value);
-    if (input.inputId !== stored.id || input.textRef.id !== stored.id || input.taskId !== stored.threadId) invalidServerState();
+    if (input.inputId !== stored.id || input.textRef.id !== stored.id || input.taskId !== stored.threadId || (taskId !== undefined && input.taskId !== taskId)) invalidServerState();
     return input;
   });
 }

@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {Store} from '../storage/store.ts';
-import {checkedDurableState,durableStateRow,durableStateRows} from '../storage/durable-rows.ts';
+import {checkedDurableState,durableStateRow,durableStateRows,durableStateRowsByIds} from '../storage/durable-rows.ts';
 import {HarnessError, type Thread} from '../contracts/index.ts';
 import {
   AGENT_WORK_LIMITS,
@@ -64,6 +64,23 @@ export function storedInputText(store: Store, inputId: string, taskId?: string):
   const text = checkedInboxState(inputTextSchema, row.value);
   if (text.id !== inputId || (taskId !== undefined && row.threadId !== taskId)) invalidInboxState();
   return text;
+}
+export function storedInputTextsByIds(store: Store, inputs: readonly AgentInputV1[]): Map<string, string | null> {
+  const result = new Map<string, string | null>();
+  if (!inputs.length) return result;
+  const rows = durableStateRowsByIds(store, TEXT_KIND, inputs.map(input => input.inputId), invalidInboxState);
+  for (const input of inputs) {
+    const row = rows.get(input.inputId);
+    if (!row) {
+      if (input.delivery !== 'REJECTED') invalidInboxState();
+      result.set(input.inputId, null);
+      continue;
+    }
+    const text = checkedInboxState(inputTextSchema, row.value);
+    if (text.id !== input.inputId || row.threadId !== input.taskId) invalidInboxState();
+    result.set(input.inputId, text.text);
+  }
+  return result;
 }
 const inboxThreadSchema = z.looseObject({id: z.string().min(1), kind: z.enum(['main', 'side', 'delegate']).optional(), parentThreadId: z.string().optional()});
 export function storedInboxThread(store: Store, threadId: string): Thread | null {

@@ -108,8 +108,8 @@ export function storedAgentWorkRecord(store: Store, workId: string): AgentWorkV1
   const row = agentWorkRow(store, WORK_KIND, workId);
   return row ? checkedAgentWork(row.value, workId, row.threadId) : null;
 }
-export function storedAgentWorkRecords(store: Store): AgentWorkV1[] {
-  return agentWorkRows(store, WORK_KIND).map(row => checkedAgentWork(row.value, row.id, row.threadId));
+export function storedAgentWorkRecords(store: Store, parentThreadId?: string): AgentWorkV1[] {
+  return agentWorkRows(store, WORK_KIND, parentThreadId).map(row => checkedAgentWork(row.value, row.id, row.threadId));
 }
 export function storedAgentBudgetLedger(store: Store): BudgetLedger {
   const row = agentWorkRow(store, BUDGET_KIND, BUDGET_ID);
@@ -130,6 +130,15 @@ export function storedAgentAdmission(store: Store, workId: string, parentThreadI
   const admission = checkedAgentWorkState(admissionRecordSchema, row.value) as unknown as AdmissionRecord;
   if (admission.workId !== workId || admission.admission.workId !== workId || row.threadId === null || (parentThreadId !== undefined && row.threadId !== parentThreadId)) invalidAgentWorkState();
   return admission;
+}
+export function storedAgentAdmissionsForParent(store: Store, parentThreadId: string): Map<string, AdmissionRecord> {
+  const admissions = new Map<string, AdmissionRecord>();
+  for (const row of agentWorkRows(store, ADMISSION_KIND, parentThreadId)) {
+    const admission = checkedAgentWorkState(admissionRecordSchema, row.value) as unknown as AdmissionRecord;
+    if (admission.workId !== row.id || admission.admission.workId !== row.id || row.threadId !== parentThreadId) invalidAgentWorkState();
+    admissions.set(row.id, admission);
+  }
+  return admissions;
 }
 export function storedAgentData(store: Store, dataId: string): DataRecord | null {
   const row = agentWorkRow(store, 'data', dataId);

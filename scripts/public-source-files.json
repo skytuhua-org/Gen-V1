@@ -2241,6 +2241,7 @@
     "tests/agent-work-admission-ui.test.ts",
     "tests/agent-work-dispatch-v3.test.ts",
     "tests/agent-work-join-v1.test.ts",
+    "tests/agent-work-list-reads.test.ts",
     "tests/agent-work-panel.test.ts",
     "tests/agent-work-v3.test.ts",
     "tests/agents-project-catalog.test.ts",
