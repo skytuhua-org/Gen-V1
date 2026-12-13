@@ -6,8 +6,8 @@ const finding = (id: string, name: string, severity: string, fixed = ['2.0.1']) 
   advisoryIds: ['GHSA-aaaa-bbbb-cccc'], severity, severitySource: 'github-advisory', fixedVersions: fixed, upgradeCandidate: fixed[0] ?? null, candidateEligible: true,
 });
 const coverage = [
-  { relativePath: 'package-lock.json', format: 'npm-lock', status: 'scanned', lockfileDigest: 'a'.repeat(64) },
-  { relativePath: 'vendor/go.sum', format: 'golang', status: 'skipped_manifest', lockfileDigest: null },
+  { relativePath: 'package-lock.json', format: 'npm-lock-v3', status: 'scanned' },
+  { relativePath: 'vendor/go.sum', format: 'go-sum', status: 'unsupported', reason: 'recognized-unsupported-format' },
 ];
 const result = (over: Record<string, unknown> = {}) => ({
   scanId: 'op-1', status: 'complete', checkedAt: now, scopeKey: 'scope', inputDigest: 'd'.repeat(64), fresh: true,
@@ -83,7 +83,7 @@ test('idle to approve renders severity-sorted findings, evidence and upgrade dra
   await expect(card(page).getByText('No findings match this filter.')).toBeVisible();
   await card(page).locator('select').selectOption('all');
   await card(page).getByText('Coverage: 2 lockfiles considered, 1 skipped').click();
-  await expect(card(page).getByText('skipped manifest')).toBeVisible();
+  await expect(card(page).getByText(/go-sum · unsupported · recognized-unsupported-format/)).toBeVisible();
 });
 
 test('decline returns to idle without dispatching the scan', async ({ page }) => {

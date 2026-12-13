@@ -75,7 +75,7 @@ test('font size inputs keep invalid text with inline validation', async ({ page 
   await input.blur();
   await expect(input).toHaveValue('99');
   await expect(error).toHaveText('Enter a whole number from 13 to 16.');
-  await expect(dialog.getByRole('button', { name: 'Apply', exact: true })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
   await input.fill('14');
   await expect(error).toHaveText('');
   await input.fill('20');
