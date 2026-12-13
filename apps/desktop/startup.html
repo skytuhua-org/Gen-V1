@@ -8,18 +8,18 @@
   <style>
     *,::before,::after{box-sizing:border-box}
     html,body{width:100%;height:100%;margin:0;overflow:hidden}
-    html{color-scheme:dark;background:#0f0f0f}
-    body{display:flex;flex-direction:column;color:#eee;font:13px/1.4 'Segoe UI',sans-serif}
+    html{color-scheme:dark;background:#0d0e12}
+    body{display:flex;flex-direction:column;color:#f2f3f5;font:13px/1.45 'Segoe UI',system-ui,sans-serif;background:radial-gradient(120% 90% at 18% 0%,rgba(124,77,255,.14),transparent 62%),#0d0e12}
     /* The native owner supplies the real OS controls in this clear top row. */
     .startup-chrome{flex:0 0 42px;height:42px;-webkit-app-region:drag;app-region:drag}
-    main{display:flex;flex:1;min-width:0;min-height:0;align-items:center;gap:12px;padding:8px 16px 16px}
-    .startup-mark{display:block;flex:none;width:32px;height:32px;color:#7C4DFF}
+    main{display:flex;flex:1;min-width:0;min-height:0;align-items:center;gap:14px;padding:10px 18px 16px}
+    .startup-mark{display:grid;place-items:center;flex:none;width:36px;height:36px;padding:5px;border-radius:10px;background:rgba(124,77,255,.12);border:1px solid rgba(124,77,255,.26);color:#9168ff}
     .startup-mark svg{display:block;width:100%;height:100%}
     .startup-message{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}
-    h1{margin:0;font-size:16px;line-height:1.25;font-weight:600}
-    p{display:flex;align-items:center;gap:6px;margin:0;color:#aaa;overflow-wrap:break-word}
+    h1{margin:0;font-size:15px;line-height:1.25;font-weight:600;letter-spacing:-.01em}
+    p{display:flex;align-items:center;gap:6px;margin:0;color:#9ea3b0;font-size:12.5px;overflow-wrap:break-word}
     .startup-pending{flex:none;width:12px;height:12px;color:currentColor}
-    @media(forced-colors:active){html{background:Canvas}body,.startup-mark,p{color:CanvasText}}
+    @media(forced-colors:active){html,body{background:Canvas}body,.startup-mark,p{color:CanvasText}.startup-mark{background:Canvas;border-color:CanvasText}}
   </style>
 </head>
 <body>
