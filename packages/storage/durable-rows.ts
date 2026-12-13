@@ -33,3 +33,27 @@ export function durableStateRows(store: Store, kind: string, invalid: InvalidDur
   }
   return rows.map(row => ({ id: row.id, threadId: row.threadId, value: parseDurableStateJson(row.body, invalid) }));
 }
+
+const BULK_ID_CHUNK_SIZE = 200;
+
+export function durableStateRowsByIds(
+  store: Store,
+  kind: string,
+  ids: readonly string[],
+  invalid: InvalidDurableState,
+): Map<string, DurableStateRowWithId> {
+  const unique = [...new Set(ids)];
+  const result = new Map<string, DurableStateRowWithId>();
+  if (!unique.length) return result;
+  for (let start = 0; start < unique.length; start += BULK_ID_CHUNK_SIZE) {
+    const chunk = unique.slice(start, start + BULK_ID_CHUNK_SIZE);
+    const placeholders = chunk.map(() => '?').join(',');
+    const rows = store.db
+      .prepare(`SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND id IN (${placeholders})`)
+      .all(kind, ...chunk) as { id: string; threadId: string | null; body: string }[];
+    for (const row of rows) {
+      result.set(row.id, { id: row.id, threadId: row.threadId, value: parseDurableStateJson(row.body, invalid) });
+    }
+  }
+  return result;
+}
