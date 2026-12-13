@@ -1310,7 +1310,7 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     const started = await f.coordinator.startCommand(work.workId);
     if (process.platform === "linux" || process.platform === "win32") {
       expect(started.processIdentity?.creationToken).toBeTruthy();
-      expect(verifyProcessIdentity(started.processIdentity!)).toBe("MATCH");
+      expect(await verifyProcessIdentity(started.processIdentity!)).toBe("MATCH");
     }
     killOwnedProcess(started.processIdentity!.pid);
     await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED" || f.coordinator.work(work.workId).state === "UNKNOWN");
@@ -1503,12 +1503,12 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
       expect(() => f.coordinator.resolveProcessExit(work.workId, receipt)).toThrowError(expect.objectContaining({ code: "RECONCILIATION_REQUIRED" }));
     }
   });
-  it("identity helpers distinguish match, mismatch, gone and unproven", () => {
+  it("identity helpers distinguish match, mismatch, gone and unproven", async () => {
     const supported = process.platform === "linux" || process.platform === "win32";
-    expect(verifyProcessIdentity({ pid: process.pid, creationToken: captureCreationToken(process.pid), platform: process.platform, capturedAt: "now" })).toBe(supported ? "MATCH" : "UNPROVEN");
-    expect(verifyProcessIdentity({ pid: process.pid, creationToken: "not-the-token", platform: process.platform, capturedAt: "now" })).toBe(supported ? "MISMATCH" : "UNPROVEN");
-    expect(verifyProcessIdentity({ pid: 4_000_000, creationToken: "x", platform: "linux", capturedAt: "now" })).toBe("GONE");
-    expect(verifyProcessIdentity({ pid: process.pid, creationToken: null, platform: "linux", capturedAt: "now" })).toBe("UNPROVEN");
+    expect(await verifyProcessIdentity({ pid: process.pid, creationToken: await captureCreationToken(process.pid), platform: process.platform, capturedAt: "now" })).toBe(supported ? "MATCH" : "UNPROVEN");
+    expect(await verifyProcessIdentity({ pid: process.pid, creationToken: "not-the-token", platform: process.platform, capturedAt: "now" })).toBe(supported ? "MISMATCH" : "UNPROVEN");
+    expect(await verifyProcessIdentity({ pid: 4_000_000, creationToken: "x", platform: "linux", capturedAt: "now" })).toBe("GONE");
+    expect(await verifyProcessIdentity({ pid: process.pid, creationToken: null, platform: "linux", capturedAt: "now" })).toBe("UNPROVEN");
   });
 });
 
@@ -3479,7 +3479,7 @@ describe("foreground process transfer runner foundation", () => {
       try {
         if (process.platform === "win32") await waitFor(() => existsSync(join(project, "real-transfer-done.txt")), transferDoneTimeoutMs);
         await waitFor(() => service.backgroundWork.work(workId).state === "SETTLED", transferSettleTimeoutMs);
-      } catch (error) { throw new Error(JSON.stringify({ cause: String(error), work: service.backgroundWork.work(workId), receipt: service.backgroundWork.exitReceipt(workId), output: store.get("backgroundOutput", workId), release: require("node:fs").existsSync(join(project, "release-transfer")), done: require("node:fs").existsSync(join(project, "real-transfer-done.txt")), processVerdict: service.backgroundWork.work(workId).processIdentity ? verifyProcessIdentity(service.backgroundWork.work(workId).processIdentity!) : "UNPROVEN" })); }
+      } catch (error) { throw new Error(JSON.stringify({ cause: String(error), work: service.backgroundWork.work(workId), receipt: service.backgroundWork.exitReceipt(workId), output: store.get("backgroundOutput", workId), release: require("node:fs").existsSync(join(project, "release-transfer")), done: require("node:fs").existsSync(join(project, "real-transfer-done.txt")), processVerdict: service.backgroundWork.work(workId).processIdentity ? await verifyProcessIdentity(service.backgroundWork.work(workId).processIdentity!) : "UNPROVEN" })); }
       expect(continued.foregroundTransfer?.state).toBe("CONTINUED");
       expect(service.backgroundWork.work(workId).outcome).toBe("SUCCEEDED");
       expect(service.backgroundWork.readOutput(workId, thread.id, 0).output).toContain("slow owned test");
