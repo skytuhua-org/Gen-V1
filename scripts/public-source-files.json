@@ -182,6 +182,7 @@
     "apps/web/src/MapView.tsx",
     "apps/web/src/Markdown.tsx",
     "apps/web/src/MarkdownMath.tsx",
+    "apps/web/src/MessageAttachments.tsx",
     "apps/web/src/ModelPicker.tsx",
     "apps/web/src/NetworkProxySettings.tsx",
     "apps/web/src/OperationExecutionReview.tsx",
