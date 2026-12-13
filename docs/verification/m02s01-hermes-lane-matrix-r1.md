@@ -2,7 +2,7 @@
 
 ## META
 
-- Scope: per-entry positive/deny/cancel/history lane classification for the Hermes-runtime host-tool projection inventoried in [m02s01-hermes-host-tool-inventory-r1.md](m02s01-hermes-host-tool-inventory-r1.md) (#3503, PR #4529). Because the projected entries are the same domain tools already matrixed in [m02s01-host-tool-lane-matrix-r1.md](m02s01-host-tool-lane-matrix-r1.md), this matrix classifies the **projection machinery itself**: lane selection, transforms, role admission, confinement — the behaviors family 2 adds on top of the family-1 entries.
+- Scope: per-entry positive/deny/cancel/history lane classification for the Hermes-runtime host-tool projection inventoried in m02s01-hermes-host-tool-inventory-r1.md (#3503, PR #4529). Because the projected entries are the same domain tools already matrixed in [m02s01-host-tool-lane-matrix-r1.md](m02s01-host-tool-lane-matrix-r1.md), this matrix classifies the **projection machinery itself**: lane selection, transforms, role admission, confinement — the behaviors family 2 adds on top of the family-1 entries.
 - Base: `main` post-#4526 (2026-12-13). Every citation was verified by reading the cited test body at this base, not inferred from test titles alone unless explicitly noted.
 - Worker: devin-win-155683, leased claim `3503-FAMILY-LANE-COVERAGE-MATRICES-F2-F4-F5` ([claim record](https://github.com/skytuhua-org/Gen-V1/issues/3503#issuecomment-7673339329)).
 - Excluded by scope: re-classification of the underlying domain-tool entries (family-1 matrix), native authority lanes, families 4/5 (sibling documents), live execution.
