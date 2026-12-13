@@ -30,12 +30,18 @@ function loadWorkflow(relativePath: string): { raw: string; doc: WorkflowDoc } {
 }
 
 describe('workflow security configuration (#3785 T03)', () => {
-  it('hardens CodeQL with persist-credentials:false, merge_group, and JS/TS + Python + Actions coverage', () => {
+  it('hardens CodeQL with persist-credentials:false and JS/TS + Python + Actions coverage', () => {
     const { doc } = loadWorkflow('../.github/workflows/codeql.yml');
     expect(doc.permissions).toEqual({ contents: 'read' });
     expect(doc.on).toHaveProperty('pull_request');
     expect(doc.on).toHaveProperty('push');
-    expect(doc.on).toHaveProperty('merge_group');
+    // No merge_group trigger (#4550): when a queue entry merges or dequeues
+    // before the SARIF upload completes, the ephemeral gh-readonly-queue ref
+    // is already gone and the upload fails with 'ref not found' — measured
+    // ~15-20% of merge-group runs, race-dependent. The scans that do complete
+    // duplicate coverage push-to-main provides minutes later, and CodeQL is
+    // not a required queue check, so the trigger is pure cost either way.
+    expect(doc.on).not.toHaveProperty('merge_group');
     expect(doc.on).toHaveProperty('schedule');
 
     const jobs = Object.values(doc.jobs ?? {});
