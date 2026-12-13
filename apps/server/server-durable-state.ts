@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { HarnessError, type ArtifactRecord, type DataRecord, type ResourceGrant, type Thread } from '../../packages/contracts/index.ts';
+import { HarnessError, type DataRecord, type ResourceGrant, type Thread } from '../../packages/contracts/index.ts';
 import { AgentInputV1Schema, type AgentInputV1 } from '../../packages/contracts/agent-work.ts';
 import type { Store } from '../../packages/storage/store.ts';
 import { durableStateRowsByIds } from '../../packages/storage/durable-rows.ts';
@@ -51,7 +51,11 @@ const parseMessageSearchRow = (stored: { id: string; custody: string | null; bod
 // bounded batches, yielding between batches so a large-history scan cannot
 // starve concurrent routes. Matching semantics are byte-identical to the
 // synchronous scan — same rows in the same rowid order, first hit wins.
-export async function messageContentIncludes(store: Store, threadId: string, lowerQuery: string): Promise<boolean> {
+export interface SearchWorkloadBudget {
+  remainingRows: number;
+  remainingBytes: number;
+}
+export async function messageContentIncludes(store: Store, threadId: string, lowerQuery: string, budget?: SearchWorkloadBudget): Promise<boolean> {
   // Cursor-paginated scan: materializing every row up front is itself an
   // atomic block that starves concurrent routes, so rows are read in small
   // rowid-ordered chunks with an event-loop yield between chunks. Every row
@@ -66,6 +70,13 @@ export async function messageContentIncludes(store: Store, threadId: string, low
     const rows = chunkQuery.all('message', threadId, afterRowid) as ({ rowid: number } & { id: string; custody: string | null; body: string })[];
     if (!rows.length) return matched;
     for (const stored of rows) {
+      if (budget) {
+        budget.remainingRows -= 1;
+        budget.remainingBytes -= Buffer.byteLength(stored.body);
+        if (budget.remainingRows < 0 || budget.remainingBytes < 0) {
+          throw new HarnessError('RESOURCE_LIMIT', 'Thread search exceeded its workload budget.');
+        }
+      }
       if (parseMessageSearchRow(stored, threadId).content.toLocaleLowerCase().includes(lowerQuery)) matched = true;
       afterRowid = stored.rowid;
     }
@@ -91,15 +102,34 @@ export function readResourceGrantAuthority(store: Store, resourceId: string): Re
   return resource;
 }
 
+const elementSpecSchema = z.strictObject({
+  type: z.string().min(1).max(200),
+  props: z.record(z.string(), z.unknown()),
+  children: z.array(z.string().min(1).max(200)).optional(),
+});
+const surfaceSpecSchema = z.strictObject({
+  root: z.string().min(1).max(200),
+  elements: z.record(z.string(), elementSpecSchema),
+});
+const widgetDefinitionSchema = z.strictObject({
+  hash: z.string().min(1).max(256),
+  html: z.string(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  eventSchema: z.record(z.string(), z.unknown()),
+  stateSchema: z.record(z.string(), z.unknown()),
+  stateSchemaVersion: z.number().int().nonnegative(),
+});
 const artifactAuthoritySchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(),
   lifecycle: z.enum(['active', 'archived']).optional(),
-  widget: z.unknown().optional(), spec: z.unknown().optional(),
+  widget: widgetDefinitionSchema.nullable().optional(),
+  spec: surfaceSpecSchema.nullable().optional(),
 });
-export function readArtifactAuthority(store: Store, artifactId: string): ArtifactRecord | null {
+export type ServerArtifactAuthority = z.infer<typeof artifactAuthoritySchema>;
+export function readArtifactAuthority(store: Store, artifactId: string): ServerArtifactAuthority | null {
   const stored = row(store, 'artifact', artifactId);
   if (!stored) return null;
-  const artifact = checked(artifactAuthoritySchema, stored.value) as unknown as ArtifactRecord;
+  const artifact = checked(artifactAuthoritySchema, stored.value);
   if (artifact.id !== artifactId || artifact.threadId !== stored.threadId) invalidServerState();
   return artifact;
 }
@@ -208,12 +238,17 @@ export function readServerResourceRows(store: Store, threadId: string): Resource
   });
 }
 
-const artifactVersionAuthoritySchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), widget: z.unknown().optional() });
-export function readArtifactVersionAuthority(store: Store, artifactId: string, revision: number): ArtifactRecord | null {
+const artifactVersionAuthoritySchema = z.looseObject({
+  id: z.string().min(1),
+  threadId: z.string().min(1),
+  widget: widgetDefinitionSchema.nullable().optional(),
+});
+export type ServerArtifactVersionAuthority = z.infer<typeof artifactVersionAuthoritySchema>;
+export function readArtifactVersionAuthority(store: Store, artifactId: string, revision: number): ServerArtifactVersionAuthority | null {
   const key = `${artifactId}@${revision}`;
   const stored = row(store, 'artifactVersion', key);
   if (!stored) return null;
-  const artifact = checked(artifactVersionAuthoritySchema, stored.value) as unknown as ArtifactRecord;
+  const artifact = checked(artifactVersionAuthoritySchema, stored.value);
   if (artifact.id !== artifactId || artifact.threadId !== stored.threadId) invalidServerState();
   return artifact;
 }
