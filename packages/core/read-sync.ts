@@ -251,14 +251,12 @@ export class ReadSyncHost {
     this.enabled();
     const live = this.liveGrant(grant.grantId);
     const keyId = this.ensureKey().keyId;
-    this.store.db.exec('BEGIN');
-    try {
+    return this.store.readTransaction(() => {
       const upperSeq = this.store.sequence;
       const result = this.scan(live, keyId, 0, upperSeq);
       this.liveGrant(live.grantId);
-      this.store.db.exec('COMMIT');
       return result.page;
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch { /* closed */ } throw error; }
+    });
   }
 
   /** Continue inside the cursor's fixed snapshot cut. A completed cursor
@@ -272,13 +270,11 @@ export class ReadSyncHost {
     if (cursor.afterSeq >= cursor.snapshotUpperSeq) {
       return { authority: 'personal', deltas: [], nextCursor: this.sign(cursor), complete: true, snapshotUpperSeq: cursor.snapshotUpperSeq, afterSeq: cursor.afterSeq, sourceTimestamp: new Date(this.now()).toISOString() };
     }
-    this.store.db.exec('BEGIN');
-    try {
+    return this.store.readTransaction(() => {
       const result = this.scan(live, cursor.keyId, cursor.afterSeq, cursor.snapshotUpperSeq);
       this.liveGrant(live.grantId);
-      this.store.db.exec('COMMIT');
       return result.page;
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch { /* closed */ } throw error; }
+    });
   }
 
   /** Move a completed cursor forward to a new fixed cut at the current
@@ -291,14 +287,12 @@ export class ReadSyncHost {
     this.bind(live, cursor);
     if (cursor.afterSeq < cursor.snapshotUpperSeq) throw denied('INVALID_INPUT', 'Finish the current snapshot before advancing its cut.');
     const keyId = this.ensureKey().keyId;
-    this.store.db.exec('BEGIN');
-    try {
+    return this.store.readTransaction(() => {
       const upperSeq = this.store.sequence;
       const result = this.scan(live, keyId, cursor.afterSeq, upperSeq);
       this.liveGrant(live.grantId);
-      this.store.db.exec('COMMIT');
       return result.page;
-    } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch { /* closed */ } throw error; }
+    });
   }
 
   private inputAdmission(kind: 'submit' | 'approve'): RemoteCommandExecutor {

@@ -19,8 +19,7 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
   if (!identity.safeParse(threadId).success || !identity.safeParse(candidateId).success || beforeRequestId !== undefined && !identity.safeParse(beforeRequestId).success)
     throw new HarnessError('INVALID_INPUT', 'Compaction usage identifiers must be single nonempty values.');
   // A synchronous snapshot keeps the owner, admission and page on one durable cut.
-  store.db.exec('BEGIN'); let open = true;
-  try {
+  const { sequence, values } = store.readTransaction(() => {
     const sequence = store.sequence;
     const threadRow = store.db.prepare("SELECT body FROM entities WHERE kind='thread' AND id=? AND thread_id=id").get(threadId) as {body: string} | undefined;
     const thread = threadRow ? checkedExecutionThread(parseExecutionJson(threadRow.body)) : undefined;
@@ -67,8 +66,8 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
     const rows = store.db.prepare(`SELECT rowid AS row,id,body FROM entities WHERE ${where} AND rowid<? ORDER BY rowid DESC LIMIT ?`)
       .all(threadId, candidateId, ownerKey, before, MODEL_REQUEST_OBSERVATION_LIMIT) as Row[];
     const values = rows.map(checked);
-    store.db.exec('COMMIT'); open = false;
-    if (store.sequence !== sequence) throw unavailable();
-    return values;
-  } catch (error) {if (open) store.db.exec('ROLLBACK'); throw error;}
+    return { sequence, values };
+  });
+  if (store.sequence !== sequence) throw unavailable();
+  return values;
 }
