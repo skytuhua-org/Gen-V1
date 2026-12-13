@@ -357,7 +357,7 @@ try{
    // Output toggle expansion: find the Output toggle and activate with Enter.
    await genuineKey(fixturePage,'escape','reset',steps,500);
    await film.stop();
-   const refreshFirst=order.findIndex(label=>label==='Refresh');
+   const refreshFirst=order.indexOf('Refresh');
    const openChild=order.findIndex(label=>typeof label==='string'&&label.startsWith('Open child task'));
    const spoke=steps.filter(step=>step.speech.length>0).length;
    rows.push({id:'F3-BACKGROUND',passed:refreshFirst===0&&openChild>refreshFirst&&spoke>8,details:{tabOrder:order,refreshFirst,openChildTaskAfterRefresh:openChild,stepsWithSpeech:spoke,totalSteps:steps.length,steps:steps.map(step=>({action:step.action,focusLabel:(step.focus as {label?:string}|null)?.label??null,speech:step.speech}))},film:'nvda-f3-background.mp4'});
@@ -383,7 +383,7 @@ rows.splice(0,rows.length,...Array.from(merged.values()));
 flushEvidence();
 const pass=rows.filter(row=>row.passed===true).length;
 console.log('ROWS',pass+'/'+rows.length,'passing');
-for(const row of rows)console.log(' ',row.id,row.passed===true?'PASS':row.passed===false?'FAIL':'BLOCKED');
+for(const row of rows)console.log('ROW',row.id,row.passed===true?'PASS':row.passed===false?'FAIL':'BLOCKED');
 console.log('checks',JSON.stringify(checks));
 console.log('evidence',outDir);
 if(pass<rows.length)process.exitCode=1;
