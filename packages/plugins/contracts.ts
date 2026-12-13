@@ -1,12 +1,9 @@
 import {z} from 'zod';
 import {pluginSkillsMetadataSchema} from '../contracts/skill-catalog.ts';
 import {extensionViewV1Schema,workerOperationNameSchema} from '../contracts/plugin-worker.ts';
+import {pluginIdSchema,pluginSurfaceSchema,type PluginSurface} from '../contracts/plugin-identity.ts';
+export {pluginIdSchema,pluginSurfaceSchema,type PluginSurface};
 
-/** Package identity: 1–80 lowercase letters/digits with single hyphens between
- * segments, starting with a letter. `data`, `host`, `frontend`, `constructor`
- * and `prototype` are reserved and rejected. */
-export const pluginIdSchema=z.string().min(1).max(80).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).refine(value=>!['data','host','frontend','constructor','prototype'].includes(value));
-const identity=z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/).refine(value=>!['__proto__','constructor','prototype'].includes(value));
 /** Strict `major.minor.patch` semantic version, at most 100 characters, with
  * optional prerelease and build metadata. */
 export const pluginVersionSchema=z.string().max(100).regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
@@ -52,12 +49,6 @@ export const pluginFrameBootstrapResponseSchema=z.strictObject({ok:z.literal(tru
 
 /** Strict package manifest accepted by `pluginManifestSchema`. */
 export type PluginManifest=z.infer<typeof pluginManifestSchema>;
-/** Public native-window reference handed to a plug-in: kind is always
- * `plugin`; pluginId/scopeId/surfaceId name the owning view and resourceId is
- * an optional sub-resource. It carries no service-specific identity. */
-export const pluginSurfaceSchema=z.strictObject({kind:z.literal('plugin'),pluginId:pluginIdSchema,scopeId:identity,surfaceId:identity,resourceId:identity.optional()});
-/** Public native-window reference accepted by `pluginSurfaceSchema`. */
-export type PluginSurface=z.infer<typeof pluginSurfaceSchema>;
 /** An adapter capability: either available, or unavailable with the real
  * human-readable reason that must stay visible. */
 type Capability={available:true}|{available:false;reason:string};

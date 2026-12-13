@@ -69,15 +69,15 @@ describe('package import cycle guard (#3737)', () => {
 
   it('fails closed when a baselined cycle grows or becomes stale after elimination', () => {
     const grown = cloneGraph(liveGraph);
-    grown.edges.get('contracts->plugins')!.runtime.push('packages/contracts/extra.ts -> ../plugins/index.ts');
+    grown.edges.get('core->integrations')!.runtime.push('packages/core/extra.ts -> ../integrations/index.ts');
     const grownResult = checkPackageCycles(grown);
     expect(grownResult.ok).toBe(false);
-    expect(grownResult.errors.join('\n')).toMatch(/contracts->plugins runtime imports grew/);
+    expect(grownResult.errors.join('\n')).toMatch(/core->integrations runtime imports grew/);
 
     const tightened = cloneGraph(liveGraph);
-    tightened.edges.delete('contracts->plugins');
+    tightened.edges.delete('core->integrations');
     const staleResult = checkPackageCycles(tightened);
     expect(staleResult.ok).toBe(false);
-    expect(staleResult.errors.join('\n')).toMatch(/Stale cycle baseline entry contracts<->plugins/);
+    expect(staleResult.errors.join('\n')).toMatch(/Stale cycle baseline entry core<->integrations/);
   });
 });
