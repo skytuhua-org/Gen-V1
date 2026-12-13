@@ -473,3 +473,142 @@ test('collapses long user prompts and Find reveals only the clipped prompt',asyn
  await expect(clip).toHaveAttribute('data-collapsed',/.*/);
  await page.screenshot({path:`${out}/6-collapsed-dark.png`});
 });
+
+
+test('reading anchor keeps the actual main transcript within one pixel when earlier content grows',async({page})=>{
+ await setup(page,40,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=(`Transcript row ${index} content. `).repeat(8);
+  });
+ });
+ // Exactly one reading root marker exists and it belongs to the active main wrapper.
+ await expect(page.locator('[data-conversation-owner]')).toHaveCount(1);
+ const scroller=page.locator('.conversation-scroll');
+ // Detach to a genuine reading position with real wheel input.
+ await scroller.hover();
+ await page.mouse.wheel(0,-2400);
+ await expect.poll(async()=>page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  return el.scrollTop>100&&el.scrollTop<el.scrollHeight-el.clientHeight-100;
+ })).toBe(true);
+ const probe=await page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const rows=[...el.querySelectorAll<HTMLElement>('[data-message-id]')];
+  const base=el.getBoundingClientRect().top;
+  const visible=rows.find(row=>{const rect=row.getBoundingClientRect();return rect.bottom-base>0&&rect.top-base<el.clientHeight;})!;
+  return {id:visible.dataset.messageId,offset:visible.getBoundingClientRect().top-base,scrollTop:el.scrollTop};
+ });
+ // Grow an earlier row well above the viewport.
+ await page.evaluate(()=>{
+  const row=document.querySelector<HTMLElement>('[data-message-id="m2"]')!;
+  row.style.minHeight='260px';
+ });
+ await expect.poll(async()=>page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop),{timeout:4000}).toBeGreaterThan(probe.scrollTop+100);
+ await page.waitForTimeout(150);
+ const after=await page.evaluate(id=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const row=el.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!;
+  return {offset:row.getBoundingClientRect().top-el.getBoundingClientRect().top,scrollTop:el.scrollTop};
+ },probe.id);
+ // The same reading row keeps its exact viewport offset within one pixel.
+ expect(Math.abs(after.offset-probe.offset)).toBeLessThanOrEqual(1);
+ expect(after.scrollTop).toBeGreaterThan(probe.scrollTop+150);
+});
+
+test('growth below the reader never moves the actual-app position',async({page})=>{
+ await setup(page,40,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=(`Transcript row ${index} content. `).repeat(8);
+  });
+ });
+ const scroller=page.locator('.conversation-scroll');
+ await scroller.hover();
+ await page.mouse.wheel(0,-2400);
+ // Chromium smooth-scrolls large wheel deltas over several frames; wait for the
+ // gesture to fully settle before measuring the reading position.
+ await expect.poll(async()=>{
+  return page.evaluate(()=>new Promise(resolve=>{
+   const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+   const first=el.scrollTop;
+   requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(el.scrollTop===first&&first>100)));
+  }));
+ },{timeout:5000}).toBe(true);
+ const position=await page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop);
+ expect(position).toBeGreaterThan(100);
+ await page.evaluate(()=>{
+  const rows=document.querySelectorAll<HTMLElement>('.conversation-scroll [data-message-id]');
+  const last=rows[rows.length-1];
+  last.style.minHeight=(last.getBoundingClientRect().height+400)+'px';
+ });
+ await page.waitForTimeout(400);
+ expect(await page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop)).toBe(position);
+});
+
+test('find navigation lands a captured reading position that later compensation honors',async({page})=>{
+ await setup(page,40,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=index===30?`Findable unique phrase in row thirty. `+(`Transcript row ${index} content. `).repeat(6):(`Transcript row ${index} content. `).repeat(8);
+  });
+ });
+ await open(page);
+ await phrase(page).fill('unique phrase');
+ await expect(page.getByRole('status').filter({hasText:'1 of 1'})).toBeVisible();
+ await page.keyboard.press('Enter');
+ // The match has been scrolled into view and the position recorded as detached reading.
+ await expect.poll(async()=>page.evaluate(()=>{
+  const row=document.querySelector<HTMLElement>('[data-message-id="m30"]')!;
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const rect=row.getBoundingClientRect(),base=el.getBoundingClientRect();
+  return rect.bottom>base.top&&rect.top<base.bottom;
+ })).toBe(true);
+ await page.keyboard.press('Escape');
+ const before=await page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const row=document.querySelector<HTMLElement>('[data-message-id="m30"]')!;
+  return {offset:row.getBoundingClientRect().top-el.getBoundingClientRect().top,scrollTop:el.scrollTop};
+ });
+ await page.evaluate(()=>{
+  document.querySelector<HTMLElement>('[data-message-id="m2"]')!.style.minHeight='300px';
+ });
+ await expect.poll(async()=>page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop),{timeout:4000}).toBeGreaterThan(before.scrollTop+100);
+ await page.waitForTimeout(150);
+ const after=await page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const row=document.querySelector<HTMLElement>('[data-message-id="m30"]')!;
+  return {offset:row.getBoundingClientRect().top-el.getBoundingClientRect().top};
+ });
+ expect(Math.abs(after.offset-before.offset)).toBeLessThanOrEqual(1);
+});
+
+test('compensation preserves text selection and composer draft state',async({page})=>{
+ await setup(page,40,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=(`Transcript row ${index} content. `).repeat(8);
+  });
+ });
+ await page.locator('.composer textarea').fill('draft that must survive compensation');
+ const scroller=page.locator('.conversation-scroll');
+ await scroller.hover();
+ await page.mouse.wheel(0,-2400);
+ await expect.poll(async()=>page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop)).toBeGreaterThan(100);
+ // Select transcript text spanning a few words.
+ await page.evaluate(()=>{
+  const row=document.querySelector<HTMLElement>('[data-message-id="m20"] .message-content')!;
+  const range=document.createRange();
+  range.selectNodeContents(row);
+  const selection=getSelection()!;
+  selection.removeAllRanges();selection.addRange(range);
+ });
+ const selectedBefore=await page.evaluate(()=>getSelection()?.toString()??'');
+ expect(selectedBefore.length).toBeGreaterThan(20);
+ await page.evaluate(()=>{
+  document.querySelector<HTMLElement>('[data-message-id="m2"]')!.style.minHeight='280px';
+ });
+ await page.waitForTimeout(500);
+ expect(await page.evaluate(()=>getSelection()?.toString()??'')).toBe(selectedBefore);
+ await expect(page.locator('.composer textarea')).toHaveValue('draft that must survive compensation');
+});

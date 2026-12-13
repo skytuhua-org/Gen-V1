@@ -75,7 +75,10 @@ export function usePromptNavigation({owner,active,frame,scroller,wrapper,control
   const content=row.querySelector<HTMLElement>('.message-content');
   if(content){content.setAttribute('data-prompt-target','');flash.current={element:content,timer:setTimeout(clearFlash,700)};}
   row.focus({preventScroll:true});
-  handle.current=controller.current?.navigateTo(promptDestination(target.top,element.scrollHeight,element.clientHeight),()=>{handle.current=null;navigated.current?.();refresh();})??null;
+  // ANC04: explicit navigation owns the correction token for its whole flight;
+  // a user interrupt invalidates it and the stale end is dropped by the controller.
+  const token=controller.current?.beginNavigation?.()??null;
+  handle.current=controller.current?.navigateTo(promptDestination(target.top,element.scrollHeight,element.clientHeight),()=>{handle.current=null;if(token!=null)controller.current?.endNavigation?.(token);navigated.current?.();refresh();})??null;
   refresh();
   return true;
  },[active,scroller,wrapper,controller,targets,refresh]);

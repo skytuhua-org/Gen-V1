@@ -1,0 +1,6 @@
+ANC04 reading-anchor evidence film: before
+source_sha: ff44b74ba3c6df679807e00d46812e8f812680bb
+scenario: actual-App transcript, genuine wheel-detached reading position, then the transcript column width narrows so every row rewraps
+expectation: the reading content jumps with the reflow (no compensation)
+format: 1920x1080, 30fps, H.264, no titles/overlays
+sha256: 42e1d479cd14fe261d324997ced7df7316aa5a890eb856b2b61cff25591105e2
