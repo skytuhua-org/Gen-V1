@@ -3312,6 +3312,7 @@
     "tests/side-draft-owner.test.ts",
     "tests/side-runtime-cleanup.test.ts",
     "tests/sidebar-filter-a11y.test.ts",
+    "tests/sidebar-insertion-motion.test.ts",
     "tests/sidebar-menu-reorder.test.ts",
     "tests/sidebar-pinned-filter.test.ts",
     "tests/sidebar-project-order.test.ts",
