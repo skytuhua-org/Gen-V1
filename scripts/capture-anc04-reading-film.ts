@@ -22,7 +22,9 @@ function startServer():ChildProcess{
  const vite=join('node_modules','.bin','vite.CMD');
  const cmd=existsSync(vite)?vite:'pnpm';
  const args=existsSync(vite)?['--config','tests/e2e/conversation-find.vite.config.ts','--configLoader','runner','--port',String(port),'--strictPort']:['exec','vite','--config','tests/e2e/conversation-find.vite.config.ts','--configLoader','runner','--port',String(port),'--strictPort'];
- return spawn(cmd,args,{stdio:'ignore',shell:process.platform==='win32'});
+ const child=spawn(cmd,args,{stdio:'ignore',shell:process.platform==='win32'});
+ child.on('error',err=>{console.error('vite server spawn failed',err);process.exit(1);});
+ return child;
 }
 async function waitServer(timeout=60000){
  const start=Date.now();
@@ -86,6 +88,7 @@ async function main(){
  const mp4=join(outdir,`anc04-reading-${label}.mp4`);
  await new Promise<void>((res,rej)=>{
   const ff=spawn('ffmpeg',['-y','-i',webm,'-c:v','libx264','-pix_fmt','yuv420p','-r','30','-an','-movflags','+faststart',mp4],{stdio:'ignore'});
+  ff.on('error',rej);
   ff.on('close',code=>code===0?res():rej(new Error('ffmpeg exit '+code)));
  });
  const hash=createHash('sha256').update(readFileSync(mp4)).digest('hex');
