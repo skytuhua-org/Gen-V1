@@ -2254,6 +2254,7 @@
     "tests/agent-work-join-v1.test.ts",
     "tests/agent-work-list-reads.test.ts",
     "tests/agent-work-panel.test.ts",
+    "tests/agent-work-settlement-residual-v3.test.ts",
     "tests/agent-work-v3.test.ts",
     "tests/agents-project-catalog.test.ts",
     "tests/agents-workspace-composer.test.ts",
