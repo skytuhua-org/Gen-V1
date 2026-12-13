@@ -2340,6 +2340,7 @@
     "tests/composer-enhance-service.test.ts",
     "tests/composer-evidence.test.ts",
     "tests/composer-polish.test.ts",
+    "tests/composer-prediction-capacity-residual.test.ts",
     "tests/composer-prediction-client.test.ts",
     "tests/composer-prediction-hook.test.tsx",
     "tests/composer-prediction-service.test.ts",
