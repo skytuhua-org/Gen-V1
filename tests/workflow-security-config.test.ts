@@ -35,12 +35,12 @@ describe('workflow security configuration (#3785 T03)', () => {
     expect(doc.permissions).toEqual({ contents: 'read' });
     expect(doc.on).toHaveProperty('pull_request');
     expect(doc.on).toHaveProperty('push');
-    // No merge_group trigger (#4550): the SARIF upload targets the ephemeral
-    // gh-readonly-queue ref, which the code-scanning endpoint cannot resolve
-    // once the queue entry merges or dequeues, so every merge-group run failed
-    // deterministically at upload time with zero realized gate value — the
-    // queue's required checks never included CodeQL. pull_request analyzes the
-    // exact head and push analyzes the merged result, so coverage is unchanged.
+    // No merge_group trigger (#4550): when a queue entry merges or dequeues
+    // before the SARIF upload completes, the ephemeral gh-readonly-queue ref
+    // is already gone and the upload fails with 'ref not found' — measured
+    // ~15-20% of merge-group runs, race-dependent. The scans that do complete
+    // duplicate coverage push-to-main provides minutes later, and CodeQL is
+    // not a required queue check, so the trigger is pure cost either way.
     expect(doc.on).not.toHaveProperty('merge_group');
     expect(doc.on).toHaveProperty('schedule');
 
