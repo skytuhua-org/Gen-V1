@@ -2135,6 +2135,7 @@
     "scripts/installer/explorer-integration.nsh",
     "scripts/integration-assets.ts",
     "scripts/integration_python_projection.py",
+    "scripts/linux-test-exclusions.ts",
     "scripts/m04-local-live-eval.ts",
     "scripts/m04-m06-qualification-inventory.ts",
     "scripts/m11-live-benchmark.ts",
