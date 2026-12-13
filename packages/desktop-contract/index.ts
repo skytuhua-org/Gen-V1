@@ -1,5 +1,5 @@
 import {pluginSurfaceSchema,type PluginSurface} from '../plugins/contracts.ts';
-import type {WorkspaceEvent} from '../contracts/index.ts';
+interface DesktopWorkspaceEvent {seq:number;id:string;type:string;threadId:string|null;payload:unknown;occurredAt:string}
 type DesktopWorkspaceTab = 'launcher' | 'files' | 'diff' | 'output' | 'usage' | 'notes' | 'artifact' | 'context' | 'terminal' | 'pull-request' | 'linked-pull-requests';
 type DesktopPluginSurface=PluginSurface;
 export type DesktopSurface =
@@ -26,7 +26,7 @@ export interface DesktopPowerState {state:'off'|'idle'|'holding'|'unavailable';r
 export interface DesktopState {windows:DesktopWindowInfo[];browser?:DesktopBrowserState;dockedBrowser?:{browserId:string;state:DesktopBrowserState};browserBookmarks?:DesktopBrowserBookmarks;focusSurface?:DesktopSurface;backendError?:string;layoutError?:string;closeCancelled?:boolean;update?:DesktopUpdateStatus;nativeTitleBar?:boolean;appZoom?:{factor:number;sequence:number;origin?:string};power?:DesktopPowerState}
 export interface DesktopContext extends DesktopState {windowId:string;surface:DesktopSurface}
 export const DESKTOP_WORKSPACE_EVENT_BYTE_LIMIT=256*1024;
-export interface DesktopWorkspaceChange {connected:boolean;sequence:number;event?:WorkspaceEvent;gap?:boolean}
+export interface DesktopWorkspaceChange {connected:boolean;sequence:number;event?:DesktopWorkspaceEvent;gap?:boolean}
 export type QuickAskRegistration='off'|'ready'|'in-use'|'invalid';
 export interface QuickAskConfig {enabled:boolean;shortcut:string}
 export interface QuickAskContext {currentThreadId:string|null;currentThreadTitle:string|null;currentThreadSendable:boolean;currentProjectId:string|null;currentProjectName:string|null}
@@ -173,7 +173,7 @@ export function parseDesktopProjectPathRequest(value:unknown):DesktopProjectPath
   if(record.action!=='reveal'&&record.action!=='open')throw Error('Invalid project path action');
   return{projectId:record.projectId,...(record.threadId!==undefined?{threadId:record.threadId}:{}),path:record.path,action:record.action};
 }
-export function parseDesktopWorkspaceEvent(value:unknown):WorkspaceEvent|null {
+export function parseDesktopWorkspaceEvent(value:unknown):DesktopWorkspaceEvent|null {
   if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)return null;
   const record=value as Record<string,unknown>;
   if(!Object.hasOwn(record,'payload')||Object.keys(record).some(key=>!['seq','id','type','threadId','payload','occurredAt'].includes(key)))return null;
@@ -190,7 +190,7 @@ export function parseDesktopWorkspaceChange(value:unknown):DesktopWorkspaceChang
   if(Object.keys(record).some(key=>!['connected','sequence','event','gap'].includes(key)))return null;
   if(typeof record.connected!=='boolean'||!Number.isSafeInteger(record.sequence)||(record.sequence as number)<0)return null;
   if(record.gap!==undefined&&typeof record.gap!=='boolean')return null;
-  let event:WorkspaceEvent|undefined;
+  let event:DesktopWorkspaceEvent|undefined;
   if(record.event!==undefined){
     if(record.gap===true)return null;
     const parsed=parseDesktopWorkspaceEvent(record.event);
