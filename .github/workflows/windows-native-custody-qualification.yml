@@ -1,0 +1,81 @@
+# Narrowly authorized scheduled/manual Windows qualification lane for opt-in
+# M03 native custody and synthetic HKLM/HKCU approval suites (#3726).
+# Deliberately excludes pull_request and pull_request_target so untrusted PRs
+# never run elevated ACL/registry mutations and ordinary PR CI retains its
+# existing privilege and secrets boundaries. Uses synthetic fixtures only;
+# passing proves design behavior, not production approval.
+name: Windows native custody qualification
+
+on:
+  schedule:
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-native-custody-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: true
+  GIT_TERMINAL_PROMPT: '0'
+  COREPACK_ENABLE_NETWORK: '0'
+
+jobs:
+  native-custody:
+    name: Windows native custody (synthetic opt-in)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out trusted ref
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install pinned repository toolchain
+        uses: ./.github/actions/setup
+        with:
+          python: 'false'
+
+      - name: Verify elevated Windows runner privilege
+        run: |
+          $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          if (-not $isAdmin) { throw 'Windows native custody qualification requires an elevated Administrator runner' }
+          Write-Output ('M03_NATIVE_CUSTODY_SOURCE_SHA=' + (git rev-parse HEAD).Trim())
+
+      - name: Run opt-in Windows native custody and synthetic approval suites
+        env:
+          GEN_M03_NATIVE_CUSTODY: '1'
+          GEN_M03_SYNTHETIC_HKLM: '1'
+          GEN_M03_SYNTHETIC_ANCHOR_E2E: '1'
+        run: |
+          New-Item -ItemType Directory -Path .harness-qualification -Force | Out-Null
+          pnpm exec vitest run tests/windows-appcontainer-install-custody.native.test.ts tests/windows-appcontainer-approval-provisioning.native.test.ts tests/windows-appcontainer-host-wiring.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile=.harness-qualification/windows-native-custody.json
+
+      - name: Verify nonzero executed cases and zero hidden skips
+        run: node --experimental-strip-types scripts/windows-native-custody-lane.ts validate-report .harness-qualification/windows-native-custody.json
+
+      - name: Verify synthetic ACL and registry cleanup
+        if: always()
+        run: |
+          $leftoverDirs = @(Get-ChildItem -LiteralPath $env:ProgramFiles -Filter 'gen-m03-custody-*' -ErrorAction SilentlyContinue)
+          $leftoverKeys = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'GenM03SyntheticApprovalStaging-*' })
+          if ($leftoverDirs.Count -gt 0 -or $leftoverKeys.Count -gt 0) {
+            throw ("Synthetic custody cleanup incomplete: dirs=$($leftoverDirs.Count) keys=$($leftoverKeys.Count)")
+          }
+
+      - name: Retain qualification report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-native-custody-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: .harness-qualification/windows-native-custody.json
