@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "description": "Target acyclic package/app layering policy for #3784. Lower numeric layers sit below higher layers; packages never import apps; leafPackages have zero outgoing cross-package edges.",
+  "leafPackages": [
+    "packages/contracts"
+  ],
+  "forbidPackagesImportingApps": true,
+  "layers": {
+    "0": [
+      "packages/contracts"
+    ],
+    "1": [
+      "packages/host-environment",
+      "packages/platform"
+    ],
+    "2": [
+      "packages/desktop-contract",
+      "packages/runtime-shared",
+      "packages/storage",
+      "packages/ui-catalog",
+      "packages/ui-shell",
+      "packages/widgets"
+    ],
+    "3": [
+      "packages/agent-projection",
+      "packages/capabilities",
+      "packages/integrations",
+      "packages/plugins",
+      "packages/research",
+      "packages/runtime-hermes",
+      "packages/runtime-official",
+      "packages/runtime-pi",
+      "packages/skill-catalog"
+    ],
+    "4": [
+      "packages/runtime",
+      "packages/runtime-login",
+      "packages/skill-invocation",
+      "packages/workspace"
+    ],
+    "5": [
+      "packages/core"
+    ],
+    "6": [
+      "apps/desktop",
+      "apps/server",
+      "apps/web"
+    ]
+  }
+}
