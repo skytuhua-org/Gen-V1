@@ -51,8 +51,21 @@ describe("sidebar thread-row insertion motion (spec C1)", () => {
 		// Priming is gated on `loaded` so the empty-then-populated startup
 		// never animates the whole list.
 		expect(shell).toMatch(
-			/if \(loaded\) \{[\s\S]*knownSidebarThreads\.current === null/,
+			/if \(!loaded\) return;[\s\S]*knownSidebarThreads\.current === null/,
 		);
+		// Bookkeeping must run in a layout effect, never in render: abandoned
+		// concurrent renders must not consume insertion marks for rows that
+		// never committed (#4547).
+		expect(shell).toMatch(/useLayoutEffect\(\(\) => \{[\s\S]*knownSidebarThreads/);
+		// Insertion marks are cleared when the mount animation ends so later
+		// reparenting remounts never replay the insertion (#4547).
+		expect(shell).toContain("event.animationName === 'ui-item-in'");
+		// Reduced motion substitutes ui-popover-fade for ui-item-in on insertion
+		// rows (sidebar-context.css), and animationend reports the substitute —
+		// the clearing must accept both names or reduced-motion users keep
+		// replaying the insertion on every reparenting remount (#4547 review).
+		expect(shell).toContain("event.animationName === 'ui-popover-fade'");
+		expect(shell).toContain('insertedSidebarThreads.current.delete(item.id)');
 		// Rows bind the attribute from the insertion set, excluding leaving ghosts.
 		expect(shell).toMatch(
 			/data-arrival=\{!leavingGhost && insertedSidebarThreads\.current\.has\(item\.id\) \? 'true' : undefined\}/,
