@@ -5,7 +5,7 @@ Scope: enumerate the isolated-plugin extension host-tool surface. **Key structur
 
 ## 1. No fixed registry — manifest-declared entries
 
-`packages/plugins/contracts.ts` — `PluginManifestV2.toolSchemas` carries each plugin's own tool declarations. `packages/plugins/isolated-host.ts:102` — `declaredOperations` unions manifest tool names with lifecycle operation names; nothing is enumerated at host build time. Consequently the family-1-style per-entry matrix cannot apply here: entries are unbounded and installation-dependent. The matrix target for this family is the admission/lane machinery (below).
+`packages/contracts/plugin-worker.ts:102-139` — `PluginManifestV2.toolSchemas` (line 134) carries each plugin's own tool declarations. `packages/plugins/isolated-host.ts:102` — `declaredOperations` unions manifest tool names with lifecycle operation names; nothing is enumerated at host build time. Consequently the family-1-style per-entry matrix cannot apply here: entries are unbounded and installation-dependent. The matrix target for this family is the admission/lane machinery (below).
 
 ## 2. Admission gate layers (`isolated-host.ts`)
 
