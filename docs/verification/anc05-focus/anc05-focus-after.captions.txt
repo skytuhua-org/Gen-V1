@@ -1,0 +1,6 @@
+ANC05 history-focus evidence film: after
+source_sha: 46cbb641ba8d424010a07c17962e9619beda42a4
+scenario: actual-App transcript with 125 fixture messages, keyboard-modality focus on the Load earlier messages button, then repeated Enter activations until the final page removes the button
+expectation: focus moves once to the conversation scrollport (visible focus ring) and stays there
+format: 1920x1080, 30fps, H.264, no titles/overlays
+sha256: 3d7e0e064128116b1f13b01e9080b43583999fe60fe7f67422e2b11e92dde4e3

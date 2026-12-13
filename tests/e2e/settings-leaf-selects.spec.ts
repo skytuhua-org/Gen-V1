@@ -26,7 +26,7 @@ async function setup(page: Page, {installed = true, secretStorageAvailable = tru
     if (url.pathname === '/api/integrations') return route.fulfill({json: {integrations: [ponytail]}});
     if (url.pathname === '/api/integrations/ponytail/commands') {
       ponytail.mode = (request.postDataJSON().payload as {mode: IntegrationStatus['mode']}).mode;
-      return route.fulfill({json: {}});
+      return route.fulfill({json: ponytail});
     }
     unexpected.push(`${request.method()} ${url.pathname}`);
     return route.fulfill({status: 500, json: {error: {message: 'Unexpected synthetic fixture request'}}});

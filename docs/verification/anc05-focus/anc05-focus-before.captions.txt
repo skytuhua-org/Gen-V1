@@ -1,0 +1,6 @@
+ANC05 history-focus evidence film: before
+source_sha: 77313df0b31e394113c94fab08b91d6f73e86b6d
+scenario: actual-App transcript with 125 fixture messages, keyboard-modality focus on the Load earlier messages button, then repeated Enter activations until the final page removes the button
+expectation: focus is lost to the document body when the button disappears (no focus anywhere)
+format: 1920x1080, 30fps, H.264, no titles/overlays
+sha256: 8643aa96c3bb204de71d8e2b34965e3a65c9db364232c1f02a7374aa7a842961
