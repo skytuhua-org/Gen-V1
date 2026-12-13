@@ -29,8 +29,25 @@ class OriginalHermesSource(unittest.TestCase):
                          'tools/skills_tool.py', 'tools/skill_manager_tool.py',
                          'tools/skill_manager_batch.py', 'tools/skill_manager_guards.py',
                          'tools/skill_usage.py', 'tools/skill_ledger.py'}.issubset(paths))
+        deviations = {item['path']: item for item in manifest.get('deviations', [])}
+        for path, deviation in deviations.items():
+            self.assertIn(path, paths, 'Deviation listed for a file absent from the manifest: ' + path)
+            self.assertTrue(deviation.get('reason'), 'Deviation requires a reason: ' + path)
+            self.assertTrue(deviation.get('issue'), 'Deviation requires an issue reference: ' + path)
+            item = next(entry for entry in manifest['files'] if entry['path'] == path)
+            self.assertEqual(deviation.get('upstreamBlob'), item['gitBlob'],
+                             'Deviation upstream pin drifted from the manifest official blob; reconcile at pin update: ' + path)
+            self.assertEqual(deviation.get('upstreamSha256'), item['sha256'],
+                             'Deviation upstream pin drifted from the manifest official sha256; reconcile at pin update: ' + path)
+            self.assertEqual(deviation.get('upstreamBytes'), item['bytes'],
+                             'Deviation upstream pin drifted from the manifest official byte count; reconcile at pin update: ' + path)
         for item in manifest['files']:
             data = (SOURCE / item['path']).read_bytes()
+            if item['path'] in deviations:
+                local_sha256 = hashlib.sha256(data).hexdigest()
+                self.assertNotEqual(local_sha256, item['sha256'],
+                                    'Deviation no longer diverges from upstream; remove the stale deviation entry: ' + item['path'])
+                continue
             self.assertEqual(len(data), item['bytes'], item['path'])
             self.assertEqual(hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest(), item['gitBlob'], item['path'])
             self.assertEqual(hashlib.sha256(data).hexdigest(), item['sha256'], item['path'])

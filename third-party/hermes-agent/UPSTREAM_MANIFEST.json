@@ -4621,5 +4621,15 @@
       "sha256": "7add43a4e5b3bd042e95412e2d9bd2eddfd35a8a2628f4d5ba6f20dd5eca1877"
     }
   ],
-  "archiveSha256": "d5d35460fb3bea232623a9571ccc849bd16b344df5ac36d77d207c67f29ac734"
+  "archiveSha256": "d5d35460fb3bea232623a9571ccc849bd16b344df5ac36d77d207c67f29ac734",
+  "deviations": [
+    {
+      "path": "agent/context_compressor.py",
+      "reason": "Correction-pinning and inter-round coverage fixes for summary merge: scan full canonical history for correction pins, strip deterministic sections before rewrite-merge, inject authoritative pin block, cap reference-only bulk. Validated in skytuhua-org/Gen-V1#2865 (deep30 12/12 correct, deep100 correct at -69% gross vs Pi). Engine-internal by necessity: the logic lives inside the compaction merge flow and cannot be host-wrapped without copying upstream internals.",
+      "issue": "https://github.com/skytuhua-org/Gen-V1/issues/2865",
+      "upstreamBlob": "117014da42f970bf2b82154df5bc8ab877836f93",
+      "upstreamSha256": "50d0e7427669da61055fabc873493220ecb51086d7b5f2ec8cb7b5e67a4142da",
+      "upstreamBytes": 331027
+    }
+  ]
 }
