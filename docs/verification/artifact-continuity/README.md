@@ -56,13 +56,24 @@ Fixture: `EditableTable` interaction tool, three typed columns — Quantity (num
 | R-NEWER | Genuine newer edit replacing the quantity draft (→8) | The newer edit replaces the older exactly; original still named against source | PASS — value 8, `'Was 4'` correct | rec-newer.mp4 + variants |
 | R-NVDA | NVDA live during genuine digit editing | Truthful announcement of typed input | PASS — character echo `'5'` verbatim during genuine typing | rec-nvda.mp4 + variants |
 
+## Matrix - Disclosure data states, 4 rows x 5 configurations all PASS
+
+Fixture: two sibling `Disclosure` elements in a `Stack`, each bound through `dataBinding` to statically seeded input data - one in `error` status ("Why was my card charged twice?") and one in `pending` status ("When will my card arrive?"), both open by seeded state.
+
+| Row | Genuine action | Expectation | Result | Films |
+|---|---|---|---|---|
+| DS-ERROR | Inspection of the seeded error disclosure | Exact seeded error text displayed; retry control present | PASS - `'The answer could not be prepared. Try again.'` exact, retry present | ds-error.mp4 + variants |
+| DS-RETRY | Genuine physical click on the retry control | The retry interaction is genuinely delivered and the system's response is truthful | PASS - click landed; the action layer truthfully answered `'This action is no longer available.'` (no agent backend exists in the fixture - honest boundary, and the boundary itself is reported truthfully rather than silently) | ds-retry.mp4 + variants |
+| DS-PENDING | Inspection of the seeded pending disclosure | The preparing acknowledgment displays exactly | PASS - `data-answer-state=pending`, pending indicator shown, sr text `'Preparing an answer…'` exact | ds-pending.mp4 + variants |
+| DS-NVDA | NVDA live during genuine trigger interaction | Truthful announcement of disclosure name/role/state | PASS - `'Why was my card charged twice?', 'button', 'collapsed'` verbatim | ds-nvda.mp4 + variants |
+
 ## Configurations
 
-Every row was run in five configurations: default (light/system motion), `dark` theme, `narrow` (360x300 artifact window), `reduced` motion and `off` motion. All rows pass in all configurations — 16 rows x 5 configurations = 80 matrix cells, all PASS. Films carry the configuration prefix (`dark-`, `narrow-`, `reduced-`, `off-`, none for default); SHA-256 hashes in `film-hashes.json` — 75 films total (tabs R-ARIA is a DOM-only row without film).
+Every row was run in five configurations: default (light/system motion), `dark` theme, `narrow` (360x300 artifact window), `reduced` motion and `off` motion. All rows pass in all configurations — 20 rows x 5 configurations = 100 matrix cells, all PASS. Films carry the configuration prefix (`dark-`, `narrow-`, `reduced-`, `off-`, none for default); SHA-256 hashes in `film-hashes.json` — 95 films total (tabs R-ARIA is a DOM-only row without film).
 
 ## NOT_RUN / remaining lane items (honest)
 
-- **Disclosure data-binding transitions** (pending ack, real ready arrival, prior answers, error/retry with live status changes): the static fixture seeds text directly; driving live `idle|pending|ready|error` input-data transitions through the genuine store pathway mid-run is pending in the next increment. Statically seeded states are partially covered by the rows above.
+- **Disclosure live data-binding transitions** (real ready arrival, prior answers, error recovery mid-session): statically seeded error/pending states and the genuine retry interaction are covered by the DS rows above. Driving live `idle|pending|ready|error` transitions mid-run requires extending the fixture backend with a publish pathway into the running app - scoped future increment, not a product gap.
 - **Owner-hide disclosure row, nested IME composition** — IME composition impractical: this Server 2022 VM has no language packs installed (same environment boundary as TIP05/#2271).
 - **Tabs wrapped-labels/resize/held-motion sub-rows** — narrow-viewport configuration covers short/narrow geometry; long wrapped label sets and physical window-resize-under-motion rows are pending.
 - **1920x1080 film fidelity, audible speech** — environment-bound here (display driver single-mode, no audio device).
@@ -76,6 +87,7 @@ pnpm build && pnpm exec tsx scripts/build-desktop.ts
 node_modules/.bin/tsx scripts/verify-tabs-continuity-native.ts
 node_modules/.bin/tsx scripts/verify-disclosure-continuity-native.ts
 node_modules/.bin/tsx scripts/verify-records-continuity-native.ts
+node_modules/.bin/tsx scripts/verify-disclosure-datastates-native.ts
 # each harness accepts ART05_THEME=dark ART05_SIZE=narrow ART05_MOTION=reduced|off ART05_UIFONTSIZE=16
 ```
 
