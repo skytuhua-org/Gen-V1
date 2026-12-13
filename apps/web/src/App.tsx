@@ -657,6 +657,11 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const previousRunEvent = useRef<{ threadId: string | null; status: string | null; pending: string[] } | null>(null);
   const [historyCounts, setHistoryCounts] = useState<Record<string, number>>({});
   const historyStarts = useRef(new Map<string, number>());
+  // ANC05: one transient record for the current keyboard history-button action.
+  // Arms only on detail===0 activation while the button owns focus; a postcommit
+  // effect consumes it once to recover focus when the final page removes the button.
+  const historyFocusAction = useRef<{ owner: string; control: HTMLButtonElement; generation: number; ownedBeforeCommit: boolean } | null>(null);
+  const historyFocusGeneration = useRef(0);
   const [historyAnchor] = useState(createHistoryAnchor);
   // Pages of older messages fetched on demand once the snapshot's per-thread
   // window is exhausted, keyed by thread id.
@@ -804,6 +809,55 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const element = conversation.current;
     if (element?.getClientRects().length) historyAnchor.capture(owner, previousConversation.current, element);
   };
+  // ANC05 invalidation: genuine intent departure, blur, hide or owner replacement
+  // drops the pending record. The activation's own Enter/Space keydown on the
+  // control (and its trailing keyup, which we never observe) must not self-cancel.
+  useEffect(() => {
+    const dropOnKey = (event: KeyboardEvent) => {
+      const record = historyFocusAction.current;
+      if (!record) return;
+      if (event.target === record.control && (event.key === 'Enter' || event.key === ' ')) return;
+      historyFocusAction.current = null;
+    };
+    const dropOnPointer = () => { historyFocusAction.current = null; };
+    const dropOnFocusIn = (event: FocusEvent) => {
+      const record = historyFocusAction.current;
+      if (!record) return;
+      if (event.target === record.control) return;
+      historyFocusAction.current = null;
+    };
+    const dropOnBlur = () => { historyFocusAction.current = null; };
+    const dropOnHide = () => { if (document.hidden) historyFocusAction.current = null; };
+    window.addEventListener('keydown', dropOnKey, true);
+    window.addEventListener('pointerdown', dropOnPointer, true);
+    window.addEventListener('focusin', dropOnFocusIn, true);
+    window.addEventListener('blur', dropOnBlur);
+    document.addEventListener('visibilitychange', dropOnHide);
+    return () => {
+      window.removeEventListener('keydown', dropOnKey, true);
+      window.removeEventListener('pointerdown', dropOnPointer, true);
+      window.removeEventListener('focusin', dropOnFocusIn, true);
+      window.removeEventListener('blur', dropOnBlur);
+      document.removeEventListener('visibilitychange', dropOnHide);
+    };
+  }, []);
+  useEffect(() => { historyFocusAction.current = null; }, [thread?.id]);
+  // ANC05 postcommit consumption: exactly once per action. A still-connected
+  // (nonfinal) button keeps focus and needs nothing; a removed button recovers
+  // focus to the existing scrollport only when every ownership condition holds.
+  useEffect(() => {
+    const record = historyFocusAction.current;
+    if (!record) return;
+    historyFocusAction.current = null;
+    if (record.control.isConnected) return;
+    if (!record.ownedBeforeCommit) return;
+    if (record.generation !== historyFocusGeneration.current) return;
+    if (record.owner !== (thread?.id ?? 'new')) return;
+    if (document.hidden) return;
+    const focusHome = document.activeElement;
+    if (focusHome !== document.body && focusHome !== null && focusHome !== record.control) return;
+    conversation.current?.focus({ preventScroll: true });
+  }, [historyCounts, olderPageTick]);
   const rememberPosition = () => {
     const position=conversationMotion.current?.remember();if(!position)return;
     readingPositions.current.set(thread?.id??'new',position);
@@ -1284,7 +1338,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         return <div key={thread?.id ?? 'new'} hidden={thread?.id !== (mainDetached?undefined:resolvedMainId)} ref={thread?.id!==(mainDetached?undefined:resolvedMainId)?undefined:visibleWrapper} {...(thread?.id===(mainDetached?undefined:resolvedMainId)?{'data-conversation-owner':historyId}:{})}><div className={`conversation ${!allMessages.length && !artifacts.length ? 'conversation-empty' : ''}`}>
         {!loaded && !error && <LoadingState pending hasContent={false} label="Opening workspace…" skeleton={<ConversationSkeleton/>}/>}
         {loaded && !allMessages.length && !artifacts.length && (thread && threadWorking(thread) ? <RunProgressCard thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} /> : <EmptyWorkspace key={thread?.id??'empty'} working={thread?.status==='working'} needsSetup={!models.length} onPrompt={prompt=>starterInput.current?.(prompt)} onConnect={()=>{setSettingsSection('providers');setSettingsOpen(true);}} onProject={()=>openProjectSelection(thread?.id)}/>)}
-        {canLoadHistory && <button ref={historyId===activeHistoryId?activeHistoryControl:undefined} className="load-history quiet" onClick={() => { if (historyStart > 0) { captureHistoryAnchor(historyId); historyStarts.current.set(historyId, Math.max(0, historyStart - 100)); setHistoryCounts(previous => ({ ...previous, [historyId]: (previous[historyId] ?? 0) + 1 })); } else if (thread?.id) { const topId = allMessages[historyStart]?.id; const stored = olderMessages.current.get(historyId) ?? [], head = messages[0]?.id; const anchor = stored.length && lastWindowHeads.current.get(historyId) === head ? stored[0].id : head; lastWindowHeads.current.set(historyId, head); void getThreadMessages(thread.id, anchor).then(page => { const known = new Set(stored.map(item => item.id)), fresh = page.messages.filter(item => !known.has(item.id)); const merged = [...stored, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt)); olderMessages.current.set(historyId, merged); while (olderMessages.current.size > 8) { const stale = [...olderMessages.current.keys()].find(key => key !== historyId); if (stale === undefined) break; olderMessages.current.delete(stale); lastWindowHeads.current.delete(stale); historyStarts.current.delete(stale); readingPositions.current.delete(stale); } const topIndex = merged.findIndex(item => item.id === topId); historyStarts.current.set(historyId, Math.max(0, (topIndex === -1 ? merged.length : topIndex) - 100)); captureHistoryAnchor(historyId); setOlderPageTick(value => value + 1); }).catch(cause => reportError(messageOf(cause))); } }}>Load earlier messages</button>}
+        {canLoadHistory && <button ref={historyId===activeHistoryId?activeHistoryControl:undefined} className="load-history quiet" onClick={(event) => { const historyControl = event.currentTarget; if (event.detail === 0 && document.activeElement === historyControl) { historyFocusGeneration.current += 1; historyFocusAction.current = { owner: historyId, control: historyControl, generation: historyFocusGeneration.current, ownedBeforeCommit: false }; } if (historyStart > 0) { captureHistoryAnchor(historyId); if (historyFocusAction.current?.control === historyControl && document.activeElement === historyControl) historyFocusAction.current.ownedBeforeCommit = true; historyStarts.current.set(historyId, Math.max(0, historyStart - 100)); setHistoryCounts(previous => ({ ...previous, [historyId]: (previous[historyId] ?? 0) + 1 })); } else if (thread?.id) { const topId = allMessages[historyStart]?.id; const stored = olderMessages.current.get(historyId) ?? [], head = messages[0]?.id; const anchor = stored.length && lastWindowHeads.current.get(historyId) === head ? stored[0].id : head; lastWindowHeads.current.set(historyId, head); void getThreadMessages(thread.id, anchor).then(page => { const known = new Set(stored.map(item => item.id)), fresh = page.messages.filter(item => !known.has(item.id)); const merged = [...stored, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt)); olderMessages.current.set(historyId, merged); while (olderMessages.current.size > 8) { const stale = [...olderMessages.current.keys()].find(key => key !== historyId); if (stale === undefined) break; olderMessages.current.delete(stale); lastWindowHeads.current.delete(stale); historyStarts.current.delete(stale); readingPositions.current.delete(stale); } const topIndex = merged.findIndex(item => item.id === topId); historyStarts.current.set(historyId, Math.max(0, (topIndex === -1 ? merged.length : topIndex) - 100)); captureHistoryAnchor(historyId); if (historyFocusAction.current?.control === historyControl && document.activeElement === historyControl) historyFocusAction.current.ownedBeforeCommit = true; setOlderPageTick(value => value + 1); }).catch(cause => { if (historyFocusAction.current?.control === historyControl) historyFocusAction.current = null; reportError(messageOf(cause)); }); } }}>Load earlier messages</button>}
         {messageRows.map(({ message, updates }, rowIndex) => {
           const roleLabel = messageRoleLabel(message.role), hasTime = Boolean(!updates && formatMessageTime(message.createdAt, preferences.timeFormat));
           return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} {...(promptOrdinals.has(message.id)?{'data-prompt-row':'',tabIndex:-1,role:'group','aria-label':`Your prompt ${promptOrdinals.get(message.id)} of ${promptOrdinals.size}`,'aria-describedby':promptNavDescription}:{})} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><span className="sr-only">{roleLabel}</span><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></SourceMessage>:message.role==='user'?<><UserPromptDisclosure text={message.content}/><MessageAttachments attachments={message.attachments}/></>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{hasTime && <div className="message-meta"><MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></div>}{conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
