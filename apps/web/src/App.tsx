@@ -363,8 +363,8 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       const messages=new Set(previous.messages.map(message=>message.id));for(const message of value.messages)if(!messages.has(message.id)&&message.threadId===(entryThread.current??value.activeThreadId))liveMessages.current.add(message.id);
       for (const artifact of value.artifacts) if (!known.has(artifact.id) && artifact.threadId === (entryThread.current ?? value.activeThreadId)) liveEntries.current.add(artifact.id);
     }
-    const normalized = { ...value, messages: dedupeReplayedFrames(value.messages) };
-    snapshotRef.current = normalized; setSnapshot(normalized);
+    value = { ...value, messages: dedupeReplayedFrames(value.messages) };
+    snapshotRef.current = value; setSnapshot(value);
   } }, []);
   const snapshotSessionKey = `${typeof location !== 'undefined' ? location.origin : 'local'}|${desktop?.context.windowId ?? 'web'}`;
   const refresh = useCallback(async (value?: Snapshot): Promise<void> => {
