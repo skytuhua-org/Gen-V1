@@ -6,7 +6,7 @@ import {ApiError, bootstrap, command, getSnapshot, getThreadMessages, searchThre
 import {downloadThreadMarkdown} from './thread-export-api';
 import {WorkspaceNotificationContext, WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
-import {applyRuntimeEvent, createSnapshotRefresh, reduceCompactionFeeds, type CompactionFeed} from './snapshot-events';
+import {defaultSharedSnapshotRegistry, reduceCompactionFeeds, type CompactionFeed, type SharedSnapshotTransportDeps} from './snapshot-events';
 import {journalCompareAndSwap, journalReadRecord, journalWrite} from './journal';
 import {SourceWorkbenchProvider, SourceMessage} from './SourceWorkbench';
 import {prepareSourceOwnerHandoff} from './workbench-recovery';
@@ -14,6 +14,7 @@ import {Artifact, ArtifactUndoRow} from './Artifact';
 import {Markdown} from './Markdown';
 import {formatMessageTime, messageRoleLabel} from './message-meta';
 import {CopyButton} from './CopyButton';
+import {MessageAttachments} from './MessageAttachments';
 import {TurnDuration} from './TurnDuration';
 import {groupWorkActivity, WorkActivity} from './WorkActivity';
 import {ConversationDayDivider, MessageTime, dayBreaks, useLocalNow} from './message-day';
@@ -134,6 +135,17 @@ function DeferredUnmount({open,render}:{open:boolean;render:(leaving:boolean,onE
  if(open)return render(false,()=>setLeaving(false));
  return leaving?render(true,()=>setLeaving(false)):null;
 }
+const sharedSnapshotDeps: SharedSnapshotTransportDeps = {
+  bootstrap,
+  fetchSnapshot: getSnapshot,
+  subscribe,
+  onWorkspaceEvent: event => {
+    if (event.type.startsWith('workspace.') || event.type.startsWith('project.') || event.type.startsWith('split-workspace.')) {
+      window.dispatchEvent(new Event('harness:workspace-changed'));
+    }
+  },
+};
+
 export interface AppProps {registerDock?:(el:HTMLElement|null)=>void;onDirtyWidgetChange?:(id:string,threadId:string,dirty:boolean,discard?:()=>Promise<void>)=>void;onComposerChangesAvailability?:ComposerChangesAvailability;sharedComposers?:SharedAgentComposers;embeddedThreadId?:string;embeddedActive?:boolean;onRequestThread?:(id:string)=>void;liveUsage?:{open:boolean;toggle:()=>void};modelPickerRequest?:{id:number;threadId?:string};hostWorkspaceContext?:WorkspaceContextValue;projectOverviewHost?:{planVisible:boolean;openTool:(kind:'plan'|'diff')=>void};onRequestWorkspaceTool?:(kind:WorkspaceContextValue['activeTab'],resourceId?:string,artifactId?:string)=>void;onOpenBackgroundWorkRequest?:()=>Promise<void>}
 export function App(props:AppProps={}) {
   const desktop=useDesktop();
@@ -352,14 +364,13 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       const messages=new Set(previous.messages.map(message=>message.id));for(const message of value.messages)if(!messages.has(message.id)&&message.threadId===(entryThread.current??value.activeThreadId))liveMessages.current.add(message.id);
       for (const artifact of value.artifacts) if (!known.has(artifact.id) && artifact.threadId === (entryThread.current ?? value.activeThreadId)) liveEntries.current.add(artifact.id);
     }
-    value.messages = dedupeReplayedFrames(value.messages);
+    value = { ...value, messages: dedupeReplayedFrames(value.messages) };
     snapshotRef.current = value; setSnapshot(value);
   } }, []);
-  const snapshotRefresh = useMemo(() => createSnapshotRefresh({ fetchSnapshot: getSnapshot, applySnapshot: apply, currentSeq: () => snapshotRef.current.seq }), [apply]);
+  const snapshotSessionKey = `${typeof location !== 'undefined' ? location.origin : 'local'}|${desktop?.context.windowId ?? 'web'}`;
   const refresh = useCallback(async (value?: Snapshot): Promise<void> => {
-    if (value) { apply(value); return; }
-    await snapshotRefresh.refresh();
-  }, [apply, snapshotRefresh]);
+    await defaultSharedSnapshotRegistry.get(snapshotSessionKey, sharedSnapshotDeps).refresh(value);
+  }, [snapshotSessionKey]);
   const localWorkspaceState=useWorkspaceState(loaded&&!host&&!navigationOnly&&(!pinnedThreadId||Boolean(embeddedThreadId))),workspaceState=host?.workspace??localWorkspaceState,workspaceEnvelope=workspaceState.envelope,activeCanvas=workspaceEnvelope?.state.canvases.find(canvas=>canvas.id===workspaceEnvelope.state.activeCanvasId),customDock=Boolean(activeCanvas?.preset==='custom'&&!retainedWorkspace&&!pinnedThreadId&&!navigationOnly),canvasActive=Boolean(activeCanvas&&!customDock&&(activeCanvas.preset!=='workspace'||retainedWorkspace)&&!pinnedThreadId&&!navigationOnly),canvasPanels=useMemo(()=>activeCanvas?(activeCanvas.preset==='all-agents'?liveThreadPanels(snapshot.threads,activeCanvas):activeCanvas.panels):[],[activeCanvas,snapshot.threads]);
   const splitEnabled=loaded&&!pinnedThreadId&&!navigationOnly&&(!activeCanvas||activeCanvas.preset==='workspace'),splitWorkspaceId='workspace';
   const splitProfiles=useSplitWorkspaceProfiles(splitEnabled,splitWorkspaceId);
@@ -403,13 +414,6 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     settingsOpen,
     recoverSignIn:desktop?.recoverSignIn,
   });
-  useEffect(() => {
-    let active = true;
-    const key = 'workspace-startup:'+notificationOwner;
-    const open = async () => { await bootstrap(); await refresh(); if (active) setLoaded(true); };
-    void open().catch(cause => { if (active) notifications.report(messageOf(cause), {key,title:'Couldn’t open workspace',retry:open}); });
-    return () => { active = false; for(const entry of notifications.getSnapshot())if(entry.key===key)notifications.remove(entry.id); };
-  }, [refresh, notifications, notificationOwner]);
   const trackCompactionOutcome = useCallback((event: WorkspaceEvent) => {
     if (!event.threadId || event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end') return;
     const thread = snapshotRef.current.threads.find(value => value.id === event.threadId);
@@ -424,12 +428,33 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   }, [updateCompactionFeeds]);
 
   useEffect(() => {
-    if (!loaded) return;
     let active = true;
-    const key = 'workspace-sync:'+notificationOwner;
-    const stop = subscribe(snapshotRef.current.seq, event => {if(event===null){void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});});return;}if(event.type.startsWith('workspace.')||event.type.startsWith('project.')||event.type.startsWith('split-workspace.'))window.dispatchEvent(new Event('harness:workspace-changed'));trackCompactionOutcome(event);const patched=applyRuntimeEvent(snapshotRef.current,event);if(patched)apply(patched);else void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});}); }, setOnline, refresh);
-    return () => { active = false; stop(); for(const entry of notifications.getSnapshot())if(entry.key===key)notifications.remove(entry.id); };
-  }, [loaded, refresh, apply, notifications, notificationOwner, trackCompactionOutcome]);
+    const startupKey = 'workspace-startup:' + notificationOwner;
+    const syncKey = 'workspace-sync:' + notificationOwner;
+    const transport = defaultSharedSnapshotRegistry.get(snapshotSessionKey, sharedSnapshotDeps);
+    const detach = transport.attach({
+      onSnapshot: value => { if (active) apply(value); },
+      onLoaded: () => { if (active) setLoaded(true); },
+      onEvent: event => { if (active) trackCompactionOutcome(event); },
+      onOnline: value => { if (active) setOnline(value); },
+      onError: (stage, cause, retry) => {
+        if (!active) return;
+        notifications.report(
+          messageOf(cause),
+          stage === 'startup'
+            ? { key: startupKey, title: 'Couldn’t open workspace', retry }
+            : { key: syncKey, title: 'Couldn’t update workspace', retry },
+        );
+      },
+    });
+    return () => {
+      active = false;
+      detach();
+      for (const entry of notifications.getSnapshot()) {
+        if (entry.key === startupKey || entry.key === syncKey) notifications.remove(entry.id);
+      }
+    };
+  }, [snapshotSessionKey, apply, notifications, notificationOwner, trackCompactionOutcome]);
 
   useEffect(() => { const query = matchMedia('(prefers-color-scheme: dark)'); const change = () => setSystemDark(query.matches); query.addEventListener('change', change); return () => query.removeEventListener('change', change); }, []);
   const theme = snapshot.settings.theme === 'system' ? systemDark ? 'dark' : 'light' : snapshot.settings.theme;
@@ -632,6 +657,11 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const previousRunEvent = useRef<{ threadId: string | null; status: string | null; pending: string[] } | null>(null);
   const [historyCounts, setHistoryCounts] = useState<Record<string, number>>({});
   const historyStarts = useRef(new Map<string, number>());
+  // ANC05: one transient record for the current keyboard history-button action.
+  // Arms only on detail===0 activation while the button owns focus; a postcommit
+  // effect consumes it once to recover focus when the final page removes the button.
+  const historyFocusAction = useRef<{ owner: string; control: HTMLButtonElement; generation: number; ownedBeforeCommit: boolean } | null>(null);
+  const historyFocusGeneration = useRef(0);
   const [historyAnchor] = useState(createHistoryAnchor);
   // Pages of older messages fetched on demand once the snapshot's per-thread
   // window is exhausted, keyed by thread id.
@@ -720,7 +750,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     setSettingsSection,
   });
 
-  const conversationMotion=useRef<ReturnType<typeof createConversationScroll>|null>(null),conversationElement=useRef<HTMLElement|null>(null);
+  const conversationMotion=useRef<ReturnType<typeof createConversationScroll>|null>(null),conversationElement=useRef<HTMLElement|null>(null),findNavToken=useRef<number|null>(null);
   const conversationFrame=useRef<HTMLDivElement>(null),visibleWrapper=useRef<HTMLDivElement>(null),promptNavDescription=useId();
   useEffect(()=>()=>conversationMotion.current?.dispose(),[]);
   const messages = snapshot.messages.filter(item => item.threadId === thread?.id);
@@ -750,7 +780,20 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   useLayoutEffect(() => {
     const element = conversation.current;
     if (!element || !loaded) return;
-    if(conversationElement.current!==element||!conversationMotion.current){conversationMotion.current?.dispose();conversationMotion.current=createConversationScroll(element);conversationElement.current=element;}
+    if(conversationElement.current!==element||!conversationMotion.current){
+     conversationMotion.current?.dispose();
+     conversationMotion.current=createConversationScroll(element,{
+      // ANC04: the active visible main wrapper is the only reading root; hidden,
+      // retained, nested and foreign owners never resolve one.
+      readingRoot:(owner)=>{
+       let found:HTMLElement|null=null;
+       element.querySelectorAll<HTMLElement>('[data-conversation-owner]').forEach(candidate=>{if(!found&&candidate.dataset.conversationOwner===owner)found=candidate;});
+       return found;
+      },
+      onPositionChange:(owner,position)=>{if(owner===(mainProjectThread.current??'new'))readingPositions.current.set(owner,position);},
+     });
+     conversationElement.current=element;
+    }
     const id = thread?.id ?? 'new';
     const position = readingPositions.current.get(id) ?? { top: 0, tail: true };
     const changedThread = previousConversation.current !== id;
@@ -766,6 +809,55 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const element = conversation.current;
     if (element?.getClientRects().length) historyAnchor.capture(owner, previousConversation.current, element);
   };
+  // ANC05 invalidation: genuine intent departure, blur, hide or owner replacement
+  // drops the pending record. The activation's own Enter/Space keydown on the
+  // control (and its trailing keyup, which we never observe) must not self-cancel.
+  useEffect(() => {
+    const dropOnKey = (event: KeyboardEvent) => {
+      const record = historyFocusAction.current;
+      if (!record) return;
+      if (event.target === record.control && (event.key === 'Enter' || event.key === ' ')) return;
+      historyFocusAction.current = null;
+    };
+    const dropOnPointer = () => { historyFocusAction.current = null; };
+    const dropOnFocusIn = (event: FocusEvent) => {
+      const record = historyFocusAction.current;
+      if (!record) return;
+      if (event.target === record.control) return;
+      historyFocusAction.current = null;
+    };
+    const dropOnBlur = () => { historyFocusAction.current = null; };
+    const dropOnHide = () => { if (document.hidden) historyFocusAction.current = null; };
+    window.addEventListener('keydown', dropOnKey, true);
+    window.addEventListener('pointerdown', dropOnPointer, true);
+    window.addEventListener('focusin', dropOnFocusIn, true);
+    window.addEventListener('blur', dropOnBlur);
+    document.addEventListener('visibilitychange', dropOnHide);
+    return () => {
+      window.removeEventListener('keydown', dropOnKey, true);
+      window.removeEventListener('pointerdown', dropOnPointer, true);
+      window.removeEventListener('focusin', dropOnFocusIn, true);
+      window.removeEventListener('blur', dropOnBlur);
+      document.removeEventListener('visibilitychange', dropOnHide);
+    };
+  }, []);
+  useEffect(() => { historyFocusAction.current = null; }, [thread?.id]);
+  // ANC05 postcommit consumption: exactly once per action. A still-connected
+  // (nonfinal) button keeps focus and needs nothing; a removed button recovers
+  // focus to the existing scrollport only when every ownership condition holds.
+  useEffect(() => {
+    const record = historyFocusAction.current;
+    if (!record) return;
+    historyFocusAction.current = null;
+    if (record.control.isConnected) return;
+    if (!record.ownedBeforeCommit) return;
+    if (record.generation !== historyFocusGeneration.current) return;
+    if (record.owner !== (thread?.id ?? 'new')) return;
+    if (document.hidden) return;
+    const focusHome = document.activeElement;
+    if (focusHome !== document.body && focusHome !== null && focusHome !== record.control) return;
+    conversation.current?.focus({ preventScroll: true });
+  }, [historyCounts, olderPageTick]);
   const rememberPosition = () => {
     const position=conversationMotion.current?.remember();if(!position)return;
     readingPositions.current.set(thread?.id??'new',position);
@@ -1196,7 +1288,14 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   };
   const shellStyle = { '--sidebar-width': layout.sidebarWidth + 'px', '--right-panel-width': panelWidth + 'px', '--panel-motion': (preferences.panelAnimations ? preferences.motionDuration : 0) + 'ms', '--prompt-font': promptFont, '--code-font': preferences.codeFont, '--interface-font': interfaceFont, '--interface-font-size': preferences.fontSize + 'px' } as CSSProperties;
   const promptNav=usePromptNavigation({owner:thread?.id??'new',active:loaded&&embeddedActive&&!threadHeld,frame:conversationFrame,scroller:conversation,wrapper:visibleWrapper,controller:conversationMotion,onNavigated:()=>{const element=conversation.current;if(element)readingPositions.current.set(thread?.id??'new',{top:element.scrollTop,tail:false});setLatestAvailable(true);}});
-  const mainFind=useConversationFindControls({ownerKey:thread?.id??'new',transcript:conversation,scope:findScope,frameMounted:true,active:loaded&&embeddedActive&&!threadHeld,empty:!messages.length&&!activeOlder.length&&!hasActiveArtifacts,onNavigate:()=>setLatestAvailable(false),onBeforeNavigate:()=>promptNav.cancel(),onLoadEarlier:canLoadActiveHistory?()=>activeHistoryControl.current?.click():undefined});
+  const mainFind=useConversationFindControls({ownerKey:thread?.id??'new',transcript:conversation,scope:findScope,frameMounted:true,active:loaded&&embeddedActive&&!threadHeld,empty:!messages.length&&!activeOlder.length&&!hasActiveArtifacts,onNavigate:()=>{
+   setLatestAvailable(false);
+   const token=findNavToken.current;findNavToken.current=null;
+   if(token!=null){
+    const landed=conversationMotion.current?.endNavigation(token);
+    if(landed)readingPositions.current.set(thread?.id??'new',landed);
+   }
+  },onBeforeNavigate:()=>{promptNav.cancel();findNavToken.current=conversationMotion.current?.beginNavigation()??null;},onLoadEarlier:canLoadActiveHistory?()=>activeHistoryControl.current?.click():undefined});
   if(loaded&&pinnedThreadId&&!thread)return <main className="desktop-surface"><p role="status">The owning conversation is no longer available. Dock this window to choose another task.</p></main>;
   const projectConnectThread=snapshot.threads.find(item=>item.id===projectConnectTarget.current?.threadId),projectConnectStarted=!canConnectFolder(projectConnectThread);
   return <WorkspaceNotificationContext.Provider value={notifications}><WorkspaceProvider value={hostWorkspaceContext ?? workspaceContext}><div ref={projectConnectScope} className={`app-shell ${embeddedThreadId?'embedded-thread-app':''} ${navigationOnly?'desktop-navigation-only':''} ${pinnedThreadId?'desktop-thread-only':''} ${!hostWorkspaceContext&&layout.rightPanelOpen ? 'has-right-panel' : ''} `} inert={desktop?.closing||Boolean(embeddedThreadId&&!embeddedActive)} style={shellStyle} data-document-docked={documentWindow?.placement==='docked'} data-sidebar-collapsed={layout.sidebarCollapsed} data-chat-width={preferences.chatWidth} data-contrast={preferences.contrast} data-word-wrap={preferences.wordWrap} data-panel-animations={preferences.panelAnimations} data-live-usage={preferences.showUsageFooter}>
@@ -1236,13 +1335,13 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         const orphanTurns: TurnTimingV1[] = [];
         for (const item of turnTimings) { if (item.threadId !== thread?.id || !item.endedAt) continue; const index = lastRowByRun.get(item.runId); if (index === undefined) { orphanTurns.push(item); continue; } (turnLines.get(index) ?? turnLines.set(index, []).get(index)!).push(item); }
         for (const item of orphanTurns) { const anchor = messageRows.reduce((found, row, index) => row.message.createdAt <= item.endedAt! ? index : found, -1); if (anchor >= 0) (turnLines.get(anchor) ?? turnLines.set(anchor, []).get(anchor)!).push(item); }
-        return <div key={thread?.id ?? 'new'} hidden={thread?.id !== (mainDetached?undefined:resolvedMainId)} ref={thread?.id!==(mainDetached?undefined:resolvedMainId)?undefined:visibleWrapper}><div className={`conversation ${!allMessages.length && !artifacts.length ? 'conversation-empty' : ''}`}>
+        return <div key={thread?.id ?? 'new'} hidden={thread?.id !== (mainDetached?undefined:resolvedMainId)} ref={thread?.id!==(mainDetached?undefined:resolvedMainId)?undefined:visibleWrapper} {...(thread?.id===(mainDetached?undefined:resolvedMainId)?{'data-conversation-owner':historyId}:{})}><div className={`conversation ${!allMessages.length && !artifacts.length ? 'conversation-empty' : ''}`}>
         {!loaded && !error && <LoadingState pending hasContent={false} label="Opening workspace…" skeleton={<ConversationSkeleton/>}/>}
         {loaded && !allMessages.length && !artifacts.length && (thread && threadWorking(thread) ? <RunProgressCard thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} /> : <EmptyWorkspace key={thread?.id??'empty'} working={thread?.status==='working'} needsSetup={!models.length} onPrompt={prompt=>starterInput.current?.(prompt)} onConnect={()=>{setSettingsSection('providers');setSettingsOpen(true);}} onProject={()=>openProjectSelection(thread?.id)}/>)}
-        {canLoadHistory && <button ref={historyId===activeHistoryId?activeHistoryControl:undefined} className="load-history quiet" onClick={() => { if (historyStart > 0) { captureHistoryAnchor(historyId); historyStarts.current.set(historyId, Math.max(0, historyStart - 100)); setHistoryCounts(previous => ({ ...previous, [historyId]: (previous[historyId] ?? 0) + 1 })); } else if (thread?.id) { const topId = allMessages[historyStart]?.id; const stored = olderMessages.current.get(historyId) ?? [], head = messages[0]?.id; const anchor = stored.length && lastWindowHeads.current.get(historyId) === head ? stored[0].id : head; lastWindowHeads.current.set(historyId, head); void getThreadMessages(thread.id, anchor).then(page => { const known = new Set(stored.map(item => item.id)), fresh = page.messages.filter(item => !known.has(item.id)); const merged = [...stored, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt)); olderMessages.current.set(historyId, merged); while (olderMessages.current.size > 8) { const stale = [...olderMessages.current.keys()].find(key => key !== historyId); if (stale === undefined) break; olderMessages.current.delete(stale); lastWindowHeads.current.delete(stale); historyStarts.current.delete(stale); readingPositions.current.delete(stale); } const topIndex = merged.findIndex(item => item.id === topId); historyStarts.current.set(historyId, Math.max(0, (topIndex === -1 ? merged.length : topIndex) - 100)); captureHistoryAnchor(historyId); setOlderPageTick(value => value + 1); }).catch(cause => reportError(messageOf(cause))); } }}>Load earlier messages</button>}
+        {canLoadHistory && <button ref={historyId===activeHistoryId?activeHistoryControl:undefined} className="load-history quiet" onClick={(event) => { const historyControl = event.currentTarget; if (event.detail === 0 && document.activeElement === historyControl) { historyFocusGeneration.current += 1; historyFocusAction.current = { owner: historyId, control: historyControl, generation: historyFocusGeneration.current, ownedBeforeCommit: false }; } if (historyStart > 0) { captureHistoryAnchor(historyId); if (historyFocusAction.current?.control === historyControl && document.activeElement === historyControl) historyFocusAction.current.ownedBeforeCommit = true; historyStarts.current.set(historyId, Math.max(0, historyStart - 100)); setHistoryCounts(previous => ({ ...previous, [historyId]: (previous[historyId] ?? 0) + 1 })); } else if (thread?.id) { const topId = allMessages[historyStart]?.id; const stored = olderMessages.current.get(historyId) ?? [], head = messages[0]?.id; const anchor = stored.length && lastWindowHeads.current.get(historyId) === head ? stored[0].id : head; lastWindowHeads.current.set(historyId, head); void getThreadMessages(thread.id, anchor).then(page => { const known = new Set(stored.map(item => item.id)), fresh = page.messages.filter(item => !known.has(item.id)); const merged = [...stored, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt)); olderMessages.current.set(historyId, merged); while (olderMessages.current.size > 8) { const stale = [...olderMessages.current.keys()].find(key => key !== historyId); if (stale === undefined) break; olderMessages.current.delete(stale); lastWindowHeads.current.delete(stale); historyStarts.current.delete(stale); readingPositions.current.delete(stale); } const topIndex = merged.findIndex(item => item.id === topId); historyStarts.current.set(historyId, Math.max(0, (topIndex === -1 ? merged.length : topIndex) - 100)); captureHistoryAnchor(historyId); if (historyFocusAction.current?.control === historyControl && document.activeElement === historyControl) historyFocusAction.current.ownedBeforeCommit = true; setOlderPageTick(value => value + 1); }).catch(cause => { if (historyFocusAction.current?.control === historyControl) historyFocusAction.current = null; reportError(messageOf(cause)); }); } }}>Load earlier messages</button>}
         {messageRows.map(({ message, updates }, rowIndex) => {
           const roleLabel = messageRoleLabel(message.role), hasTime = Boolean(!updates && formatMessageTime(message.createdAt, preferences.timeFormat));
-          return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} {...(promptOrdinals.has(message.id)?{'data-prompt-row':'',tabIndex:-1,role:'group','aria-label':`Your prompt ${promptOrdinals.get(message.id)} of ${promptOrdinals.size}`,'aria-describedby':promptNavDescription}:{})} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><span className="sr-only">{roleLabel}</span><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></SourceMessage>:message.role==='user'?<UserPromptDisclosure text={message.content}/>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{hasTime && <div className="message-meta"><MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></div>}{conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
+          return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} {...(promptOrdinals.has(message.id)?{'data-prompt-row':'',tabIndex:-1,role:'group','aria-label':`Your prompt ${promptOrdinals.get(message.id)} of ${promptOrdinals.size}`,'aria-describedby':promptNavDescription}:{})} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><span className="sr-only">{roleLabel}</span><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></SourceMessage>:message.role==='user'?<><UserPromptDisclosure text={message.content}/><MessageAttachments attachments={message.attachments}/></>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{hasTime && <div className="message-meta"><MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></div>}{conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
         })}
         {conversationArtifacts.filter(artifact => !allMessages.some(message => message.id === artifact.messageId)).map(renderConversationArtifact)}
         {requests.map(request => <InputDecision key={request.presentation?`${request.id}:${JSON.stringify(request.responseSchema)}`:`${request.id}:${request.revision}`} request={request} snapshot={snapshot} refresh={refresh} />)}{operations.map(operation => <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={thread} onOpenBackgroundWork={onOpenBackgroundWorkRequest??(()=>openBackgroundWork())} />)}

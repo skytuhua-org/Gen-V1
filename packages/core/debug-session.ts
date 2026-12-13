@@ -109,12 +109,14 @@ export class DebugRegistry {
     owner: string;
     recipe: DebugRecipe;
     signal: AbortSignal;
+    admission?: DebugEffectAdmission;
   }): Promise<DebugSessionV1> {
     const selection = selectBackend(this.approvedBackendId, this.backends);
     if (selection.status !== "SELECTED" || !selection.backend)
       throw new HarnessError("CAPABILITY_DENIED", `The debugger cannot launch: ${selection.status}.`);
     if (!hasCurrentPlatformProof(selection.backend))
       throw new HarnessError("CAPABILITY_DENIED", "The debugger requires a proven execution backend for this host platform.");
+    if (input.admission) await input.admission();
     const adapter = this.adapterFor(selection.backend, input.recipe);
     const session: LiveSession = {
       sessionId: randomUUID(), owner: input.owner, adapter,

@@ -1,14 +1,43 @@
 import {publicRuntimeSourceAllowed} from './public-source.ts';
 import {sha256Hex} from './hashing.ts';
 import {assertPackagedElectronPin} from './electron-release-identity.ts';
-import {mkdir,mkdtemp,lstat,readFile,writeFile,copyFile,readdir} from 'node:fs/promises';
-import {resolve,dirname} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import {mkdir,mkdtemp,lstat,readFile,writeFile,copyFile,readdir,rename,rm} from 'node:fs/promises';
+import {resolve,dirname,join} from 'node:path';
 import {hashSupplyChainFile,repositoryRelativePath,validateSupplyChainEvidence,serializeSupplyChainEvidence,type SupplyChainEvidence,type SupplyChainFileDigest} from './supply-chain-assets.ts';
 
+const DESKTOP_PACKAGE_USAGE='Usage: desktop:package [--output-root <directory>] [--keep-stage]';
+
+export interface DesktopPackageOptions {
+ outputRoot: string;
+ keepStage: boolean;
+}
+
+export function parseDesktopPackageOptions(args:string[]):DesktopPackageOptions{
+ let outputRoot:string|undefined;
+ let keepStage=false;
+ for(let index=0;index<args.length;index+=1){
+  const arg=args[index];
+  if(arg==='--keep-stage'){
+   if(keepStage)throw Error(DESKTOP_PACKAGE_USAGE);
+   keepStage=true;
+   continue;
+  }
+  if(arg==='--output-root'){
+   const value=args[index+1];
+   if(outputRoot!==undefined||value===undefined||!value.trim()||value.startsWith('--'))throw Error(DESKTOP_PACKAGE_USAGE);
+   outputRoot=resolve(value);
+   index+=1;
+   continue;
+  }
+  throw Error(DESKTOP_PACKAGE_USAGE);
+ }
+ return {outputRoot:outputRoot??resolve('dist'),keepStage};
+}
+
 export function readDesktopOutputRoot(args:string[]):string{
- if(!args.length)return resolve('dist');
- if(args.length!==2||args[0]!=='--output-root'||!args[1].trim())throw Error('Usage: desktop:package [--output-root <directory>]');
- return resolve(args[1]);
+ return parseDesktopPackageOptions(args).outputRoot;
 }
 export async function checkDesktopReleaseAvailable(outputRoot:string,version:string):Promise<string>{
  if(!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version))throw Error('Invalid desktop release version.');
@@ -159,6 +188,74 @@ export function runtimeSourceAllowed(path:string){return publicRuntimeSourceAllo
 export const EXPLORER_INTEGRATION_NSH='explorer-integration.nsh';
 
 export function validateNodeArchive(bytes:Uint8Array,expected=NODE_ARCHIVE_SHA256){if(sha256Hex(bytes)!==expected)throw Error('Bundled Node archive checksum mismatch');}
+
+export const NODE_ARCHIVE_DOWNLOAD_TIMEOUT_MS=120_000;
+
+/** Resolve Windows PowerShell beneath SystemRoot and fail closed if missing. */
+export function resolveWindowsPowerShell(
+ env:Record<string,string|undefined>=process.env,
+ exists:(path:string)=>boolean=existsSync,
+):string{
+ const systemRoot=(env.SystemRoot??env.SYSTEMROOT)?.trim();
+ if(!systemRoot)throw Error('SystemRoot is required to locate Windows PowerShell.');
+ const candidate=join(systemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+ if(!exists(candidate))throw Error('Windows PowerShell executable not found: '+candidate);
+ return candidate;
+}
+
+/**
+ * Load a verified Node archive from cache, or download it with a bounded
+ * timeout to a unique temporary path, validate its SHA-256, and rename it
+ * atomically into place.
+ */
+export async function downloadVerifiedNodeArchive(
+ archivePath:string,
+ options:{
+  fetchImpl?:typeof fetch;
+  expectedSha256?:string;
+  timeoutMs?:number;
+  url?:string;
+ }={},
+):Promise<Buffer>{
+ const expectedSha256=options.expectedSha256??NODE_ARCHIVE_SHA256;
+ try{
+  const cached=await readFile(archivePath);
+  validateNodeArchive(cached,expectedSha256);
+  return cached;
+ }catch{
+  // Cache miss or corrupt cached archive: fetch fresh verified bytes below.
+ }
+ const fetchImpl=options.fetchImpl??fetch;
+ const timeoutMs=options.timeoutMs??NODE_ARCHIVE_DOWNLOAD_TIMEOUT_MS;
+ const url=options.url??`https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-win-x64.zip`;
+ const response=await fetchImpl(url,{signal:AbortSignal.timeout(timeoutMs)});
+ if(!response.ok)throw Error('Node distribution unavailable');
+ const bytes=Buffer.from(await response.arrayBuffer());
+ validateNodeArchive(bytes,expectedSha256);
+ await mkdir(dirname(archivePath),{recursive:true});
+ const tempPath=`${archivePath}.${process.pid}.${randomUUID()}.tmp`;
+ try{
+  await writeFile(tempPath,bytes,{flag:'wx'});
+  await rename(tempPath,archivePath);
+ }catch(error){
+  await rm(tempPath,{force:true}).catch(()=>{});
+  throw error;
+ }
+ return bytes;
+}
+
+/** Remove temporary extraction and staging directories unless --keep-stage was requested. */
+export async function cleanupDesktopPackagingDirs(
+ paths:{stage?:string;extractionRoot?:string},
+ options:{keepStage?:boolean}={},
+):Promise<void>{
+ const targets:string[]=[];
+ if(paths.extractionRoot)targets.push(paths.extractionRoot);
+ if(paths.stage&&!options.keepStage)targets.push(paths.stage);
+ for(const target of targets){
+  await rm(target,{recursive:true,force:true,maxRetries:5,retryDelay:100}).catch(()=>{});
+ }
+}
 const DESKTOP_SUPPLY_CHAIN_ARTIFACT_MAX_BYTES=256*1024*1024;
 export const REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS=[
  'host/packages/core/windows-credential-lease.node',
@@ -193,7 +290,8 @@ export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_REL
  if(channel!==undefined&&channel!=='stable'&&channel!=='prerelease')throw Error('HARNESS_RELEASE_CHANNEL must be stable or prerelease.');
  if(signing!==undefined&&signing!=='azure')throw Error('HARNESS_WINDOWS_SIGNING must be azure or unset.');
  const root=dist.replaceAll('\\','/').replace(/\/$/,'');
- const win:{target:{target:string;arch:string[]}[];icon:string;signAndEditExecutable:boolean;azureSignOptions?:{publisherName:string;endpoint:string;codeSigningAccountName:string;certificateProfileName:string}}={target:[{target:'nsis',arch:['x64']}],icon:root+'/desktop-app/icon.ico',signAndEditExecutable:signing==='azure'};
+ const icon=root+'/desktop-app/icon.ico';
+ const win:{target:{target:string;arch:string[]}[];icon:string;signAndEditExecutable:boolean;azureSignOptions?:{publisherName:string;endpoint:string;codeSigningAccountName:string;certificateProfileName:string}}={target:[{target:'nsis',arch:['x64']}],icon,signAndEditExecutable:true};
  if(signing==='azure'){
   const azure={publisherName:['HARNESS_WINDOWS_PUBLISHER_NAME',process.env.HARNESS_WINDOWS_PUBLISHER_NAME],endpoint:['HARNESS_AZURE_SIGNING_ENDPOINT',process.env.HARNESS_AZURE_SIGNING_ENDPOINT],codeSigningAccountName:['HARNESS_AZURE_SIGNING_ACCOUNT',process.env.HARNESS_AZURE_SIGNING_ACCOUNT],certificateProfileName:['HARNESS_AZURE_SIGNING_PROFILE',process.env.HARNESS_AZURE_SIGNING_PROFILE]} as const;
   const missing=Object.values(azure).filter(([,value])=>!value).map(([name])=>name);
@@ -208,5 +306,5 @@ export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_REL
   // Use the supported 7z payload for large file counts. Its temporary-tree copy
   // occurs during installation; the installed application launches directly.
   win,
-  nsis:{artifactName:'Gen-V1-Setup-${version}-win-x64.exe',oneClick:true,perMachine:false,allowElevation:false,packElevateHelper:false,useZip:false,differentialPackage:channel!==undefined,runAfterFinish:false,deleteAppDataOnUninstall:false,createDesktopShortcut:false,createStartMenuShortcut:true,include:root+'/desktop-installer/'+EXPLORER_INTEGRATION_NSH},compression:'normal' as const};
+  nsis:{artifactName:'Gen-V1-Setup-${version}-win-x64.exe',installerIcon:icon,uninstallerIcon:icon,installerHeaderIcon:icon,oneClick:true,perMachine:false,allowElevation:false,packElevateHelper:false,useZip:false,differentialPackage:channel!==undefined,runAfterFinish:false,deleteAppDataOnUninstall:false,createDesktopShortcut:false,createStartMenuShortcut:true,include:root+'/desktop-installer/'+EXPLORER_INTEGRATION_NSH},compression:'normal' as const};
 }

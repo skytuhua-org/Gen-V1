@@ -113,7 +113,7 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
       <footer className="dialog-actions">
         <button type="button" className="quiet" onClick={()=>setPendingScope(null)}>Cancel</button>
         <button type="button" className="secondary" onClick={()=>{const target=pendingScope;setPendingScope(null);discard();void open(target).catch(cause=>setStatus(messageOf(cause)));}}>Discard changes</button>
-        <button type="button" className="primary" onClick={()=>{if(!validDraft())return;const target=pendingScope;setPendingScope(null);void save(draft).then(saved=>{if(saved)return open(target);}).catch(()=>undefined);}}>Save rules</button>
+        <button type="button" className="primary" onClick={()=>{if(!validDraft())return;const target=pendingScope;setPendingScope(null);void save(draft).then(saved=>{if(saved)return open(target);}).catch(cause=>{if(mounted.current)setStatus(messageOf(cause));});}}>Save rules</button>
       </footer>
     </Modal>}
   </section>;

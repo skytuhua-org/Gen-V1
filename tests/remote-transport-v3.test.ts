@@ -361,6 +361,21 @@ it('keeps rejected admission, pairing, and each granted device independent and e
     vi.advanceTimersByTime(60_001);
     expect((await snapshot(`Bearer ${first.deviceToken}`)).statusCode).toBe(403);
     expect((await snapshot(`Bearer ${second.deviceToken}`)).statusCode).toBe(200);
+
+    // Stricter failed-lookup budget (30/min per IP) throttles unknown-token brute force
+    // without blocking independent IPs or exhausting the 300/min shared-NAT lookup ceiling.
+    const attackerIp = '192.0.2.30';
+    const otherIp = '192.0.2.31';
+    for (let count = 0; count < 30; count++) {
+      const bogus = count.toString(16).padStart(64, '0');
+      expect((await snapshot(`Bearer ${bogus}`, attackerIp)).statusCode).toBe(401);
+    }
+    const authCallsBeforeFailedLimit = authenticated.mock.calls.length;
+    expectLimited(await snapshot(`Bearer ${'f'.repeat(64)}`, attackerIp));
+    expect(authenticated).toHaveBeenCalledTimes(authCallsBeforeFailedLimit);
+    expect((await snapshot(`Bearer ${second.deviceToken}`, otherIp)).statusCode).toBe(200);
+    vi.advanceTimersByTime(60_001);
+    expect((await snapshot(`Bearer ${second.deviceToken}`, attackerIp)).statusCode).toBe(200);
   } finally {
     vi.useRealTimers();
   }

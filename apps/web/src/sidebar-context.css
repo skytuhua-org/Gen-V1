@@ -191,6 +191,12 @@
 .sidebar .sidebar-thread-row.active {
   background: var(--hover);
   border-color: transparent;
+  /* S7 selection slide: the selection indicator transitions at the normative
+     status duration rather than the hover token. CSS resolves transition
+     duration from the target state, so selecting a row runs 160ms while hover
+     on unselected rows keeps the 120ms hover token; hover never applies to
+     active rows (`:hover:not(.active)`), so the two never conflict. */
+  transition-duration: var(--ui-motion-status);
 }
 
 .app-shell .sidebar .sidebar-thread-row .thread-item,

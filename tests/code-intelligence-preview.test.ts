@@ -184,3 +184,79 @@ it('counts multi-byte characters toward the aggregate preview cap', async () => 
   // The refusal is the byte bound, not malformed input.
   expect(JSON.stringify(second.json())).toMatch(/RESOURCE_LIMIT|byte bound/i);
 });
+
+it('settles APPLIED through a committed file_patch_prepare receipt bound by outputSha256', async () => {
+  const f = await fixture();
+  await writeFile(join(f.dir, 'a.ts'), 'const alpha = 1;\n');
+  const after = 'const beta = 1;\n';
+  const previewId = (await f.post({ command: 'begin', threadId: 'thread-a', schemaDigest })).json().previewId;
+  const raw = args('a.ts', after);
+  await f.post({ command: 'append', threadId: 'thread-a', previewId, chunk: raw });
+  await f.post({ command: 'seal', threadId: 'thread-a', previewId });
+  await f.post({ command: 'validate', threadId: 'thread-a', previewId, finalArgumentsDigest: sha(raw) });
+  const stamp = new Date().toISOString();
+  f.service.store.internal('fixture.patch-write', 'thread-a', () => {
+    f.service.store.put('resource', 'res-patch', 'thread-a', { id: 'res-patch', threadId: 'thread-a', kind: 'project', path: f.root, label: 'p', writable: true, createdAt: stamp });
+    f.service.store.put('operation', 'op-patch', 'thread-a', {
+      id: 'op-patch', threadId: 'thread-a', revision: 1, kind: 'file.replace', description: 'patch a.ts',
+      args: { resourceId: 'res-patch', path: 'a.ts', edits: [{ find: 'alpha', replace: 'beta' }], expectedSha256: sha('const alpha = 1;\n') },
+      resourceIds: ['res-patch'],
+      preconditions: { sha256: sha('const alpha = 1;\n'), outputSha256: sha(after) },
+      status: 'succeeded', approved: true, createdAt: stamp,
+    });
+  });
+  await writeFile(join(f.dir, 'a.ts'), after);
+  const settled = await f.post({ command: 'settle', threadId: 'thread-a', previewId, outcome: 'APPLIED', operationIds: ['op-patch'] });
+  expect(settled.statusCode).toBe(200);
+  expect(settled.json().state).toBe('APPLIED');
+});
+
+it('settles APPLIED through a committed file-grant receipt without a relative path', async () => {
+  const f = await fixture();
+  const target = join(f.dir, 'a.ts');
+  await writeFile(target, 'before');
+  const previewId = (await f.post({ command: 'begin', threadId: 'thread-a', schemaDigest })).json().previewId;
+  const raw = args('a.ts', 'after');
+  await f.post({ command: 'append', threadId: 'thread-a', previewId, chunk: raw });
+  await f.post({ command: 'seal', threadId: 'thread-a', previewId });
+  await f.post({ command: 'validate', threadId: 'thread-a', previewId, finalArgumentsDigest: sha(raw) });
+  const stamp = new Date().toISOString();
+  f.service.store.internal('fixture.file-grant-write', 'thread-a', () => {
+    f.service.store.put('resource', 'res-file', 'thread-a', { id: 'res-file', threadId: 'thread-a', kind: 'file', path: join(f.root, 'a.ts'), label: 'a.ts', writable: true, createdAt: stamp });
+    f.service.store.put('operation', 'op-file', 'thread-a', {
+      id: 'op-file', threadId: 'thread-a', revision: 1, kind: 'file.replace', description: 'replace a.ts',
+      args: { resourceId: 'res-file', content: 'after', expectedSha256: sha('before') },
+      resourceIds: ['res-file'],
+      preconditions: { sha256: sha('before'), outputSha256: sha('after') },
+      status: 'succeeded', approved: true, createdAt: stamp,
+    });
+  });
+  await writeFile(target, 'after');
+  const settled = await f.post({ command: 'settle', threadId: 'thread-a', previewId, outcome: 'APPLIED', operationIds: ['op-file'] });
+  expect(settled.statusCode).toBe(200);
+  expect(settled.json().state).toBe('APPLIED');
+});
+
+it('rejects a file_patch_prepare receipt whose outputSha256 disagrees with the sealed preview', async () => {
+  const f = await fixture();
+  await writeFile(join(f.dir, 'a.ts'), 'const alpha = 1;\n');
+  const after = 'const beta = 1;\n';
+  const previewId = (await f.post({ command: 'begin', threadId: 'thread-a', schemaDigest })).json().previewId;
+  const raw = args('a.ts', after);
+  await f.post({ command: 'append', threadId: 'thread-a', previewId, chunk: raw });
+  await f.post({ command: 'seal', threadId: 'thread-a', previewId });
+  await f.post({ command: 'validate', threadId: 'thread-a', previewId, finalArgumentsDigest: sha(raw) });
+  const stamp = new Date().toISOString();
+  f.service.store.internal('fixture.patch-mismatch', 'thread-a', () => {
+    f.service.store.put('resource', 'res-patch-bad', 'thread-a', { id: 'res-patch-bad', threadId: 'thread-a', kind: 'project', path: f.root, label: 'p', writable: true, createdAt: stamp });
+    f.service.store.put('operation', 'op-patch-bad', 'thread-a', {
+      id: 'op-patch-bad', threadId: 'thread-a', revision: 1, kind: 'file.replace', description: 'patch a.ts',
+      args: { resourceId: 'res-patch-bad', path: 'a.ts', edits: [{ find: 'alpha', replace: 'gamma' }], expectedSha256: sha('const alpha = 1;\n') },
+      resourceIds: ['res-patch-bad'],
+      preconditions: { sha256: sha('const alpha = 1;\n'), outputSha256: sha('const gamma = 1;\n') },
+      status: 'succeeded', approved: true, createdAt: stamp,
+    });
+  });
+  const settled = await f.post({ command: 'settle', threadId: 'thread-a', previewId, outcome: 'APPLIED', operationIds: ['op-patch-bad'] });
+  expect(settled.statusCode).toBeGreaterThanOrEqual(400);
+});

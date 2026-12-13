@@ -60,7 +60,7 @@ import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
 import type {ApprovedWriteOrigin,CompletedWriteReceipt,WriteHookDiagnostic} from '../contracts/index.ts';
-import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
+import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type MessageAttachment, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
@@ -128,7 +128,7 @@ import {ExternalIntakeCoordinator,type IntakeAuth,type IntakeRecord} from './ext
 import type {ModelRequestGate} from '../runtime/model-capacity.ts';
 import type {BackgroundWorkKind} from '../contracts/background-work.ts';
 
-type Outbox = WorkbenchQueuedInput & {messageId?:string;completedWrite?:CompletedWriteReceipt;hookClaimed?:boolean;hookDiagnostic?:WriteHookDiagnostic;sendMode?:SendModeV1;ciFailure?:CiStoredFailure};
+type Outbox = WorkbenchQueuedInput & {messageId?:string;attachmentIds?:string[];completedWrite?:CompletedWriteReceipt;hookClaimed?:boolean;hookDiagnostic?:WriteHookDiagnostic;sendMode?:SendModeV1;ciFailure?:CiStoredFailure};
 type Lease = { id: string; threadId: string; clientId: string; fields: string[]; expiresAt: number };
 type FinishRecord = { inputIds: string[]; invalidated?: boolean; [key: string]: unknown };
 const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string => {
@@ -1563,8 +1563,17 @@ export class Service {
       const name = text(p, "name", 200);
       const base64 = text(p, "base64", 28 * 1024 * 1024);
       if (!/^[a-zA-Z0-9+/]*={0,2}$/.test(base64)) throw new HarnessError("INVALID_INPUT", "Invalid attachment encoding");
+      let provenance: ResourceGrant["provenance"];
+      if (p.provenance !== undefined) {
+        if (!p.provenance || typeof p.provenance !== "object" || Array.isArray(p.provenance)) throw new HarnessError("INVALID_INPUT", "Invalid attachment provenance");
+        const source = p.provenance as Record<string, unknown>;
+        if (source.kind !== "artifact" || typeof source.artifactId !== "string" || typeof source.artifactTitle !== "string") throw new HarnessError("INVALID_INPUT", "Invalid attachment provenance");
+        const artifactId = source.artifactId.trim(), artifactTitle = source.artifactTitle.trim();
+        if (!artifactId || artifactId.length > 200 || !artifactTitle || artifactTitle.length > 200) throw new HarnessError("INVALID_INPUT", "Invalid attachment provenance");
+        provenance = { kind: "artifact", artifactId, artifactTitle };
+      }
       const bytes = Buffer.from(base64, "base64");
-      const { grant, created } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes);
+      const { grant, created } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes, provenance ? { provenance } : undefined);
       try {
         return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
       } catch (error) {
@@ -1883,8 +1892,19 @@ export class Service {
     const sourceOwner = sourceRefs.length ? this.sourceWorkbench.owner(thread.id) : null;
     this.assertNoOtherRun(thread.id);
     if (["stopped", "interrupted"].includes(thread.status)) throw new HarnessError("RESUME_REQUIRED", "Resume this thread before sending more work");
+    const parseAttachmentIds = (raw: unknown): string[] | undefined => {
+      if (raw === undefined) return undefined;
+      if (!Array.isArray(raw) || raw.length > 100) throw new HarnessError('INVALID_INPUT', 'Provide a valid list of attachments.');
+      const seen = new Set<string>(), ids: string[] = [];
+      for (const item of raw) {
+        if (typeof item !== 'string' || !item.trim() || item.length > 200 || seen.has(item)) throw new HarnessError('INVALID_INPUT', 'Provide unique, valid attachment identifiers.');
+        seen.add(item); ids.push(item);
+      }
+      return ids;
+    };
+    const attachmentIds = parseAttachmentIds(command.payload.attachmentIds);
     const content = text(command.payload, "content", 64 * 1024), modelId = text(command.payload, "modelId", 300);
-    const promptBlocked = await this.hookRunner.pre('UserPromptSubmit', null, { ...this.hookBase('UserPromptSubmit', thread, thread.runId), prompt: content, attachments_count: Array.isArray(command.payload.attachments) ? command.payload.attachments.length : 0 }, this.aborts.get(thread.id)?.signal ?? new AbortController().signal);
+    const promptBlocked = await this.hookRunner.pre('UserPromptSubmit', null, { ...this.hookBase('UserPromptSubmit', thread, thread.runId), prompt: content, attachments_count: attachmentIds ? attachmentIds.length : Array.isArray(command.payload.attachments) ? command.payload.attachments.length : 0 }, this.aborts.get(thread.id)?.signal ?? new AbortController().signal);
     if (promptBlocked.blocked) {
       const blocking = hookSettingsFor(this.store.dataDir).snapshot().hooks.find(hook => hook.id === promptBlocked.record.hookId), name = blocking ? blocking.name || blocking.command.slice(0, 60) : '';
       throw new HarnessError('HOOK_BLOCKED', name && !promptBlocked.reason.startsWith('Blocked by hook') ? `Blocked by hook ${name}: ${promptBlocked.reason}` : promptBlocked.reason, { sendAccepted: false });
@@ -1934,9 +1954,21 @@ export class Service {
       const bindCapturedAccount = this.sourceWorkbench.prepareInitialAccountBinding(thread.id, command.id, binding.accountId);
       const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel):null;
       if(requestContextId)rollbackClaim=this.requestCustody.claim(requestContextId,command.id,content,before!);
+      const acceptedAttachments: ResourceGrant[] = [];
+      if (attachmentIds !== undefined) {
+        for (const attachmentId of attachmentIds) {
+          const grant = this.store.get<ResourceGrant>('resource', attachmentId);
+          if (!grant || grant.threadId !== thread.id || grant.kind !== 'attachment' || grant.consumedByInputId !== undefined) {
+            throw new HarnessError('INVALID_INPUT', 'One or more attachments are no longer available for this message. Review your attachments before sending again.');
+          }
+          acceptedAttachments.push(grant);
+        }
+      }
+      const messageAttachments: MessageAttachment[] = acceptedAttachments.map(grant => ({ id: grant.id, label: grant.label, writable: grant.writable }));
       const sourceFields = {...(sourceRefs.length ? {sourceRefs} : {}), ...(sendMode === 'AFTER_CURRENT' ? {sendMode} : {}), ...(ciStored ? {ciFailure: ciStored} : {})};
-      const message: Message = { id: randomUUID(), threadId: thread.id, role: "user", content, createdAt: now(), runId: current.runId, ...sourceFields };
-      const input: Outbox = { id: command.id, threadId: thread.id, content, status: "persisted", runId: null,messageId:message.id,...(requestContextId?{requestContextId}:{}), ...sourceFields };
+      const message: Message = { id: randomUUID(), threadId: thread.id, role: "user", content, createdAt: now(), runId: current.runId, ...(messageAttachments.length ? { attachments: messageAttachments } : {}), ...sourceFields };
+      const input: Outbox = { id: command.id, threadId: thread.id, content, status: "persisted", runId: null,messageId:message.id,...(attachmentIds !== undefined ? { attachmentIds } : {}),...(requestContextId?{requestContextId}:{}), ...sourceFields };
+      for (const grant of acceptedAttachments) this.store.put('resource', grant.id, thread.id, { ...grant, consumedByInputId: command.id });
       this.store.put("message", message.id, thread.id, message); this.enqueueInput(input);
       this.store.put("thread", thread.id, thread.id, { ...current, accountId:binding.accountId,modelId, thinkingLevel, error: null, ...(["completed", "failed"].includes(current.status) ? { status: "ready" } : {}), updatedAt: now(), ...(current.title === "New thread" ? { title: normalizeThreadTitle(content).slice(0, 65).trimEnd() || "New thread" } : {}) });
       bindCapturedAccount?.();
@@ -2148,7 +2180,10 @@ export class Service {
     const programTools = thread.sideParentId ? [] : this.programToolMetadata();
     const selectedSourceContext = sourceContexts.map(context => context.text).join('') + inputs.map(input => input.ciFailure ? ciFailureEvidenceBlock(input.ciFailure) : '').join('');
     const sourceContext = selectedSourceContext + quotedContext, deliveredRefs = sourceContexts.flatMap(context => context.refs);
-    let input: StartRun = { ...ctx, ...(programTools.length ? { programTools } : {}),accountId:binding.accountId, memory: taskMemoryContext(this.store, threadId), modelId, ...(thread.sideParentId?{toolProfile:'side' as const}:{}), thinkingLevel:thread.thinkingLevel, sessionPath: thread.sessionPath, inputId: inputs[0].id, inputIds: inputs.map(i => i.id), resources: thread.sideParentId?[]:this.store.all("resource", threadId), ...(completedWrites.length?{completedWrites}:{}), ...(deliveredRefs.length ? {sourceRefs: deliveredRefs} : {}), prompt: guidance+userPrompt+sourceContext };
+    const allThreadResources = thread.sideParentId ? [] : this.store.all<ResourceGrant>("resource", threadId);
+    const explicitAttachmentBatch = inputs.length > 0 && inputs.every(item => item.attachmentIds !== undefined);
+    const runResources = explicitAttachmentBatch ? allThreadResources.filter(item => item.kind !== 'attachment' || item.consumedByInputId !== undefined) : allThreadResources;
+    let input: StartRun = { ...ctx, ...(programTools.length ? { programTools } : {}),accountId:binding.accountId, memory: taskMemoryContext(this.store, threadId), modelId, ...(thread.sideParentId?{toolProfile:'side' as const}:{}), thinkingLevel:thread.thinkingLevel, sessionPath: thread.sessionPath, inputId: inputs[0].id, inputIds: inputs.map(i => i.id), resources: runResources, ...(completedWrites.length?{completedWrites}:{}), ...(deliveredRefs.length ? {sourceRefs: deliveredRefs} : {}), prompt: guidance+userPrompt+sourceContext };
     if(!thread.sideParentId){const personalInstructions=capturePersonalInstructionsSync(this.store.dataDir,this.preferences.personalInstructionsEnabled);if(personalInstructions)input={...input,personalInstructions};}
     // A live controller may already serve a queued or in-flight approved
     // effect; replacing it would orphan that work from Stop.

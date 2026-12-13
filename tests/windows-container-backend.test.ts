@@ -184,7 +184,7 @@ describe('Windows Docker container backend',()=>{
    (options as {dockerPath:string}).dockerPath=join(f.root,'replacement-docker.exe');
    configuration.isolation='process';
    (proof as {status:string}).status='FAIL';
-   await new Promise(resolve=>setTimeout(resolve,10));
+   // Mutations above are synchronous object writes; no settling window is needed.
    const process=await backend.launchObserved(request(f));
    await process.terminate();
    const create=calls.find(args=>args[2]==='create')!;

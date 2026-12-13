@@ -1,7 +1,9 @@
 import {z} from 'zod';
 import type {Thread, Snapshot, ResourceGrant, LearningStatus} from './index.ts';
 import {isConnectionProviderId} from './connections.ts';
-import {preferencesSchema} from './preferences.ts';
+import {preferencePatchSchema} from './preferences.ts';
+import {PlanningQuestionSchema} from './planning-question.ts';
+import {runtimeUsagePatchSchema, taskStatusSchema, threadPresentationSchema} from './durable-entities.ts';
 import type {ConnectionAccount} from './accounts.ts';
 import type {SkillSummary, SkillProposalSummary} from './skills.ts';
 
@@ -39,7 +41,6 @@ export interface DraftTransferReferences {
 const boundedId = z.string().min(1).max(200);
 const isoDate = z.iso.datetime({offset: true}).max(64);
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const nullableCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 
 export const threadNavigationRowSchema = z.strictObject({
   id: boundedId,
@@ -48,14 +49,11 @@ export const threadNavigationRowSchema = z.strictObject({
   projectName: z.string().max(1024).nullable(),
   createdAt: isoDate,
   updatedAt: isoDate,
-  status: z.enum(['ready', 'working', 'awaiting_input', 'stopped', 'interrupted', 'completed', 'failed']),
+  status: taskStatusSchema,
   runId: boundedId.nullable(),
   kind: z.enum(['main', 'side', 'delegate']).optional(),
   parentThreadId: boundedId.optional(),
-  presentation: z.strictObject({
-    pinned: z.boolean().optional(), unread: z.boolean().optional(), settled: z.boolean().optional(),
-    order: z.number().finite().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).optional(),
-  }).optional(),
+  presentation: threadPresentationSchema.optional(),
   workspaceId: boundedId.optional(),
   modelId: z.string().max(300).nullish(),
   thinkingLevel: z.string().max(40).nullish(),
@@ -97,7 +95,7 @@ const shellSettingsSchema = z.strictObject({
   theme: z.enum(['light', 'dark', 'system']),
   modelId: z.string().max(300).nullable(),
   selectedAccounts: z.record(providerKey, z.string().max(200).nullable()).optional(),
-  preferences: preferencesSchema.optional(),
+  preferences: preferencePatchSchema.optional(),
 });
 const connectionAccountSchema = z.strictObject({
   id: boundedId,
@@ -123,18 +121,11 @@ const skillProposalSummarySchema = z.strictObject({
   id: boundedId, createdAt: isoDate, status: z.enum(['pending', 'approved', 'rejected']),
   actor: skillActorSchema, targets: z.array(z.string().min(1).max(200)).max(100),
 });
-const runtimeUsageSchema = z.strictObject({
-  contextTokens: nullableCount.optional(), contextWindow: nullableCount.optional(), inputTokens: nullableCount.optional(), outputTokens: nullableCount.optional(),
-  cacheReadTokens: nullableCount.optional(), cacheWriteTokens: nullableCount.optional(),
-  cost: z.number().finite().nullable().optional(), activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']).optional(),
-  sessionPercent: z.number().finite().nullable().optional(), weeklyPercent: z.number().finite().nullable().optional(),
-  contextBreakdown: z.array(z.strictObject({label: z.string().max(200), tokens: count})).max(64).optional(),
-});
 const learningReviewSchema = z.strictObject({
   sourceThreadId: boundedId, sourceRunId: boundedId, modelId: z.string().max(300), accountId: boundedId.nullable(),
   status: z.enum(['reviewing', 'completed', 'settled', 'cancelled', 'failed', 'limit', 'timeout']),
   startedAt: isoDate, finishedAt: isoDate.optional(), toolCalls: count, inputBytes: count, appliedChanges: count,
-  usage: runtimeUsageSchema.optional(), error: z.string().max(4096).optional(), cleanupConfirmed: z.boolean().optional(),
+  usage: runtimeUsagePatchSchema.optional(), error: z.string().max(4096).optional(), cleanupConfirmed: z.boolean().optional(),
   engine: z.literal('hermes-source').optional(), summary: z.string().max(8192).optional(),
 });
 const learningStatusSchema = z.strictObject({
@@ -160,6 +151,6 @@ export const draftTransferReferencesSchema = z.strictObject({
   skills: z.array(z.strictObject({name: z.string().min(1).max(200), revision: count})).max(500),
   userStates: z.array(z.strictObject({id: boundedId, revision: count})).max(500),
   requests: z.array(z.strictObject({
-    id: boundedId, revision: count, presentation: z.literal(true).optional(), responseSchema: boundedJsonSchemaObject,
+    id: boundedId, revision: count, presentation: z.union([z.literal(true), PlanningQuestionSchema]).optional(), responseSchema: boundedJsonSchemaObject,
   })).max(500),
 });

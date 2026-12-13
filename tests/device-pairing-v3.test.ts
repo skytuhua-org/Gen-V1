@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { codeOf } from './fixtures/harness-error.ts';
 import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
 import { Store } from '../packages/storage/store.ts';
@@ -293,4 +293,52 @@ it('fails closed on malformed durable pairing rows before approval or credential
   const valid = other.store.get<Record<string, unknown>>('deviceGrant', grant.grantId)!;
   other.store.internal('fixture.corrupt-grant', null, () => other.store.put('deviceGrant', grant.grantId, null, { ...valid, deviceTokenDigest: 42 }));
   expect(codeOf(() => other.pairing.authenticateDevice(deviceToken))).toBe('DEVICE_PAIRING_STORE_INVALID');
+});
+
+it('resolves device credentials via an in-memory digest index without scanning or parsing every grant (#3782 T08)', () => {
+  const { store, pairing } = fixture();
+  const paired = Array.from({ length: 5 }, (_, idx) =>
+    pairDevice(pairing, { deviceId: `dev-${idx}`, label: `Device ${idx}`, fingerprint: `fp:${idx}` }));
+  pairing.revokeGrant(paired[0]!.grant.grantId);
+  pairing.revokeGrant(paired[1]!.grant.grantId);
+
+  // Warm the digest index and populate lastSeenAt on paired[2].
+  expect(pairing.authenticateDevice(paired[2]!.deviceToken).grantId).toBe(paired[2]!.grant.grantId);
+
+  const prepareSpy = vi.spyOn(store.db, 'prepare');
+  const parseSpy = vi.spyOn(deviceGrantV1Schema, 'safeParse');
+  try {
+    // Unknown 64-hex bearer token: O(1) miss with zero grant scans or schema parses.
+    expect(codeOf(() => pairing.authenticateDevice('a'.repeat(64)))).toBe('CAPABILITY_DENIED');
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(parseSpy).not.toHaveBeenCalled();
+
+    // Revoked token: excluded efficiently without scanning or parsing grants.
+    expect(codeOf(() => pairing.authenticateDevice(paired[0]!.deviceToken))).toBe('DEVICE_GRANT_REVOKED');
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(parseSpy).not.toHaveBeenCalled();
+
+    // Active valid token: O(1) single-row lookup and single schema parse (not N grants).
+    expect(pairing.authenticateDevice(paired[2]!.deviceToken).grantId).toBe(paired[2]!.grant.grantId);
+    expect(prepareSpy).toHaveBeenCalledTimes(1);
+    expect(prepareSpy.mock.calls[0]?.[0]).toContain('WHERE kind=? AND id=?');
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+
+    // Grant mutations (confirm + revoke) keep the warm index synchronized without full re-scans.
+    const added = pairDevice(pairing, { deviceId: 'dev-added', label: 'Added', fingerprint: 'fp:added' });
+    prepareSpy.mockClear();
+    parseSpy.mockClear();
+    expect(pairing.authenticateDevice(added.deviceToken).grantId).toBe(added.grant.grantId);
+    expect(prepareSpy.mock.calls.every(call => !String(call[0]).includes('ORDER BY rowid'))).toBe(true);
+
+    pairing.revokeGrant(added.grant.grantId);
+    prepareSpy.mockClear();
+    parseSpy.mockClear();
+    expect(codeOf(() => pairing.authenticateDevice(added.deviceToken))).toBe('DEVICE_GRANT_REVOKED');
+    expect(prepareSpy).not.toHaveBeenCalled();
+    expect(parseSpy).not.toHaveBeenCalled();
+  } finally {
+    prepareSpy.mockRestore();
+    parseSpy.mockRestore();
+  }
 });

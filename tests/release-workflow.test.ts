@@ -149,4 +149,14 @@ describe('draft desktop release workflow',()=>{
   expect(workflow).toContain('foreach ($name in $names) {\n            Assert-Draft');
   expect(workflow.trimEnd()).toMatch(/}\n          Assert-Draft$/);
  });
+ it('uses rerun-safe run-id/attempt artifact names and delegates publisher verification fail-closed',()=>{
+  expect(workflow).toContain('scripts/verify-authenticode-publisher.ps1');
+  expect(workflow).not.toContain(".Contains('CN='");
+  expect(workflow).toContain('name: unsigned-preview-clean-${{ github.run_id }}-${{ github.run_attempt }}');
+  expect(workflow).toContain('name: desktop-release-${{ github.run_id }}-${{ github.run_attempt }}');
+  const releaseArtifactNames = workflow.match(/name: desktop-release-\$\{\{ github\.run_id \}\}-\$\{\{ github\.run_attempt \}\}/g);
+  expect(releaseArtifactNames).toHaveLength(2);
+  expect(workflow).not.toMatch(/^\s*name:\s*unsigned-preview-clean\s*$/m);
+  expect(workflow).not.toMatch(/^\s*name:\s*desktop-release\s*$/m);
+ });
 });

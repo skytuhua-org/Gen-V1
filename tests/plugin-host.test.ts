@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {describe,expect,it,vi} from 'vitest';
 import {installPluginPackage,loadInstalledPlugins,removePlugin,type PluginRegistry} from '../packages/plugins/host.ts';
-import {validatePluginPackage,validateVerifiedPluginPackage,verifyPluginPackage} from '../packages/plugins/installation.ts';
+import {isRetiredCompanyPlugin,validatePluginPackage,validateVerifiedPluginPackage,verifyPluginPackage} from '../packages/plugins/installation.ts';
 import {pluginManifestSchema,pluginSurfaceSchema} from '../packages/plugins/contracts.ts';
 
 const manifest={id:'example-company',name:'Example company',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.3 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
@@ -377,4 +377,29 @@ it('treats a host that does not report busy as idle instead of permanently busy'
  const f=await fixture({host:`export default {async activate(){return {operations:{echo:async()=>null},close:async()=>{}}}};`});
  await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');
  expect(await registry.isBusy()).toBe(false);await registry.close();
+});
+it('silently skips retired Gen-V1 Company manager entries without blocking generic third-party plug-ins',async()=>{
+ expect(isRetiredCompanyPlugin('company')).toBe(true);
+ expect(isRetiredCompanyPlugin('company-manager')).toBe(true);
+ expect(isRetiredCompanyPlugin('gen-v1-company')).toBe(true);
+ expect(isRetiredCompanyPlugin('custom-id','Company manager')).toBe(true);
+ expect(isRetiredCompanyPlugin('custom-id','Gen V1 Company Manager')).toBe(true);
+ expect(isRetiredCompanyPlugin('example-company','Example company')).toBe(false);
+ const retiredById=await fixture({manifest:{id:'company-manager',name:'Legacy host'},host:`export default {async activate(){throw Error('must not activate');}};`});
+ const retiredByName=await fixture({manifest:{id:'legacy-org-ui',name:'Company manager'},host:`export default {async activate(){throw Error('must not activate');}};`});
+ const healthy=await fixture({manifest:{id:'example-company',name:'Example company'}});
+ try{
+  await installPluginPackage(retiredById.source,healthy.root,retiredById.digest,'0.6.3');
+  await installPluginPackage(retiredByName.source,healthy.root,retiredByName.digest,'0.6.3');
+  await installPluginPackage(healthy.source,healthy.root,healthy.digest,'0.6.3');
+  const registry=await loadInstalledPlugins(healthy.root,'0.6.3');
+  expect(registry.list().map(item=>item.id)).toEqual(['example-company']);
+  expect(registry.failures()).toEqual([]);
+  expect(await registry.compatibleWith('0.6.4')).toEqual({compatible:true,blockers:[]});
+  await registry.close();
+ }finally{
+  await rm(retiredById.directory,{recursive:true,force:true});
+  await rm(retiredByName.directory,{recursive:true,force:true});
+  await rm(healthy.directory,{recursive:true,force:true});
+ }
 });

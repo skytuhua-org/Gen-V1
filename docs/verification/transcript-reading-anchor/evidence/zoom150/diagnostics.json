@@ -1,0 +1,64 @@
+{
+ "rows": [
+  {
+   "id": "A-RESIZE",
+   "passed": true,
+   "details": {
+    "beforeRow": {
+     "id": "m116",
+     "offset": -173.1041717529297
+    },
+    "afterRow": {
+     "id": "m116",
+     "offset": -173.02083587646484
+    },
+    "deltaPx": 0.08333587646484375,
+    "scrollTopBefore": 18308,
+    "scrollTopAfter": 19514.666015625,
+    "deviation": "filmed at 1600x1200 desktop, not 1920x1080; resize-driven native reflow"
+   },
+   "film": "anc06-a-resize.mp4"
+  },
+  {
+   "id": "A-INTENT",
+   "passed": true,
+   "details": {
+    "scrollTopBefore": 17508,
+    "scrollTopAfter": 18574.666015625,
+    "note": "real OS wheel via SendInput; correction must subordinate to physical input",
+    "deviation": "filmed at 1600x1200 desktop"
+   },
+   "film": "anc06-a-intent.mp4"
+  },
+  {
+   "id": "A-FOCUS-FINAL",
+   "passed": true,
+   "details": {
+    "armed": {
+     "activeClass": "load-history quiet",
+     "historyButtons": 1
+    },
+    "after": {
+     "rows": 125,
+     "historyButtons": 0,
+     "scrollportFocused": true,
+     "activeClass": "conversation-scroll has-jump-latest",
+     "activeTag": "DIV",
+     "hidden": false,
+     "hasFocus": true,
+     "scrollTop": 4905.33349609375
+    },
+    "stableFocused": true,
+    "deviation": "filmed at 1600x1200 desktop; focus positioning synthetic-exact, activation keypress genuine OS input"
+   },
+   "film": "anc06-a-focus-final.mp4"
+  }
+ ],
+ "checks": [
+  {
+   "name": "boot+transcript",
+   "passed": true
+  }
+ ],
+ "diagnostics": []
+}

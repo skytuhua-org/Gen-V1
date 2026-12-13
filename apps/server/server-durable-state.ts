@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { HarnessError, type ArtifactRecord, type DataRecord, type ResourceGrant, type Thread } from '../../packages/contracts/index.ts';
+import { HarnessError, type DataRecord, type ResourceGrant, type Thread } from '../../packages/contracts/index.ts';
 import { AgentInputV1Schema, type AgentInputV1 } from '../../packages/contracts/agent-work.ts';
 import type { Store } from '../../packages/storage/store.ts';
+import { durableStateRowsByIds } from '../../packages/storage/durable-rows.ts';
 
 /** Server routes use durable rows as authorization and capability evidence.
  * Validate the fields a route interprets plus exact row identity/custody before
@@ -50,7 +51,11 @@ const parseMessageSearchRow = (stored: { id: string; custody: string | null; bod
 // bounded batches, yielding between batches so a large-history scan cannot
 // starve concurrent routes. Matching semantics are byte-identical to the
 // synchronous scan — same rows in the same rowid order, first hit wins.
-export async function messageContentIncludes(store: Store, threadId: string, lowerQuery: string): Promise<boolean> {
+export interface SearchWorkloadBudget {
+  remainingRows: number;
+  remainingBytes: number;
+}
+export async function messageContentIncludes(store: Store, threadId: string, lowerQuery: string, budget?: SearchWorkloadBudget): Promise<boolean> {
   // Cursor-paginated scan: materializing every row up front is itself an
   // atomic block that starves concurrent routes, so rows are read in small
   // rowid-ordered chunks with an event-loop yield between chunks. Every row
@@ -65,6 +70,13 @@ export async function messageContentIncludes(store: Store, threadId: string, low
     const rows = chunkQuery.all('message', threadId, afterRowid) as ({ rowid: number } & { id: string; custody: string | null; body: string })[];
     if (!rows.length) return matched;
     for (const stored of rows) {
+      if (budget) {
+        budget.remainingRows -= 1;
+        budget.remainingBytes -= Buffer.byteLength(stored.body);
+        if (budget.remainingRows < 0 || budget.remainingBytes < 0) {
+          throw new HarnessError('RESOURCE_LIMIT', 'Thread search exceeded its workload budget.');
+        }
+      }
       if (parseMessageSearchRow(stored, threadId).content.toLocaleLowerCase().includes(lowerQuery)) matched = true;
       afterRowid = stored.rowid;
     }
@@ -90,15 +102,34 @@ export function readResourceGrantAuthority(store: Store, resourceId: string): Re
   return resource;
 }
 
+const elementSpecSchema = z.strictObject({
+  type: z.string().min(1).max(200),
+  props: z.record(z.string(), z.unknown()),
+  children: z.array(z.string().min(1).max(200)).optional(),
+});
+const surfaceSpecSchema = z.strictObject({
+  root: z.string().min(1).max(200),
+  elements: z.record(z.string(), elementSpecSchema),
+});
+const widgetDefinitionSchema = z.strictObject({
+  hash: z.string().min(1).max(256),
+  html: z.string(),
+  inputSchema: z.record(z.string(), z.unknown()),
+  eventSchema: z.record(z.string(), z.unknown()),
+  stateSchema: z.record(z.string(), z.unknown()),
+  stateSchemaVersion: z.number().int().nonnegative(),
+});
 const artifactAuthoritySchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(),
   lifecycle: z.enum(['active', 'archived']).optional(),
-  widget: z.unknown().optional(), spec: z.unknown().optional(),
+  widget: widgetDefinitionSchema.nullable().optional(),
+  spec: surfaceSpecSchema.nullable().optional(),
 });
-export function readArtifactAuthority(store: Store, artifactId: string): ArtifactRecord | null {
+export type ServerArtifactAuthority = z.infer<typeof artifactAuthoritySchema>;
+export function readArtifactAuthority(store: Store, artifactId: string): ServerArtifactAuthority | null {
   const stored = row(store, 'artifact', artifactId);
   if (!stored) return null;
-  const artifact = checked(artifactAuthoritySchema, stored.value) as unknown as ArtifactRecord;
+  const artifact = checked(artifactAuthoritySchema, stored.value);
   if (artifact.id !== artifactId || artifact.threadId !== stored.threadId) invalidServerState();
   return artifact;
 }
@@ -114,6 +145,15 @@ export function readServerThread(store: Store, threadId: string): Thread | null 
   if (thread.id !== threadId || stored.threadId !== threadId) invalidServerState();
   return thread;
 }
+export function readServerThreadsByIds(store: Store, threadIds: readonly string[]): Map<string, Thread> {
+  const result = new Map<string, Thread>();
+  for (const [threadId, stored] of durableStateRowsByIds(store, 'thread', threadIds, invalidServerState)) {
+    const thread = checked(serverThreadSchema, stored.value) as unknown as Thread;
+    if (thread.id !== threadId || stored.threadId !== threadId) invalidServerState();
+    result.set(threadId, thread);
+  }
+  return result;
+}
 
 const dataRecordSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(),
@@ -126,6 +166,15 @@ export function readServerDataRecord(store: Store, dataId: string): DataRecord |
   if (record.id !== dataId || record.threadId !== stored.threadId) invalidServerState();
   return record;
 }
+export function readServerDataRecordsByIds(store: Store, dataIds: readonly string[]): Map<string, DataRecord> {
+  const result = new Map<string, DataRecord>();
+  for (const [dataId, stored] of durableStateRowsByIds(store, 'data', dataIds, invalidServerState)) {
+    const record = checked(dataRecordSchema, stored.value) as unknown as DataRecord;
+    if (record.id !== dataId || record.threadId !== stored.threadId) invalidServerState();
+    result.set(dataId, record);
+  }
+  return result;
+}
 
 const workspaceBindingSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().min(1), path: z.string(), branch: z.string().optional(),
@@ -137,6 +186,15 @@ export function readServerWorkspaceBinding(store: Store, bindingId: string): {id
   if (binding.id !== bindingId || binding.threadId !== stored.threadId) invalidServerState();
   return binding;
 }
+export function readServerWorkspaceBindingsByIds(store: Store, bindingIds: readonly string[]): Map<string, {id: string; threadId: string; projectId: string; path: string; branch?: string}> {
+  const result = new Map<string, {id: string; threadId: string; projectId: string; path: string; branch?: string}>();
+  for (const [bindingId, stored] of durableStateRowsByIds(store, 'workspaceBinding', bindingIds, invalidServerState)) {
+    const binding = checked(workspaceBindingSchema, stored.value);
+    if (binding.id !== bindingId || binding.threadId !== stored.threadId) invalidServerState();
+    result.set(bindingId, binding);
+  }
+  return result;
+}
 
 const workspaceProjectSchema = z.looseObject({ id: z.string().min(1), name: z.string().optional() });
 export function readServerWorkspaceProject(store: Store, projectId: string): {id: string; name?: string} | null {
@@ -146,13 +204,26 @@ export function readServerWorkspaceProject(store: Store, projectId: string): {id
   if (project.id !== projectId || stored.threadId !== null) invalidServerState();
   return project;
 }
+export function readServerWorkspaceProjectsByIds(store: Store, projectIds: readonly string[]): Map<string, {id: string; name?: string}> {
+  const result = new Map<string, {id: string; name?: string}>();
+  for (const [projectId, stored] of durableStateRowsByIds(store, 'workspaceProject', projectIds, invalidServerState)) {
+    const project = checked(workspaceProjectSchema, stored.value);
+    if (project.id !== projectId || stored.threadId !== null) invalidServerState();
+    result.set(projectId, project);
+  }
+  return result;
+}
 
-export function readServerAgentInputs(store: Store): AgentInputV1[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('agentInputV1') as {id: string; threadId: string | null; body: string}[]).map(stored => {
+export function readServerAgentInputs(store: Store, taskId?: string): AgentInputV1[] {
+  const rows = (taskId === undefined
+    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('agentInputV1')
+    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('agentInputV1', taskId)
+  ) as {id: string; threadId: string | null; body: string}[];
+  return rows.map(stored => {
     let value: unknown;
     try { value = JSON.parse(stored.body); } catch { invalidServerState(); }
     const input = checked(AgentInputV1Schema, value);
-    if (input.inputId !== stored.id || input.textRef.id !== stored.id || input.taskId !== stored.threadId) invalidServerState();
+    if (input.inputId !== stored.id || input.textRef.id !== stored.id || input.taskId !== stored.threadId || (taskId !== undefined && input.taskId !== taskId)) invalidServerState();
     return input;
   });
 }
@@ -167,12 +238,17 @@ export function readServerResourceRows(store: Store, threadId: string): Resource
   });
 }
 
-const artifactVersionAuthoritySchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), widget: z.unknown().optional() });
-export function readArtifactVersionAuthority(store: Store, artifactId: string, revision: number): ArtifactRecord | null {
+const artifactVersionAuthoritySchema = z.looseObject({
+  id: z.string().min(1),
+  threadId: z.string().min(1),
+  widget: widgetDefinitionSchema.nullable().optional(),
+});
+export type ServerArtifactVersionAuthority = z.infer<typeof artifactVersionAuthoritySchema>;
+export function readArtifactVersionAuthority(store: Store, artifactId: string, revision: number): ServerArtifactVersionAuthority | null {
   const key = `${artifactId}@${revision}`;
   const stored = row(store, 'artifactVersion', key);
   if (!stored) return null;
-  const artifact = checked(artifactVersionAuthoritySchema, stored.value) as unknown as ArtifactRecord;
+  const artifact = checked(artifactVersionAuthoritySchema, stored.value);
   if (artifact.id !== artifactId || artifact.threadId !== stored.threadId) invalidServerState();
   return artifact;
 }

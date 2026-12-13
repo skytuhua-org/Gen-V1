@@ -1,7 +1,16 @@
 import { EventEmitter } from 'node:events';
 import type { ServerResponse } from 'node:http';
 import { expect, it, vi } from 'vitest';
-import { destroyEventStreams, registerEventStream, streamEvents } from '../apps/server/event-stream';
+import {
+  SSE_HEARTBEAT_MS,
+  SSE_PENDING_BYTE_CAP,
+  SSE_PENDING_EVENT_CAP,
+  SSE_REPLAY_PAGE_SIZE,
+  SSE_YIELD_BATCH_SIZE,
+  destroyEventStreams,
+  registerEventStream,
+  streamEvents,
+} from '../apps/server/event-stream';
 
 function fixture(emitCloseOnDestroy = true) {
   const events = Array.from({ length: 97 }, (_, index) => ({
@@ -140,4 +149,55 @@ it('releases a reader if shutdown happens during synchronous subscription', () =
   expect(destroy).toHaveBeenCalledOnce();
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(streams.size).toBe(0);
+});
+
+it('exports named SSE buffer and replay bounds and falls back to durable ledger replay when pending bytes exceed cap', async () => {
+  expect(SSE_PENDING_EVENT_CAP).toBe(1024);
+  expect(SSE_PENDING_BYTE_CAP).toBe(4 * 1024 * 1024);
+  expect(SSE_REPLAY_PAGE_SIZE).toBe(64);
+  expect(SSE_YIELD_BATCH_SIZE).toBe(32);
+  expect(SSE_HEARTBEAT_MS).toBe(15_000);
+
+  let listener: ((event: { seq: number; id: string; type: string; threadId: string | null; payload: unknown; occurredAt: string }) => void) | undefined;
+  const ledger: { seq: number; id: string; type: string; threadId: string | null; payload: unknown; occurredAt: string }[] = [];
+  const writes: number[] = [];
+  let stalled = true;
+  const response = Object.assign(new EventEmitter(), {
+    write(chunk: string) {
+      const id = /^id: (\d+)/.exec(chunk);
+      if (id) writes.push(Number(id[1]));
+      return !stalled;
+    },
+    destroy() { response.emit('close'); },
+  });
+  const eventsAfter = vi.fn((after: number, limit = SSE_REPLAY_PAGE_SIZE) =>
+    ledger.filter(event => event.seq > after).slice(0, limit));
+  const store: Parameters<typeof streamEvents>[1] = {
+    get sequence() { return ledger.length; },
+    eventsAfter,
+    subscribe(fn) { listener = fn; return vi.fn(); },
+    retentionFloor: () => 0,
+  };
+
+  const shutdown = streamEvents(response as unknown as ServerResponse, store, 0, vi.fn());
+  try {
+    // Emit far fewer than SSE_PENDING_EVENT_CAP events whose combined serialized
+    // bytes exceed SSE_PENDING_BYTE_CAP (5 x ~1 MiB > 4 MiB) while the reader is stalled.
+    const big = 'x'.repeat(1024 * 1024);
+    for (let seq = 1; seq <= 5; seq++) {
+      const event = { seq, id: String(seq), type: 'fixture.large', threadId: null, payload: { big }, occurredAt: '2026-01-01T00:00:00.000Z' };
+      ledger.push(event);
+      listener?.(event);
+    }
+    expect(writes).toEqual([]);
+
+    // Resume draining: all 5 events must replay cleanly in order from the durable ledger.
+    stalled = false;
+    response.emit('drain');
+    await expect.poll(() => writes.length).toBe(5);
+    expect(writes).toEqual([1, 2, 3, 4, 5]);
+    expect(eventsAfter).toHaveBeenCalled();
+  } finally {
+    shutdown();
+  }
 });

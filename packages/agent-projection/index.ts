@@ -10,7 +10,7 @@ import {
   type ContentQuery, type MessageSlice, type UpdatesQuery, type InventoryUpdates, type PersonalAgentInventory,
 } from '../contracts/agent-inventory.ts';
 import { digest, type Store } from '../storage/store.ts';
-import { parseDurableStateJson, checkedDurableState, durableStateRow } from '../storage/durable-rows.ts';
+import { parseDurableStateJson, checkedDurableState } from '../storage/durable-rows.ts';
 import { messageSql, nextMessageOffset, sqlJson } from '../storage/message-projection.ts';
 
 type Scope = ReturnType<typeof agentScopeSchema.parse>;
@@ -43,7 +43,14 @@ const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'The cursor is in
 const resync = () => new HarnessError('RESYNC_REQUIRED', 'The read scope changed; resync from its first page');
 const invalidProjectionState = (): never => { throw new HarnessError('AGENT_PROJECTION_STORE_INVALID', 'Durable agent projection state is invalid.'); };
 const parseProjectionJson = (body: string) => parseDurableStateJson(body, invalidProjectionState);
-const projectionRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidProjectionState);
+type PreparedRowReader = { get(kind: string, id: string): unknown };
+function readProjectionRow(reader: PreparedRowReader, kind: string, id: string): { threadId: string | null; value: unknown } | null {
+  const row = reader.get(kind, id) as { threadId: string | null; body: string } | undefined;
+  if (!row) return null;
+  const value = parseProjectionJson(row.body);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalidProjectionState();
+  return { threadId: row.threadId, value };
+}
 const checkedProjectionState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidProjectionState);
 const projectionThreadSchema = z.looseObject({
   id: z.string().min(1), title: z.string(), projectName: z.string().nullable().optional(), createdAt: z.string(), updatedAt: z.string(),
@@ -56,23 +63,23 @@ const projectionThreadScanSchema = z.looseObject({
   id: z.string().min(1), kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().optional(),
   runId: z.string().nullable().optional(), projectId: z.string().nullable().optional(),
 });
-function scannedProjectionThread(store: Store, threadId: string): Thread | null {
-  const row = projectionRow(store, 'thread', threadId);
+function scannedProjectionThread(reader: PreparedRowReader, threadId: string): Thread | null {
+  const row = readProjectionRow(reader, 'thread', threadId);
   if (!row) return null;
   const thread = checkedProjectionState(projectionThreadScanSchema, row.value) as unknown as Thread;
   if (thread.id !== threadId || (row.threadId !== null && row.threadId !== threadId)) invalidProjectionState();
   return thread;
 }
-function storedProjectionThread(store: Store, threadId: string): Thread | null {
-  const row = projectionRow(store, 'thread', threadId);
+function storedProjectionThread(reader: PreparedRowReader, threadId: string): Thread | null {
+  const row = readProjectionRow(reader, 'thread', threadId);
   if (!row) return null;
   const thread = checkedProjectionState(projectionThreadSchema, row.value) as unknown as Thread;
   if (thread.id !== threadId || (row.threadId !== null && row.threadId !== threadId)) invalidProjectionState();
   return thread;
 }
 const projectionProjectSchema = z.looseObject({id: z.string().min(1), name: z.string().optional(), authority: z.looseObject({kind: z.string().min(1)})});
-function storedProjectionProject(store: Store, projectId: string): {id: string; name?: string; authority: {kind: string}} | null {
-  const row = projectionRow(store, 'workspaceProject', projectId);
+function storedProjectionProject(reader: PreparedRowReader, projectId: string): {id: string; name?: string; authority: {kind: string}} | null {
+  const row = readProjectionRow(reader, 'workspaceProject', projectId);
   if (!row) return null;
   const project = checkedProjectionState(projectionProjectSchema, row.value) as {id: string; name?: string; authority: {kind: string}};
   if (project.id !== projectId || row.threadId !== null) invalidProjectionState();
@@ -87,15 +94,14 @@ const projectionMessageRowSchema = z.looseObject({
 function checkedProjectionMessageRow(value: unknown): MessageRow {
   return checkedProjectionState(projectionMessageRowSchema, value) as unknown as MessageRow;
 }
-function storedProjectionData(store: Store, id: string): {id: string; threadId: string; revision: number; provenance: string; createdAt: string; value?: unknown} | null {
-  const row = projectionRow(store, 'data', id);
+function storedProjectionData(reader: PreparedRowReader, id: string): {id: string; threadId: string; revision: number; provenance: string; createdAt: string; value?: unknown} | null {
+  const row = readProjectionRow(reader, 'data', id);
   if (!row) return null;
   const record = checkedProjectionState(projectionDataSchema, row.value) as {id: string; threadId: string; revision: number; provenance: string; createdAt: string; value?: unknown};
   if (record.id !== id || row.threadId !== record.threadId) invalidProjectionState();
   return record;
 }
-function archivedProjectionThread(store: Store, threadId: string): boolean {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('archivedThread', threadId) as {threadId: string | null; body: string} | undefined;
+function parseArchivedProjectionRow(row: {threadId: string | null; body: string} | undefined, threadId: string): boolean {
   if (!row) return false;
   const marker = parseProjectionJson(row.body);
   if (!marker) return false;
@@ -118,23 +124,58 @@ export class AgentProjection implements PersonalAgentInventory {
   private groups = new Map<string, AgentSummary[]>();
   private items = new Map<string, AgentSummary>();
   private childOwners = new Map<string, string>();
-  private readonly actions = new Map<string, string | null>();
+  private actions = new Map<string, string | null>();
   private readonly listeners = new Set<() => void>();
   private readonly changes: Change[] = [];
   private sequence: number;
   private floor: number;
   private generation = 0;
   private rebuildRequired = false;
+  private readonly statements: {
+    entityRow: ReturnType<Store['db']['prepare']>;
+    archivedThread: ReturnType<Store['db']['prepare']>;
+    invalidKind: ReturnType<Store['db']['prepare']>;
+    invalidKindId: ReturnType<Store['db']['prepare']>;
+    invalidKindThread: ReturnType<Store['db']['prepare']>;
+    invalidKindIdThread: ReturnType<Store['db']['prepare']>;
+    latestActivity: ReturnType<Store['db']['prepare']>;
+    hasConversation: ReturnType<Store['db']['prepare']>;
+    rootThreads: ReturnType<Store['db']['prepare']>;
+    historyMessages: ReturnType<Store['db']['prepare']>;
+    contentMessage: ReturnType<Store['db']['prepare']>;
+  };
   private stop: () => void;
 
   constructor(private readonly store: Store) {
-    store.db.function('gen_agent_message_identity', { deterministic: true }, body => {
+    const db = store.db;
+    db.function('gen_agent_message_identity', { deterministic: true }, body => {
       if (typeof body !== 'string') throw Error('Invalid message body');
       return sha256Hex(body);
     });
+    this.statements = {
+      entityRow: db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?'),
+      archivedThread: db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind='archivedThread' AND id=?"),
+      invalidKind: db.prepare('SELECT 1 FROM entities WHERE kind=? AND json_valid(body)<>1 LIMIT 1'),
+      invalidKindId: db.prepare('SELECT 1 FROM entities WHERE kind=? AND id=? AND json_valid(body)<>1 LIMIT 1'),
+      invalidKindThread: db.prepare('SELECT 1 FROM entities WHERE kind=? AND thread_id=? AND json_valid(body)<>1 LIMIT 1'),
+      invalidKindIdThread: db.prepare('SELECT 1 FROM entities WHERE kind=? AND id=? AND thread_id=? AND json_valid(body)<>1 LIMIT 1'),
+      latestActivity: db.prepare(`SELECT substr(${sqlJson('$.content')},1,512) AS content FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')}='activity' ORDER BY rowid DESC LIMIT 1`),
+      hasConversation: db.prepare(`SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')} IN ('user','assistant') AND length(trim(${sqlJson('$.content')}))>0 LIMIT 1`),
+      rootThreads: db.prepare(`SELECT id FROM entities WHERE kind='thread' AND coalesce(${sqlJson('$.kind')},'main') NOT IN ('delegate','side') AND ${sqlJson('$.sideParentId')} IS NULL`),
+      historyMessages: db.prepare(messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`),
+      contentMessage: db.prepare(messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`),
+    };
     this.sequence = this.floor = store.sequence;
     this.rebuild();
     this.stop = store.subscribe(event => this.onEvent(event));
+  }
+  private stmt<K extends keyof AgentProjection['statements']>(name: K): AgentProjection['statements'][K] {
+    void this.store.db;
+    return this.statements[name];
+  }
+  private archivedThread(threadId: string): boolean {
+    const row = this.stmt('archivedThread').get(threadId) as {threadId: string | null; body: string} | undefined;
+    return parseArchivedProjectionRow(row, threadId);
   }
   dispose() { this.stop(); this.listeners.clear(); this.changes.length = 0; this.groups.clear(); this.items.clear(); this.childOwners.clear(); this.actions.clear(); }
   subscribe(listener: () => void) { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
@@ -183,19 +224,23 @@ export class AgentProjection implements PersonalAgentInventory {
   }
 
   private personal(thread: Thread) {
-    const project = thread.projectId ? storedProjectionProject(this.store, thread.projectId) : null;
+    const project = thread.projectId ? storedProjectionProject(this.stmt('entityRow'), thread.projectId) : null;
     return !project || project.authority?.kind === 'local';
   }
   private assertValidRows(kind: string, filter: { id?: string; threadId?: string } = {}) {
-    const where = ['kind=?', 'json_valid(body)<>1'], args: string[] = [kind];
-    if (filter.id !== undefined) { where.push('id=?'); args.push(filter.id); }
-    if (filter.threadId !== undefined) { where.push('thread_id=?'); args.push(filter.threadId); }
-    if (this.store.db.prepare('SELECT 1 FROM entities WHERE ' + where.join(' AND ') + ' LIMIT 1').get(...args)) invalidProjectionState();
+    const found = filter.id !== undefined && filter.threadId !== undefined
+      ? this.stmt('invalidKindIdThread').get(kind, filter.id, filter.threadId)
+      : filter.id !== undefined
+        ? this.stmt('invalidKindId').get(kind, filter.id)
+        : filter.threadId !== undefined
+          ? this.stmt('invalidKindThread').get(kind, filter.threadId)
+          : this.stmt('invalidKind').get(kind);
+    if (found) invalidProjectionState();
   }
   private jobs(parent: Thread): AgentJob[] {
     const id = planDataId(parent.id);
     this.assertValidRows('data', { id, threadId: parent.id });
-    const record = storedProjectionData(this.store, id);
+    const record = storedProjectionData(this.stmt('entityRow'), id);
     if (!record || record.threadId !== parent.id || record.provenance !== PLANNING_PROVENANCE) return [];
     let agents = record.value && typeof record.value === 'object' && !Array.isArray(record.value) ? (record.value as { agents?: unknown }).agents : undefined;
     if (typeof agents === 'string') {
@@ -207,40 +252,40 @@ export class AgentProjection implements PersonalAgentInventory {
     if (!parsed.success) invalidProjectionState();
     return parsed.data as AgentJob[];
   }
-  private action(threadId: string) {
-    if (!this.actions.has(threadId)) {
+  private action(threadId: string, cache: Map<string, string | null> = this.actions) {
+    if (!cache.has(threadId)) {
       this.assertValidRows('message', { threadId });
-      const row = this.store.db.prepare(`SELECT substr(${sqlJson('$.content')},1,512) AS content FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')}='activity' ORDER BY rowid DESC LIMIT 1`).get(threadId, threadId) as { content: string } | undefined;
-      this.actions.set(threadId, row?.content ?? null);
+      const row = this.stmt('latestActivity').get(threadId, threadId) as { content: string } | undefined;
+      cache.set(threadId, row?.content ?? null);
     }
-    return this.actions.get(threadId)!;
+    return cache.get(threadId)!;
   }
-  private readGroup(id: string, revision = this.sequence): AgentSummary[] {
-    const scanned = scannedProjectionThread(this.store, id);
+  private readGroup(id: string, revision = this.sequence, actionCache: Map<string, string | null> = this.actions): AgentSummary[] {
+    const scanned = scannedProjectionThread(this.stmt('entityRow'), id);
     if (!scanned || scanned.kind === 'delegate' || scanned.kind === 'side' || scanned.sideParentId) return [];
     const jobs = this.jobs(scanned);
     this.assertValidRows('message', { threadId: id });
-    const hasConversation = jobs.length || scanned.runId || this.store.db.prepare(`SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')} IN ('user','assistant') AND length(trim(${sqlJson('$.content')}))>0 LIMIT 1`).get(id, id);
+    const hasConversation = jobs.length || scanned.runId || this.stmt('hasConversation').get(id, id);
     if (!jobs.length && !hasConversation && !scanned.runId) return [];
-    const parent = storedProjectionThread(this.store, id);
+    const parent = storedProjectionThread(this.stmt('entityRow'), id);
     if (!parent || !this.personal(parent)) return [];
-    const project = parent.projectId ? storedProjectionProject(this.store, parent.projectId) : null;
-    const archived = archivedProjectionThread(this.store, id);
+    const project = parent.projectId ? storedProjectionProject(this.stmt('entityRow'), parent.projectId) : null;
+    const archived = this.archivedThread(id);
     const base = { rootId: rootId(id), projectId: parent.projectId ?? null, projectName: text(project?.name ?? parent.projectName, 160), archived };
     // Creation and canonical IDs are stable; progress, unread, title and updatedAt never move a column.
     const prefix = JSON.stringify([base.projectId ?? '', parent.createdAt, parent.id]);
     const root: AgentSummary = { ...base, agentId: rootId(id), parentId: null, jobId: null, threadId: id,
-      title: text(parent.title, 160)!, status: parent.status, modelId: text(parent.modelId, 300), mode: parent.mode === 'plan' ? 'plan' : 'build', currentAction: this.action(id),
+      title: text(parent.title, 160)!, status: parent.status, modelId: text(parent.modelId, 300), mode: parent.mode === 'plan' ? 'plan' : 'build', currentAction: this.action(id, actionCache),
       reportedPercent: null, createdAt: parent.createdAt, updatedAt: parent.updatedAt, orderKey: prefix + ':0', revision, readOnly: false, metadata: 'thread' };
     return [root, ...jobs.map(job => {
-      const child = job.childThreadId ? storedProjectionThread(this.store, job.childThreadId) : null;
+      const child = job.childThreadId ? storedProjectionThread(this.stmt('entityRow'), job.childThreadId) : null;
       const linked = child?.kind === 'delegate' && child.parentThreadId === id && child.jobId === job.id && this.personal(child)
         && (child.projectId ?? null) === (parent.projectId ?? null);
       return { ...base, agentId: jobId(id, job.id), parentId: root.agentId, jobId: job.id, threadId: linked ? child.id : null,
         title: text(job.name, 160)!, status: job.status, modelId: linked ? text(child.modelId, 300) : null,
-        currentAction: text(job.summary) ?? (linked ? this.action(child.id) : null), reportedPercent: job.reportedPercent, createdAt: job.createdAt, updatedAt: job.updatedAt,
+        currentAction: text(job.summary) ?? (linked ? this.action(child.id, actionCache) : null), reportedPercent: job.reportedPercent, createdAt: job.createdAt, updatedAt: job.updatedAt,
         orderKey: prefix + ':1:' + JSON.stringify([job.createdAt, job.id]), revision,
-        archived: archived || Boolean(linked && archivedProjectionThread(this.store, child.id)), readOnly: true,
+        archived: archived || Boolean(linked && this.archivedThread(child.id)), readOnly: true,
         metadata: !job.childThreadId ? 'legacy_job' as const : linked ? 'canonical_job' as const : 'child_link_unavailable' as const };
     })];
   }
@@ -254,39 +299,54 @@ export class AgentProjection implements PersonalAgentInventory {
     return { id, before, after };
   }
   private commitGroupReplacement(plan: { id: string; before: AgentSummary[]; after: AgentSummary[] }) {
-    for (const item of plan.before) { this.items.delete(item.agentId); if (item.threadId && item.parentId) this.childOwners.delete(item.threadId); }
-    this.groups.set(plan.id, plan.after);
+    const retainedThreads = new Set(plan.after.flatMap(item => item.threadId ? [item.threadId] : []));
+    for (const item of plan.before) {
+      this.items.delete(item.agentId);
+      if (item.threadId && item.parentId) this.childOwners.delete(item.threadId);
+      if (item.threadId && !retainedThreads.has(item.threadId)) this.actions.delete(item.threadId);
+    }
+    if (plan.after.length) this.groups.set(plan.id, plan.after);
+    else {
+      this.groups.delete(plan.id);
+      if (!retainedThreads.has(plan.id)) this.actions.delete(plan.id);
+    }
     for (const item of plan.after) {
       this.items.set(item.agentId, item);
       if (item.threadId && item.parentId) this.childOwners.set(item.threadId, plan.id);
     }
     return { before: plan.before, after: plan.after };
   }
-  private buildProjection(revision: number) {
+  private buildProjection(revision: number, resetActions = false) {
     this.assertValidRows('thread');
-    const rows = this.store.db.prepare(`SELECT id FROM entities WHERE kind='thread' AND coalesce(${sqlJson('$.kind')},'main') NOT IN ('delegate','side') AND ${sqlJson('$.sideParentId')} IS NULL`).all() as { id: string }[];
+    const rows = this.stmt('rootThreads').all() as { id: string }[];
     const groups = new Map<string, AgentSummary[]>(), items = new Map<string, AgentSummary>(), childOwners = new Map<string, string>();
+    const actionCache = resetActions ? new Map<string, string | null>() : new Map(this.actions);
+    const liveThreads = new Set<string>();
     for (const row of rows) {
-      const group = this.readGroup(row.id, revision);
-      groups.set(row.id, group);
+      const group = this.readGroup(row.id, revision, actionCache);
+      if (group.length) groups.set(row.id, group);
       for (const item of group) {
         const old = this.items.get(item.agentId);
         if (old && sameSummaryExceptRevision(old, item)) item.revision = old.revision;
         items.set(item.agentId, item);
+        if (item.threadId) liveThreads.add(item.threadId);
         if (item.threadId && item.parentId) childOwners.set(item.threadId, row.id);
       }
     }
-    return { groups, items, childOwners };
+    for (const threadId of [...actionCache.keys()]) {
+      if (!liveThreads.has(threadId)) actionCache.delete(threadId);
+    }
+    return { groups, items, childOwners, actions: actionCache };
   }
-  private rebuild(revision = this.sequence) {
-    const projection = this.buildProjection(revision);
+  private rebuild(revision = this.sequence, resetActions = false) {
+    const projection = this.buildProjection(revision, resetActions);
     this.groups = projection.groups;
     this.items = projection.items;
     this.childOwners = projection.childOwners;
+    this.actions = projection.actions;
   }
   private rebuildThrough(sequence: number) {
-    this.actions.clear();
-    this.rebuild(sequence);
+    this.rebuild(sequence, true);
     this.sequence = sequence;
     this.floor = sequence;
     this.changes.length = 0;
@@ -313,14 +373,13 @@ export class AgentProjection implements PersonalAgentInventory {
           const affectsInventory = event.type !== 'ui_present';
           if (global) {
             // Project mutations may carry a thread address but still affect every member of that project.
-            if (event.type === 'workspace.recovered') this.actions.clear();
             before.push(...this.items.values());
-            this.rebuild(event.seq);
+            this.rebuild(event.seq, event.type === 'workspace.recovered');
             if (event.type === 'workspace.recovered') this.generation++;
             after.push(...this.items.values());
           } else if (threadId && affectsInventory) {
             if (transcriptType === 'activity' || transcriptType === 'error') this.actions.delete(threadId);
-            const current = storedProjectionThread(this.store, threadId), owners = new Set([this.childOwners.get(threadId), current?.kind === 'delegate' ? current.parentThreadId : threadId]);
+            const current = storedProjectionThread(this.stmt('entityRow'), threadId), owners = new Set([this.childOwners.get(threadId), current?.kind === 'delegate' ? current.parentThreadId : threadId]);
             const plans = [...owners].filter((id): id is string => Boolean(id)).map(id => this.planGroupReplacement(id, event.seq));
             for (const plan of plans) { const change = this.commitGroupReplacement(plan); before.push(...change.before); after.push(...change.after); }
             if (['assistant.delta', 'assistant.message', 'activity', 'error'].includes(transcriptType ?? '') || /^(message\.send|input\.)/.test(event.type) || event.type === 'agent.followUp') {
@@ -351,7 +410,7 @@ export class AgentProjection implements PersonalAgentInventory {
   private target(agentId: string, includeArchived: boolean) {
     const item = this.items.get(agentId);
     if (!item?.threadId || (item.archived && !includeArchived)) throw new HarnessError('NOT_FOUND', 'Agent transcript is unavailable in this scope');
-    const root = storedProjectionThread(this.store, this.items.get(item.rootId)!.threadId!);
+    const root = storedProjectionThread(this.stmt('entityRow'), this.items.get(item.rootId)!.threadId!);
     if (!root || !this.personal(root)) throw new HarnessError('CAPABILITY_DENIED', 'Personal transcript authority is unavailable');
     // Revalidate canonical parent/job linkage on every read; a summary grants no authority.
     const live = this.readGroup(root.id).find(row => row.agentId === agentId);
@@ -375,7 +434,7 @@ export class AgentProjection implements PersonalAgentInventory {
     let before = Number.MAX_SAFE_INTEGER;
     if (query.cursor) { const cursor = this.decode(query.cursor, 'history', scope); before = Number(cursor.position); if (!Number.isSafeInteger(before) || before < 1) throw invalidCursor(); }
     this.assertValidRows('message', { threadId: item.threadId! });
-    const rows = (this.store.db.prepare(messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`)
+    const rows = (this.stmt('historyMessages')
       .all(1, item.threadId!, item.threadId!, before, query.limit + 1) as unknown[]).map(checkedProjectionMessageRow);
     const selected = rows.slice(0, query.limit).reverse();
     return { authority: this.authority, agentId: item.agentId, threadId: item.threadId!, sequence: this.sequence,
@@ -390,7 +449,7 @@ export class AgentProjection implements PersonalAgentInventory {
     const offset = Number(cursor.position);
     if (!Number.isSafeInteger(offset) || offset < 1) throw invalidCursor();
     this.assertValidRows('message', { threadId: item.threadId! });
-    const found = this.store.db.prepare(messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
+    const found = this.stmt('contentMessage')
       .get(offset + 1, cursor.messageId!, item.threadId!, item.threadId!);
     const row = found === undefined ? undefined : checkedProjectionMessageRow(found);
     if (!row || cursor.version !== this.contentVersion(row)) throw resync();

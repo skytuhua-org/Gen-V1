@@ -7,7 +7,19 @@
 .composer-attachment-clip { min-height:0; overflow:hidden; }
 .composer-attachment-clip>.resource-strip { margin:0; padding:0 0 var(--ui-space-2); max-height:128px; overflow:auto; scrollbar-width:thin; flex-wrap:wrap; }
 .composer-attachment-band .resource-chip{min-height:32px;padding-block:3px;padding-right:5px}
-.composer-attachment-band .resource-chip-remove{width:24px;height:24px;border-radius:6px;margin-right:-2px}
+.composer-attachment-band .resource-chip-remove{position:relative;width:24px;height:24px;border-radius:6px;margin-right:-2px}
+.composer-attachment-band .resource-chip-remove::before{content:"";position:absolute;inset:-4px;}
+.composer-attach-notice { display:flex; align-items:center; justify-content:space-between; gap:10px; width:fit-content; max-width:100%; margin:0 0 8px auto; padding:8px 12px; border-radius:10px; background:var(--surface); border:1px solid var(--border); box-shadow:var(--elevation); color:var(--text); font-size:13px; line-height:1.35; box-sizing:border-box; animation:composer-attach-notice-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
+.composer-attach-notice[data-state="exiting"] { animation:composer-attach-notice-out var(--ui-motion-remove) var(--ui-ease-move) both; pointer-events:none; }
+.composer-attach-notice-text { min-width:0; overflow-wrap:anywhere; }
+.composer-attach-notice-undo { flex:none; border:none; background:none; padding:2px 4px; margin:-2px -4px -2px 0; color:var(--accent); font:inherit; font-size:13px; font-weight:500; cursor:pointer; border-radius:4px; }
+.composer-attach-notice-undo:hover:not(:disabled) { text-decoration:underline; }
+.composer-attach-notice-undo:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.composer-attach-notice-undo:disabled { opacity:.55; cursor:default; }
+@keyframes composer-attach-notice-in { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@keyframes composer-attach-notice-out { from { opacity:1; } to { opacity:0; } }
+:root:is([data-motion=reduced],[data-motion=off]) .composer-attach-notice, .app-shell[data-panel-animations=false] .composer-attach-notice { animation:none!important; transform:none!important; }
+@media (prefers-reduced-motion:reduce) { .composer-attach-notice { animation:none!important; transform:none!important; } }
 .resource-chip-readonly { opacity:.6; flex:0 0 auto; }
 /* Reduced motion: the row snaps open/closed; the chips inside keep their own fade. */
 :root:is([data-motion=reduced],[data-motion=off]) .composer-attachment-band, .app-shell[data-panel-animations=false] .composer-attachment-band { transition:none!important; }
@@ -15,3 +27,11 @@
 .composer-attachment-item { display:flex; flex:0 0 auto; min-width:0; max-width:100%; overflow:hidden; transform-origin:center; }
 .composer-attachment-item[data-leaving] { pointer-events:none; }
 .composer-attachment-item>.resource-chip { animation:none; }
+.message-attachments { display:flex; flex-wrap:wrap; gap:6px; list-style:none; margin:8px 0 0; padding:0; max-width:100%; }
+.message-attachment-item { display:flex; min-width:0; max-width:100%; }
+.message-attachment-chip { display:inline-flex; align-items:center; gap:5px; height:24px; padding:4px 8px; border-radius:6px; background:color-mix(in srgb, var(--surface-raised, var(--surface, var(--bg))) 80%, transparent); border:1px solid var(--control-border); color:var(--text-secondary, var(--muted)); font-size:12px; font-weight:500; line-height:1; text-decoration:none; max-width:100%; box-sizing:border-box; }
+.message-attachment-chip:hover { color:var(--text); border-color:var(--control-border-hover, var(--control-border)); }
+.message-attachment-chip:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.message-attachment-icon { flex:none; }
+.message-attachment-label { max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.message-attachment-readonly { flex:none; color:var(--text-tertiary, var(--muted)); }

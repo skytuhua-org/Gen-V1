@@ -164,3 +164,227 @@ export function createSnapshotRefresh(options: {
   };
   return { refresh };
 }
+
+export interface SharedSnapshotConsumer {
+  onSnapshot: (snapshot: Snapshot) => void;
+  onLoaded?: () => void;
+  onEvent?: (event: WorkspaceEvent) => void;
+  onOnline?: (online: boolean) => void;
+  onError?: (stage: 'startup' | 'sync', error: unknown, retry: () => Promise<void>) => void;
+}
+
+export interface SharedSnapshotTransportDeps {
+  bootstrap: () => Promise<void>;
+  fetchSnapshot: () => Promise<Snapshot>;
+  subscribe: (
+    after: number,
+    accept: (event: WorkspaceEvent | null) => void,
+    connectivity: (online: boolean) => void,
+    reconnect: () => Promise<void>,
+  ) => () => void;
+  onWorkspaceEvent?: (event: WorkspaceEvent) => void;
+  maxStaleRefetches?: number;
+}
+
+interface SharedSnapshotTransport {
+  readonly sessionKey: string;
+  readonly generation: number;
+  readonly consumerCount: number;
+  readonly loaded: boolean;
+  readonly online: boolean;
+  readonly snapshot: Snapshot | null;
+  attach: (consumer: SharedSnapshotConsumer) => () => void;
+  refresh: (value?: Snapshot) => Promise<void>;
+  apply: (value: Snapshot) => void;
+  dispose: () => void;
+}
+
+/**
+ * Reference-counted snapshot bootstrap + SSE transport scoped to one
+ * authenticated session key. Multiple split conversation panes share one
+ * bootstrap, one coalesced snapshot refresh loop, and one EventSource stream
+ * while keeping per-pane selection, drafts, and local UI state isolated.
+ */
+function createSharedSnapshotTransport(
+  sessionKey: string,
+  deps: SharedSnapshotTransportDeps,
+  onEmpty?: () => void,
+): SharedSnapshotTransport {
+  const consumers = new Set<SharedSnapshotConsumer>();
+  let snapshot: Snapshot | null = null;
+  let loaded = false;
+  let online = true;
+  let generation = 0;
+  let startupPromise: Promise<void> | null = null;
+  let stopStream: (() => void) | null = null;
+
+  const broadcastSnapshot = (value: Snapshot) => {
+    for (const consumer of [...consumers]) consumer.onSnapshot(value);
+  };
+  const broadcastLoaded = () => {
+    for (const consumer of [...consumers]) consumer.onLoaded?.();
+  };
+  const broadcastOnline = (value: boolean) => {
+    if (online === value) return;
+    online = value;
+    for (const consumer of [...consumers]) consumer.onOnline?.(value);
+  };
+  const broadcastError = (stage: 'startup' | 'sync', error: unknown, retry: () => Promise<void>) => {
+    for (const consumer of [...consumers]) consumer.onError?.(stage, error, retry);
+  };
+
+  const apply = (value: Snapshot) => {
+    if (snapshot && value.seq < snapshot.seq) return;
+    snapshot = value;
+    broadcastSnapshot(value);
+  };
+
+  let refresher = createSnapshotRefresh({
+    fetchSnapshot: deps.fetchSnapshot,
+    applySnapshot: apply,
+    currentSeq: () => snapshot?.seq ?? 0,
+    maxStaleRefetches: deps.maxStaleRefetches,
+  });
+
+  const refresh = async (value?: Snapshot): Promise<void> => {
+    if (value) { apply(value); return; }
+    await refresher.refresh();
+  };
+
+  const openStream = (activeGeneration: number) => {
+    if (activeGeneration !== generation || consumers.size === 0 || stopStream) return;
+    stopStream = deps.subscribe(
+      snapshot?.seq ?? 0,
+      event => {
+        if (activeGeneration !== generation || consumers.size === 0) return;
+        if (event === null) {
+          void refresh().catch(cause => {
+            if (activeGeneration === generation && consumers.size > 0) broadcastError('sync', cause, () => refresh());
+          });
+          return;
+        }
+        deps.onWorkspaceEvent?.(event);
+        for (const consumer of [...consumers]) consumer.onEvent?.(event);
+        const patched = snapshot ? applyRuntimeEvent(snapshot, event) : null;
+        if (patched) apply(patched);
+        else void refresh().catch(cause => {
+          if (activeGeneration === generation && consumers.size > 0) broadcastError('sync', cause, () => refresh());
+        });
+      },
+      value => {
+        if (activeGeneration === generation && consumers.size > 0) broadcastOnline(value);
+      },
+      async () => {
+        if (activeGeneration !== generation || consumers.size === 0) return;
+        await refresh();
+      },
+    );
+  };
+
+  const start = (): Promise<void> => {
+    if (loaded) return Promise.resolve();
+    if (startupPromise) return startupPromise;
+    const activeGeneration = generation;
+    const run = (async () => {
+      await deps.bootstrap();
+      if (activeGeneration !== generation || consumers.size === 0) return;
+      await refresh();
+      if (activeGeneration !== generation || consumers.size === 0) return;
+      loaded = true;
+      broadcastLoaded();
+      openStream(activeGeneration);
+    })();
+    startupPromise = run;
+    return run.finally(() => {
+      if (startupPromise === run) startupPromise = null;
+    });
+  };
+
+  const teardown = () => {
+    generation += 1;
+    const stop = stopStream;
+    stopStream = null;
+    startupPromise = null;
+    loaded = false;
+    snapshot = null;
+    online = true;
+    refresher = createSnapshotRefresh({
+      fetchSnapshot: deps.fetchSnapshot,
+      applySnapshot: apply,
+      currentSeq: () => snapshot?.seq ?? 0,
+      maxStaleRefetches: deps.maxStaleRefetches,
+    });
+    stop?.();
+  };
+
+  const attach = (consumer: SharedSnapshotConsumer): (() => void) => {
+    consumers.add(consumer);
+    consumer.onOnline?.(online);
+    if (snapshot) consumer.onSnapshot(snapshot);
+    if (loaded) {
+      consumer.onLoaded?.();
+    } else {
+      const retry = async () => {
+        await start();
+      };
+      void start().catch(cause => {
+        if (consumers.has(consumer)) consumer.onError?.('startup', cause, retry);
+      });
+    }
+    return () => {
+      if (!consumers.delete(consumer)) return;
+      if (consumers.size === 0) {
+        teardown();
+        onEmpty?.();
+      }
+    };
+  };
+
+  return {
+    sessionKey,
+    get generation() { return generation; },
+    get consumerCount() { return consumers.size; },
+    get loaded() { return loaded; },
+    get online() { return online; },
+    get snapshot() { return snapshot; },
+    attach,
+    refresh,
+    apply,
+    dispose() {
+      consumers.clear();
+      teardown();
+      onEmpty?.();
+    },
+  };
+}
+
+export interface SharedSnapshotRegistry {
+  get: (sessionKey: string, deps: SharedSnapshotTransportDeps) => SharedSnapshotTransport;
+  size: () => number;
+  clear: () => void;
+}
+
+/** Session-keyed registry isolating transports across different authenticated sessions. */
+export function createSharedSnapshotRegistry(): SharedSnapshotRegistry {
+  const transports = new Map<string, SharedSnapshotTransport>();
+  return {
+    get(sessionKey, deps) {
+      let existing = transports.get(sessionKey);
+      if (!existing) {
+        const created = createSharedSnapshotTransport(sessionKey, deps, () => {
+          if (transports.get(sessionKey) === created) transports.delete(sessionKey);
+        });
+        transports.set(sessionKey, created);
+        existing = created;
+      }
+      return existing;
+    },
+    size: () => transports.size,
+    clear() {
+      for (const transport of [...transports.values()]) transport.dispose();
+      transports.clear();
+    },
+  };
+}
+
+export const defaultSharedSnapshotRegistry = createSharedSnapshotRegistry();

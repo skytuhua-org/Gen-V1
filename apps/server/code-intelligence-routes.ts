@@ -174,7 +174,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         intelligence: hostFlagEnabled('coding.intelligenceV1', env),
         rename: hostFlagEnabled('coding.renameV1', env),
         debugger: hostFlagEnabled('coding.debuggerV1', env),
-        languageServers: approvedLanguageServerAvailability(languageServerExecutionAvailable),
+        languageServers: await approvedLanguageServerAvailability(languageServerExecutionAvailable),
         executionBackend: backendSelection.status === 'SELECTED' && backendSelection.backend && hasCurrentPlatformProof(backendSelection.backend) ? 'available' : backendSelection.status,
         debuggerBackend: debug !== null,
       };
@@ -294,18 +294,28 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
             const sealedAt = await realpath(resolve(boundRoot, target.path)).catch(() => null);
             for (const id of receipts) {
               const operation = storedExecutionOperation(service.store, id);
-              const args = operation?.args as { resourceId?: unknown; path?: unknown; expectedSha256?: unknown; content?: unknown } | undefined;
+              const args = operation?.args as { resourceId?: unknown; path?: unknown; expectedSha256?: unknown; content?: unknown; edits?: unknown } | undefined;
               if (!operation || operation.kind !== 'file.replace' || operation.status !== 'succeeded' || !operation.approved
-                || operation.threadId !== input.threadId || args?.path !== target.path
-                || args.expectedSha256 !== target.beforeDigest
-                || typeof args.content !== 'string' || sha(args.content) !== target.proposedDigest
+                || operation.threadId !== input.threadId
+                || args?.expectedSha256 !== target.beforeDigest
                 || typeof args.resourceId !== 'string') continue;
+              const matchesProposed = typeof args.content === 'string'
+                ? sha(args.content) === target.proposedDigest
+                : Array.isArray(args.edits) && args.edits.length > 0 && operation.preconditions?.outputSha256 === target.proposedDigest;
+              if (!matchesProposed) continue;
               const grant = readResourceGrantAuthority(service.store, args.resourceId);
               if (!grant || grant.threadId !== input.threadId) continue;
               // `executeDomainOperation` resolves args.path against the
               // operation's grant, not the preview's workspace: the receipt
               // only covers this target when both resolve to the same file.
-              const wrote = await realpath(resolve(grant.path, args.path as string)).catch(() => null);
+              let wrote: string | null = null;
+              if (grant.kind === 'file') {
+                if (args.path !== undefined && args.path !== target.path) continue;
+                wrote = await realpath(grant.path).catch(() => null);
+              } else if (grant.kind === 'project') {
+                if (args.path !== target.path) continue;
+                wrote = await realpath(resolve(grant.path, args.path as string)).catch(() => null);
+              }
               if (wrote !== null && wrote === sealedAt) return true;
             }
             return false;
@@ -454,9 +464,22 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
           environmentId: `debug-env-${sha(JSON.stringify(backendRecord)).slice(0, 32)}`,
         };
       };
-      const feedDebug = (command: string, outcome: 'PASS' | 'FAIL' | 'UNKNOWN', detail: string, recipe: { recipeId: string; executableDigest: string; confinementProfile: string }) => {
+      const observedOwner = (bound: { workspaceIdentity: string }) => {
+        const thread = input.threadId ? storedExecutionThread(service.store, input.threadId) : undefined;
+        return {
+          threadId: input.threadId ?? projectId, runId: thread?.runId ?? null, epoch: thread?.epoch ?? 0,
+          projectId, workspaceId: bound.workspaceIdentity, accountBinding: null,
+        };
+      };
+      const feedDebug = (
+        command: string,
+        outcome: 'PASS' | 'FAIL' | 'UNKNOWN',
+        detail: string,
+        recipe: { recipeId: string; executableDigest: string; confinementProfile: string },
+        bound: { workspaceIdentity: string },
+      ) => {
         const evidence = debugEvidence(recipe);
-        diagnostics.feed({ threadId: input.threadId ?? projectId, runId: null, epoch: 0, projectId, workspaceId: null, accountBinding: null }, {
+        diagnostics.feed(observedOwner(bound), {
           version: 1, executionId: `debug-${randomUUID()}`, codeDigest: evidence.codeDigest, dependencyDigest: evidence.dependencyDigest,
           recipeDigest: evidence.recipeDigest,
           environmentId: evidence.environmentId, argv: ['debug', command], cwdIdentity: projectId,
@@ -468,27 +491,37 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         const session = debug.get(sessionId, owner);
         return session ? { recipeId: session.approvedRecipe, executableDigest: session.executableIdentity, confinementProfile: session.confinementProfile } : null;
       };
+      const bound = await binding(projectId, input.threadId);
       if (input.command === 'launch') {
         if (!input.recipe || !input.approvalId) throw new HarnessError('INVALID_INPUT', 'Launch requires the approved recipe and its approval.');
-        const bound = await binding(projectId, input.threadId);
-        diagnostics.consumeApproval(diagnostics.advisoryOwner(projectId, input.threadId, bound), input.approvalId,
-          'code-intelligence.debug.launch', { recipeDigest: digest(input.recipe), workspaceIdentity: bound.workspaceIdentity });
-        const launched = await debug.launch({ owner, recipe: input.recipe, signal: client });
-        feedDebug('launch', launched.state === 'UNKNOWN' ? 'UNKNOWN' : 'PASS', `debug launch recipe=${input.recipe.recipeId} state=${launched.state}`, input.recipe);
+        const recipe = input.recipe, approvalId = input.approvalId;
+        const admission = () => diagnostics.consumeApproval(diagnostics.advisoryOwner(projectId, input.threadId, bound), approvalId,
+          'code-intelligence.debug.launch', { recipeDigest: digest(recipe), workspaceIdentity: bound.workspaceIdentity });
+        const launched = await debug.launch({ owner, recipe, signal: client, admission });
+        feedDebug('launch', launched.state === 'UNKNOWN' ? 'UNKNOWN' : 'PASS', `debug launch recipe=${recipe.recipeId} state=${launched.state}`, recipe, bound);
         return launched;
       }
       if (!input.sessionId) throw new HarnessError('INVALID_INPUT', 'The command requires a sessionId.');
       if ((['threads', 'stackTrace', 'scopes', 'variables'] as const).includes(input.command as never)) {
         const inspected = await debug.inspect(input.sessionId, owner, input.command as 'threads', input.args ?? {}, client);
         const recipeForEvidence = sessionRecipe(input.sessionId);
-        if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug inspect ${input.command}`, recipeForEvidence);
+        if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug inspect ${input.command}`, recipeForEvidence, bound);
         return inspected;
       }
-      if (input.command === 'terminate') { const recipeForEvidence = sessionRecipe(input.sessionId); await debug.terminate(input.sessionId, owner, client); if (recipeForEvidence) feedDebug('terminate', 'PASS', 'debug session terminated', recipeForEvidence); return { terminated: true }; }
+      if (input.command === 'terminate') {
+        const recipeForEvidence = sessionRecipe(input.sessionId);
+        try {
+          await debug.terminate(input.sessionId, owner, client);
+        } catch (error) {
+          if (recipeForEvidence) feedDebug('terminate', 'UNKNOWN', 'debug session termination was not confirmed; custody retained', recipeForEvidence, bound);
+          throw error;
+        }
+        if (recipeForEvidence) feedDebug('terminate', 'PASS', 'debug session terminated', recipeForEvidence, bound);
+        return { terminated: true };
+      }
       if (!(DEBUG_EFFECT_COMMANDS as readonly string[]).includes(input.command))
         throw new HarnessError('CAPABILITY_DENIED', 'Unknown debug command.');
       if (!input.approvalId) throw new HarnessError('APPROVAL_REQUIRED', 'Effectful debug commands require current approval.');
-      const bound = await binding(projectId, input.threadId);
       const effectInput = {
         sessionId: input.sessionId, command: input.command,
         argsDigest: digest(input.args ?? {}), workspaceIdentity: bound.workspaceIdentity,
@@ -497,7 +530,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         'code-intelligence.debug.effect', effectInput);
       const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, client, admission);
       const recipeForEvidence = sessionRecipe(input.sessionId);
-      if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug effect ${input.command}`, recipeForEvidence);
+      if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug effect ${input.command}`, recipeForEvidence, bound);
       return effected;
     });
   });

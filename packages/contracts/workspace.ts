@@ -1,7 +1,7 @@
 import {z} from 'zod';
-import {parseDesktopLayout,type DesktopLayout} from '../desktop-contract/index.ts';
+import {parseDesktopLayout,type DesktopLayout} from './desktop-layout.ts';
 import {integrationPreferencesSchema} from './integrations.ts';
-import {pluginIdSchema,pluginSurfaceSchema} from '../plugins/contracts.ts';
+import {pluginIdSchema,pluginSurfaceSchema} from './plugin-identity.ts';
 
 export const workspaceIdSchema=z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]*$/);
 const title=z.string().trim().min(1).max(100);

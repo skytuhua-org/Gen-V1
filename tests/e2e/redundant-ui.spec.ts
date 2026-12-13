@@ -34,6 +34,7 @@ async function ownerApp(page:Page,mode:'chat'|'split'|'desktop'|'loading'='chat'
  await page.route('**/api/**',async route=>{
   const url=new URL(route.request().url()),path=url.pathname;
   if(path==='/api/projects/capture-project/context')return route.fulfill({json:{...projectContext,threadId:'one'}});
+  if(path==='/api/projects/capture-project/git/stashes')return route.fulfill({json:{stashRevision:'c'.repeat(64),entries:[],total:0,gitWrite:false}});
   if(path==='/api/projects/capture-project/git'){
    expect(url.searchParams.get('threadId')).toBe('one');
    return route.fulfill({json:{head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[],diff:'Owner fallback diff',stagedDiff:'',truncated:false,gitWrite:false}});
@@ -138,6 +139,7 @@ test('production App hides the equivalent overview route and opens same-owner Ch
  await page.route('**/api/**',async route=>{
   const path=new URL(route.request().url()).pathname;
   if(path==='/api/projects/capture-project/context')return route.fulfill({json:{...projectContext,threadId:'one'}});
+  if(path==='/api/projects/capture-project/git/stashes')return route.fulfill({json:{stashRevision:'c'.repeat(64),entries:[],total:0,gitWrite:false}});
   if(path==='/api/projects/capture-project/git'){
    expect(new URL(route.request().url()).searchParams.get('threadId')).toBe('one');
    return route.fulfill({json:{projectId:'capture-project',threadId:'one',head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[],diff:'Same-owner production diff',stagedDiff:'',gitWrite:false}});

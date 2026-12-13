@@ -12,15 +12,16 @@ async function openSettings(page: import('@playwright/test').Page, theme: 'dark'
   await page.goto('/');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'App controls', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
-  return { ...host, dialog, nav: dialog.getByRole('navigation', { name: 'Settings sections' }), search: dialog.getByRole('searchbox', { name: 'Search all settings' }) };
+  return { ...host, dialog, nav: dialog.getByRole('tablist', { name: 'Settings sections' }), search: dialog.getByRole('searchbox', { name: 'Search all settings' }) };
 }
 
 test('keep-awake rows stay out of the browser build', async ({ page }) => {
   const { dialog, nav, search } = await openSettings(page);
-  await nav.getByRole('button', { name: 'General', exact: true }).click();
+  await nav.getByRole('tab', { name: 'General', exact: true }).click();
   await expect(dialog.locator('[data-setting-id="keep-awake-tasks"]')).toHaveCount(0);
   await expect(dialog.locator('[data-setting-id="keep-awake-schedules"]')).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: 'Keep the PC awake for tasks' })).toHaveCount(0);
@@ -42,7 +43,7 @@ async function installPowerFixture(page: import('@playwright/test').Page) {
 for (const theme of ['dark','light'] as const) test(`desktop power status explains the active hold and disabled schedule control in ${theme}`, async ({page}, info) => {
   await installPowerFixture(page);
   const {dialog,nav}=await openSettings(page,theme);
-  await nav.getByRole('button',{name:'General',exact:true}).click();
+  await nav.getByRole('tab',{name:'General',exact:true}).click();
   const tasks=dialog.locator('[data-setting-id="keep-awake-tasks"]'),schedules=dialog.locator('[data-setting-id="keep-awake-schedules"]');
   const taskSwitch=tasks.getByRole('switch'),scheduleSwitch=schedules.getByRole('switch');
   await taskSwitch.click();

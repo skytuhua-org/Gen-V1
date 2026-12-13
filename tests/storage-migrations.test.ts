@@ -35,6 +35,22 @@ describe("crash-safe migrations", () => {
     store.close();
   });
 
+  it("fails closed with STORAGE_INIT_FAILED when WAL journal mode cannot be verified for a file-backed store", () => {
+    const d = dir();
+    const originalPrepare = DatabaseSync.prototype.prepare;
+    const spy = vi.spyOn(DatabaseSync.prototype, "prepare").mockImplementation(function (this: DatabaseSync, sql: string) {
+      if (sql === "PRAGMA journal_mode=WAL") {
+        return { get: () => ({ journal_mode: "delete" }) } as unknown as ReturnType<DatabaseSync["prepare"]>;
+      }
+      return originalPrepare.call(this, sql);
+    });
+    try {
+      expect(() => new Store(d)).toThrowError(expect.objectContaining({ code: "STORAGE_INIT_FAILED" }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("rejects a newer store before initialization creates or replaces schema objects", () => {
     const d = dir();
     const seed = database(d);
@@ -45,7 +61,7 @@ describe("crash-safe migrations", () => {
 
     const probe = database(d);
     expect(currentVersion(probe)).toBe(3);
-    expect(probe.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('entities','events','receipts','entities_thread','wakeup_due','wakeup_invalid_json','wakeup_expired_claims','wakeup_backfill_turn')").all()).toEqual([]);
+    expect(probe.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('entities','events','receipts','entities_thread','events_thread_type_seq','receipts_event_seq','wakeup_due','wakeup_invalid_json','wakeup_expired_claims','wakeup_backfill_turn')").all()).toEqual([]);
     probe.close();
   });
 
@@ -245,5 +261,84 @@ describe("crash-safe migrations", () => {
     } finally { vi.useRealTimers(); }
     expect(listBackups(d)).toHaveLength(5);
     db.close();
+  });
+
+  it("creates hot event/receipt indexes used by EXPLAIN QUERY PLAN and tolerates malformed receipt JSON", () => {
+    const d = dir();
+    // Simulate an older v1 database that lacks the new indexes before Store opens it.
+    const legacy = database(d);
+    legacy.exec(`
+      CREATE TABLE migrations (version INTEGER PRIMARY KEY);
+      CREATE TABLE entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
+      CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, type TEXT NOT NULL, thread_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
+      CREATE TABLE receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, body TEXT NOT NULL);
+      INSERT INTO migrations(version) VALUES (1);
+      INSERT INTO receipts(id, hash, body) VALUES ('malformed-receipt', 'h0', '{not-valid-json');
+    `);
+    legacy.close();
+
+    const store = new Store(d);
+    try {
+      const sqlJson = (column: string, path: string) => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
+      const planOf = (sql: string, ...params: (string | number)[]) =>
+        (store.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[]).map(row => row.detail);
+
+      const indexes = (store.db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name IN ('events_thread_type_seq','receipts_event_seq') ORDER BY name").all() as { name: string }[]).map(row => row.name);
+      expect(indexes).toEqual(["events_thread_type_seq", "receipts_event_seq"]);
+
+      // 1. Tool-effect capture filter uses events_thread_type_seq.
+      const toolEffectPlan = planOf(
+        "SELECT seq FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%'",
+        10, "t1",
+      );
+      expect(toolEffectPlan.some(detail => detail.includes("events_thread_type_seq"))).toBe(true);
+
+      // 2. Native compaction protection uses events_thread_type_seq without table scan.
+      const nativeProtectionPlan = planOf(
+        "SELECT seq, payload FROM events WHERE type='input.processing' AND thread_id=? ORDER BY seq",
+        "t1",
+      );
+      expect(nativeProtectionPlan.some(detail => detail.includes("events_thread_type_seq"))).toBe(true);
+      expect(nativeProtectionPlan.some(detail => detail.includes("SCAN events"))).toBe(false);
+
+      // 3. Compaction witness join uses BOTH events_thread_type_seq and receipts_event_seq.
+      const witnessPlan = planOf(
+        `SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON ${sqlJson("r.body", "$.eventSeq")}=+e.seq
+         WHERE e.type='run.compact' AND e.thread_id=? AND json_valid(e.payload) AND json_valid(r.body) ORDER BY e.seq LIMIT 2`,
+        "t1",
+      );
+      expect(witnessPlan.some(detail => detail.includes("events_thread_type_seq"))).toBe(true);
+      expect(witnessPlan.some(detail => detail.includes("receipts_event_seq"))).toBe(true);
+      expect(witnessPlan.some(detail => detail.includes("SCAN r"))).toBe(false);
+
+      // 4. Retention sweep receipt selection uses receipts_event_seq without scanning receipts.
+      const retentionPlan = planOf(
+        `SELECT id FROM receipts WHERE ${sqlJson("body", "$.eventSeq")}<=? AND COALESCE(${sqlJson("body", "$.expired")},0)!=1 LIMIT ?`,
+        5, 100,
+      );
+      expect(retentionPlan.some(detail => detail.includes("receipts_event_seq"))).toBe(true);
+      expect(retentionPlan.some(detail => detail.includes("SCAN receipts"))).toBe(false);
+
+      // Malformed JSON row does not break index creation, and retentionSweep fails closed with STORE_INVALID until repaired.
+      store.db.prepare("INSERT INTO receipts(id, hash, body) VALUES (?, ?, ?)").run(
+        "old-valid", "h1", JSON.stringify({ commandId: "old-valid", eventSeq: 1, result: { ok: true } }),
+      );
+      store.db.prepare("INSERT INTO receipts(id, hash, body) VALUES (?, ?, ?)").run(
+        "fresh-valid", "h2", JSON.stringify({ commandId: "fresh-valid", eventSeq: 50, result: { ok: true } }),
+      );
+      for (let i = 0; i < 6; i++) store.internal("fixture.tick", "t1", () => {});
+      expect(() => store.retentionSweep({ keepEvents: 2 })).toThrowError(expect.objectContaining({ code: "STORE_INVALID" }));
+
+      // Once the malformed row is removed, retentionSweep expires eligible receipts while preserving fresh ones.
+      store.db.prepare("DELETE FROM receipts WHERE id='malformed-receipt'").run();
+      const sweep = store.retentionSweep({ keepEvents: 2 });
+      expect(sweep.removedReceipts).toBe(1);
+      const oldBody = JSON.parse((store.db.prepare("SELECT body FROM receipts WHERE id='old-valid'").get() as { body: string }).body);
+      expect(oldBody.expired).toBe(true);
+      const freshBody = JSON.parse((store.db.prepare("SELECT body FROM receipts WHERE id='fresh-valid'").get() as { body: string }).body);
+      expect(freshBody.expired).toBeUndefined();
+    } finally {
+      store.close();
+    }
   });
 });

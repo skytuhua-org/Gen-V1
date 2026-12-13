@@ -1,4 +1,4 @@
-import {spawn,spawnSync,type ChildProcess} from 'node:child_process';
+import {spawn,type ChildProcess} from 'node:child_process';
 import {dirname} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
 import {digestFileSha256,type ExecutionBackend} from '../core/execution-policy.ts';
@@ -47,6 +47,21 @@ interface WorkerLaunchSpec{
  * is the only channel the session ever uses. */
 export interface WorkerLauncher{launch(spec:WorkerLaunchSpec):Promise<WorkerTransport>}
 
+const WORKER_TERMINATE_DEADLINE_MS=5_000;
+const WORKER_TASKKILL_TIMEOUT_MS=3_000;
+
+function terminateWindowsTree(pid:number,timeoutMs:number):Promise<boolean>{
+ return new Promise<boolean>(resolve=>{
+  const killer=spawn(windowsSystemTool('taskkill.exe'),['/pid',String(pid),'/T','/F'],{stdio:'ignore',windowsHide:true,shell:false});
+  let done=false;
+  const finish=(ok:boolean)=>{if(done)return;done=true;clearTimeout(timer);resolve(ok);};
+  const timer=setTimeout(()=>{try{killer.kill('SIGKILL');}catch{/* already gone */}finish(false);},timeoutMs);
+  timer.unref();
+  killer.once('error',()=>finish(false));
+  killer.once('close',code=>finish(code===0));
+ });
+}
+
 /** Real private-pipe transport over a spawned child process' stdio. The pipes
  * are created by the host for exactly this child; nothing is shared. */
 class PipeWorkerTransport implements WorkerTransport{
@@ -72,17 +87,24 @@ class PipeWorkerTransport implements WorkerTransport{
  onFrame(handler:(frame:WorkerFrameV1)=>void):void{this.frameHandler=handler;}
  onExit(handler:(exit:WorkerExit)=>void):void{this.exitHandler=handler;if(this.exitInfo)handler(this.exitInfo);}
  /** SIGKILL the exact owned process tree (process group on POSIX, tree on
-  * Windows) and confirm the exit inside a bounded wait. */
+  * Windows) and confirm the exit inside a bounded wait without blocking the event loop. */
  async terminate():Promise<boolean>{
   if(this.exitInfo)return true;
   try{
    if(this.child.pid){
-    if(process.platform==='win32')spawnSync(windowsSystemTool('taskkill.exe'),['/pid',String(this.child.pid),'/T','/F'],{stdio:'ignore'});
-    else process.kill(-this.child.pid,'SIGKILL');
+    if(process.platform==='win32'){
+     const stopped=await terminateWindowsTree(this.child.pid,WORKER_TASKKILL_TIMEOUT_MS);
+     if(!stopped&&!this.exitInfo)this.child.kill('SIGKILL');
+    }else process.kill(-this.child.pid,'SIGKILL');
    }else this.child.kill('SIGKILL');
   }catch{try{this.child.kill('SIGKILL');}catch{/* already gone */}}
-  const deadline=Date.now()+5_000;
-  while(!this.exitInfo&&Date.now()<deadline)await Promise.race([this.exited,new Promise<void>(resolve=>setTimeout(resolve,25))]);
+  if(this.exitInfo)return true;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  await Promise.race([
+   this.exited,
+   new Promise<void>(resolve=>{timer=setTimeout(resolve,WORKER_TERMINATE_DEADLINE_MS);timer.unref();}),
+  ]);
+  clearTimeout(timer);
   return this.exitInfo!==undefined;
  }
 }

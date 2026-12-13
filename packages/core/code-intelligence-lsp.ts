@@ -348,5 +348,6 @@ export class LanguageServerPool {
   }
 
   get size(): number { return this.entries.size; }
+  isCurrent(entry: PoolEntry): boolean { return this.entries.get(entry.key) === entry; }
   documentCount(key: string): number { return this.entries.get(key)?.documents.size ?? 0; }
 }

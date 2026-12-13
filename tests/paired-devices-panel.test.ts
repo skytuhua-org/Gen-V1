@@ -127,4 +127,18 @@ describe("paired devices panel", () => {
 		await expect.poll(() => posts(page)).toContainEqual(expect.objectContaining({ url: "/api/device-pairing/challenges", method: "POST" }));
 		await browserExpect(page.locator("[data-challenge]")).toHaveText("a".repeat(64));
 	});
+
+	it("clears per-pairing evidence consent when a pending device is denied and keeps consents isolated", async () => {
+		const secondEvidence = { ...pendingEvidence, pairingId: "pair-1b", deviceIdentity: { deviceId: "dev-7b", label: "Second Phone", fingerprint: "fp-888" } };
+		const page = await render({ surface: { ...emptySurface, pending: [pendingEvidence, secondEvidence] } });
+		const firstRow = page.locator('[data-pairing-id="pair-1"]');
+		const secondRow = page.locator('[data-pairing-id="pair-1b"]');
+		await firstRow.getByRole("checkbox").check();
+		await browserExpect(firstRow.getByRole("checkbox")).toBeChecked();
+		await browserExpect(secondRow.getByRole("checkbox")).not.toBeChecked();
+		await firstRow.getByRole("button", { name: "Deny" }).click();
+		await expect.poll(() => posts(page)).toContainEqual(expect.objectContaining({ url: "/api/device-pairing/pair-1/deny", method: "POST" }));
+		await browserExpect(firstRow.getByRole("checkbox")).not.toBeChecked();
+		await browserExpect(secondRow.getByRole("checkbox")).not.toBeChecked();
+	});
 });

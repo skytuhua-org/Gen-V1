@@ -17,10 +17,10 @@ it.each([
   'apps/web/src/App.tsx','packages/ui-shell/Modal.tsx','packages/widgets/action.ts',
   'apps/desktop/main.ts','tests/e2e/app.spec.ts','tests/browser/driver.ts','tests/fixtures/server.ts',
   'tests/host-fixture.ts','tests/fixture-helper.ts','playwright.config.ts','vite.config.ts','package.json','pnpm-lock.yaml','pnpm-workspace.yaml',
-  'scripts/build.mjs','scripts/build-widgets.mjs','scripts/build-plugin-runtime.mjs','scripts/build-plugin-worker.mjs',
+  'scripts/build.mjs','scripts/build-widgets.mjs','scripts/build-plugin-runtime.mjs','scripts/build-plugin-worker.mjs','scripts/build-extra.mjs',
   'apps/server/main.ts','packages/contracts/workspace.ts','scripts/browser-suites.ts',
   '.github/workflows/ci.yml','packages/core/service.ts','packages/core/split-workspace-layout.ts',
-  'tests/split-workspace-renderer.test.ts','tests/split-app-browser.test.ts','.github/actions/setup/action.yml',
+  'tests/split-workspace-renderer.test.ts','tests/split-app-browser.test.ts','.github/actions/setup/action.yml','.github/actions/setup/helper.mjs',
 ])('runs Browser tests for %s',path=>{
   expect(classifyBrowserComparison(base,comparison([file(path)]))).toBe('matched');
 });

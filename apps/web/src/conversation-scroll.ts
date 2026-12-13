@@ -1,5 +1,6 @@
 import {createSpringValue} from './motion-spring';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
+import {captureReadingAnchor,resolveReadingTop,type ReadingAnchor,type ReadingMetric} from './conversation-reading-anchor';
 
 export type ConversationPosition={top:number;tail:boolean};
 export type ConversationAnchor={height:number;top:number};
@@ -40,19 +41,111 @@ const promptEase=(x:number)=>{
  return Y(t);
 };
 
+export type ReadingScrollOptions={
+ readingRoot?:(owner:string)=>HTMLElement|null;
+ onPositionChange?:(owner:string,position:{top:number;tail:false},reason:'reading-compensation')=>void;
+};
+
+type RetainedReading={anchor:ReadingAnchor;elements:{primary?:HTMLElement;next?:HTMLElement;previous?:HTMLElement}};
+
 /** Own only tail-following scrolls. Reading history and user intent always win. */
-export function createConversationScroll(element:HTMLElement){
+export function createConversationScroll(element:HTMLElement,options?:ReadingScrollOptions){
  let thread='',following=false,disposed=false,ownedTop:number|undefined,dragging=false,nativePointer:number|undefined;
+ // ANC03 opt-in reading compensation. Without a readingRoot option every path
+ // below stays inert and the controller behaves exactly as before.
+ let reading:RetainedReading|null=null,readingGeneration=0,pendingReadingFrame=0,readingRootObserved:HTMLElement|null=null;
+ const geometryAttributeFilter=['hidden','inert','aria-hidden','class','style','open'];
  const maximum=()=>Math.max(0,element.scrollHeight-element.clientHeight);
  const nearTail=()=>maximum()-element.scrollTop<80;
  const write=(value:number)=>{element.scrollTop=Math.min(maximum(),Math.max(0,value));ownedTop=element.scrollTop;};
  let spring=createSpringValue(element.scrollTop,write);
  let navFrame=0,navSettle:(()=>void)|null=null;
  const cancelNavigation=()=>{if(navFrame)cancelAnimationFrame(navFrame);navFrame=0;navSettle=null;};
- const interrupt=()=>{cancelNavigation();spring.dispose();spring=createSpringValue(element.scrollTop,write);ownedTop=undefined;following=false;};
+ const cancelPendingReading=()=>{if(pendingReadingFrame)cancelAnimationFrame(pendingReadingFrame);pendingReadingFrame=0;};
+ const interrupt=(internal?:boolean)=>{if(!internal)readingGeneration++;cancelPendingReading();cancelNavigation();spring.dispose();spring=createSpringValue(element.scrollTop,write);ownedTop=undefined;following=false;};
+ const rowsOf=(root:HTMLElement):HTMLElement[]=>[...root.querySelectorAll<HTMLElement>('[data-message-id]')];
+ const metricsOf=(rows:readonly HTMLElement[],base:number):ReadingMetric[]=>rows.map(row=>{const rect=row.getBoundingClientRect();return {id:row.dataset.messageId??'',top:rect.top-base,bottom:rect.bottom-base};});
+ /** Bounded visibility check: the reading root up to the scrollport, never the document. */
+ const visiblyMounted=(root:HTMLElement):boolean=>{
+  if(!root.isConnected||!element.getClientRects().length||!element.contains(root))return false;
+  for(let node:HTMLElement|null=root;node;node=node===element?null:node.parentElement){
+   if(node.hidden||node.hasAttribute('inert')||node.getAttribute('aria-hidden')==='true')return false;
+   if(!node.getClientRects().length)return false;
+   if(node===element)break;
+  }
+  return true;
+ };
+ const scheduleReadingInvalidation=()=>{
+  if(pendingReadingFrame||disposed||!options?.readingRoot||!reading)return;
+  const generation=readingGeneration;
+  pendingReadingFrame=requestAnimationFrame(()=>{pendingReadingFrame=0;if(generation===readingGeneration)invalidateReading();});
+ };
+ const readingMutations=options?.readingRoot?new MutationObserver(()=>scheduleReadingInvalidation()):null;
+ const rebindReadingObservation=(root:HTMLElement)=>{
+  if(!readingMutations)return;
+  readingMutations.disconnect();readingRootObserved=root;
+  // Geometry-affecting attributes are observed across the owner root subtree so
+  // row-level equal-total-height movement invalidates; visibility attributes on
+  // the bounded ancestor chain below catch owner hide/inert switches. Mutation
+  // observation is cheap - the cost guards live in the rAF-batched validation.
+  readingMutations.observe(root,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:geometryAttributeFilter});
+  // The chain walk starts above the root: a second observe() call on the same
+  // target replaces the first, so observing the root again here would wipe its
+  // subtree coverage.
+  for(let node:HTMLElement|null=root.parentElement;node;node=node===element?null:node.parentElement){
+   readingMutations.observe(node,{attributes:true,attributeFilter:geometryAttributeFilter});
+   if(node===element)break;
+  }
+ };
+ /** Capture the current reading anchor. May walk mounted rows once; never per streamed byte. */
+ const captureReading=()=>{
+  if(!options?.readingRoot||!thread||disposed){reading=null;return;}
+  const root=options.readingRoot(thread);
+  if(!root||!visiblyMounted(root)){reading=null;return;}
+  const rows=rowsOf(root),base=element.getBoundingClientRect().top;
+  const anchor=captureReadingAnchor(thread,metricsOf(rows,base),element.clientHeight);
+  if(!anchor){reading=null;return;}
+  const byId=new Map(rows.map(row=>[row.dataset.messageId??'',row]));
+  reading={anchor,elements:{
+   primary:byId.get(anchor.primary.id),
+   next:anchor.next?byId.get(anchor.next.id):undefined,
+   previous:anchor.previous?byId.get(anchor.previous.id):undefined,
+  }};
+  if(readingRootObserved!==root)rebindReadingObservation(root);
+ };
+ const invalidateReading=()=>{
+  if(disposed||!options?.readingRoot||!reading||!thread)return;
+  const generation=readingGeneration;
+  // Idle detached active owner only: tail following, drags and live controller
+  // navigation never compensate.
+  if(following||dragging||navFrame!==0||navSettle!==null)return;
+  const root=options.readingRoot(thread);
+  if(!root||!visiblyMounted(root)){reading=null;return;}
+  const base=element.getBoundingClientRect().top;
+  const measured:ReadingMetric[]=[];
+  let survivors=0;
+  for(const row of [reading.elements.primary,reading.elements.next,reading.elements.previous]){
+   if(row&&row.isConnected&&root.contains(row)){
+    const rect=row.getBoundingClientRect();
+    measured.push({id:row.dataset.messageId??'',top:rect.top-base,bottom:rect.bottom-base});
+    survivors++;
+   }
+  }
+  if(!survivors){
+   // All retained candidates disappeared: one full row walk rebuilds membership.
+   measured.push(...metricsOf(rowsOf(root),base));
+  }
+  const resolved=resolveReadingTop(reading.anchor,measured,element.scrollTop,maximum());
+  if(resolved===null){captureReading();return;}
+  if(Math.abs(resolved-element.scrollTop)<=1)return;
+  write(resolved);
+  if(!disposed&&generation===readingGeneration)options.onPositionChange?.(thread,{top:element.scrollTop,tail:false},'reading-compensation');
+  captureReading();
+ };
  const follow=()=>{if(!disposed&&!dragging&&following)spring.to(maximum(),readMotionPolicy()!=='full'||document.visibilityState==='hidden'||!element.getClientRects().length);};
+ const resized=()=>{follow();scheduleReadingInvalidation();};
  const observed=new Set<Element>();
- const observer=new ResizeObserver(follow);
+ const observer=new ResizeObserver(resized);
  observer.observe(element);
  const observeContent=()=>{
   const children=new Set(element.children);
@@ -99,19 +192,27 @@ export function createConversationScroll(element:HTMLElement){
    if(!disposed&&Number.isFinite(top)){interrupt();element.scrollTop=Math.max(0,Math.min(maximum(),top));following=!dragging&&nearTail();}
    return {top:element.scrollTop,tail:following};
   },
-  endManualScroll(){if(!disposed){nativePointer=undefined;dragging=false;following=nearTail();}},
+  endManualScroll(){if(!disposed){nativePointer=undefined;dragging=false;following=nearTail();captureReading();}},
   update(id:string,position:ConversationPosition,anchor?:ConversationAnchor){
    if(disposed)return;
    observeContent();
-   if(thread!==id){thread=id;interrupt();following=position.tail;spring.to(position.tail?maximum():position.top,true);}
-   else if(anchor){interrupt();following=position.tail;spring.to(anchor.top+element.scrollHeight-anchor.height,true);}
+   if(thread!==id){
+    thread=id;interrupt();following=position.tail;spring.to(position.tail?maximum():position.top,true);
+    if(!position.tail)captureReading();else reading=null;
+   }
+   else if(anchor){
+    interrupt();following=position.tail;spring.to(anchor.top+element.scrollHeight-anchor.height,true);
+    if(!position.tail)captureReading();else reading=null;
+   }
    else follow();
   },
   remember():ConversationPosition|null{
    // Native input handlers cancel navigation before scroll delivery; events
    // observed while a controller move is still active are stale, not new intent.
    if(disposed||navFrame!==0||navSettle!==null||ownedTop!==undefined&&Math.abs(element.scrollTop-ownedTop)<1)return null;
-   interrupt();following=nearTail();ownedTop=element.scrollTop;return {top:element.scrollTop,tail:following};
+   interrupt();following=nearTail();ownedTop=element.scrollTop;
+   if(!following)captureReading();
+   return {top:element.scrollTop,tail:following};
   },
   position():ConversationPosition{
    // A stale `following` (a scroll that no listener observed) must not
@@ -120,7 +221,7 @@ export function createConversationScroll(element:HTMLElement){
    return {top:element.scrollTop,tail:following&&(spring.active||nearTail())};
   },
   jump():ConversationPosition{
-   following=true;follow();return {top:maximum(),tail:true};
+   readingGeneration++;following=true;reading=null;cancelPendingReading();follow();return {top:maximum(),tail:true};
   },
   /** Controller-owned reading jump: interrupts pending tail motion and never
    * reattaches to the tail; an explicit jump()/user intent resumes normal
@@ -128,13 +229,14 @@ export function createConversationScroll(element:HTMLElement){
   jumpToReadingPosition(top:number):ConversationPosition{
    if(disposed)return {top:element.scrollTop,tail:false};
    interrupt();element.scrollTop=Math.max(0,Math.min(maximum(),top));ownedTop=element.scrollTop;
+   captureReading();
    return {top:element.scrollTop,tail:false};
   },
   /** Prompt navigation: one cancellable controller-owned 220ms move. The caller
    * keeps the returned handle; every existing interrupt path also cancels it. */
   navigateTo(top:number,landed?:()=>void):{cancel:()=>void}|null{
    if(disposed||!Number.isFinite(top))return null;
-   interrupt();
+   interrupt(true);
    const target=Math.max(0,Math.min(maximum(),top)),start=element.scrollTop,began=performance.now();
    const settle=()=>{if(navSettle!==settle)return;navSettle=null;if(navFrame){cancelAnimationFrame(navFrame);navFrame=0;}write(target);landed?.();};
    const step=(now:number)=>{
@@ -150,8 +252,27 @@ export function createConversationScroll(element:HTMLElement){
    navSettle=settle;navFrame=requestAnimationFrame(step);
    return {cancel(){if(navSettle===settle)cancelNavigation();}};
   },
+  /** Begin explicit navigation ownership: invalidates reading correction and
+   * tail motion and returns the generation token endNavigation must match. */
+  beginNavigation():number{
+   if(disposed)return readingGeneration;
+   interrupt();
+   return readingGeneration;
+  },
+  /** End explicit navigation: only a live token records the actual position as
+   * detached reading and recaptures the anchor there; stale tokens are null. */
+  endNavigation(token:number):ConversationPosition|null{
+   if(disposed||token!==readingGeneration)return null;
+   following=false;ownedTop=element.scrollTop;
+   captureReading();
+   return {top:element.scrollTop,tail:false};
+  },
+  /** Read-only snapshot of the current retained reading anchor, if any. */
+  readingAnchor():ReadingAnchor|null{
+   return reading?{...reading.anchor,primary:{...reading.anchor.primary},...(reading.anchor.next?{next:{...reading.anchor.next}}:{}),...(reading.anchor.previous?{previous:{...reading.anchor.previous}}:{})}:null;
+  },
   dispose(){
-   if(disposed)return;disposed=true;scrollControllers.delete(element);cancelNavigation();spring.dispose();observer.disconnect();observed.clear();
+   if(disposed)return;disposed=true;scrollControllers.delete(element);cancelNavigation();cancelPendingReading();readingMutations?.disconnect();readingRootObserved=null;spring.dispose();observer.disconnect();observed.clear();
    element.removeEventListener('wheel',wheel);element.removeEventListener('touchstart',touchStart);element.removeEventListener('touchend',touchEnd);element.removeEventListener('touchcancel',touchEnd);element.removeEventListener('pointerdown',pointerDown);element.removeEventListener('keydown',key);
    document.removeEventListener('pointerup',pointerEnd);document.removeEventListener('pointercancel',pointerEnd);document.removeEventListener('visibilitychange',settleHidden);document.removeEventListener('selectionchange',selectionChanged);stopObservingMotion();
   },
@@ -162,7 +283,7 @@ export function createConversationScroll(element:HTMLElement){
 
 /** Observe the viewport and its immediate content containers. Deeper mutations
  * still schedule a measurement, but cannot change which children we observe. */
-export function observeConversationExtent(element:HTMLElement,schedule:()=>void):()=>void{
+export function observeConversationExtent(element:HTMLElement,schedule:()=>void,options?:{geometryAttributes?:boolean}):()=>void{
  const resize=new ResizeObserver(schedule);
  const observe=()=>{resize.disconnect();resize.observe(element);for(const child of element.children)resize.observe(child);};
  const mutation=new MutationObserver(records=>{
@@ -171,6 +292,7 @@ export function observeConversationExtent(element:HTMLElement,schedule:()=>void)
  });
  resize.observe(element);
  for(const child of element.children)resize.observe(child);
- mutation.observe(element,{childList:true,subtree:true,characterData:true});
+ if(options?.geometryAttributes)mutation.observe(element,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden','inert','aria-hidden','class','style','open']});
+ else mutation.observe(element,{childList:true,subtree:true,characterData:true});
  return ()=>{resize.disconnect();mutation.disconnect();};
 }

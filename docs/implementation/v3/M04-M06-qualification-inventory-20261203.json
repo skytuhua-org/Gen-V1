@@ -49,6 +49,7 @@
       "id": "Q02",
       "requirement": "Read the actual Service-to-runtime observation path. Assert observable bytes and known sources match the captured request; a flattened native context is labeled OPAQUE_NATIVE_CONTEXT and does not acquire invented role messages. Changed owner or stale observation cannot become the current view. A scripted adapter is not native proof.",
       "testSources": [
+        "tests/hermes-native-context-observation.test.ts",
         "tests/context-request-observation.test.ts",
         "tests/context-contract-preservation-v6.test.ts"
       ],
@@ -58,10 +59,10 @@
         "projects only metadata for admitted host input without changing the model-visible prompt",
         "M04-U01-tabs-and-opaque-native-notes"
       ],
-      "evidenceArtifact": "docs/implementation/v3/M04-native-context-observation-20261203.json",
+      "evidenceArtifact": "docs/implementation/v3/M04-native-context-observation-20261212.json",
       "observedResult": "PARTIAL_CASE_COVERAGE",
-      "platform": "Windows targeted real-Service/real-Hermes-engine/Python-ACP/native-local-openai loopback evidence merged through #3427; installed-desktop native evidence remains an explicit platform hold",
-      "explicitHold": "Positive native observation evidence is merged, but production task-pool local-openai routing bypasses Hermes and no supported installed native runtime/credential prerequisite is available in this environment; the installed lane remains explicitly held in #3385 rather than converted into a PASS.",
+      "platform": "Windows Server 2022 x64 (Python 3.14.11) real-Service/real-Hermes-engine/Python-ACP/native-local-openai loopback positive and stale/changed-owner negative evidence; installed-desktop native evidence remains an explicit platform hold",
+      "explicitHold": "Current-source positive and stale/changed-owner negative native observation evidence is verified under Python 3.14.11, but local Windows desktop packaging is blocked by missing Visual Studio C++ Build Tools (required by scripts/build-windows-credential-lease.ts); the installed desktop lane remains explicitly NOT_RUN/BLOCKED in #3385 rather than converted into a PASS.",
       "remainingOwner": "#3385",
       "productionCaller": "packages/core/service.ts request observation projection and packages/runtime-hermes adapter boundary",
       "fixture": "in-test Service/runtime observation fixture",
@@ -219,17 +220,22 @@
       "id": "Q08",
       "requirement": "Use the last measured request, newly unreported tool results and reserved output for the next-inference budget. Cached input remains context. Exercise missing tokenizer and unavailable provider components: keep BYTE_ONLY/null rather than inventing normalized tokens or reserve. A completed turn alone starts no unnecessary compaction. Compare actual provider fields separately from byte accounting.",
       "testSources": [
+        "tests/m04-provider-tokenizer-provenance.test.ts",
         "tests/context-compiler-v3.test.ts",
-        "tests/context-request-observation.test.ts"
+        "tests/context-request-observation.test.ts",
+        "tests/inference-budget.test.ts",
+        "tests/token-budget-estimator.test.ts"
       ],
       "namedCases": [
+        "records exact real local-openai/Hermes provider fields into the HTTP read model and App presentation, preserves null vs zero across restart, and starts no compaction on a completed turn",
+        "keeps missing tokenizer/provider components null, counts cached input as context, and never compacts a completed turn alone",
         "counts UTF-8 bytes without inventing tokens when no tokenizer is provided",
         "includes cached input, new tool tokens and output reserve in the next request budget"
       ],
-      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "evidenceArtifact": "docs/implementation/v3/M04-provider-tokenizer-provenance-20261213.json",
       "observedResult": "PARTIAL_MEASUREMENT_SCOPE",
-      "platform": "Windows/Linux targeted unit/host evidence as recorded in the cited artifact; scripted adapter evidence is not native proof",
-      "explicitHold": "Current tests preserve unknown/null measurements, but incomplete provider/cache measurement provenance stays partial and is tracked explicitly in #3386; no cache or token measurement is manufactured.",
+      "platform": "Windows Server 2022 x64 (Node v24.22.2, Python 3.14.11) real Service/HTTP/App-presentation/Hermes/local-openai loopback + deterministic cross-platform budget/tokenizer provenance evidence; live external provider/calibrated tokenizer lane remains explicitly held",
+      "explicitHold": "Current-source loopback and unit/host provenance tests distinguish measured provider fields from BYTE_ONLY accounting, preserve null vs known zero across restart, and confirm no unnecessary compaction on completed turns; live external provider cache fields and calibrated production tokenizer/output-reserve framing remain explicitly held in #3386 rather than manufactured.",
       "remainingOwner": "#3386",
       "productionCaller": "packages/core/context-compiler.ts:calculateNextContextBudget",
       "fixture": "tests/fixtures/m04-context-v3.json budget fixture plus compaction measurement fixtures",
@@ -276,17 +282,19 @@
       "id": "Q10",
       "requirement": "For a real recorded request, show measured cache attribution only when M11 provider fields reach the read model and App. Missing cache components remain unknown, including across restart; known zero remains zero. A local prefix fingerprint can explain a local change but cannot invent a vendor cache-miss cause.",
       "testSources": [
+        "tests/m04-provider-tokenizer-provenance.test.ts",
         "tests/compaction-model-requests.test.ts",
         "tests/e2e/usage-context.spec.ts"
       ],
       "namedCases": [
+        "distinguishes measured cache attribution, known zero, and unknown null across restart and refuses to invent vendor cache-miss causes from local prefix fingerprints",
         "returns actual failed, cancelled, unknown and zero measurements after restart without manufacturing a total",
         "M04-U04-no-measured-cache-attribution"
       ],
-      "evidenceArtifact": "docs/implementation/v3/M04-verification.json",
+      "evidenceArtifact": "docs/implementation/v3/M04-provider-tokenizer-provenance-20261213.json",
       "observedResult": "PASS_WITH_EXPLICIT_HOLDS",
-      "platform": "Windows/Linux targeted evidence plus current real-host App browser evidence; installed/native/provider lanes remain separate where explicitly held",
-      "explicitHold": "Actual field provenance and unknown/zero behavior are covered, while remaining provider/cache provenance is tracked explicitly in #3386; unavailable provider cache data is not invented.",
+      "platform": "Windows Server 2022 x64 (Node v24.22.2, Python 3.14.11) real Service/HTTP/App-presentation/Hermes/local-openai loopback + restart/normalization evidence plus real-host App browser evidence; live external provider cache lane remains explicitly held",
+      "explicitHold": "Current-source evidence proves exact field provenance into /api/threads/:id/snapshot and App usage presentation, unknown/null vs known zero across restart, and that local prefix fingerprints invent no vendor cache-miss cause; live external provider cache attribution remains explicitly held in #3386 pending authorized external provider/account credentials.",
       "remainingOwner": "#3386",
       "productionCaller": "apps/web/src/UsageDialog.tsx and packages/core compaction/model-request read models",
       "fixture": "usage-context real-host fixture with recorded request/compaction observations",
@@ -676,12 +684,14 @@
     "M05": "#1026 and #2051 closed after merged #2948. Independent enabled installed-memory evidence is recorded in M05-verification.json and reconciled in this supplement; seven-day elapsed retention remains explicitly NOT_RUN under user waiver and the measured local live study outcome is negative rather than beneficial.",
     "M06": "#3344 merged at 8960803dd49975cf351cb8bb8a6adda579591bc0; focused supplements #3372/#3373 merged at 17585d1940908289760d71ef7b3af8aa20df2c48/57a001cbf4d7743cf8bba6b575e3d4c31f6b718b, and #2054/#1030 are closed with explicit platform and activation boundaries.",
     "activation": "All M04/M05/M06 risky host flags remain default false; no production release approval is claimed.",
-    "M04": "Q02 positive native opaque-context observation evidence is supplied by #3427; Q03/Q04/Q23 exact merged evidence is supplied by #3376/#3377; Q09 exact preview-byte evidence is supplied by #3383; #3382 repairs the verification-host settlement runner wait and browser merge-gate timeout. Remaining installed-desktop native and provider/tokenizer gaps are explicit #3385/#3386 holds."
+    "M04": "Q02 current-source positive and stale/changed-owner negative native opaque-context observation evidence is recorded in M04-native-context-observation-20261212.json (extending #3427); Q08/Q10 current-source loopback and deterministic provider/tokenizer provenance evidence is recorded in M04-provider-tokenizer-provenance-20261213.json; Q03/Q04/Q23 exact merged evidence is supplied by #3376/#3377; Q09 exact preview-byte evidence is supplied by #3383; #3382 repairs the verification-host settlement runner wait and browser merge-gate timeout. Remaining installed-desktop native and live external provider/calibrated tokenizer gaps are explicit #3385/#3386 holds."
   },
   "outcome": "PARTIAL_WITH_EXPLICIT_HOLDS",
   "evidenceArtifactDigests": {
     "docs/implementation/v3/M04-M06-evidence-supplement-20261203.json": "6df9fa67fc48085f4dd88b4519e75761a2e47c2573d56503173e7e33b84f008c",
     "docs/implementation/v3/M04-native-context-observation-20261203.json": "9ee8695651a315f61e85ec6fc7bdf5c1ecdde28b27f9f0fda7e3f3a721fa984a",
+    "docs/implementation/v3/M04-native-context-observation-20261212.json": "e748022b820533ac247cafd3a235de88eef36ea75d4c3fa5887d6233b8772817",
+    "docs/implementation/v3/M04-provider-tokenizer-provenance-20261213.json": "cbbcdc01fa8f6d538df64a8573586bfd2fba6e79c687e44a580c7aa5ebb65894",
     "docs/implementation/v3/M04-verification.json": "87159ed6468e9871b3343c953ab94a56b6b6116f438a7054c59234b2d14ea5ec",
     "docs/implementation/v3/M05-verification.json": "28c499a049e3390db0d95b85ae5f69a3e77575fbdefb1fd8d69e6fd6e4b82eae",
     "docs/implementation/v3/M06-recovery-20261203.json": "1f6d076768eaf703c74dd5ab4137324ff3cad124e35256ec1bf32e103b152a2f"

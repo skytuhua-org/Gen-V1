@@ -19,8 +19,7 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
   if (!identity.safeParse(threadId).success || !identity.safeParse(candidateId).success || beforeRequestId !== undefined && !identity.safeParse(beforeRequestId).success)
     throw new HarnessError('INVALID_INPUT', 'Compaction usage identifiers must be single nonempty values.');
   // A synchronous snapshot keeps the owner, admission and page on one durable cut.
-  store.db.exec('BEGIN'); let open = true;
-  try {
+  const { sequence, values } = store.readTransaction(() => {
     const sequence = store.sequence;
     const threadRow = store.db.prepare("SELECT body FROM entities WHERE kind='thread' AND id=? AND thread_id=id").get(threadId) as {body: string} | undefined;
     const thread = threadRow ? checkedExecutionThread(parseExecutionJson(threadRow.body)) : undefined;
@@ -36,7 +35,8 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
 
     // The run.compact transaction already retained the host-minted context.
     // Generation is a source revision and must never stand in for its epoch.
-    const witnesses = store.db.prepare(`SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON ${sqlJson('r.body','$.eventSeq')}=e.seq
+    // Unary + strips e.seq column affinity so SQLite matches receipts_event_seq.
+    const witnesses = store.db.prepare(`SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON ${sqlJson('r.body','$.eventSeq')}=+e.seq
       WHERE e.type='run.compact' AND e.thread_id=? AND json_valid(e.payload) AND json_valid(r.body) AND ${sqlJson('e.payload','$.result.runId')}=? ORDER BY e.seq LIMIT 2`)
       .all(threadId, 'compaction:' + candidateId) as {seq: number; payload: string; id: string; body: string}[];
     if (witnesses.length !== 1) throw unavailable();
@@ -66,8 +66,8 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
     const rows = store.db.prepare(`SELECT rowid AS row,id,body FROM entities WHERE ${where} AND rowid<? ORDER BY rowid DESC LIMIT ?`)
       .all(threadId, candidateId, ownerKey, before, MODEL_REQUEST_OBSERVATION_LIMIT) as Row[];
     const values = rows.map(checked);
-    store.db.exec('COMMIT'); open = false;
-    if (store.sequence !== sequence) throw unavailable();
-    return values;
-  } catch (error) {if (open) store.db.exec('ROLLBACK'); throw error;}
+    return { sequence, values };
+  });
+  if (store.sequence !== sequence) throw unavailable();
+  return values;
 }
