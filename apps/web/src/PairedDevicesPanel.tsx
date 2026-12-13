@@ -70,7 +70,11 @@ export function PairedDevicesPanel() {
     if (!active()) return;
     setChallenge(null); setEvidenceConsents(current => { const next = { ...current }; delete next[pending.pairingId]; return next; });
   });
-  const deny = (pending: PendingRow) => run(signal => settingsOperation(() => postJson(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/deny`, {}, signal)));
+  const deny = (pending: PendingRow) => run(async (signal, active) => {
+    await settingsOperation(() => postJson(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/deny`, {}, signal));
+    if (!active()) return;
+    setEvidenceConsents(current => { const next = { ...current }; delete next[pending.pairingId]; return next; });
+  });
   const revoke = (device: DeviceRow) => run(signal => settingsOperation(() => postJson(`/api/devices/${encodeURIComponent(device.grantId)}/revoke`, {}, signal)));
 
   return (
