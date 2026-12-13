@@ -57,6 +57,7 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
   const rateWindowMs = 60_000;
   const pairingRate = new RequestRateLimit(rateWindowMs);
   const missingCredentialRate = new RequestRateLimit(rateWindowMs);
+  const failedLookupRate = new RequestRateLimit(rateWindowMs);
   const lookupRate = new RequestRateLimit(rateWindowMs);
   const grantRate = new RequestRateLimit(rateWindowMs);
   const limited = (reply: FastifyReply) => reply.header('Retry-After', Math.ceil(rateWindowMs / 1000)).code(429)
@@ -72,13 +73,15 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
       if (!missingCredentialRate.consume(request.ip, 30)) return limited(reply);
       return reply.code(401).send({ error: { code: 'AUTH_REQUIRED', message: 'A device credential is required.' } });
     }
-    // Bound credential lookups before reading the Store. The larger socket budget
-    // leaves room for multiple granted devices to share one local or NAT address.
+    // Bound credential lookups before reading the Store. Failed unknown-token
+    // lookups have a stricter budget than shared-NAT active device traffic.
+    if (failedLookupRate.isLimited(request.ip, 30)) return limited(reply);
     if (!lookupRate.consume(request.ip, 300)) return limited(reply);
     let grant: DeviceGrantV1;
     try { grant = pairing.authenticateDevice(token); }
     catch (error) {
       const code = error instanceof HarnessError ? error.code : 'CAPABILITY_DENIED';
+      if (code !== 'DEVICE_GRANT_REVOKED' && !failedLookupRate.consume(request.ip, 30)) return limited(reply);
       return reply.code(code === 'DEVICE_GRANT_REVOKED' ? 403 : 401).send({ error: { code, message: error instanceof Error ? error.message : 'The device credential was rejected.' } });
     }
     if (!grantRate.consume(grant.grantId, 120)) return limited(reply);
