@@ -67,9 +67,27 @@ Fixture: two sibling `Disclosure` elements in a `Stack`, each bound through `dat
 | DS-PENDING | Inspection of the seeded pending disclosure | The preparing acknowledgment displays exactly | PASS - `data-answer-state=pending`, pending indicator shown, sr text `'Preparing an answer…'` exact | ds-pending.mp4 + variants |
 | DS-NVDA | NVDA live during genuine trigger interaction | Truthful announcement of disclosure name/role/state | PASS - `'Why was my card charged twice?', 'button', 'collapsed'` verbatim | ds-nvda.mp4 + variants |
 
+## Matrix - Tabs chrome (wrapped labels / resize / held motion), 3 rows x 5 configurations
+
+Fixture: `Tabs` element with three long wrapping labels ("Account verification requirements for international transfers" / "Estimated delivery times and fee breakdowns" / "Supported currencies") and three child input drafts, same canonical construction.
+
+| Row | Genuine action | Expectation | Result | Films |
+|---|---|---|---|---|
+| T-WRAP | Genuine click selection across wrapped-label tabs; when the target overflows the visible window, genuine wheel-scroll of the strip first (the strip implements a wheel-to-horizontal handler) | Long labels wrap (34px wrapped heights, content-sized widths) and genuine selection stays truthful | PASS in default/dark/reduced/off. **narrow: BLOCKED** - see below | t-wrap.mp4 + variants |
+| T-RESIZE | Native window resize 620→440px mid-run, then genuine click on a visible tab | Selection continuity exact across the resize; post-resize input lands truthfully | PASS in all 5 configs - selection identical before/after, post-resize click exact. Documented behavior: the strip keeps content-sized widths and overflows honestly rather than squashing labels | t-resize.mp4 + variants |
+| T-HELD | Genuine hover sweep across the strip then a genuine click | Hover never selects; the click selects exactly the clicked tab | PASS in all 5 configs | t-held.mp4 + variants |
+
+### T-WRAP narrow BLOCKED - exact evidence for the component owner
+
+In the 360x300 configuration the strip overflows honestly (scrollWidth 781 vs clientWidth 296). The genuine user path is wheel-scrolling the strip. After a genuine focus-owning click inside the artifact window, six wheel notches of delta 240 delivered through SendInput MOUSEEVENTF_WHEEL left `scrollLeft` at exactly 0 - the strip's wheel handler never moved it. Whether this is a harness input-path limitation (synthesized wheel routing vs. Chromium/Electron) or a product input-handling defect is undetermined; the evidence (film narrow-t-wrap.mp4 + scroll measurements) is returned to the tabs component owner (ART02 line) for reproduction with physical hardware wheel input, per the plan's minimal-defect rule. This cell is recorded BLOCKED, never averaged or overwritten.
+
+### Revision note
+
+The chrome rows' final harness revision differs from the first only in the conditional overflow-scroll path, which non-narrow configurations never execute; all configurations were re-run on the final revision regardless, so every film in this section comes from the same harness bytes.
+
 ## Configurations
 
-Every row was run in five configurations: default (light/system motion), `dark` theme, `narrow` (360x300 artifact window), `reduced` motion and `off` motion. All rows pass in all configurations — 20 rows x 5 configurations = 100 matrix cells, all PASS. Films carry the configuration prefix (`dark-`, `narrow-`, `reduced-`, `off-`, none for default); SHA-256 hashes in `film-hashes.json` — 95 films total (tabs R-ARIA is a DOM-only row without film).
+Every row was run in five configurations: default (light/system motion), `dark` theme, `narrow` (360x300 artifact window), `reduced` motion and `off` motion. All rows pass in all configurations — 23 rows x 5 configurations = 115 matrix cells: 114 PASS, 1 BLOCKED (T-WRAP narrow, exact evidence retained). Films carry the configuration prefix (`dark-`, `narrow-`, `reduced-`, `off-`, none for default); SHA-256 hashes in `film-hashes.json` — 110 films total (tabs R-ARIA is a DOM-only row without film).
 
 ## NOT_RUN / remaining lane items (honest)
 
@@ -88,6 +106,7 @@ node_modules/.bin/tsx scripts/verify-tabs-continuity-native.ts
 node_modules/.bin/tsx scripts/verify-disclosure-continuity-native.ts
 node_modules/.bin/tsx scripts/verify-records-continuity-native.ts
 node_modules/.bin/tsx scripts/verify-disclosure-datastates-native.ts
+node_modules/.bin/tsx scripts/verify-tabs-chrome-native.ts
 # each harness accepts ART05_THEME=dark ART05_SIZE=narrow ART05_MOTION=reduced|off ART05_UIFONTSIZE=16
 ```
 
