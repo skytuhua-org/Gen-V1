@@ -103,7 +103,7 @@ function helperSend(line:string):Promise<void>{
 }
 function realMouseMove(x:number,y:number){return helperSend('move '+Math.round(x)+' '+Math.round(y));}
 function realClick(x:number,y:number){return helperSend('click '+Math.round(x)+' '+Math.round(y));}
-function realKey(name:string){return helperSend('key '+name);}
+
 
 function nvdaLogSize(){try{return readFileSync('C:/Users/Administrator/AppData/Local/Temp/nvda.log').length;}catch{return 0;}}
 function nvdaSpeechSince(offset:number){
