@@ -96,7 +96,7 @@ describe("trust settings UI guards (#3782 T05)", () => {
 		await expect.poll(() => page.evaluate(() => (window as unknown as { saves: unknown[] }).saves.length)).toBe(1);
 	});
 
-	it("closes the unsaved-changes modal and shows validation errors when modal Save rules has invalid patterns", async () => {
+	it("keeps the unsaved-changes modal open and shows validation errors when modal Save rules has invalid patterns", async () => {
 		const page: Page = await afpBrowser.open();
 		const editor = page.locator('[data-setting-id="agent-file-deny-rules"]');
 		await browserExpect(editor).toHaveValue(".env");
@@ -108,7 +108,7 @@ describe("trust settings UI guards (#3782 T05)", () => {
 		await browserExpect(page.getByRole("dialog", { name: "Unsaved rule changes" })).toBeVisible();
 
 		await page.getByRole("dialog").getByRole("button", { name: "Save rules" }).click();
-		await browserExpect(page.getByRole("dialog")).toHaveCount(0);
+		await browserExpect(page.getByRole("dialog", { name: "Unsaved rule changes" })).toBeVisible();
 		await browserExpect(page.locator("#afp-errors")).toBeVisible();
 		expect(await page.evaluate(() => (window as unknown as { puts: unknown[] }).puts)).toEqual([]);
 	});
