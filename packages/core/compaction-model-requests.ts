@@ -36,7 +36,8 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
 
     // The run.compact transaction already retained the host-minted context.
     // Generation is a source revision and must never stand in for its epoch.
-    const witnesses = store.db.prepare(`SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON ${sqlJson('r.body','$.eventSeq')}=e.seq
+    // Unary + strips e.seq column affinity so SQLite matches receipts_event_seq.
+    const witnesses = store.db.prepare(`SELECT e.seq,e.payload,r.id,r.body FROM events e JOIN receipts r ON ${sqlJson('r.body','$.eventSeq')}=+e.seq
       WHERE e.type='run.compact' AND e.thread_id=? AND json_valid(e.payload) AND json_valid(r.body) AND ${sqlJson('e.payload','$.result.runId')}=? ORDER BY e.seq LIMIT 2`)
       .all(threadId, 'compaction:' + candidateId) as {seq: number; payload: string; id: string; body: string}[];
     if (witnesses.length !== 1) throw unavailable();

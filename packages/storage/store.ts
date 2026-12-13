@@ -126,7 +126,9 @@ export class Store {
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
       CREATE INDEX IF NOT EXISTS entities_thread ON entities(kind,thread_id);
       CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, type TEXT NOT NULL, thread_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS events_thread_type_seq ON events(thread_id,type,seq);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, body TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS receipts_event_seq ON receipts(${sqliteJson('body', '$.eventSeq')});
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
     this.ensureWakeupIndexes();
