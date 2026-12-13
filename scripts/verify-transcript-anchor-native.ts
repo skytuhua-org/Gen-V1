@@ -214,7 +214,7 @@ try{
      (window as unknown as {__focusLog:unknown[]}).__focusLog=[];
      window.addEventListener('focusin',event=>{(window as unknown as{__focusLog:unknown[]}).__focusLog.push(['focusin',(event.target as HTMLElement).tagName+'.'+(event.target as HTMLElement).className]);},true);
      window.addEventListener('keydown',event=>{(window as unknown as{__focusLog:unknown[]}).__focusLog.push(['keydown',(event.target as HTMLElement).tagName+'.'+(event.target as HTMLElement).className,(event as KeyboardEvent).key]);},true);
-     window.addEventListener('click',event=>{(window as unknown as{__focusLog:unknown[]}).__focusLog.push(['click',(event.target as HTMLElement).tagName+'.'+(event.target as HTMLElement).className,'detail'+(event as MouseEvent).detail]);},true);
+     window.addEventListener('click',event=>{(window as unknown as{__focusLog:unknown[]}).__focusLog.push(['click',(event.target as HTMLElement).tagName+'.'+(event.target as HTMLElement).className,'detail'+(event as MouseEvent).detail,'ae:'+((document.activeElement as HTMLElement)?.tagName??'none')+'.'+((document.activeElement as HTMLElement)?.className??'')]);},true);window.addEventListener('pointerdown',event=>{(window as unknown as{__focusLog:unknown[]}).__focusLog.push(['pointerdown',(event.target as HTMLElement).tagName+'.'+(event.target as HTMLElement).className]);},true);window.addEventListener('mousedown',event=>{(window as unknown as{__focusLog:unknown[]}).__focusLog.push(['mousedown',(event.target as HTMLElement).tagName+'.'+(event.target as HTMLElement).className]);},true);
    });
    // Real Enter through SendInput: detail===0 keyboard activation, exactly what AT does.
    if(process.env.ANC06_INPUT_CLASS==='cdp'){await main.keyboard.press('Enter');}
