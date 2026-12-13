@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {ArrowUp, CircleStop, MessageSquare} from 'lucide-react';
 import type {ModelInfo, Snapshot} from '../../../packages/contracts';
 import type {ConversationContext} from '../../../packages/contracts/conversation-read-models';
@@ -24,7 +24,7 @@ export function ScopedConversationComposer({context,composers,openConversation,r
  const working=Boolean(context.owner.runId)||context.owner.status==='working';
  const [models,setModels]=useState<ModelInfo[]>([]),[modelId,setModelId]=useState(context.owner.modelId??''),[error,setError]=useState('');
  const target=useMemo<ConversationComposerTarget>(()=>({kind:'conversation',projectId:context.owner.projectId??undefined,threadId:context.owner.threadId,modelId,working}),[context.owner.threadId,context.owner.projectId,modelId,working]);
- const state=useSyncExternalStore(listener=>composers.subscribe(target,listener),()=>composers.getSnapshot(target));
+ const subscribe=useCallback((listener:()=>void)=>composers.subscribe(target,listener),[composers,target]),snapshotState=useCallback(()=>composers.getSnapshot(target),[composers,target]),state=useSyncExternalStore(subscribe,snapshotState);
  const desktop=useDesktop(),surface={kind:'thread' as const,threadId:context.owner.threadId},detached=useDetachedSurface(surface),pending=usePendingSurface(surface);
  const held=Boolean(context.readOnly||context.archived||detached||pending||desktop?.closing),input=useRef<HTMLTextAreaElement>(null),commands=useRef<ComposerCommandsHandle>(null),picker=useRef<ModelPickerHandle>(null),historySearch=useRef<PromptHistorySearchHandle>(null);
  const fence=useRef({signature:'',version:0,active:true}),signature=JSON.stringify([context.scopeKey,context.owner.epoch,context.owner.runId,context.owner.status,held]);
