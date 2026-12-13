@@ -75,11 +75,12 @@ it('exports named process byte limits and rejects input one byte over the limit 
 
 it('keeps UTF-8 decoders active across foreground timeout transfer and allows subsequent handle termination', async () => {
   const child = Object.assign(new EventEmitter(), {
-    pid: 101, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null as number | null, signalCode: null as NodeJS.Signals | null,
+    pid: 999_999_991, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null as number | null, signalCode: null as NodeJS.Signals | null,
     kill: vi.fn(() => { child.exitCode = 0; child.emit('exit', 0, null); child.emit('close', 0, null); return true; }),
   });
   const tree = new EventEmitter();
-  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess).mockReturnValueOnce(tree as ChildProcess);
+  const spawnMock = vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess);
+  if (process.platform === 'win32') spawnMock.mockReturnValueOnce(tree as ChildProcess);
   const emoji = Buffer.from('🔧');
   let capturedHandle: { log(): Promise<{ text: string; truncated: boolean }>; terminate(): Promise<void> } | undefined;
   try {
@@ -113,17 +114,19 @@ it('keeps UTF-8 decoders active across foreground timeout transfer and allows su
     await terminating;
     expect(child.kill).toHaveBeenCalled();
   } finally {
+    vi.mocked(spawn).mockReset();
     vi.restoreAllMocks();
   }
 });
 
 it('lets cancellation win over foreground timeout transfer', async () => {
   const child = Object.assign(new EventEmitter(), {
-    pid: 102, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null as number | null, signalCode: null as NodeJS.Signals | null,
+    pid: 999_999_992, stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null as number | null, signalCode: null as NodeJS.Signals | null,
     kill: vi.fn(() => true),
   });
   const tree = new EventEmitter();
-  vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess).mockReturnValueOnce(tree as ChildProcess);
+  const spawnMock = vi.mocked(spawn).mockReturnValueOnce(child as unknown as ChildProcess);
+  if (process.platform === 'win32') spawnMock.mockReturnValueOnce(tree as ChildProcess);
   const stop = new AbortController();
   let releaseDecision!: (decision: { action: 'continue'; workId: string }) => void;
   try {
@@ -149,6 +152,7 @@ it('lets cancellation win over foreground timeout transfer', async () => {
     expect(result).toMatchObject({ status: 'cancelled', cancelled: true, timedOut: false });
     expect(result.transferred).toBeUndefined();
   } finally {
+    vi.mocked(spawn).mockReset();
     vi.restoreAllMocks();
   }
 });
