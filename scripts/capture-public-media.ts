@@ -1,5 +1,5 @@
+import {sha256Hex} from './hashing.ts';
 import {spawn,execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
@@ -101,7 +101,7 @@ provenance.screenshots={source:{repository:provenance.source.repository,commit,v
 provenance.method.reference=[...new Set(['scripts/capture-public-media.ts',...provenance.method.reference.filter((path:string)=>path!=='scripts/capture-repository-screenshots.ts')])];
 provenance.method.screenshots='Unedited application captures; desktop 1440 x 1200, narrow 390 x 844. The narrow view shows the project overview collapsed. See screenshots for their source commit.';
 for(const entry of provenance.files){
- const bytes=await readFile(join(media,entry.file));entry.bytes=bytes.length;entry.sha256=createHash('sha256').update(bytes).digest('hex');
+ const bytes=await readFile(join(media,entry.file));entry.bytes=bytes.length;entry.sha256=sha256Hex(bytes);
  if(entry.file.endsWith('.png')){entry.width=bytes.readUInt32BE(16);entry.height=bytes.readUInt32BE(20);}
 }
 await writeFile(provenancePath,(JSON.stringify(provenance,null,2)+'\n').replace(/("durationSeconds": \d+)$/gm,'$1.0').replaceAll('\n',eol));

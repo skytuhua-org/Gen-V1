@@ -1,3 +1,4 @@
+import {sha256Hex} from './hashing.ts';
 import {_electron,expect,type ElectronApplication,type Page} from '@playwright/test';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -5,7 +6,6 @@ import {join,resolve} from 'node:path';
 import type {ChildProcess} from 'node:child_process';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {Store} from '../packages/storage/store.ts';
 import {WorkspaceRepository} from '../packages/core/workspace-layout.ts';
@@ -143,7 +143,7 @@ const sleep=(ms:number)=>new Promise<void>(done=>setTimeout(done,ms));
 
 type Row={id:string;passed:boolean|null;details:unknown;film?:string};
 const rows:Row[]=[];
-function sha256(path:string){return createHash('sha256').update(readFileSync(path)).digest('hex');}
+function sha256(path:string){return sha256Hex(readFileSync(path));}
 
 async function tooltipState(page:Page){
  const node=page.getByRole('tooltip');

@@ -1,3 +1,4 @@
+import {sha256Hex} from './hashing.ts';
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {mkdtemp,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -5,7 +6,6 @@ import {join,resolve} from 'node:path';
 import type {ChildProcess} from 'node:child_process';
 import {spawn} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {createHash} from 'node:crypto';
 import {readdirSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs';
 
 // INB06 (#2276) native screen-reader verification harness: genuine keyboard-only
@@ -158,7 +158,7 @@ function flushEvidence(){
      const source=join(evidenceDir,file);
      const target=join(outDir,file);
      try{copyFileSync(source,target);}catch{continue;}
-     hashes[file]=createHash('sha256').update(readFileSync(target)).digest('hex');
+     hashes[file]=sha256Hex(readFileSync(target));
    }
    writeFileSync(join(outDir,'inbox-nvda-film-hashes.json'),JSON.stringify(hashes,null,2));
    const existing=(()=>{try{return JSON.parse(readFileSync(join(outDir,'inbox-nvda-matrix.json'),'utf8'));}catch{return null;}})();

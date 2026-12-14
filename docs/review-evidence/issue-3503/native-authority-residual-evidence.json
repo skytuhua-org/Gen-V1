@@ -3,10 +3,10 @@
   "kind": "NATIVE_AUTHORITY_RESIDUAL_EVIDENCE_V1",
   "evidenceClass": "COMMAND_BOUND_CURRENT_SOURCE_TEST_MATRIX",
   "command": "pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md",
-  "generatedAt": "2026-12-14T16:49:17.769Z",
+  "generatedAt": "2026-12-14T21:56:04.546Z",
   "platform": "win32",
   "nodeVersion": "v24.22.2",
-  "gitHead": "7fd9191c291e726c964d5f301724d66dc859792b",
+  "gitHead": "c3a782418a5c81d7831832f7325d3f26edc2d930",
   "sourceInputs": [
     {
       "path": "apps/server/effect-service.ts",
@@ -65,7 +65,7 @@
     },
     {
       "path": "packages/core/hash.ts",
-      "sha256": "ae1275a2d4e6ecd63915a2af782a98c5765ce358dd78fb4c22ecb7875f54015d",
+      "sha256": "d48a2980095bf30d256a92aeafffe496436b4fe038e72f0b4931b338262d23a4",
       "role": "production-provenance"
     },
     {
@@ -85,7 +85,7 @@
     },
     {
       "path": "packages/core/service.ts",
-      "sha256": "072a5fc115bbb62fa7d4c0f178afedc1975b09f5a0d967b2d60a5bf68f0815d2",
+      "sha256": "7fe99233daebcc49fe0581baa5562fcba9742a919276aeceec24e58bb15da6a4",
       "role": "production-provenance"
     },
     {
@@ -175,7 +175,7 @@
     },
     {
       "path": "scripts/native-authority-evidence.ts",
-      "sha256": "bbedfb4c69f931d50a1d80d234c0742c5299a4abeaacb88e517e9f9e64cdef73",
+      "sha256": "8cfb7a7605519ad49f411bd149a6017291dff6ec974994c8b209d4ee3747d4e1",
       "role": "evidence-harness"
     },
     {
@@ -299,12 +299,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"signed single-use\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:46:22.734Z",
-      "endedAt": "2026-12-14T16:46:38.584Z",
-      "durationMs": 15850,
+      "startedAt": "2026-12-14T21:53:03.261Z",
+      "endedAt": "2026-12-14T21:53:19.338Z",
+      "durationMs": 16077,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  16:46:23\n   Duration  15.53s (tests 90%, transform 6%, import 3%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:53:03\n   Duration  15.74s (tests 90%, transform 6%, import 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -330,12 +330,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"forged and stale\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:46:38.585Z",
-      "endedAt": "2026-12-14T16:46:51.825Z",
-      "durationMs": 13240,
+      "startedAt": "2026-12-14T21:53:19.339Z",
+      "endedAt": "2026-12-14T21:53:32.627Z",
+      "durationMs": 13288,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  16:46:38\n   Duration  12.92s (tests 89%, transform 7%, import 4%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:53:19\n   Duration  12.96s (tests 89%, transform 6%, import 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -361,12 +361,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t \"actual Windows effect-key custody\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:46:51.825Z",
-      "endedAt": "2026-12-14T16:48:24.393Z",
-      "durationMs": 92568,
+      "startedAt": "2026-12-14T21:53:32.627Z",
+      "endedAt": "2026-12-14T21:55:05.709Z",
+      "durationMs": 93082,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  16:46:52\n   Duration  92.25s (tests 100%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  21:53:32\n   Duration  92.75s (tests 100%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/tool-effect-hard-crash-v3.test.mjs"
@@ -392,12 +392,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"live revocation prevents new admission and late publication\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:48:24.393Z",
-      "endedAt": "2026-12-14T16:48:37.632Z",
-      "durationMs": 13239,
+      "startedAt": "2026-12-14T21:55:05.709Z",
+      "endedAt": "2026-12-14T21:55:19.000Z",
+      "durationMs": 13291,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  16:48:24\n   Duration  12.91s (tests 89%, transform 7%, import 4%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:55:06\n   Duration  12.96s (tests 89%, transform 7%, import 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
@@ -421,12 +421,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:48:37.632Z",
-      "endedAt": "2026-12-14T16:48:39.782Z",
-      "durationMs": 2150,
+      "startedAt": "2026-12-14T21:55:19.000Z",
+      "endedAt": "2026-12-14T21:55:22.481Z",
+      "durationMs": 3481,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  16:48:37\n   Duration  1.82s (tests 98%, import 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  21:55:19\n   Duration  3.14s (tests 97%, transform 2%, import 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/runtime-worker-settlement.test.ts"
@@ -450,12 +450,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:48:39.783Z",
-      "endedAt": "2026-12-14T16:48:40.655Z",
-      "durationMs": 872,
+      "startedAt": "2026-12-14T21:55:22.481Z",
+      "endedAt": "2026-12-14T21:55:23.508Z",
+      "durationMs": 1027,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  16:48:40\n   Duration  538ms (tests 59%, import 25%, transform 15%, worker 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  21:55:22\n   Duration  700ms (tests 55%, transform 26%, import 18%, worker 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/plugin-advisory-composition-v3.test.ts"
@@ -481,12 +481,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/package-screening-cache-v3.test.ts -t \"concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:48:40.655Z",
-      "endedAt": "2026-12-14T16:48:41.258Z",
-      "durationMs": 603,
+      "startedAt": "2026-12-14T21:55:23.508Z",
+      "endedAt": "2026-12-14T21:55:24.195Z",
+      "durationMs": 687,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  16:48:40\n   Duration  287ms (import 59%, transform 33%, tests 6%, worker 2%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  21:55:23\n   Duration  359ms (transform 48%, import 45%, tests 5%, worker 2%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/package-screening-cache-v3.test.ts"
@@ -512,12 +512,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context-result-host.test.ts -t \"revokes an owner during an awaited context read\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:48:41.258Z",
-      "endedAt": "2026-12-14T16:48:43.342Z",
-      "durationMs": 2084,
+      "startedAt": "2026-12-14T21:55:24.195Z",
+      "endedAt": "2026-12-14T21:55:26.568Z",
+      "durationMs": 2373,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  16:48:41\n   Duration  1.75s (transform 51%, import 38%, tests 10%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  21:55:24\n   Duration  2.01s (transform 53%, import 38%, tests 9%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/context-result-host.test.ts"
@@ -543,12 +543,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/agent-work-v3.test.ts -t \"revokes dispatch before cancelling children\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:48:43.342Z",
-      "endedAt": "2026-12-14T16:48:44.107Z",
-      "durationMs": 765,
+      "startedAt": "2026-12-14T21:55:26.568Z",
+      "endedAt": "2026-12-14T21:55:27.411Z",
+      "durationMs": 843,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 79 skipped (80)\n   Start at  16:48:43\n   Duration  442ms (import 43%, transform 30%, tests 26%, worker 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 79 skipped (80)\n   Start at  21:55:26\n   Duration  511ms (transform 46%, import 37%, tests 16%, worker 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/agent-work-v3.test.ts"
@@ -574,12 +574,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t \"actual product DPAPI custody\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:48:44.107Z",
-      "endedAt": "2026-12-14T16:48:57.599Z",
-      "durationMs": 13492,
+      "startedAt": "2026-12-14T21:55:27.411Z",
+      "endedAt": "2026-12-14T21:55:41.658Z",
+      "durationMs": 14247,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  16:48:44\n   Duration  13.17s (tests 87%, transform 7%, import 5%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  21:55:27\n   Duration  13.91s (tests 84%, transform 11%, import 5%)\n\n",
       "stderrTail": "Protected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE\n",
       "testFiles": [
         "tests/protected-effect-host-v3.test.mjs"
@@ -605,12 +605,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-host-wiring.test.ts -t \"self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:48:57.599Z",
-      "endedAt": "2026-12-14T16:49:00.343Z",
-      "durationMs": 2744,
+      "startedAt": "2026-12-14T21:55:41.658Z",
+      "endedAt": "2026-12-14T21:55:45.154Z",
+      "durationMs": 3496,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  4 passed | 22 skipped (26)\n   Start at  16:48:57\n   Duration  2.40s (transform 61%, import 38%, tests 1%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  4 passed | 22 skipped (26)\n   Start at  21:55:41\n   Duration  3.16s (transform 71%, import 28%, tests 1%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/windows-appcontainer-host-wiring.test.ts"
@@ -634,12 +634,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-approval-fence.test.ts --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:49:00.343Z",
-      "endedAt": "2026-12-14T16:49:00.903Z",
-      "durationMs": 560,
+      "startedAt": "2026-12-14T21:55:45.154Z",
+      "endedAt": "2026-12-14T21:55:45.761Z",
+      "durationMs": 607,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  16:49:00\n   Duration  242ms (import 64%, transform 27%, tests 5%, worker 3%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  21:55:45\n   Duration  280ms (import 51%, transform 42%, tests 5%, worker 2%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/windows-appcontainer-approval-fence.test.ts"
@@ -665,12 +665,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"delivers the exact configured credential once\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:49:00.903Z",
-      "endedAt": "2026-12-14T16:49:04.922Z",
-      "durationMs": 4019,
+      "startedAt": "2026-12-14T21:55:45.761Z",
+      "endedAt": "2026-12-14T21:55:50.745Z",
+      "durationMs": 4984,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  16:49:01\n   Duration  3.68s (tests 54%, transform 27%, import 19%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  21:55:46\n   Duration  4.65s (tests 61%, transform 24%, import 15%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/context7-approved-operation-v3.test.mjs"
@@ -696,12 +696,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"drains a real pending child\" --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:49:04.922Z",
-      "endedAt": "2026-12-14T16:49:13.966Z",
-      "durationMs": 9044,
+      "startedAt": "2026-12-14T21:55:50.745Z",
+      "endedAt": "2026-12-14T21:56:00.504Z",
+      "durationMs": 9759,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  16:49:05\n   Duration  8.72s (tests 80%, transform 12%, import 8%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  21:55:51\n   Duration  9.42s (tests 83%, transform 10%, import 7%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/context7-approved-operation-v3.test.mjs"
@@ -728,12 +728,12 @@
       ],
       "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-http-v3.test.ts --maxWorkers=1",
       "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T16:49:13.966Z",
-      "endedAt": "2026-12-14T16:49:17.730Z",
-      "durationMs": 3764,
+      "startedAt": "2026-12-14T21:56:00.504Z",
+      "endedAt": "2026-12-14T21:56:04.508Z",
+      "durationMs": 4004,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  16:49:14\n   Duration  3.44s (transform 43%, import 34%, tests 23%)\n\n    Isolate  4 workers spawned · ~104ms startup each (spawn + environment, per file)\n             at least ~313ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  21:56:00\n   Duration  3.68s (transform 45%, import 32%, tests 22%)\n\n    Isolate  4 workers spawned · ~106ms startup each (spawn + environment, per file)\n             at least ~318ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/secret-resolution-races-v3.test.ts",

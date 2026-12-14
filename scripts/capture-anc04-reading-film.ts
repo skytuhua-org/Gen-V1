@@ -3,8 +3,8 @@
 // and once on the ANC04 branch SHA; both runs produce 1920x1080 H.264 films plus
 // external captions/hashes. No titles or overlays are burned into the footage.
 // Usage: node_modules/.bin/tsx scripts/capture-anc04-reading-film.ts <label> <outdir>
+import {sha256Hex} from './hashing.ts';
 import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {chromium} from '@playwright/test';
@@ -91,7 +91,7 @@ async function main(){
   ff.on('error',rej);
   ff.on('close',code=>code===0?res():rej(new Error('ffmpeg exit '+code)));
  });
- const hash=createHash('sha256').update(readFileSync(mp4)).digest('hex');
+ const hash=sha256Hex(readFileSync(mp4));
  const captions=[
   `ANC04 reading-anchor evidence film: ${label}`,
   `source_sha: ${sha}`,

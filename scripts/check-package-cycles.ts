@@ -106,7 +106,13 @@ export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
     pair: ['core', 'workspace'],
     maxRuntimeAtoB: 10,
     maxTypeAtoB: 3,
-    maxRuntimeBtoA: 51,
+    // 51 -> 52 under #3786 T06: the spec-mandated move of the managed-child
+    // allocation commitment construction out of contracts into
+    // core/managed-child-workspace-operations.ts costs exactly one
+    // workspace -> core edge (the allocation verifier re-computing expected
+    // args). Contracts must stay a pure schema leaf, so the edge is inherent
+    // to decoupling the vocabulary from the computation.
+    maxRuntimeBtoA: 52,
     maxTypeBtoA: 2,
     owner: 'area:runtime',
     plannedCut: 'Split workspace domain helpers consumed by core into contracts or narrow seam',

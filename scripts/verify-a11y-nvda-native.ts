@@ -8,7 +8,6 @@ import {readFileSync} from 'node:fs';
 import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from '../tests/e2e/task-interface-fixture.ts';
 import type {CapturedSourceV1} from '../packages/contracts/source-selection';
 import {sha256Hex} from '../packages/core/hash.ts';
-import {createHash} from 'node:crypto';
 import {readdirSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs';
 
 // #583 native screen-reader verification harness: genuine keyboard-only execution
@@ -116,7 +115,7 @@ function flushEvidence(){
      const source=join(evidenceDir,file);
      const target=join(outDir,file);
      try{copyFileSync(source,target);}catch{continue;}
-     hashes[file]=createHash('sha256').update(readFileSync(target)).digest('hex');
+     hashes[file]=sha256Hex(readFileSync(target));
    }
    writeFileSync(join(outDir,'nvda-film-hashes.json'),JSON.stringify(hashes,null,2));
    // Rows merge here too: intermediate flushes must not wipe sibling invocations.
