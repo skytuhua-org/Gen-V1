@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ExternalLink} from 'lucide-react';
 import {useDesktop} from './desktop-context';
 import {toast} from '../../../packages/ui-shell/Toast';
@@ -12,6 +12,8 @@ export function StartupSettings() {
   const bridge = desktop?.bridge.loginItem && desktop.bridge.setLoginItem ? desktop.bridge : undefined;
   const [state, setState] = useState<DesktopLoginItemState | null>(null);
   const [busy, setBusy] = useState(false);
+  const masterRef = useRef<HTMLButtonElement>(null);
+  const subRowFocus = useRef(false);
   useEffect(() => {
     if (!bridge?.loginItem) return;
     let alive = true;
@@ -29,16 +31,24 @@ export function StartupSettings() {
   };
   const available = state?.available === true;
   const effective = available && state.openAtLogin && state.enabledByWindows;
+  // When the sub-row unmounts while focus is inside it, focus collapses to the
+  // document body; restore it to the surviving master switch instead.
+  useEffect(() => {
+    if (!effective && subRowFocus.current) {
+      subRowFocus.current = false;
+      masterRef.current?.focus();
+    }
+  }, [effective]);
   return <section className="settings-row" data-setting-id="start-at-sign-in" aria-busy={busy || undefined}>
     <div className="settings-row-copy"><h2>Start at sign-in</h2>
       {!available && <p>Available in the installed app.</p>}
-      {available && <p>Open Gen V1 when you sign in to Windows.
+      {available && <p>Open Gen V1 when you sign in to Windows so tasks and paired devices are ready.
         {state.openAtLogin && !state.enabledByWindows && <> Windows disabled startup for this app. Re-enable it or turn the switch on again. <button type="button" className="quiet" disabled={busy} onClick={() => void bridge!.openStartupApps?.().catch(() => {})}>Open Startup apps<ExternalLink size={12}/></button></>}
       </p>}
     </div>
     {available && <div className="settings-row-control">
-      {effective && <span className="settings-inline-controls"><span className="settings-value">Start hidden in tray</span><button type="button" role="switch" className="settings-switch" aria-label="Start hidden in tray" aria-checked={state.startHidden} disabled={busy} onClick={() => void change(true, !state.startHidden)}><span/></button></span>}
-      <button type="button" role="switch" className="settings-switch" aria-label="Start at sign-in" aria-checked={effective} disabled={busy} onClick={() => void change(!effective, state.startHidden)}><span/></button>
+      {effective && <span className="settings-inline-controls" onFocusCapture={() => { subRowFocus.current = true; }} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) subRowFocus.current = false; }}><span className="settings-value">Start hidden in tray</span><button type="button" role="switch" className="settings-switch" aria-label="Start hidden in tray" aria-checked={state.startHidden} disabled={busy} onClick={() => void change(true, !state.startHidden)}><span/></button></span>}
+      <button type="button" role="switch" className="settings-switch" aria-label="Start at sign-in" aria-checked={effective} disabled={busy} ref={masterRef} onClick={() => void change(!effective, state.startHidden)}><span/></button>
     </div>}
   </section>;
 }
