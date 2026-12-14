@@ -219,7 +219,7 @@ async function genuineType(page:Page,text:string,action:string,steps:Step[],wait
    }
  }
 const checks:{name:string;passed:boolean;details?:unknown}[]=[];
-setTimeout(()=>{console.log('WATCHDOG: harness exceeded 18 minutes - browser or server died mid-run');process.exit(3);},18*60*1000);
+const watchdog=setTimeout(()=>{console.log('WATCHDOG: harness exceeded 18 minutes - browser or server died mid-run');process.exit(3);},18*60*1000);
 const PORT=5810;
 let browser:Browser|undefined,vite:ChildProcess|undefined;
 try{
@@ -596,6 +596,7 @@ try{
 }catch(error){
  checks.push({name:'harness-error',passed:false,details:String(error&&typeof error==='object'&&'message'in error?error.message:error)});
 }finally{
+ clearTimeout(watchdog);
  if(browser)await browser.close().catch(()=>{});
  if(vite)vite.kill();
  if(mouseProc)mouseProc.kill();

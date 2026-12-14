@@ -1,0 +1,438 @@
+{
+  "generated": "2026-12-14T07:28:22.799Z",
+  "candidate": "main@ae4bf6d9232ac18ddfba0f9c04a2c92096b70056",
+  "rows": [
+    {
+      "id": "C1-FINAL-KEYBOARD",
+      "passed": true,
+      "details": {
+        "trackedRowBefore": {
+          "id": "m25",
+          "offset": 68
+        },
+        "offsetAfter": 68.390625,
+        "driftPx": 0.390625,
+        "focusOnceOnScrollport": true,
+        "focusStable300ms": true,
+        "buttonGone": true,
+        "steps": [
+          {
+            "action": "enter-final-history",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Your prompt 1 of 63', 'grouping', 'You', 'Review the workspace panel and the composer draft contract. Review the workspace panel and the composer draft contract. Review the workspace panel and the composer draft contract.', 'Copy message', 'button', '12:00 PM'"
+            ],
+            "focus": "conversation-scroll has-jump-latest"
+          }
+        ],
+        "deviation": "no audio device; speech-text capture from NVDA log; initial button focus is documented synthetic-exact setup"
+      },
+      "film": "anc06-c1-final-keyboard.mp4"
+    },
+    {
+      "id": "C2-NONFINAL-KEYBOARD",
+      "passed": true,
+      "details": {
+        "buttonStillConnected": true,
+        "focusClassName": "load-history quiet",
+        "focusIsHistoryButton": true,
+        "steps": [
+          {
+            "action": "enter-nonfinal-history",
+            "speech": []
+          }
+        ]
+      },
+      "film": "anc06-c2-nonfinal-keyboard.mp4"
+    },
+    {
+      "id": "C3-POINTER-FINAL",
+      "passed": true,
+      "details": {
+        "scrollportFocused": false,
+        "focusClassName": "",
+        "pointerActivationWasGenuine": true,
+        "steps": [
+          {
+            "action": "genuine-click-final-history",
+            "details": {
+              "screenX": 851,
+              "screenY": 193
+            }
+          }
+        ]
+      },
+      "film": "anc06-c3-pointer-final.mp4"
+    },
+    {
+      "id": "C4-DEPART-ASYNC",
+      "passed": true,
+      "details": {
+        "focusMidFlight": {
+          "tag": "TEXTAREA",
+          "className": "",
+          "isScrollport": false,
+          "isHistoryButton": false,
+          "isComposer": true,
+          "ariaLabel": "Message"
+        },
+        "focusAfterCommit": {
+          "tag": "TEXTAREA",
+          "className": "",
+          "isScrollport": false,
+          "isHistoryButton": false,
+          "isComposer": true,
+          "ariaLabel": "Message"
+        },
+        "departureInvalidatesSteal": true,
+        "steps": [
+          {
+            "action": "enter-held-final-history",
+            "speech": []
+          },
+          {
+            "action": "genuine-click-composer-midflight",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'form landmark', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Message', 'edit', 'multi line', 'ArrowUp ArrowDown Control+', CharacterModeCommand(True), 'R', CharacterModeCommand(False), CancellableSpeech (still valid), 'Ask anything\u2026', CancellableSpeech (still valid), 'blank']"
+            ]
+          }
+        ]
+      },
+      "film": "anc06-c4-depart-async.mp4"
+    },
+    {
+      "id": "C5-FAIL-ASYNC",
+      "passed": true,
+      "details": {
+        "buttonStillConnected": true,
+        "focusClassName": "load-history quiet",
+        "steps": [
+          {
+            "action": "enter-failing-history",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'alert', 'synthetic outage', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Dismiss synthetic outage', 'button', CancellableSpeech (still valid)]"
+            ]
+          }
+        ]
+      },
+      "film": "anc06-c5-fail-async.mp4"
+    },
+    {
+      "id": "C6-WHEEL-DETACH-REFLOW",
+      "passed": true,
+      "details": {
+        "detachedFromTailByGenuineWheel": true,
+        "scrollTopAfterDetach": 7313,
+        "trackedRowBefore": {
+          "id": "m78",
+          "offset": -75.09375
+        },
+        "offsetAfterReflow": -75.09375,
+        "driftPxReflow": 0,
+        "offsetAfterWidthRestore": -75.09375,
+        "driftPxRestored": 0,
+        "messagesAfter": 100,
+        "steps": [
+          {
+            "action": "wheel-up-1",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          },
+          {
+            "action": "wheel-up-2",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          },
+          {
+            "action": "wheel-up-3",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          }
+        ]
+      },
+      "film": "anc06-c6-wheel-detach.mp4"
+    },
+    {
+      "id": "C7-KEYS-RAIL",
+      "passed": true,
+      "details": {
+        "browseModeSwallowedPageUp": true,
+        "browseModeScrollTopBefore": 8513,
+        "browseModeScrollTopAfter": 8513,
+        "pageUpDetached": true,
+        "scrollTopAfterPageUp": 0,
+        "endReturnedToTail": true,
+        "scrollTopAfterEnd": 8513,
+        "dragMovedReaderUpward": true,
+        "scrollTopAfterDrag": 2769,
+        "railGeometry": {
+          "railX": 250,
+          "railStartY": 943,
+          "railEndY": 486
+        },
+        "customRailRole": "scrollbar (native scrollbar deliberately hidden by the app)",
+        "finding": "NVDA browse mode owns PageUp/End as virtual-buffer keys; the keyboard scrolling contract requires the documented insert+space focus-mode toggle, exactly the INB06 N4 finding class",
+        "steps": [
+          {
+            "action": "browse-mode-pageup",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'clickable', 'Conversation workspace', 'main landmark', 'Chat', 'main landmark', 'Load earlier messages', 'button', 'Your prompt 1 of 50', 'grouping', 'Loaded prompts only. Alt+Up for previous prompt, Alt+Down for next prompt.', 'You', 'Review the workspace pan"
+            ]
+          },
+          {
+            "action": "focus-mode-pageup",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Bottom']",
+              "Speaking [LangChangeCommand ('en_US'), 'Load earlier messages']"
+            ]
+          },
+          {
+            "action": "focus-mode-end",
+            "speech": []
+          }
+        ]
+      },
+      "film": "anc06-c7-keys-rail.mp4"
+    },
+    {
+      "id": "C8-ZOOM",
+      "passed": true,
+      "details": {
+        "detachedFromTail": true,
+        "trackedRowBefore": {
+          "id": "m83",
+          "offset": -7.140625
+        },
+        "offsetAfterZoomIn": -7,
+        "driftPxZoomIn": 0.140625,
+        "offsetAfterZoomReset": -7.140625,
+        "driftPxReset": 0,
+        "zoomKeyPath": "genuine ctrl+equal x2 then ctrl+zero through OS SendInput",
+        "steps": [
+          {
+            "action": "wheel-up-detach",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          },
+          {
+            "action": "wheel-up-detach-2",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          }
+        ]
+      },
+      "film": "anc06-c8-zoom.mp4"
+    },
+    {
+      "id": "C9-NARROW",
+      "passed": true,
+      "details": {
+        "detachedFromTail": true,
+        "trackedRowBefore": {
+          "id": "m65",
+          "offset": -60.734375
+        },
+        "offsetAfterWide": -60.734375,
+        "driftPxWide": 0,
+        "offsetAfterNarrow": -60.296875,
+        "driftPxNarrow": 0.4375,
+        "horizontalClip": {
+          "rowLeft": 231,
+          "insideHorizontal": true,
+          "scrollWidth": 1208,
+          "clientWidth": 1208,
+          "horizontalOverflow": false
+        },
+        "steps": [
+          {
+            "action": "wheel-up-m1",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          },
+          {
+            "action": "wheel-up-m2",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          },
+          {
+            "action": "wheel-up-m3",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          },
+          {
+            "action": "wheel-up-m4",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          },
+          {
+            "action": "wheel-up-m5",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          },
+          {
+            "action": "wheel-up-m6",
+            "details": {
+              "screenX": 844,
+              "screenY": 574,
+              "deltaY": 480
+            }
+          }
+        ]
+      },
+      "film": "anc06-c9-narrow.mp4"
+    },
+    {
+      "id": "C10-NVDA-VIRTUAL",
+      "passed": null,
+      "details": {
+        "browseModeAnnouncedHistoryButton": false,
+        "focusBeforeActivation": {
+          "tag": "BODY",
+          "className": "",
+          "isScrollport": false,
+          "isHistoryButton": false,
+          "isComposer": false,
+          "ariaLabel": ""
+        },
+        "messagesAfterActivation": 100,
+        "recoveredToScrollport": false,
+        "focusStable": false,
+        "contract": "#4545 - AT-synthesized activation without press-focus evidence must still arm recovery",
+        "steps": [
+          {
+            "action": "browse-quicknav-b-0",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'clickable', 'Thread navigation', 'complementary landmark', 'App controls', 'menu button', 'collapsed', 'subMenu']"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-1",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Collapse sidebar', 'button', 'expanded', 'Collapse sidebar (Ctrl+B)', 'Control+', CharacterModeCommand(True), 'B', CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-2",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Filter threads', 'menu button', 'collapsed', 'subMenu', 'Filter threads: currently all']"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-3",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Connect project', 'button']"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-4",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'New thread', 'button', 'New thread (Ctrl+Shift+O)', 'Control+Shift+', CharacterModeCommand(True), 'O', CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-5",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Threads', 'navigation landmark', 'Pinned', '0', 'button', 'expanded', 'heading', 'level 2']"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-6",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Personal', '2', 'button', 'expanded', 'heading', 'level 2']"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-7",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Audit the workspace Ready', 'button', 'collapsed', 'opens dialog', 'current page', 'Personal', 'Alt+Enter Alt+ArrowUp Alt+ArrowDown Alt+Shift+', CharacterModeCommand(True), '1', CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-8",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Archive Audit the workspace', 'button', 'Archive']"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-9",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Options for Audit the workspace', 'menu button', 'collapsed', 'subMenu']"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-10",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review keyboard navigation Ready', 'button', 'collapsed', 'opens dialog', 'Personal', 'Alt+Enter Alt+ArrowUp Alt+ArrowDown Alt+Shift+', CharacterModeCommand(True), '2', CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "browse-quicknav-b-11",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Archive Review keyboard navigation', 'button', 'Archive']"
+            ]
+          },
+          {
+            "action": "browse-mode-virtual-enter",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Archive thread?', 'dialog', 'The saved conversation will move to Archive in Settings. Restore it there whenever you need it.', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'banner landmark', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'clickable', 'banner landmark', 'Close dialog', 'button']",
+              "Speaking [LangChangeCommand ('en_US'), 'Archive thread?', CancellableSpeech (still valid)]",
+              "Speaking [CallbackCommand(name=say-all:lineReached), LangChangeCommand ('en_US'), 'button', 'Close dialog', CallbackCommand(name=say-all:lineReached)]",
+              "Speaking [LangChangeCommand ('en_US'), 'The saved conversation will move to Archive in Settings. ']"
+            ]
+          }
+        ],
+        "notRunReason": "NOT_RUN as designed: genuine browse-mode quick-nav needs hundreds of single-key presses to reach the transcript history button past sidebar chrome (12 presses walked only the sidebar; the walk genuinely reached and invoked Archive-thread chrome on a fixture, demonstrating the hazard of blind iteration). The correct mechanism - NVDA browse-mode find dialog (NVDA+ctrl+f) automation - is future harness work. Adjacent evidence on record: #4545 merged deterministic AT-activation arming coverage at exact main; C1 keyboard-path native activation passes with NVDA running and speaks the handoff; the prior Electron-shell evidence (already on main in evidence/) filed the original NVDA-correlated failure that #4545 fixed."
+      },
+      "film": "anc06-c10-nvda-virtual.mp4"
+    }
+  ],
+  "checks": [
+    {
+      "name": "vite-server",
+      "passed": true
+    },
+    {
+      "name": "harness-completed",
+      "passed": true
+    }
+  ],
+  "diagnostics": [
+    {
+      "time": 1797233302776,
+      "vite": "\u001b[31mfile watcher error: EBUSY: resource busy or locked, watch 'C:\\Users\\Administrator\\repos\\Gen-V1\\docs\\verification\\transcript-reading-anchor\\anc06-c10-nvda-virtual.mp4'\u001b[39m\n"
+    }
+  ]
+}
