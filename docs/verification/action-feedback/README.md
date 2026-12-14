@@ -47,7 +47,7 @@ Recorded via `scripts/capture-action-feedback.ts` (opt-in `HARNESS_CAPTURE_ACTIO
 | A8-ERROR-RETRY-DARK-FULL | error/retry/acceptance capture | dark/full | PASS | none |
 | A8-INFLIGHT-OSREDUCE-DARK-FULL | in-flight OS reduced-motion flip during  | dark/full-then-osreduce-inflight | PASS | none |
 
-- The two OS-reduce/app-full rows are blocked by **product defect [#4562](https://github.com/skytuhua-org/Gen-V1/issues/4562)** (ChoiceList fieldset permanently ineligible) — their films document the defect surface itself.
+- The two OS-reduce/app-full rows remain blocked by **product defect [#4562](https://github.com/skytuhua-org/Gen-V1/issues/4562)** — re-executed against exact main with the #4564 fix merged: both rows still fail with the identical stuck-disabled signature (the fix converts the defect to a boot-timing race rather than eliminating it; post-merge verification evidence posted on the issue). Films document the defect surface itself.
 - `A8-INFLIGHT-OSREDUCE-DARK-FULL` passes: flipping OS reduced-motion mid-pending via CDP does not break the pending/acceptance flow.
 - `A8-ERROR-RETRY-DARK-FULL` records the genuine error/Retry/acceptance sequence with a host-500 first rejection.
 - Film inspection verdicts: no clipped labels at 1920x1080, no added title/overlay, no replay artifacts observed in sampled frames (dark-full, light-full, error-retry). Focus theft/extra announcements are covered by behavioral rows A7 rather than film.
