@@ -11,6 +11,13 @@ import {
 import { Sha256Hex } from '../packages/contracts/hashing.ts';
 import { HOST_FLAG_REGISTRY } from '../packages/core/host-flags.ts';
 import * as hostConfig from '../packages/core/windows-appcontainer-host-config.ts';
+import { readWindowsTrustAnchor } from '../packages/core/windows-appcontainer-approval-host.ts';
+import { canonicalJson, type ApprovalRole, type ApprovalTrustAnchor } from '../packages/core/windows-appcontainer-approval-verifier.ts';
+import {
+  verifyM03ReleaseAuthorization,
+  type M03ReleaseAuthorizationExpected,
+  type M03ReleaseLedgerResult,
+} from './m03-release-authorization.ts';
 import { HOST_RUNTIME_SOURCES, LIFECYCLE_CASE_IDS, overallStatus as packagedRollUp } from './prove-windows-appcontainer-packaged.ts';
 
 // M03 final ImplementationEvidenceV3 controller. It consumes recorded inputs and
@@ -101,8 +108,7 @@ export const REQUIRED_VALIDATION_COMMANDS: Readonly<Record<string, readonly stri
 });
 /** Gates no recorded input can discharge in this controller version. */
 export const STANDING_GATES = Object.freeze([
-  'HOLD_CONTRACT_SHAPE: no existing contract binds an independent security review or operator source-lock approval into ImplementationEvidenceV3; the signed approval record is verified only at host composition against the HKLM trust anchor.',
-  'HOLD_CONTRACT_SHAPE: the legacy M03-verification.json record has no defined ImplementationEvidenceV3 migration; it is preserved byte-identical as history.',
+  'The legacy M03-verification.json record has no defined ImplementationEvidenceV3 migration; it is preserved byte-identical as history and is never counted as current evidence.',
   'Activation of security.executionProfilesV1 needs a separate explicit decision; no flag is enabled by this bundle and reviewerApproval stays false.',
   'Linux/container lanes are separately qualified; no cross-platform proof reuse.',
 ]);
@@ -131,6 +137,18 @@ export const m03FinalInputsSchema = z.strictObject({
 export type M03FinalInputs = z.infer<typeof m03FinalInputsSchema>;
 
 export interface ControllerIo { readBytes(path: string): Buffer | null }
+export interface M03ReleaseAuthorizationEvaluationInput {
+  artifactPath: string;
+  securityReviewReportPath: string;
+  operatorSourceLockReportPath: string;
+  /** Exact bytes of the final-input manifest; the parsed object alone cannot prove byte identity. */
+  finalInputBytes: Buffer;
+  trustAnchor: ApprovalTrustAnchor;
+  now?: Date;
+  roleKeyIds?: Readonly<Record<ApprovalRole, string>>;
+  recordStatement?(statementId: string, finalInputsSha256: string): M03ReleaseLedgerResult;
+}
+export interface M03EvaluationOptions { releaseAuthorization?: M03ReleaseAuthorizationEvaluationInput }
 const localPath = (root: string, path: string) => {
   const full = resolve(root, path);
   const part = relative(root, full);
@@ -369,11 +387,113 @@ function validationPhase(inputs: M03FinalInputs, io: ControllerIo, ctx: SourceCo
   return phase;
 }
 
-/** No existing contract can express independent review/approval identity, so this phase holds. */
-function reviewPhase(inputs: M03FinalInputs, io: ControllerIo): PhaseDraft {
+interface ReleaseBindings {
+  expected?: M03ReleaseAuthorizationExpected;
+  authorizationBytes?: Buffer;
+  securityReportBytes?: Buffer;
+  operatorReportBytes?: Buffer;
+  missing: string[];
+}
+function finalInputBytesRepresentInputs(inputs: M03FinalInputs, bytes: Buffer): boolean {
+  try {
+    const parsed = m03FinalInputsSchema.safeParse(parseJson(bytes));
+    return parsed.success && canonicalJson(parsed.data) === canonicalJson(inputs);
+  } catch { return false; }
+}
+
+/** Recomputes every release-authorization binding from exact bytes and current source; nothing is read back out of the signed object. */
+function releaseAuthorizationBindings(inputs: M03FinalInputs, io: ControllerIo, ctx: SourceContext, release: M03ReleaseAuthorizationEvaluationInput): ReleaseBindings {
+  const missing: string[] = [];
+  const bytesFor = (path: string | null, label: string): Buffer | null => {
+    if (!path) { missing.push(`${label} path is absent.`); return null; }
+    const bytes = io.readBytes(path);
+    if (!bytes) missing.push(`${label} ${path} is not present.`);
+    return bytes;
+  };
+  const authorizationBytes = bytesFor(release.artifactPath, 'Release authorization artifact');
+  const securityReportBytes = bytesFor(release.securityReviewReportPath, 'Independent security review report');
+  const operatorReportBytes = bytesFor(release.operatorSourceLockReportPath, 'Operator source-lock report');
+  const lockBytes = inputs.sourceLockPath ? bytesFor(inputs.sourceLockPath, 'Source lock') : null;
+  const nativeBytes = inputs.nativeProof ? bytesFor(inputs.nativeProof.path, 'Native proof artifact') : null;
+  const packagedBytes = inputs.packagedProof ? bytesFor(inputs.packagedProof.path, 'Packaged proof artifact') : null;
+  const launcherBytes = inputs.launcherPath ? bytesFor(inputs.launcherPath, 'Launcher executable') : null;
+  if (!inputs.sourceLockPath) missing.push('Source lock path is absent.');
+  if (!inputs.nativeProof) missing.push('Native proof pin is absent.');
+  if (!inputs.packagedProof) missing.push('Packaged proof pin is absent.');
+  if (!inputs.launcherPath) missing.push('Launcher path is absent.');
+  if (!release.finalInputBytes?.length) missing.push('Exact final-input manifest bytes for release-authorization verification.');
+  else if (!finalInputBytesRepresentInputs(inputs, release.finalInputBytes)) missing.push('Exact final-input manifest bytes that decode to the same final-input object being evaluated.');
+  if (new Set([release.artifactPath, release.securityReviewReportPath, release.operatorSourceLockReportPath]).size !== 3) missing.push('Release authorization, security review report and operator source-lock report paths must be three distinct artifacts.');
+  const blob = (field: BoundSourceField): string | null => ctx.current[field] ?? null;
+  const fixedBlobs = {
+    launcherSourceBlobSha: blob('launcherSourceBlobSha'), backendSourceBlobSha: blob('backendSourceBlobSha'), proofScriptBlobSha: blob('proofScriptBlobSha'),
+    packagedHarnessBlobSha: blob('packagedHarnessBlobSha'), hostConfigBlobSha: blob('hostConfigBlobSha'),
+  };
+  for (const [field, value] of Object.entries(fixedBlobs)) if (!value) missing.push(`Current blob for ${field} is unavailable.`);
+  const hostRuntimeBlobs: {path: string; blobSha: string}[] = [];
+  for (const path of [...HOST_RUNTIME_SOURCES].sort()) {
+    const field = (Object.entries(M03_BOUND_SOURCES) as [BoundSourceField, string][]).find(([, sourcePath]) => sourcePath === path)?.[0];
+    const value = field ? ctx.current[field] : undefined;
+    if (!field || !value) missing.push(`Current controller-bound host runtime blob for ${path} is unavailable.`);
+    else hostRuntimeBlobs.push({path, blobSha: value});
+  }
+  if (authorizationBytes && securityReportBytes && operatorReportBytes && new Set([sha256(authorizationBytes), sha256(securityReportBytes), sha256(operatorReportBytes)]).size !== 3)
+    missing.push('Release authorization, security review report and operator source-lock report bytes must be three distinct artifacts.');
+  if (missing.length || !authorizationBytes || !securityReportBytes || !operatorReportBytes || !lockBytes || !nativeBytes || !packagedBytes || !launcherBytes) return {missing};
+  return {
+    missing,
+    authorizationBytes, securityReportBytes, operatorReportBytes,
+    expected: {
+      baseSha: inputs.baseSha,
+      sourceLockSha256: sha256(lockBytes),
+      finalInputsSha256: sha256(release.finalInputBytes),
+      nativeProofSha256: sha256(nativeBytes),
+      packagedProofSha256: sha256(packagedBytes),
+      launcherSha256: sha256(launcherBytes),
+      ...(fixedBlobs as Record<keyof typeof fixedBlobs, string>),
+      hostRuntimeBlobs,
+      osRelease: inputs.osRelease,
+      securityReviewReportSha256: sha256(securityReportBytes),
+      operatorSourceLockReportSha256: sha256(operatorReportBytes),
+    },
+  };
+}
+
+/** The review phase passes only for a cryptographically valid external dual-role release authorization plus verified role-artifact receipts. */
+function reviewPhase(inputs: M03FinalInputs, io: ControllerIo, ctx: SourceContext, release: M03ReleaseAuthorizationEvaluationInput | undefined, technicalEvidencePass: boolean): PhaseDraft {
   const phase = draft('independent-security-review', ['independent-security-review', 'operator-source-lock-approval']);
-  takeReceipts(phase, inputs, io);
-  phase.missing.push('HOLD_CONTRACT_SHAPE: independent security review and operator source-lock approval identities are not expressible in ImplementationEvidenceV3; self-review is never independent.');
+  const receipts = takeReceipts(phase, inputs, io);
+  if (!release) {
+    phase.missing.push('External M03 final-evidence release authorization with distinct independent security-review and operator source-lock signatures; self-review is never independent.');
+    return phase;
+  }
+  if (!technicalEvidencePass) {
+    phase.missing.push('Release authorization cannot count because the technical evidence phases are not all PASS.');
+    return phase;
+  }
+  const bindings = releaseAuthorizationBindings(inputs, io, ctx, release);
+  phase.missing.push(...bindings.missing);
+  if (!bindings.expected || !bindings.authorizationBytes) return phase;
+  const artifact = parseJson(bindings.authorizationBytes);
+  const verified = verifyM03ReleaseAuthorization(artifact, bindings.expected, {
+    readTrustAnchor: () => release.trustAnchor,
+    now: () => release.now ?? new Date(),
+    ...(release.recordStatement ? {recordStatement: release.recordStatement} : {}),
+  }, release.roleKeyIds);
+  if (!verified.ok) {
+    phase.issues.push(issue('RELEASE_AUTHORIZATION_INVALID', `${verified.failure}: ${verified.detail}`, phase.id));
+    return phase;
+  }
+  for (const [path, bytes] of [
+    [release.artifactPath, bindings.authorizationBytes],
+    [release.securityReviewReportPath, bindings.securityReportBytes],
+    [release.operatorSourceLockReportPath, bindings.operatorReportBytes],
+  ] as const) if (bytes) phase.artifactRefs.push(digestRef(path, sha256(bytes)));
+  const covers = (path: string) => receipts.some(command => (command.status === 'PASS' || command.status === 'EXPECTED_NEGATIVE') && command.argv.includes(path));
+  if (covers(release.securityReviewReportPath)) phase.cases.set('independent-security-review', 'PASS');
+  else phase.missing.push(`A verified PASS command receipt whose argv includes independent security review report ${release.securityReviewReportPath}.`);
+  if (covers(release.operatorSourceLockReportPath)) phase.cases.set('operator-source-lock-approval', 'PASS');
+  else phase.missing.push(`A verified PASS command receipt whose argv includes operator source-lock report ${release.operatorSourceLockReportPath}.`);
   return phase;
 }
 
@@ -404,11 +524,13 @@ export interface M03FinalResult {
 }
 
 /** Computes the final M03 bundle from recorded inputs. accepted needs PASS, no issue, no missing input and no hold. */
-export function evaluateM03FinalEvidence(rawInputs: unknown, io: ControllerIo): M03FinalResult {
+export function evaluateM03FinalEvidence(rawInputs: unknown, io: ControllerIo, options: M03EvaluationOptions = {}): M03FinalResult {
   const inputs = m03FinalInputsSchema.parse(rawInputs);
   const ctx = bindSources(inputs.baseSha, inputs.sourceLockPath, io);
   const native = nativePhase(inputs, io, ctx);
-  const drafts = [native.phase, packagedPhase(inputs, io, ctx, native.launcherSha256), wiringPhase(inputs, io, ctx), validationPhase(inputs, io, ctx), reviewPhase(inputs, io)];
+  const technicalDrafts = [native.phase, packagedPhase(inputs, io, ctx, native.launcherSha256), wiringPhase(inputs, io, ctx), validationPhase(inputs, io, ctx)];
+  const technicalEvidencePass = technicalDrafts.every(item => finishPhase(item).status === 'PASS');
+  const drafts = [...technicalDrafts, reviewPhase(inputs, io, ctx, options.releaseAuthorization, technicalEvidencePass)];
   const phases = drafts.map(finishPhase);
   const legacy = checkLegacyRecord(io);
   const issues = [...ctx.issues, ...drafts.flatMap(item => item.issues)];
@@ -434,12 +556,12 @@ export function evaluateM03FinalEvidence(rawInputs: unknown, io: ControllerIo): 
 export interface ConsumptionResult { accepted: boolean; status: BundleStatus | null; issues: EvidenceIssue[] }
 /** Re-derives the bundle from its inputs and current bytes; the bundle's own phases, cases and gates are never trusted.
  * Any altered proof, lock, log, backend source or launcher therefore fails, and so does any edited field. */
-export function consumeM03FinalBundle(bytes: Buffer, rawInputs: unknown, io: ControllerIo): ConsumptionResult {
+export function consumeM03FinalBundle(bytes: Buffer, rawInputs: unknown, io: ControllerIo, options: M03EvaluationOptions = {}): ConsumptionResult {
   const parsed = implementationEvidenceV3Schema.safeParse(parseJson(bytes));
   if (!parsed.success) return { accepted: false, status: null, issues: [issue('BUNDLE_SHAPE_INVALID', 'Not an ImplementationEvidenceV3 bundle.')] };
   const inputs = m03FinalInputsSchema.safeParse(rawInputs);
   if (!inputs.success) return { accepted: false, status: null, issues: [issue('INPUTS_INVALID', 'The bundle inputs manifest is missing or invalid.')] };
-  const derived = evaluateM03FinalEvidence(inputs.data, io);
+  const derived = evaluateM03FinalEvidence(inputs.data, io, options);
   const issues = [...derived.issues];
   if (!derived.bundle || JSON.stringify(derived.bundle) !== JSON.stringify(parsed.data))
     issues.push(issue('BUNDLE_NOT_REDERIVED', 'The bundle differs from the one its inputs and the current bytes produce.'));
@@ -465,7 +587,13 @@ function main(argv: string[]) {
     console.log(JSON.stringify({ legacy: checkLegacyRecord(io), existingBundles: auditExistingM03Bundles(io), activationAuthorized: false }, null, 2));
     return;
   }
-  const result = evaluateM03FinalEvidence(parseJson(io.readBytes(inputsPath)), io);
+  const inputBytes = io.readBytes(inputsPath);
+  const authorizationPath = option('--release-authorization'), securityReviewReportPath = option('--security-review-report'), operatorSourceLockReportPath = option('--operator-source-lock-report');
+  const releaseAuthorization = authorizationPath && securityReviewReportPath && operatorSourceLockReportPath && inputBytes ? {
+    artifactPath: authorizationPath, securityReviewReportPath, operatorSourceLockReportPath, finalInputBytes: inputBytes,
+    trustAnchor: readWindowsTrustAnchor(), now: new Date(),
+  } : undefined;
+  const result = evaluateM03FinalEvidence(parseJson(inputBytes), io, releaseAuthorization ? {releaseAuthorization} : {});
   const target = option('--write');
   const written = target ? publishM03FinalBundle(result, target, { exists: path => existsSync(resolve(root, path)), write: (path, text) => writeFileSync(resolve(root, path), text, { flag: 'wx' }) }) : null;
   console.log(JSON.stringify({ status: result.status, accepted: result.accepted, written, phases: result.phases.map(phase => ({ id: phase.id, status: phase.status })),
