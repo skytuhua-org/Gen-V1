@@ -1,0 +1,539 @@
+{
+  "generated": "2026-12-14T04:20:27.942Z",
+  "candidate": "main@670a14e3880fba0ef9b2c379ee77c4a7df2465da",
+  "rows": [
+    {
+      "id": "N1-CURRENT",
+      "passed": true,
+      "details": {
+        "exactlyOneCurrentRow": true,
+        "currentRowLabel": "Review, Review change",
+        "nvdaSpokeCurrentToken": true,
+        "nvdaNeverSaidPage": true,
+        "ariaCurrentTokenValue": [
+          null,
+          "true",
+          null,
+          null,
+          null
+        ],
+        "steps": [
+          {
+            "action": "j-to-review",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review, Review change', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "j-to-failed",
+            "focusLabel": "Failed task, Needs attention, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Failed task, Needs attention, unread', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "k-back-to-review",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review, Review change', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          }
+        ],
+        "deviation": "no audio device; speech-text capture from NVDA log"
+      },
+      "film": "inb06-n1-current.mp4"
+    },
+    {
+      "id": "N2-DISMISS",
+      "passed": true,
+      "details": {
+        "columnsMode": "both",
+        "containerWidth": 1424,
+        "readerPresentAfterChoose": true,
+        "readerPresentAfterEscape": false,
+        "focusOnRowAfterEscape": true,
+        "focusLabelAfterEscape": "Question, Needs your input, unread",
+        "steps": [
+          {
+            "action": "enter-choose-question",
+            "focusLabel": "Question, Needs your input, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'current']"
+            ]
+          },
+          {
+            "action": "escape-dismiss",
+            "focusLabel": "Question, Needs your input, unread",
+            "speech": []
+          },
+          {
+            "action": "j-choose-next",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review, Review change', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "arrowleft-return",
+            "focusLabel": "Review, Review change",
+            "speech": []
+          }
+        ]
+      },
+      "film": "inb06-n2-dismiss.mp4"
+    },
+    {
+      "id": "N3-JCONT",
+      "passed": true,
+      "details": {
+        "landedRowLabel": "Review, Review change",
+        "expected": "Review (Question+1 in seed order)",
+        "continuedFromFocusedRow": true,
+        "steps": [
+          {
+            "action": "enter-choose-question",
+            "focusLabel": "Question, Needs your input, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'current']"
+            ]
+          },
+          {
+            "action": "escape-dismiss",
+            "focusLabel": "Question, Needs your input, unread",
+            "speech": []
+          },
+          {
+            "action": "j-after-dismiss",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review, Review change', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          }
+        ]
+      },
+      "film": "inb06-n3-jcont.mp4"
+    },
+    {
+      "id": "N4-SEARCH",
+      "passed": false,
+      "details": {
+        "queryTypedGenuinely": "failed",
+        "rowsFilteredToOne": true,
+        "queryClearedOnEscape": false,
+        "escapeKeydownsReachingDocument": 1,
+        "escapeTargets": [
+          "INPUT"
+        ],
+        "rowsRestored": false,
+        "queryAfterSecondEscape": "",
+        "rowsAfterSecondEscape": 5,
+        "nvdaFocusModeEscapeConsumption": "documented NVDA behavior: Escape exits focus mode and is consumed by NVDA rather than delivered to the application",
+        "focusStayedInSearch": true,
+        "ime": "NOT_RUN - no CJK IME installed on this Windows Server VM; named gap for a platform owner with an IME",
+        "steps": [
+          {
+            "action": "type-query",
+            "focusLabel": "Search Inbox",
+            "speech": [
+              "Speaking [CharacterModeCommand(True), LangChangeCommand ('en_US'), 'f', EndUtteranceCommand(), CharacterModeCommand(False)]",
+              "Speaking [CharacterModeCommand(True), LangChangeCommand ('en_US'), 'a', EndUtteranceCommand(), CharacterModeCommand(False)]",
+              "Speaking [CharacterModeCommand(True), LangChangeCommand ('en_US'), 'i', EndUtteranceCommand(), CharacterModeCommand(False)]",
+              "Speaking [CharacterModeCommand(True), LangChangeCommand ('en_US'), 'l', EndUtteranceCommand(), CharacterModeCommand(False)]",
+              "Speaking [CharacterModeCommand(True), LangChangeCommand ('en_US'), 'e', EndUtteranceCommand(), CharacterModeCommand(False)]",
+              "Speaking [CharacterModeCommand(True), LangChangeCommand ('en_US'), 'd', EndUtteranceCommand(), CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "escape-clear-query",
+            "focusLabel": "Search Inbox",
+            "speech": []
+          },
+          {
+            "action": "escape-second",
+            "focusLabel": "Search Inbox",
+            "speech": [
+              "typed word: failed"
+            ]
+          }
+        ]
+      },
+      "film": "inb06-n4-search.mp4"
+    },
+    {
+      "id": "N5-REMOVE-FIRST",
+      "passed": true,
+      "details": {
+        "removedRow": "Question",
+        "expectedDestination": "Review",
+        "landedRowLabel": "Review, Review change",
+        "landedOk": true,
+        "zeroRecoveryInducedHostCalls": true,
+        "callsBefore": 0,
+        "callsAfter": 0,
+        "documentNotScrolled": true,
+        "steps": [
+          {
+            "action": "probe-focus-first",
+            "focusLabel": "Question, Needs your input, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'current']"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "probe-return-first",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review, Review change', 'button', 'current', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "recovery-landing-first",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), '2 unread']",
+              "Speaking [LangChangeCommand ('en_US'), '2 unread']"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "j-after-recovery-first",
+            "focusLabel": "Failed task, Needs attention, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Failed task, Needs attention, unread', 'button', 'current', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          }
+        ],
+        "deviation": "removal trigger is synthetic-exact fixture setup; focus recovery under genuine input/AT observation is the verified behavior"
+      },
+      "film": "inb06-n5-remove-first.mp4"
+    },
+    {
+      "id": "N5-REMOVE-MIDDLE",
+      "passed": true,
+      "details": {
+        "removedRow": "Failed task",
+        "expectedDestination": "Completed task",
+        "landedRowLabel": "Completed task, Finished, unread",
+        "landedOk": true,
+        "zeroRecoveryInducedHostCalls": true,
+        "callsBefore": 0,
+        "callsAfter": 0,
+        "documentNotScrolled": true,
+        "steps": [
+          {
+            "action": "probe-focus-middle",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review, Review change', 'button', 'current', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "probe-return-middle",
+            "focusLabel": "Failed task, Needs attention, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Failed task, Needs attention, unread', 'button', 'current', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "recovery-landing-middle",
+            "focusLabel": "Completed task, Finished, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Completed task, Finished, unread', 'button', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "j-after-recovery-middle",
+            "focusLabel": "Resolved question, Resolved",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Resolved question, Resolved', 'button', 'current', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          }
+        ],
+        "deviation": "removal trigger is synthetic-exact fixture setup; focus recovery under genuine input/AT observation is the verified behavior"
+      },
+      "film": "inb06-n5-remove-middle.mp4"
+    },
+    {
+      "id": "N5-REMOVE-LAST",
+      "passed": true,
+      "details": {
+        "removedRow": "Resolved question",
+        "expectedDestination": "Completed task",
+        "landedRowLabel": "Completed task, Finished, unread",
+        "landedOk": true,
+        "zeroRecoveryInducedHostCalls": true,
+        "callsBefore": 0,
+        "callsAfter": 0,
+        "documentNotScrolled": true,
+        "steps": [
+          {
+            "action": "probe-focus-last",
+            "focusLabel": "Completed task, Finished, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Completed task, Finished, unread', 'button', 'current', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "probe-return-last",
+            "focusLabel": "Resolved question, Resolved",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Resolved question, Resolved', 'button', 'current', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "recovery-landing-last",
+            "focusLabel": "Completed task, Finished, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Completed task, Finished, unread', 'button', CancellableSpeech (still valid)]"
+            ],
+            "calls": 0
+          },
+          {
+            "action": "j-after-recovery-last",
+            "focusLabel": "Completed task, Finished, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'current']"
+            ],
+            "calls": 0
+          }
+        ],
+        "deviation": "removal trigger is synthetic-exact fixture setup; focus recovery under genuine input/AT observation is the verified behavior"
+      },
+      "film": "inb06-n5-remove-last.mp4"
+    },
+    {
+      "id": "N5-REMOVE-ONLY",
+      "passed": true,
+      "details": {
+        "expectedDestination": "Search Inbox input (all rows removed)",
+        "landedInSearchInput": true,
+        "focusTag": "INPUT",
+        "zeroRecoveryInducedHostCalls": true,
+        "steps": [
+          {
+            "action": "probe-only-row",
+            "focusLabel": "Question, Needs your input, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'current']"
+            ]
+          },
+          {
+            "action": "recovery-landing-only",
+            "focusLabel": "Search Inbox",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'search landmark', CancellableSpeech (still valid)]",
+              "Speaking [LangChangeCommand ('en_US'), 'Search Inbox', 'edit', CancellableSpeech (still valid), 'Search inbox', CancellableSpeech (still valid), 'blank']"
+            ]
+          }
+        ]
+      },
+      "film": "inb06-n5-remove-only.mp4"
+    },
+    {
+      "id": "N6-READER-MISSING",
+      "passed": true,
+      "details": {
+        "readerWasPresent": true,
+        "removedRow": "Failed task (the open reader item)",
+        "landedRowLabel": "Completed task, Finished, unread",
+        "landedOk": true,
+        "zeroRecoveryInducedHostCalls": true,
+        "noOpenThreadCallDuringRecovery": true,
+        "steps": [
+          {
+            "action": "enter-open-failed",
+            "focusLabel": "Failed task, Needs attention, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'current']"
+            ]
+          },
+          {
+            "action": "reader-missing-landing",
+            "focusLabel": "Completed task, Finished, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Completed task, Finished, unread', 'button', CancellableSpeech (still valid)]"
+            ]
+          }
+        ]
+      },
+      "film": "inb06-n6-reader-missing.mp4"
+    },
+    {
+      "id": "N7-INTENT",
+      "passed": true,
+      "details": {
+        "removedPreviouslyOwnedRow": "review (owned before user moved to search)",
+        "focusStayedInSearch": true,
+        "focusLabel": "Search Inbox",
+        "zeroHostCalls": true,
+        "steps": [
+          {
+            "action": "j-own-review",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review, Review change', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "type-in-search-intent",
+            "focusLabel": "Search Inbox",
+            "speech": [
+              "Speaking [CharacterModeCommand(True), LangChangeCommand ('en_US'), 'x', EndUtteranceCommand(), CharacterModeCommand(False)]"
+            ]
+          },
+          {
+            "action": "intent-preservation-probe",
+            "focusLabel": "Search Inbox",
+            "speech": []
+          }
+        ]
+      },
+      "film": "inb06-n7-intent.mp4"
+    },
+    {
+      "id": "N8-UNTOUCHED-ESC",
+      "passed": true,
+      "details": {
+        "stateUnchanged": true,
+        "zeroHostCalls": true,
+        "steps": [
+          {
+            "action": "escape-nothing-chosen",
+            "focusLabel": "Question, Needs your input, unread",
+            "speech": []
+          }
+        ]
+      },
+      "film": "inb06-n8-untouched-esc.mp4"
+    },
+    {
+      "id": "N9-RAPID",
+      "passed": true,
+      "details": {
+        "rapidInputEndRow": "Completed task, Finished, unread",
+        "removedRow": "completed (the row rapid input ended on)",
+        "landedRowLabel": "Resolved question, Resolved",
+        "landedOk": true,
+        "zeroRecoveryInducedHostCalls": true,
+        "resolutionAgainstNewestOwnedSource": true,
+        "steps": [
+          {
+            "action": "rapid-j-1",
+            "focusLabel": "Review, Review change",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Review, Review change', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "rapid-j-2",
+            "focusLabel": "Failed task, Needs attention, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Failed task, Needs attention, unread', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "rapid-j-3",
+            "focusLabel": "Completed task, Finished, unread",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Completed task, Finished, unread', 'button', 'current', CancellableSpeech (still valid)]"
+            ]
+          },
+          {
+            "action": "rapid-recovery-landing",
+            "focusLabel": "Resolved question, Resolved",
+            "speech": [
+              "Speaking [LangChangeCommand ('en_US'), 'Resolved question, Resolved', 'button', CancellableSpeech (still valid)]"
+            ]
+          }
+        ]
+      },
+      "film": "inb06-n9-rapid.mp4"
+    },
+    {
+      "id": "N10-VISUAL",
+      "passed": true,
+      "details": {
+        "measurements": [
+          {
+            "viewportWidth": 820,
+            "columns": "list",
+            "containerWidth": 804,
+            "geometry": {
+              "rowVisible": true,
+              "rowInsideScroller": true,
+              "rowWidth": 772,
+              "scrollerWidth": 804,
+              "focusOutlineOffset": -2
+            }
+          },
+          {
+            "viewportWidth": 880,
+            "columns": "both",
+            "containerWidth": 864,
+            "geometry": {
+              "rowVisible": true,
+              "rowInsideScroller": true,
+              "rowWidth": 269,
+              "scrollerWidth": 301,
+              "focusOutlineOffset": -2
+            }
+          },
+          {
+            "viewportWidth": 960,
+            "columns": "both",
+            "containerWidth": 944,
+            "geometry": {
+              "rowVisible": true,
+              "rowInsideScroller": true,
+              "rowWidth": 297,
+              "scrollerWidth": 329,
+              "focusOutlineOffset": -2
+            }
+          }
+        ],
+        "narrowModeAt820": true,
+        "wideModeAt960": true,
+        "focusRingInsideScrollerEverywhere": true,
+        "appZoom": "NOT_RUN - genuine browser zoom requires ctrl+plus chord support not yet in the input helper; named gap",
+        "dpi": "NOT_RUN - this VM display driver enumerates one mode; physical DPI variation unavailable",
+        "themes": "partial - fixture renders the dark theme by default; light-theme variant not yet exercised",
+        "deviation": "rendering is native Chromium at real sizes; geometry measurement is synthetic-exact DOM"
+      },
+      "film": "inb06-n10-visual.mp4"
+    }
+  ],
+  "checks": [
+    {
+      "name": "vite-server",
+      "passed": true
+    },
+    {
+      "name": "fixture-boot",
+      "passed": true
+    },
+    {
+      "name": "window-raise",
+      "passed": true
+    },
+    {
+      "name": "sequences-complete",
+      "passed": true
+    }
+  ],
+  "diagnostics": [
+    {
+      "time": 1797222015878,
+      "vite": "\u001b[33m(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite:\n  - import \"./vite.config\" without a file extension (tests/e2e/inbox-controls.vite.config.ts:1:29). Add the file extension\n  - import \"."
+    }
+  ]
+}
