@@ -17,7 +17,8 @@ const hermesPythonSchema=z.strictObject({directory:z.string().min(1).max(4096),v
 const distributionSchema=z.strictObject({name:z.string().min(1).max(200),version:z.string().min(1).max(100)});
 const runtimeDependencyLockSchema=z.strictObject({python:z.string().min(1).max(200),sourceCommit:sha1Hex,requirementsSha256:sha256Hex,distributionCount:z.number().int().nonnegative().max(1000),distributions:z.array(distributionSchema).max(1000),installation:z.string().min(1).max(1000),excluded:z.string().min(1).max(2000)});
 const upstreamFileSchema=z.strictObject({path:z.string().min(1).max(4096),bytes:z.number().int().nonnegative().max(MAX_FILE_BYTES),sha256:sha256Hex,gitBlob:sha1Hex});
-const upstreamManifestSchema=z.strictObject({version:z.literal(1),repository:z.string().min(1).max(200),commit:sha1Hex,tree:sha1Hex,license:z.string().min(1).max(100),selection:z.string().min(1).max(4096),files:z.array(upstreamFileSchema).max(5000),archiveSha256:sha256Hex});
+const upstreamDeviationSchema=z.strictObject({path:z.string().min(1).max(4096),reason:z.string().min(1).max(4096),issue:z.string().min(1).max(4096),upstreamBlob:sha1Hex,upstreamSha256:sha256Hex,upstreamBytes:z.number().int().nonnegative().max(MAX_FILE_BYTES)});
+const upstreamManifestSchema=z.strictObject({version:z.literal(1),repository:z.string().min(1).max(200),commit:sha1Hex,tree:sha1Hex,license:z.string().min(1).max(100),selection:z.string().min(1).max(4096),files:z.array(upstreamFileSchema).max(5000),archiveSha256:sha256Hex,deviations:z.array(upstreamDeviationSchema).max(100).optional()});
 const parseJson=<T>(schema:z.ZodType<T>,text:string,description:string):T=>{try{return schema.parse(JSON.parse(text));}catch(error){throw new Error(description+' is invalid.',{cause:error});}};
 export interface HermesPython {directory:string;version:number[];implementation:string;platform:string;bits:number;machine:string}
 interface PayloadFile {path:string;source?:string;content?:string;bytes:number;sha256:string}
@@ -71,6 +72,14 @@ export async function collectHermesPayload(root:string,python:HermesPython):Prom
  const third=join(root,'third-party/hermes-agent'),requirements=await bytes(join(third,'runtime-requirements.txt'));
  const lock=parseJson(runtimeDependencyLockSchema,(await bytes(join(third,'RUNTIME_DEPENDENCIES.json'))).toString(),'Hermes runtime dependency lock');
  const manifest=parseJson(upstreamManifestSchema,(await bytes(join(third,'UPSTREAM_MANIFEST.json'))).toString(),'Hermes upstream manifest');
+ // Sanctioned forks (tests/hermes_source_contract.py owns hygiene): deviation pins must reconcile with
+ // the manifest's official upstream pins so upstream drift is still detected at pin-update time.
+ const deviated=new Map((manifest.deviations??[]).map(item=>[item.path,item]));
+ if(deviated.size!==(manifest.deviations??[]).length)throw Error('Hermes upstream manifest lists a duplicate deviation path.');
+ for(const item of deviated.values()){
+  const official=manifest.files.find(file=>file.path===item.path);
+  if(!official||official.gitBlob!==item.upstreamBlob||official.sha256!==item.upstreamSha256||official.bytes!==item.upstreamBytes)throw Error('Hermes deviation pin drifted from the upstream manifest: '+item.path);
+ }
  if(lock.sourceCommit!==COMMIT||manifest.commit!==COMMIT||lock.requirementsSha256!==sha(requirements)||lock.distributionCount!==lock.distributions.length||manifest.files.length>5000)throw Error('Hermes source/dependency lock is inconsistent.');
  const dependencyRoot=join(root,'.harness-hermes-python-deps'),actual=new Map<string,string>();await ordinaryDirectory(dependencyRoot);
  for(const entry of await readdir(dependencyRoot,{withFileTypes:true}))if(entry.name.endsWith('.dist-info')){
@@ -84,7 +93,7 @@ export async function collectHermesPayload(root:string,python:HermesPython):Prom
  for(const name of ['context_capture.py','compaction_protection.py'])await add(join(root,'packages/runtime-hermes',name),'packages/runtime-hermes/'+name);
  for(const name of ['LICENSE','runtime-requirements.txt','RUNTIME_DEPENDENCIES.json','UPSTREAM_MANIFEST.json'])await add(join(third,name),'third-party/hermes-agent/'+name);
  for(const name of ['README.md','RUNTIME_PROTOCOL.md'])try{await add(join(third,name),'third-party/hermes-agent/'+name);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
- for(const file of manifest.files)await add(child(join(third,'upstream'),file.path),'third-party/hermes-agent/upstream/'+file.path,file);
+ for(const file of manifest.files)await add(child(join(third,'upstream'),file.path),'third-party/hermes-agent/upstream/'+file.path,deviated.has(file.path)?undefined:file);
  return payload;
 }
 
