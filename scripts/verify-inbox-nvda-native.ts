@@ -322,7 +322,6 @@ try{
    // ArrowLeft from a chosen row returns focus to the selected row.
    await genuineType(page,'j','j-choose-next',steps,1200);
    await genuineKey(page,'left','arrowleft-return',steps,1300);
-   const afterLeft=await inboxState(page);
    await film.stop();
    const focusOnRow=(f:unknown)=>{const label=(f as {rowLabel?:string}|null)?.rowLabel;return typeof label==='string'&&label.length>0;};
    rows.push({id:'N2-DISMISS',passed:focusOnRow(focusAfterEscape),details:{columnsMode:chosenState.columns,containerWidth:chosenState.width,readerPresentAfterChoose:chosenState.readerPresent,readerPresentAfterEscape:afterEscape.readerPresent,focusOnRowAfterEscape:focusOnRow(focusAfterEscape),focusLabelAfterEscape:(focusAfterEscape as {label?:string}|null)?.label??null,steps:steps.map(step=>({action:step.action,focusLabel:(step.focus as {label?:string}|null)?.label??null,speech:step.speech}))},film:'inb06-n2-dismiss.mp4'});
