@@ -45,8 +45,27 @@ export async function replaceValidatedFile(target:string,bytes:Uint8Array):Promi
  const temporary=join(dirname(target),basename(target)+'.'+randomUUID()+'.tmp');
  try{
   await writeFile(temporary,bytes,{flag:'wx'});
-  await rm(target,{force:true});
-  await rename(temporary,target);
+  // Windows rename cannot replace an existing target atomically, and concurrent
+  // writers race through the remove-then-rename window: the loser sees EPERM
+  // because the winner's target already exists. That failure is spurious — the
+  // bytes on disk are complete either way — so retry the remove+rename pair a
+  // few times before failing closed. Corruption is impossible in every
+  // interleaving: the target only ever holds bytes written to a unique
+  // temporary that was renamed whole, or is absent.
+  let lastError:unknown;
+  for(let attempt=0;attempt<5;attempt+=1){
+   try{
+    await rm(target,{force:true});
+    await rename(temporary,target);
+    return;
+   }catch(error){
+    lastError=error;
+    const code=(error as NodeJS.ErrnoException).code;
+    if(code!=='EPERM'&&code!=='EEXIST'&&code!=='EACCES'&&code!=='EBUSY')throw error;
+    await new Promise(resolve=>setTimeout(resolve,25*(attempt+1)));
+   }
+  }
+  throw lastError;
  }finally{await rm(temporary,{force:true});}
 }
 
