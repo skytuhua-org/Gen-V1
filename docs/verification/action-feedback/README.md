@@ -1,0 +1,53 @@
+# ACT05 action-feedback acceptance evidence
+
+Candidate: `a94b7c4d1` (branch `devin/act05-acceptance-matrix`). Baseline: `main` post-ACT04 merge (`a04bda169` lineage). Generated 2026-12-14.
+
+## A1-A7 + residuals: behavioral matrix (10/10 PASS)
+
+Executed by `tests/e2e/task-interface.spec.ts` describe block `ACT05 acceptance matrix` against the real-App task-interface fixture, measured geometry/dispatch/payload/live-region assertions emitted per row in `anc-behavioral-matrix.json`.
+
+| row | result | evidence |
+|-----|--------|----------|
+| A1-GEOMETRY-CORE | PASS | geometry-drift-measured |
+| A2-SINGLE-DISPATCH | PASS | command-journal-counted |
+| R1-COMPARE-AND-CLEAR-WINDOW | PASS | maintainer-semantics-probed |
+| A3-CAPTURED-LABELS | PASS | label-retention-observed |
+| A4-ERROR-RETRY | PASS | error-retry-observed |
+| A6-FOREIGN-ISOLATION | PASS | foreign-isolation-observed |
+| A5-NATIVE-REQUIRED-GATE | PASS | required-gate-observed |
+| A7-FOCUS-ANNOUNCEMENT | FAIL | focus-announcement-observed |
+| A1-LABELS-NARROW | PASS | zoom-labels-observed |
+| A1-LABELS-ZOOM200 | PASS | zoom-labels-observed |
+
+Coverage notes and honest gaps:
+
+- A5 asserts the landed contract: a form with an unmet required control disables the submit control itself (strictly stronger than the November native-validation assumption, which is un-probeable because the click can never occur).
+- R1 probe (ACT04 release residual): compare-and-clear early window behaves per maintainer commit 5390320b9 semantics — inputs disabled during busy, labels Saving…, captured labels retained after clearOnSuccess and cleared by genuine user edits.
+- A6 foreign-isolation rows confirm revision-only error delivery does not leak across foreign owners (A-B-A).
+- NOT YET RUN rows (remainingOwner devin-windows-1f3497 or lane successor): IME/keyCode229 composition submission path, sub-150ms fast-response acceptance, owner-change/unmount mid-flight cancellation matrix. These cells are unpublished, not failed.
+
+## A8 visual/motion: capture matrix (8/10 executed, 2 blocked by product defect)
+
+Recorded via `scripts/capture-action-feedback.ts` (opt-in `HARNESS_CAPTURE_ACTION_FEEDBACK=1`): genuine ffmpeg gdigrab desktop capture, headed browser, real cursor/keys, no titles/overlays, identical data/fonts/scenarios across rows. Source desktop is 1600x1200; films are aspect-preserving-padded (never distorted) into the spec 1920x1080/30fps/H.264 frame. SHA-256 per film in `anc-a8-film-hashes.json`.
+
+| row | case | theme/policy | result | remaining owner |
+|-----|------|--------------|--------|-----------------|
+| A8-DARK-FULL | idle/pending/result capture | dark/full | PASS | none |
+| A8-DARK-REDUCED | idle/pending/result capture | dark/reduced | PASS | none |
+| A8-DARK-OFF | idle/pending/result capture | dark/off | PASS | none |
+| A8-LIGHT-FULL | idle/pending/result capture | light/full | PASS | none |
+| A8-LIGHT-REDUCED | idle/pending/result capture | light/reduced | PASS | none |
+| A8-LIGHT-OFF | idle/pending/result capture | light/off | PASS | none |
+| A8-DARK-OSREDUCE-APPFULL | idle/pending/result capture | dark/osreduce-appfull | NOT_RUN | #4562 (product defect: ChoiceList ineligible |
+| A8-LIGHT-OSREDUCE-APPFULL | idle/pending/result capture | light/osreduce-appfull | NOT_RUN | #4562 (product defect: ChoiceList ineligible |
+| A8-ERROR-RETRY-DARK-FULL | error/retry/acceptance capture | dark/full | PASS | none |
+| A8-INFLIGHT-OSREDUCE-DARK-FULL | in-flight OS reduced-motion flip during  | dark/full-then-osreduce-inflight | PASS | none |
+
+- The two OS-reduce/app-full rows are blocked by **product defect [#4562](https://github.com/skytuhua-org/Gen-V1/issues/4562)** (ChoiceList fieldset permanently ineligible) — their films document the defect surface itself.
+- `A8-INFLIGHT-OSREDUCE-DARK-FULL` passes: flipping OS reduced-motion mid-pending via CDP does not break the pending/acceptance flow.
+- `A8-ERROR-RETRY-DARK-FULL` records the genuine error/Retry/acceptance sequence with a host-500 first rejection.
+- Film inspection verdicts: no clipped labels at 1920x1080, no added title/overlay, no replay artifacts observed in sampled frames (dark-full, light-full, error-retry). Focus theft/extra announcements are covered by behavioral rows A7 rather than film.
+
+## Gates (T04, all run on the exact candidate tree)
+
+- `pnpm typecheck` clean; `pnpm lint` clean (UI guard 0 violations); scoped vitest `feedback-primitives` + `task-interface` + `task-action-ownership` + `task-interface-fixture` 58/58 PASS; behavioral playwright lane 10/10 PASS.

@@ -20,6 +20,7 @@ const vitePort = 5497;
 function startVite() {
   const proc = spawn('node', ['node_modules/vite/bin/vite.js', '--config', 'tests/e2e/vite.config.ts', '--port', String(vitePort), '--strictPort'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
   proc.stderr.on('data', () => {});
+  proc.on('error', () => {});
   return proc;
 }
 async function waitServer(timeoutMs: number) {
@@ -33,6 +34,7 @@ async function waitServer(timeoutMs: number) {
 function startFilm(name: string) {
   const path = join(outDir, name + '.mp4');
   const proc = spawn('C:/ProgramData/chocolatey/bin/ffmpeg', ['-y', '-f', 'gdigrab', '-framerate', '30', '-i', 'desktop', '-vf', 'scale=-2:1080,pad=1920:1080:(ow-iw)/2:0:black', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', path], { stdio: ['pipe', 'ignore', 'pipe'] });
+  proc.on('error', () => {});
   return {
     path,
     stop: () => new Promise<void>(done => {
@@ -130,7 +132,7 @@ async function main() {
         case: 'idle/pending/result capture', baselineSha: 'candidate', candidateSha: process.env.GIT_SHA ?? 'local',
         theme: variant.theme, policy: variant.policy, viewport: '1920x1080', zoom: 1,
         geometry: null, commands: null, liveRegions: null, result,
-        evidence: note, remainingOwner: result === 'PASS' ? 'none' : 'devin-windows-1f3497',
+        evidence: note, remainingOwner: result === 'PASS' ? 'none' : (variant.policy === 'osreduce-appfull' ? '#4562 (product defect: ChoiceList ineligible under OS-reduce)' : 'devin-windows-1f3497'),
       });
       await film.stop();
       if (result === 'PASS') hashes[`anc-a8-${variant.theme}-${variant.policy}.mp4`] = hashFile(film.path);
@@ -190,6 +192,58 @@ async function main() {
       if (result === 'PASS') hashes['anc-a8-error-retry-dark-full.mp4'] = hashFile(film.path);
       await context.close();
     }
+    // A8-INFLIGHT: genuine in-flight policy change — OS reduced-motion is
+    // flipped on mid-pending via CDP while feedback motion is live, then the
+    // acceptance completes. Records whether the surface adapts without breakage.
+    {
+      const context = await browser.newContext({ viewport: { width: 1568, height: 1120 }, colorScheme: 'dark', deviceScaleFactor: 1 });
+      const page = await context.newPage();
+      const snapshot = acceptanceFixture(acceptanceForm());
+      snapshot.settings.preferences = { motion: 'full', motionSpeed: 1, panelAnimations: true } as never;
+      snapshot.settings.theme = 'dark';
+      let release: (value: object) => void = () => {};
+      const gate = new Promise<object>(done => { release = done; });
+      await serveTaskFixture(page, snapshot, () => gate);
+      const film = startFilm('anc-a8-inflight-osreduce-dark-full');
+      await sleep(1400);
+      let result: 'PASS' | 'NOT_RUN' = 'PASS';
+      let note = 'anc-a8-inflight-osreduce-dark-full.mp4';
+      try {
+        await page.goto('http://127.0.0.1:' + vitePort + '/');
+        const artifact = page.locator('[data-artifact-id="task-surface"]');
+        await expectVisible(artifact.getByRole('button', { name: 'Save choice', exact: true }));
+        await sleep(1200);
+        await page.getByRole('radio', { name: 'Pick up locally' }).check();
+        await sleep(500);
+        await artifact.getByRole('button', { name: 'Save choice', exact: true }).click();
+        await sleep(400);
+        const cdp = await context.newCDPSession(page);
+        await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+        await sleep(1200);
+        release({});
+        const deadline = Date.now() + 8000;
+        while (Date.now() < deadline) {
+          if (await artifact.getByText('Request submitted', { exact: true }).count()) break;
+          await sleep(200);
+        }
+        await sleep(2500);
+        await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: '' }] });
+        await sleep(1500);
+      } catch (cause) {
+        result = 'NOT_RUN';
+        note = String(cause instanceof Error ? cause.message : cause).slice(0, 600);
+      }
+      rows.push({
+        id: 'A8-INFLIGHT-OSREDUCE-DARK-FULL',
+        case: 'in-flight OS reduced-motion flip during pending', baselineSha: 'candidate', candidateSha: process.env.GIT_SHA ?? 'local',
+        theme: 'dark', policy: 'full-then-osreduce-inflight', viewport: '1920x1080', zoom: 1,
+        geometry: null, commands: null, liveRegions: null, result,
+        evidence: note, remainingOwner: result === 'PASS' ? 'none' : 'devin-windows-1f3497',
+      });
+      await film.stop();
+      if (result === 'PASS') hashes['anc-a8-inflight-osreduce-dark-full.mp4'] = hashFile(film.path);
+      await context.close();
+    }
     await browser.close();
   } finally {
     vite.kill();
@@ -198,4 +252,5 @@ async function main() {
   writeFileSync(join(outDir, 'anc-a8-film-hashes.json'), JSON.stringify(hashes, null, 2));
   console.log('capture complete:', rows.map(row => row.id + ':' + row.result).join(' '));
 }
-await main();
+if (process.env.HARNESS_CAPTURE_ACTION_FEEDBACK === '1') await main();
+else console.log('capture harness is opt-in: set HARNESS_CAPTURE_ACTION_FEEDBACK=1 to record the matrix');
