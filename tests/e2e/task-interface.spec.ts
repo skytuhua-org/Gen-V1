@@ -1329,11 +1329,13 @@ test.describe('ACT05 acceptance matrix', () => {
     const retry = artifact.getByRole('button', { name: 'Retry', exact: true });
     await retry.click();
     await expect(artifact.getByText('Request submitted', { exact: true })).toBeVisible();
-    // After acceptance the acknowledgment is a polite status, not an alert, and
-    // focus stays on the retry control the user activated (no theft).
+    // After acceptance the acknowledgment is a polite status, not an alert. The
+    // retry control unmounts at dispatch, so focus cannot stay on it — the
+    // corrected contract (#4565) is restoration to the surviving submit control
+    // the activation was progressing toward, never a collapse to the document body.
     const focusTag = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
     const alertCount = await artifact.getByRole('alert').count();
-    const pass = alertCount === 0 && focusTag === 'Retry';
+    const pass = alertCount === 0 && focusTag === 'Save choice';
     record({ id: 'A7-FOCUS-ANNOUNCEMENT', case: 'error focused once, acceptance polite, no focus theft', theme: 'dark', policy: 'full',
       viewport: '1440x1000', zoom: 1, geometry: null,
       commands: null, liveRegions: { alertCountAfterAcceptance: alertCount, focusAfterRetry: focusTag },
