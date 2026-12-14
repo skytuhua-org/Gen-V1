@@ -1,6 +1,3 @@
-# Genuine OS-level input helper for the native verification harness family
-# (INB06/#2276 verify-inbox-nvda-native.ts, #583 verify-a11y-nvda-native.ts).
-# stdin line protocol: key|type|click|move|wheel|combo|findrect|raise. Windows only.
 import ctypes,sys,time
 u=ctypes.windll.user32
 try: u.SetProcessDPIAware()
@@ -55,7 +52,7 @@ def findrect(substr):
     u.EnumWindows(WNDENUMPROC(cb),0)
     return hits
 
-VK={'insert':0x2D,'tab':0x09,'escape':0x1B,'space':0x20,'enter':0x0D,'left':0x25,'up':0x26,'right':0x27,'down':0x28,'home':0x24,'end':0x23,'backspace':0x08,'delete':0x2E}
+VK={'insert':0x2D,'tab':0x09,'escape':0x1B,'space':0x20,'enter':0x0D,'left':0x25,'up':0x26,'right':0x27,'down':0x28,'home':0x24,'end':0x23,'backspace':0x08,'delete':0x2E,'pageup':0x21,'pagedown':0x22,'ctrl':0x11,'equal':0xBB,'minus':0xBD,'zero':0x30}
 for line in sys.stdin:
     parts=line.split()
     if not parts: continue
@@ -147,3 +144,18 @@ for line in sys.stdin:
             _fields_=[('x',ctypes.c_long),('y',ctypes.c_long)]
         p=P();u.GetCursorPos(ctypes.byref(p))
         sys.stdout.write('%d %d\n'%(p.x,p.y));sys.stdout.flush()
+    elif cmd=='down':
+        u.SetCursorPos(int(parts[1]),int(parts[2]))
+        time.sleep(0.05)
+        inp=INPUT();inp.type=INPUT_MOUSE
+        inp.u.mi=MOUSEINPUT(0,0,0,MOUSEEVENTF_LEFTDOWN,0,None)
+        u.SendInput(1,ctypes.byref(inp),ctypes.sizeof(INPUT))
+        sys.stdout.write('ok'+chr(10));sys.stdout.flush()
+    elif cmd=='dragstep':
+        u.SetCursorPos(int(parts[1]),int(parts[2]))
+        sys.stdout.write('ok'+chr(10));sys.stdout.flush()
+    elif cmd=='up':
+        inp2=INPUT();inp2.type=INPUT_MOUSE
+        inp2.u.mi=MOUSEINPUT(0,0,0,MOUSEEVENTF_LEFTUP,0,None)
+        u.SendInput(1,ctypes.byref(inp2),ctypes.sizeof(INPUT))
+        sys.stdout.write('ok'+chr(10));sys.stdout.flush()
