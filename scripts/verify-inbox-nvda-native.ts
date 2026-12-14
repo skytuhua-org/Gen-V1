@@ -63,7 +63,7 @@ async function startFilm(name:string):Promise<{stop:()=>Promise<void>;path:strin
 // ---------- genuine input helper ----------
 let mouseProc:ChildProcess|undefined,mouseQueue:Promise<void>=Promise.resolve();
 function startMouse(){
- mouseProc=spawn('python',['C:/Users/Administrator/mousehelper.py'],{stdio:['pipe','pipe','ignore']});
+ mouseProc=spawn('python',[join(root,'scripts','native-input-helper.py')],{stdio:['pipe','pipe','ignore']});
  mouseProc.on('error',error=>diagnostics.push({time:Date.now(),mouseHelper:error.message}));
 }
 function helperSend(line:string):Promise<void>{
