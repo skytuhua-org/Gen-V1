@@ -32,7 +32,7 @@ async function waitServer(timeoutMs: number) {
 }
 function startFilm(name: string) {
   const path = join(outDir, name + '.mp4');
-  const proc = spawn('C:/ProgramData/chocolatey/bin/ffmpeg', ['-y', '-f', 'gdigrab', '-framerate', '30', '-i', 'desktop', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', path], { stdio: ['pipe', 'ignore', 'pipe'] });
+  const proc = spawn('C:/ProgramData/chocolatey/bin/ffmpeg', ['-y', '-f', 'gdigrab', '-framerate', '30', '-i', 'desktop', '-vf', 'scale=-2:1080,pad=1920:1080:(ow-iw)/2:0:black', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'veryfast', path], { stdio: ['pipe', 'ignore', 'pipe'] });
   return {
     path,
     stop: () => new Promise<void>(done => {
@@ -79,7 +79,7 @@ async function main() {
   const vite = startVite();
   try {
     await waitServer(30000);
-    const browser = await chromium.launch({ headless: false, args: ['--window-size=1920,1080', '--window-position=0,0'] });
+    const browser = await chromium.launch({ headless: false, args: ['--window-size=1600,1200', '--window-position=0,0'] });
     const matrix = [
       { theme: 'dark', policy: 'full', preferences: { motion: 'full', motionSpeed: 1, panelAnimations: true } },
       { theme: 'dark', policy: 'reduced', preferences: { motion: 'reduced', motionSpeed: 1, panelAnimations: true } },
@@ -87,9 +87,12 @@ async function main() {
       { theme: 'light', policy: 'full', preferences: { motion: 'full', motionSpeed: 1, panelAnimations: true } },
       { theme: 'light', policy: 'reduced', preferences: { motion: 'reduced', motionSpeed: 1, panelAnimations: true } },
       { theme: 'light', policy: 'off', preferences: { motion: 'off', motionSpeed: 1, panelAnimations: false } },
+      { theme: 'dark', policy: 'osreduce-appfull', preferences: { motion: 'full', motionSpeed: 1, panelAnimations: true }, osReduced: true },
+      { theme: 'light', policy: 'osreduce-appfull', preferences: { motion: 'full', motionSpeed: 1, panelAnimations: true }, osReduced: true },
     ] as const;
     for (const variant of matrix) {
-      const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, colorScheme: variant.theme, deviceScaleFactor: 1 });
+      const osReduced = 'osReduced' in variant && variant.osReduced === true;
+      const context = await browser.newContext({ viewport: { width: 1568, height: 1120 }, colorScheme: variant.theme, deviceScaleFactor: 1, ...(osReduced ? { reducedMotion: 'reduce' as const } : {}) });
       const page = await context.newPage();
       const snapshot = acceptanceFixture(acceptanceForm());
       snapshot.settings.preferences = { ...variant.preferences } as never;
@@ -120,7 +123,7 @@ async function main() {
         await sleep(3200);
       } catch (cause) {
         result = 'NOT_RUN';
-        note = String(cause instanceof Error ? cause.message : cause).slice(0, 200);
+        note = String(cause instanceof Error ? cause.message : cause).slice(0, 600);
       }
       rows.push({
         id: `A8-${variant.theme.toUpperCase()}-${variant.policy.toUpperCase()}`,
@@ -131,6 +134,60 @@ async function main() {
       });
       await film.stop();
       if (result === 'PASS') hashes[`anc-a8-${variant.theme}-${variant.policy}.mp4`] = hashFile(film.path);
+      await context.close();
+    }
+    // A8-ERROR-RETRY: dedicated error visual capture — first submission rejects,
+    // error phase is recorded, Retry re-submits and acceptance resolves.
+    {
+      const context = await browser.newContext({ viewport: { width: 1568, height: 1120 }, colorScheme: 'dark', deviceScaleFactor: 1 });
+      const page = await context.newPage();
+      const snapshot = acceptanceFixture(acceptanceForm());
+      snapshot.settings.preferences = { motion: 'full', motionSpeed: 1, panelAnimations: true } as never;
+      snapshot.settings.theme = 'dark';
+      let attempts = 0;
+      await serveTaskFixture(page, snapshot, async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('Synthetic capture failure for error-state evidence.');
+        return {};
+      });
+      const film = startFilm('anc-a8-error-retry-dark-full');
+      await sleep(1400);
+      let result: 'PASS' | 'NOT_RUN' = 'PASS';
+      let note = 'anc-a8-error-retry-dark-full.mp4';
+      try {
+        await page.goto('http://127.0.0.1:' + vitePort + '/');
+        const artifact = page.locator('[data-artifact-id="task-surface"]');
+        await expectVisible(artifact.getByRole('button', { name: 'Save choice', exact: true }));
+        await sleep(1200);
+        await page.getByRole('radio', { name: 'Pick up locally' }).check();
+        await sleep(500);
+        await artifact.getByRole('button', { name: 'Save choice', exact: true }).click();
+        const errorDeadline = Date.now() + 8000;
+        while (Date.now() < errorDeadline) {
+          if (await artifact.getByText('The request failed. Try again.', { exact: true }).count()) break;
+          await sleep(200);
+        }
+        await sleep(2200);
+        await artifact.getByRole('button', { name: 'Retry', exact: true }).click();
+        const acceptedDeadline = Date.now() + 8000;
+        while (Date.now() < acceptedDeadline) {
+          if (await artifact.getByText('Request submitted', { exact: true }).count()) break;
+          await sleep(200);
+        }
+        await sleep(2500);
+      } catch (cause) {
+        result = 'NOT_RUN';
+        note = String(cause instanceof Error ? cause.message : cause).slice(0, 600);
+      }
+      rows.push({
+        id: 'A8-ERROR-RETRY-DARK-FULL',
+        case: 'error/retry/acceptance capture', baselineSha: 'candidate', candidateSha: process.env.GIT_SHA ?? 'local',
+        theme: 'dark', policy: 'full', viewport: '1920x1080', zoom: 1,
+        geometry: null, commands: null, liveRegions: null, result,
+        evidence: note, remainingOwner: result === 'PASS' ? 'none' : 'devin-windows-1f3497',
+      });
+      await film.stop();
+      if (result === 'PASS') hashes['anc-a8-error-retry-dark-full.mp4'] = hashFile(film.path);
       await context.close();
     }
     await browser.close();

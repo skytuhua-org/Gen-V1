@@ -98,6 +98,7 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
     const path = new URL(route.request().url()).pathname;
     if (path === '/api/bootstrap') return route.fulfill({ json: { csrfToken: 'fixture-csrf', widgetOrigin: 'http://localhost:4318' } });
     if (path === '/api/models') return route.fulfill({ json: { models: [{ id: 'test/model', provider: 'test', name: 'Fixture' }] } });
+    if (path === '/api/plugins') return route.fulfill({ json: { plugins: [] } });
     if (path === '/api/snapshot') return route.fulfill({ json: snapshot });
     if (path === '/api/operation-project-trust' || path === '/api/operation-project-trust/status') {
       const query = new URL(route.request().url()).searchParams;
