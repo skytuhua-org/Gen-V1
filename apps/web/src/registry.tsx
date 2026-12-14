@@ -216,7 +216,7 @@ function useArtifactSubmission(actionId: string) {
     });
   };
   const indicator = action.busy ? 'busy' : acknowledgment ? 'acknowledged' : 'idle';
-  const error = failed ? action.error || 'The request failed. Try again.' : '';
+  const error = action.error || (failed ? 'The request failed. Try again.' : '');
   return { busy: action.busy, error, active: owner !== null, acknowledgment, choices, submit, indicator } as const;
 }
 
