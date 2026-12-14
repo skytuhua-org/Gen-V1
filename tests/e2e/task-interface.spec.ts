@@ -1195,4 +1195,88 @@ test.describe('ACT05 acceptance matrix', () => {
       commands: { foreignAlerts }, liveRegions: null, result: pass ? 'PASS' : 'FAIL', evidence: 'foreign-isolation-observed' });
     expect(foreignAlerts).toBe(0);
   });
+
+  test('A5 unrelated native required input blocks even with a retained choice', async ({ page }) => {
+    const spec = acceptanceForm();
+    spec.elements.note.props = { stateKey: 'note', label: 'Delivery note', required: true };
+    const payloads: unknown[] = [];
+    await serveTaskFixture(page, acceptanceFixture(spec));
+    await page.route('**/api/commands', route => {
+      const command = route.request().postDataJSON();
+      if (command.type === 'action.submit') payloads.push(command.payload.payload);
+      return route.fallback();
+    });
+    await openApp(page);
+    const artifact = page.locator('[data-artifact-id="task-surface"]');
+    await page.getByRole('radio', { name: 'Pick up locally' }).check();
+    const submit = artifact.getByRole('button', { name: 'Save choice', exact: true });
+    // The ACT04 unmet-hint contract: a form with an unmet required control
+    // disables dispatch at the control itself — no activation is even possible.
+    await expect(submit).toBeDisabled();
+    const blockedCount = payloads.length;
+    await artifact.getByRole('textbox', { name: 'Delivery note' }).fill('now satisfied');
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(artifact.getByText('Request submitted', { exact: true })).toBeVisible();
+    const pass = blockedCount === 0 && payloads.length === 1;
+    record({ id: 'A5-NATIVE-REQUIRED-GATE', case: 'unmet required disables dispatch until satisfied', theme: 'dark', policy: 'full',
+      viewport: '1440x1000', zoom: 1, geometry: null,
+      commands: { blockedCount, finalCount: payloads.length }, liveRegions: null,
+      result: pass ? 'PASS' : 'FAIL', evidence: 'required-gate-observed' });
+    expect(blockedCount).toBe(0);
+    expect(payloads).toHaveLength(1);
+  });
+
+  test('A7 error announcement receives focus once and retry does not steal', async ({ page }) => {
+    let firstRequest = true;
+    await serveTaskFixture(page, acceptanceFixture(acceptanceForm()));
+    await page.route('**/api/commands', async route => {
+      const command = route.request().postDataJSON();
+      if (command.type !== 'action.submit') return route.fallback();
+      if (!firstRequest) return route.fallback();
+      firstRequest = false;
+      await route.fulfill({ status: 500, json: { error: { code: 'ACTION_FAILED', message: 'Synthetic request failed. Try again.' } } });
+    });
+    await openApp(page);
+    const artifact = page.locator('[data-artifact-id="task-surface"]');
+    await page.getByRole('radio', { name: 'Pick up locally' }).check();
+    await artifact.getByRole('button', { name: 'Save choice', exact: true }).click();
+    const error = artifact.getByRole('alert').filter({ hasText: 'Synthetic request failed. Try again.' });
+    await expect(error).toBeFocused();
+    const retry = artifact.getByRole('button', { name: 'Retry', exact: true });
+    await retry.click();
+    await expect(artifact.getByText('Request submitted', { exact: true })).toBeVisible();
+    // After acceptance the acknowledgment is a polite status, not an alert, and
+    // focus stays on the retry control the user activated (no theft).
+    const focusTag = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
+    const alertCount = await artifact.getByRole('alert').count();
+    const pass = alertCount === 0 && focusTag === 'Retry';
+    record({ id: 'A7-FOCUS-ANNOUNCEMENT', case: 'error focused once, acceptance polite, no focus theft', theme: 'dark', policy: 'full',
+      viewport: '1440x1000', zoom: 1, geometry: null,
+      commands: null, liveRegions: { alertCountAfterAcceptance: alertCount, focusAfterRetry: focusTag },
+      result: pass ? 'PASS' : 'FAIL', evidence: 'focus-announcement-observed' });
+    expect(alertCount).toBe(0);
+  });
+
+  for (const zoom of [{ width: 560, label: '560px narrow' }, { scale: 2, label: '200% zoom' }] as const) {
+    test(`A1 full labels and statuses survive ${zoom.label}`, async ({ page }) => {
+      if ('width' in zoom) await page.setViewportSize({ width: zoom.width, height: 900 });
+      else await page.evaluate(() => { document.body.style.zoom = '2'; });
+      await serveTaskFixture(page, acceptanceFixture(acceptanceForm()));
+      await openApp(page);
+      const artifact = page.locator('[data-artifact-id="task-surface"]');
+      const submit = artifact.getByRole('button', { name: 'Save choice', exact: true });
+      await expect(submit).toBeVisible();
+      await page.getByRole('radio', { name: 'Pick up locally' }).check();
+      await submit.click();
+      await expect(artifact.getByText('Request submitted', { exact: true })).toBeVisible();
+      const submitBox = await submit.boundingBox();
+      const viewport = await page.evaluate(() => innerWidth);
+      const visible = !!submitBox && submitBox.width > 0 && submitBox.x + submitBox.width <= viewport + 2;
+      record({ id: 'A1-LABELS-' + ('width' in zoom ? 'NARROW' : 'ZOOM200'), case: zoom.label + ' full labels/statuses', theme: 'dark', policy: 'full',
+        viewport: 'width' in zoom ? '560x900' : '1440x1000', zoom: 'scale' in zoom ? 2 : 1, geometry: { submitBox, viewport },
+        commands: null, liveRegions: null, result: visible ? 'PASS' : 'FAIL', evidence: 'zoom-labels-observed' });
+      expect(visible).toBe(true);
+    });
+  }
 });
