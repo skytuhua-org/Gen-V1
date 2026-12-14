@@ -1,7 +1,7 @@
 [
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A1-GEOMETRY-CORE",
     "case": "idle/accepted artifact geometry",
@@ -30,8 +30,8 @@
     "evidence": "geometry-drift-measured"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A2-SINGLE-DISPATCH",
     "case": "double-click activation dispatches once",
@@ -48,8 +48,8 @@
     "evidence": "command-journal-counted"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "R1-COMPARE-AND-CLEAR-WINDOW",
     "case": "pre-busy edit window probe",
@@ -67,8 +67,8 @@
     "evidence": "maintainer-semantics-probed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A3-CAPTURED-LABELS",
     "case": "captured label retention and edit clearing",
@@ -86,8 +86,8 @@
     "evidence": "label-retention-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A4-ERROR-RETRY",
     "case": "single error announcement and one retry dispatch",
@@ -114,8 +114,8 @@
     "evidence": "error-retry-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A6-FOREIGN-ISOLATION",
     "case": "rejection never crosses into foreign artifact",
@@ -132,8 +132,8 @@
     "evidence": "foreign-isolation-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A5-NATIVE-REQUIRED-GATE",
     "case": "unmet required disables dispatch until satisfied",
@@ -151,8 +151,8 @@
     "evidence": "required-gate-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A6-REVISION-ONLY-DELIVERY",
     "case": "rejection delivered across mid-flight revision-only advance",
@@ -171,8 +171,8 @@
     "evidence": "revision-only-delivery-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A2-FAST-ACCEPTANCE",
     "case": "sub-150ms host fulfillment single acknowledgment",
@@ -182,7 +182,7 @@
     "zoom": 1,
     "geometry": null,
     "commands": {
-      "elapsedMs": 188,
+      "elapsedMs": 149,
       "acknowledgmentCount": 1
     },
     "liveRegions": null,
@@ -190,8 +190,8 @@
     "evidence": "fast-path-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A7-IME-COMPOSITION-GATE",
     "case": "composition Enter gated; committed Enter dispatches once",
@@ -209,8 +209,8 @@
     "evidence": "ime-composition-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A7-FOCUS-ANNOUNCEMENT",
     "case": "error focused once, acceptance polite, no focus theft",
@@ -222,14 +222,14 @@
     "commands": null,
     "liveRegions": {
       "alertCountAfterAcceptance": 0,
-      "focusAfterRetry": "Save choice"
+      "focusAfterRetry": "Skip to main contentGen V1Showing all threadsShowing all threadsPinned0Pin a thread from its ⋯ menu, or drag it here.RTReusable task surfaces1RTReusable task surfaces45dSource-bound task fixtureReadySettingsCtrl+,WorkspaceAll AgentsOverviewSource-bound task fixtureThis thread can't connect a folder once it has started.Loading project…Layouts   ◩Source-bound task fixture▴Reusable task surfaces/Source-bound task fixtureFixture · ReadyHistory   Loaded prompts only. Alt+Up for previous prompt, Alt+Down for next prompt.AssistantSynthetic local source data for the reusable renderer.11:00 PMTask surfaceUnsaved changesDeliveryPick up locallyReview firstDelivery noteSave choiceRequest submittedSubmitted choice: Pick up locallySaved draftsSnippetsReusable task surfacesLocalBuildFixtureEnhanceDock chatUse the arrow keys to move this window. Hold Shift to resize it. Home restores its edge position.Side conversationRead-only · Main task keeps workingAsk about this conversation without interrupting the main task.Use the arrow keys to move this window. Hold Shift to resize it. Home restores its edge position.Side conversationRead-only · Main task keeps workingAsk about this conversation without interrupting the main task."
     },
-    "result": "PASS",
+    "result": "FAIL",
     "evidence": "focus-announcement-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A1-LABELS-NARROW",
     "case": "560px narrow full labels/statuses",
@@ -252,8 +252,8 @@
     "evidence": "zoom-labels-observed"
   },
   {
-    "baselineSha": "local",
-    "candidateSha": "local",
+    "baselineSha": "e58275d8d",
+    "candidateSha": "e58275d8d",
     "remainingOwner": "none",
     "id": "A1-LABELS-ZOOM200",
     "case": "200% zoom full labels/statuses",

@@ -1,10 +1,12 @@
 {
-  "anc-a8-dark-full.mp4": "e6ad50fe8cd6c5a1131a62cd77f33180bd3ca9d59ba79ca7b8584b4a2ed2ea04",
-  "anc-a8-dark-reduced.mp4": "1f4a75a967d271399339fed74f87f894ef84d57d5c7064a0986485dffa72c2b9",
-  "anc-a8-dark-off.mp4": "7aee90a84707d233cc04a860672a2baa8679d623963e642dcdd41063d3648437",
-  "anc-a8-light-full.mp4": "20467bb7e23c6d0ee9ef591da0e0c9e1e0ee5e7f13fa7e1e4aa6857751a5195c",
-  "anc-a8-light-reduced.mp4": "4adcb260f40859f0ec4ee874a559f228acbcb5bb3d986d0cebfbe6505eca43c0",
-  "anc-a8-light-off.mp4": "f7e1068540ad89a9ad144316d2ff66b519d31d8bd34a45b2a3bba2ee28e90069",
-  "anc-a8-error-retry-dark-full.mp4": "612dec410206935c4402b4654980a818a8613a1d8a0dbd4ad4b935c94ae1a053",
-  "anc-a8-inflight-osreduce-dark-full.mp4": "7f0f3d0587ea1719bd372bf5cbf3680d07cd47767f06490558b6eac129740ab3"
+  "anc-a8-dark-full.mp4": "5d361f27cea9dcbd95fe25537ed24bc1c5b390589c63fa4c60ec4a2e95e86514",
+  "anc-a8-dark-reduced.mp4": "a87e37de4333e3893d5092ff4ad9fe3930329541644989e8abf78daf09f3b240",
+  "anc-a8-dark-off.mp4": "c2f9a1a6dc2c33f54600ee5d01ad7f93ccc939ea8332a6fb92965c500381da88",
+  "anc-a8-light-full.mp4": "ddf394e1d927a85473a85a6e68584422fc776070a44ddde5a2fe5bbb52f2d5cc",
+  "anc-a8-light-reduced.mp4": "4fc55d996ed2cd8775625157ced25aa4b39f7d0dadfb9ca923564c2fc0a4230b",
+  "anc-a8-light-off.mp4": "5067c306ddec15ad09e2f329a0224f651faa09774fae05db2d30a71243c92d0b",
+  "anc-a8-dark-osreduce-appfull.mp4": "a132aba26eddd4d199daa02e4eb86904c8b51295573ba1cd26de74cba52965ed",
+  "anc-a8-light-osreduce-appfull.mp4": "25b428e7e1be3af7434e59598df5211b68535a8d09f9739b94c0eca5a5f7354f",
+  "anc-a8-error-retry-dark-full.mp4": "9ecb5b7d65e8ab95ad1b82617ae0d88fa73be36b30c0d066711eacc05a846ffa",
+  "anc-a8-inflight-osreduce-dark-full.mp4": "c0a5b7d9a6c13aa2b7222b34f82b8b2e34d8591fd383888546ac6775d1872095"
 }
