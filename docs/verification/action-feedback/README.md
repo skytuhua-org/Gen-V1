@@ -2,7 +2,7 @@
 
 Candidate: `a94b7c4d1` (branch `devin/act05-acceptance-matrix`). Baseline: `main` post-ACT04 merge (`a04bda169` lineage). Generated 2026-12-14.
 
-## A1-A7 + residuals: behavioral matrix (10/10 PASS)
+## A1-A7 + residuals: behavioral matrix (12 PASS, 1 FAIL of 13 — the FAIL is product defect #4565)
 
 Executed by `tests/e2e/task-interface.spec.ts` describe block `ACT05 acceptance matrix` against the real-App task-interface fixture, measured geometry/dispatch/payload/live-region assertions emitted per row in `anc-behavioral-matrix.json`.
 
@@ -18,6 +18,10 @@ Executed by `tests/e2e/task-interface.spec.ts` describe block `ACT05 acceptance 
 | A7-FOCUS-ANNOUNCEMENT | FAIL | focus-announcement-observed |
 | A1-LABELS-NARROW | PASS | zoom-labels-observed |
 | A1-LABELS-ZOOM200 | PASS | zoom-labels-observed |
+
+**A7-FOCUS-ANNOUNCEMENT is a truthful FAIL**: the acceptance spec expects focus to remain on the activated control after retry-acceptance; the measured active element is the app-level container — focus collapses to the document body when the Retry button unmounts with the error region. Filed as product defect [#4565](https://github.com/skytuhua-org/Gen-V1/issues/4565) (same unmount-collapse class as #4558). The matrix did its job surfacing it; the row remains FAIL until the fix lands.
+
+Matrix row SHAs: rows are measured at the candidate only; `baselineSha` mirrors `candidateSha` because no pre-ACT04 comparison execution exists for these rows — the fields are intentional, not a copy error.
 
 Coverage notes and honest gaps:
 
