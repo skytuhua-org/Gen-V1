@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { HarnessError } from "../contracts/index.ts";
-import { sha256Hex as sha256 } from "../core/hash.ts";
+import { sha256Hex as sha256 } from "../contracts/digest.ts";
 import { nativeGitBytes } from "./git-storage.ts";
 import { withPathGuard } from "../core/file-access.ts";
 import type { WorkspacePatch, WorkspacePatchSkip } from "../contracts/workspace-patch.ts";

@@ -4,7 +4,7 @@ import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { HarnessError } from "../contracts/index.ts";
-import { sha256Hex } from "../core/hash.ts";
+import { sha256Hex } from "../contracts/digest.ts";
 import { checkpointV1Schema, editReceiptV1Schema } from "../contracts/workspace-checkpoints.ts";
 import { readBoundFile, replaceOwnedFile } from "../core/file-access.ts";
 import { syncDirectoryAndAncestors } from "./checkpoint-blobs.ts";

@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { HarnessError } from '../contracts/index.ts';
 
-export const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+import { sha256Hex as leafSha256Hex } from '../contracts/digest.ts';
+export const sha256Hex = (bytes: Uint8Array | string) => leafSha256Hex(bytes);
 export const sha256Json = (value: unknown) => sha256Hex(JSON.stringify(value));
 
 // Explicit JSON digest semantics: canonical digests sort object keys
