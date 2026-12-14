@@ -154,6 +154,26 @@
     "baselineSha": "local",
     "candidateSha": "local",
     "remainingOwner": "none",
+    "id": "A6-REVISION-ONLY-DELIVERY",
+    "case": "rejection delivered across mid-flight revision-only advance",
+    "theme": "dark",
+    "policy": "full",
+    "viewport": "1440x1000",
+    "zoom": 1,
+    "geometry": null,
+    "commands": {
+      "revisionAdvanced": true
+    },
+    "liveRegions": {
+      "alertCount": 1
+    },
+    "result": "PASS",
+    "evidence": "revision-only-delivery-observed"
+  },
+  {
+    "baselineSha": "local",
+    "candidateSha": "local",
+    "remainingOwner": "none",
     "id": "A2-FAST-ACCEPTANCE",
     "case": "sub-150ms host fulfillment single acknowledgment",
     "theme": "dark",
@@ -162,7 +182,7 @@
     "zoom": 1,
     "geometry": null,
     "commands": {
-      "elapsedMs": 179,
+      "elapsedMs": 171,
       "acknowledgmentCount": 1
     },
     "liveRegions": null,

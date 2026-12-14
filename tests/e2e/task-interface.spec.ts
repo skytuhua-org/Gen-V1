@@ -1227,6 +1227,37 @@ test.describe('ACT05 acceptance matrix', () => {
     expect(payloads).toHaveLength(1);
   });
 
+  test('A6-REVISION-ONLY mid-flight revision advance still delivers the error', async ({ page }) => {
+    // Residual-3 positive half: the ACT04 repair delivers rejections across
+    // revision-only advances of the same thread/artifact/action context.
+    // Pre-repair this exact sequence swallowed the error entirely.
+    const fixture = acceptanceFixture(acceptanceForm());
+    const served = await serveTaskFixture(page, fixture);
+    let reject = true;
+    await page.route('**/api/commands', async route => {
+      const command = route.request().postDataJSON();
+      if (command.type !== 'action.submit') return route.fallback();
+      if (reject) {
+        reject = false;
+        return route.fulfill({ status: 500, json: { error: { code: 'ACTION_FAILED', message: 'Synthetic request failed. Try again.' } } });
+      }
+      return route.fallback();
+    });
+    await openApp(page);
+    const artifact = page.locator('[data-artifact-id="task-surface"]');
+    await page.getByRole('radio', { name: 'Pick up locally' }).check();
+    await artifact.getByRole('button', { name: 'Save choice', exact: true }).click();
+    // Mid-flight: the host advances the artifact revision only — same thread,
+    // same artifact, same action. The pending submission must survive it.
+    fixture.artifacts[0].revision += 1;
+    await served.publish();
+    await expect(artifact.getByRole('alert').filter({ hasText: 'Synthetic request failed. Try again.' })).toHaveCount(1);
+    record({ id: 'A6-REVISION-ONLY-DELIVERY', case: 'rejection delivered across mid-flight revision-only advance', theme: 'dark', policy: 'full',
+      viewport: '1440x1000', zoom: 1, geometry: null,
+      commands: { revisionAdvanced: true }, liveRegions: { alertCount: 1 },
+      result: 'PASS', evidence: 'revision-only-delivery-observed' });
+  });
+
   test('A2-FAST sub-150ms acceptance still completes truthfully', async ({ page }) => {
     // Fast-path probe: the host fulfills in well under 150ms; acceptance must
     // still surface exactly once with no loss of the acknowledgment.
