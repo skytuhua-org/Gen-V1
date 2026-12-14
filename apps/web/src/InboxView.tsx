@@ -19,7 +19,12 @@ const age=(value:string)=>{const minutes=Math.max(0,Math.floor((Date.now()-Date.
 export interface InboxViewProps {attention:{items:AttentionItem[];unread:number;error:string;refresh():Promise<void>;markRead(id:string):Promise<void>;markUnread(id:string):Promise<void>};onOpenThread:(threadId:string)=>void|Promise<void>;emptyTitle?:string;emptyMessage?:string;projectColorFor?:(projectId?:string)=>string|undefined;timeFormat?:TimeFormat}
 export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projectColorFor,timeFormat='system'}:InboxViewProps){
  const [filter,setFilter]=useState<Filter>('all'),[query,setQuery]=useState(''),[chosen,setChosen]=useState<string>(),[pinned,setPinned]=useState<string|null>(null),[explicitDismissed,setExplicitDismissed]=useState(false),[single,setSingle]=useState(false),[actionError,setActionError]=useState(''),root=useRef<HTMLElement>(null),reader=useRef<HTMLElement>(null),rows=useRef(new Map<string,HTMLButtonElement>()),heading=useId(),actionVersion=useRef(0),markTimer=useRef<ReturnType<typeof setTimeout>>(undefined);
- type FocusRequest={instance:number;intent:number;interaction:number;kind:'return'|'reader';requestedId:string;source:'back'|'escape'|'choose';priorVisibleIds:string[];priorIndex:number;expectedNode?:HTMLElement};
+ type FocusRequest={instance:number;intent:number;interaction:number;kind:'return'|'reader'|'membership';requestedId:string;source:'back'|'escape'|'choose'|'removal';priorVisibleIds:string[];priorIndex:number;expectedNode?:HTMLElement};
+ // The last actually focused owned source: a registered row or the reader
+ // pane. Rows and reader controls are the only sources; sections are sources
+ // too but never destinations, and toolbar/search controls are neither — focus
+ // resting on them is a real user destination that recovery must never move.
+ const ownedSource=useRef<{kind:'row';id:string}|{kind:'reader'}|null>(null);
  const chosenRef=useRef<string|undefined>(undefined),instanceGeneration=useRef(0),intentGeneration=useRef(0),interactionGeneration=useRef(0),focusFrame=useRef<number|undefined>(undefined),focusRequest=useRef<FocusRequest|undefined>(undefined),committedVisibleIds=useRef<string[]>([]),committedListSignature=useRef<string|undefined>(undefined);
  const searchInput=useRef<HTMLInputElement>(null);
  const clearSearch=()=>{setPinned(null);setQuery('');searchInput.current?.focus();};
@@ -38,27 +43,90 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
  useLayoutEffect(()=>{
   const ids=rendered.map(item=>item.id),signature=rendered.map(item=>[item.id,item.title,item.summary,item.updatedAt,item.read,item.state,item.actionable,item.kind].join('\u0000')).join('\u0001'),prior=committedListSignature.current;
   if(prior!==undefined&&prior!==signature)interactionGeneration.current++;
+  // Membership recovery detection compares against the pre-commit order, so
+  // capture it before overwriting. React unmounts a focused node in the
+  // mutation phase, so by this layout effect a removed owned source has
+  // already stranded focus on <body>; a real user destination anywhere
+  // (inside or outside the inbox) means the removal did not strand focus
+  // and recovery must not fire.
+  const orderBefore=committedVisibleIds.current;
   committedVisibleIds.current=ids;committedListSignature.current=signature;
+  const source=ownedSource.current;
+  const removedRow=source?.kind==='row'&&orderBefore.includes(source.id)&&!ids.includes(source.id)?source.id:undefined;
+  const removedReader=source?.kind==='reader'&&chosenRef.current&&orderBefore.includes(chosenRef.current)&&!ids.includes(chosenRef.current)?chosenRef.current:undefined;
+  const removedId=removedRow??removedReader;
+  if(removedId&&orderBefore.length){
+   const active=document.activeElement;
+   // Recovery must resolve against the pre-removal order: the committed ids
+   // were already overwritten above, and without the override the removed
+   // row's index is lost and the next/previous scan starts from the wrong end.
+   if(!active||active===document.body)requestFocus('membership',removedId,'removal',orderBefore);
+  }
  });
+ useEffect(()=>{
+  const node=root.current;if(!node)return;
+  const track=(event:FocusEvent)=>{
+   const target=event.target as HTMLElement|null;
+   if(!target)return;
+   if(reader.current&&(target===reader.current||reader.current.contains(target))){ownedSource.current={kind:'reader'};return;}
+   // Rows register their main pressable button, but row meta controls (the
+   // read toggle) live in the enclosing li outside that button — owned sources
+   // are anything inside the row element.
+   for(const [id,el] of rows.current){const rowEl=el.closest('.ui-list-row');if(rowEl?.contains(target)){ownedSource.current={kind:'row',id};return;}}
+  };
+  node.addEventListener('focusin',track);
+  return()=>node.removeEventListener('focusin',track);
+ },[]);
  useEffect(()=>{
   const invalidate=()=>{interactionGeneration.current++;},hide=()=>{if(document.hidden)invalidate();};
   window.addEventListener('keydown',invalidate,true);window.addEventListener('pointerdown',invalidate,true);window.addEventListener('focusin',invalidate,true);window.addEventListener('wheel',invalidate,true);window.addEventListener('blur',invalidate);document.addEventListener('visibilitychange',hide);
   return()=>{window.removeEventListener('keydown',invalidate,true);window.removeEventListener('pointerdown',invalidate,true);window.removeEventListener('focusin',invalidate,true);window.removeEventListener('wheel',invalidate,true);window.removeEventListener('blur',invalidate);document.removeEventListener('visibilitychange',hide);};
  },[]);
- const requestFocus=(kind:FocusRequest['kind'],requestedId:string,source:FocusRequest['source'])=>{
+ const requestFocus=(kind:FocusRequest['kind'],requestedId:string,source:FocusRequest['source'],orderOverride?:string[])=>{
   const intent=++intentGeneration.current,interaction=interactionGeneration.current;
-  focusRequest.current={instance:instanceGeneration.current,intent,interaction,kind,requestedId,source,priorVisibleIds:[...committedVisibleIds.current],priorIndex:committedVisibleIds.current.indexOf(requestedId),expectedNode:kind==='return'?rows.current.get(requestedId):undefined};
+  const order=orderOverride??committedVisibleIds.current;
+  focusRequest.current={instance:instanceGeneration.current,intent,interaction,kind,requestedId,source,priorVisibleIds:[...order],priorIndex:order.indexOf(requestedId),expectedNode:kind==='return'?rows.current.get(requestedId):undefined};
   if(focusFrame.current!==undefined)cancelAnimationFrame(focusFrame.current);
   focusFrame.current=requestAnimationFrame(()=>{
    focusFrame.current=undefined;
    const request=focusRequest.current;
    if(!request||request.instance!==instanceGeneration.current||request.intent!==intentGeneration.current||request.interaction!==interactionGeneration.current||document.hidden)return;
    const owner=root.current;if(!owner?.isConnected||owner.getClientRects().length===0)return;
-   const target=request.kind==='reader'?reader.current:rows.current.get(request.requestedId);
-   if(!target||!target.isConnected||!owner.contains(target)||(target as HTMLButtonElement).disabled||target.closest('[hidden]')||target.getClientRects().length===0||(request.kind==='return'&&target!==request.expectedNode))return;
-   if(request.kind==='reader'&&chosenRef.current!==request.requestedId)return;
+   const eligible=(node:HTMLElement|undefined|null,expected?:HTMLElement):node is HTMLElement=>Boolean(node&&node.isConnected&&owner.contains(node)&&!(node as HTMLButtonElement).disabled&&!node.closest('[hidden],[inert]')&&(node as HTMLElement).getClientRects().length>0&&(!expected||node===expected));
+   let target:HTMLElement|undefined;
+   if(request.kind==='reader'){
+    const pane=reader.current;
+    if(!eligible(pane)||chosenRef.current!==request.requestedId)return;
+    target=pane;
+   }else{
+    // INB03 order: the requested row itself when still eligible, then next,
+    // previous and first in the captured order, then the named Search Inbox
+    // input and the visible enabled Refresh inbox button. Rejection leaves
+    // present focus alone; sections and scroll containers are never targets.
+    const row=(id:string,expected?:HTMLElement)=>eligible(rows.current.get(id),expected)?rows.current.get(id):undefined;
+    target=row(request.requestedId,request.kind==='return'?request.expectedNode:undefined);
+    if(!target){
+     const order=request.priorVisibleIds,index=Math.max(0,request.priorIndex);
+     for(let i=index+1;i<order.length&&!target;i++)target=row(order[i]);
+     for(let i=index-1;i>=0&&!target;i--)target=row(order[i]);
+     if(!target)target=row(committedVisibleIds.current[0]);
+    }
+    if(!target&&eligible(searchInput.current))target=searchInput.current;
+    if(!target&&eligible(refreshButton.current))target=refreshButton.current;
+    if(!target)return;
+   }
    focusRequest.current=undefined;
    target.focus({preventScroll:true});
+   if(request.kind!=='reader'){
+    // Reveal minimally and immediately within the inbox scroller only — no
+    // smooth scroll, centering, or document movement.
+    const scroller=target.closest('.inbox-tasks-scroll');
+    if(scroller){
+     const rowRect=target.getBoundingClientRect(),scrollRect=scroller.getBoundingClientRect();
+     if(rowRect.top<scrollRect.top)scroller.scrollTop-=scrollRect.top-rowRect.top;
+     else if(rowRect.bottom>scrollRect.bottom)scroller.scrollTop+=rowRect.bottom-scrollRect.bottom;
+    }
+   }
   });
  };
  const activeReads=useRef(new Map<string,Promise<void>>()),unreadWrites=useRef(new Map<string,Promise<void>>());
