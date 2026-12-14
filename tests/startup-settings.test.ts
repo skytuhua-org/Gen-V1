@@ -23,6 +23,7 @@ describe('start-at-sign-in registry row (#1594 T06)',()=>{
   const source=readFileSync('apps/web/src/StartupSettings.tsx','utf8');
   expect(source).toContain("Couldn't change the sign-in setting. Windows didn't accept the change.");
   expect(source).toContain('Available in the installed app.');
+  expect(source).toContain('Open Gen V1 when you sign in to Windows so tasks and paired devices are ready.');
   expect(source).toContain('Start hidden in tray');
   expect(source).toContain('openStartupApps');
   expect(readFileSync('apps/desktop/login-item.ts','utf8')).toContain('ms-settings:startupapps');
