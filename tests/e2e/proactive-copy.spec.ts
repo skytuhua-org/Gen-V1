@@ -51,8 +51,12 @@ test('an accepted source busy label wins over generic submission text while the 
   let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
   const snapshot = taskFixture({ root: 'action', elements: { action: { type: 'Button', props: { actionId: 'ask', label: 'Resolve conflicts' } } } });
   const fixture = await serveTaskFixture(page, snapshot, async command => { if (command.type === 'action.submit') await gate; });
-  await page.goto('/'); await page.getByRole('button', { name: 'Resolve conflicts', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Submitting…', exact: true })).toBeVisible();
+  await page.goto('/');
+  const trigger = page.getByRole('button', { name: 'Resolve conflicts', exact: true });
+  await trigger.click();
+  await expect(trigger).toBeDisabled();
+  await expect(trigger).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByRole('status').filter({ hasText: /^Submitting request$/ })).toBeVisible();
   snapshot.artifacts[0].spec!.elements.action.props = { actionId: 'ask', label: 'Resolving…', disabled: true };
   await fixture.publish();
   try { await expect(page.getByRole('button', { name: 'Resolving…', exact: true })).toBeDisabled(); } finally { release(); }
