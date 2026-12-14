@@ -91,13 +91,14 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
       return previous === next ? previous : next;
     });
     sync();
-    // Mutations that settle the initial mount can land outside the observed
-    // filter or before registration; without a deterministic re-check a false
-    // initial computation sticks forever (#4562 — under OS reduced motion the
-    // artifact entrance settles instantly, so no incidental animation noise
-    // ever re-triggers the sync).
+    // Artifact visibility is gated by lifecycle attributes outside the original
+    // filter: data-artifact-measuring/pending hold visibility:hidden through the
+    // async measurement and journal-readiness cascade (multi-frame, load-dependent),
+    // and data-entry-phase marks the entrance. Without observing them, a false
+    // initial computation sticks forever (#4562) — under OS reduced motion no
+    // incidental animation noise ever re-triggers the sync.
     const observer = new MutationObserver(sync);
-    for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style', 'data-entry-phase'] });
+    for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style', 'data-entry-phase', 'data-artifact-measuring', 'data-artifact-pending'] });
     const resize = new ResizeObserver(sync);
     resize.observe(field);
     window.addEventListener('resize', sync);

@@ -19,26 +19,24 @@ const choice = {stateKey: 'delivery', label: 'Delivery', options: [{value: 'pick
 
 function EntranceShell({children}: {children: React.ReactNode}) {
   const ref = React.useRef<HTMLDivElement>(null);
-  // Mount already in the entering phase: the shell is visibility:hidden through
-  // the entry-phase CSS below at the child's initial layout effect, so the
-  // initial eligibility computation is false. Settle asynchronously — the
-  // data-entry-phase mutation is the only visibility signal and carries no
-  // hidden/inert/aria-hidden/class/style noise.
+  // Mount in the genuine artifact boot cascade: measuring/pending lifecycle
+  // attributes hold visibility:hidden through the async measurement and
+  // journal-readiness phases — multi-frame, load-dependent, exactly the real
+  // product cascade (#4562 round-2 evidence). They clear in sequence well
+  // after the first frame, and their mutations are the ONLY visibility signal.
   useLayoutEffect(() => {
     const shell = ref.current!;
-    // Settle after the first frame: the ResizeObserver initial notification has
-    // already fired by then, so the entry-phase mutation is the ONLY remaining
-    // signal — exactly the reduced-motion product defect window.
-    const timer = setTimeout(() => { shell.dataset.entryPhase = 'settled'; }, 300);
-    return () => clearTimeout(timer);
+    const first = setTimeout(() => { shell.dataset.artifactMeasuring = 'false'; }, 200);
+    const second = setTimeout(() => { shell.dataset.artifactPending = 'false'; }, 400);
+    return () => { clearTimeout(first); clearTimeout(second); };
   }, []);
-  return <div ref={ref} className="artifact" data-entry-phase="entering">{children}</div>;
+  return <div ref={ref} className="artifact" data-artifact-measuring="true" data-artifact-pending="true"><div className="artifact-content">{children}</div></div>;
 }
 
 function Harness() {
   return <StateProvider initialState={{values: {}}}>
     <ChoiceValidationProvider>
-      <style>{'[data-entry-phase="entering"]{visibility:hidden}'}</style>
+      <style>{'.artifact[data-artifact-measuring=true],.artifact[data-artifact-pending=true] .artifact-content{visibility:hidden}'}</style>
       <EntranceShell><ChoiceList element={{props: choice}} /></EntranceShell>
       <div hidden id="genuinely-hidden"><ChoiceList element={{props: {...choice, stateKey: 'hiddenChoice'}}} /></div>
     </ChoiceValidationProvider>
@@ -64,7 +62,8 @@ describe('ChoiceList mount-settle eligibility (#4562)', () => {
   it('unsticks the fieldset when the entrance settles without incidental mutation noise', async () => {
     const page = await open();
     const pickup = page.getByRole('radio', {name: /Pick up locally/});
-    // The control must become operable on its own — no window resize, no input.
+    // The control must become operable on its own once the boot cascade clears —
+    // no window resize, no input, no incidental animation noise.
     await expect(pickup).toBeEnabled({timeout: 8000});
     await pickup.check();
     await expect(pickup).toBeChecked();
