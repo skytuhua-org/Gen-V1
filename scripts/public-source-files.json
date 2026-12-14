@@ -2195,6 +2195,7 @@
     "scripts/record-side-chat-review.ts",
     "scripts/record-task-design.ts",
     "scripts/reduced-motion-coverage.ts",
+    "scripts/release-versions.ts",
     "scripts/research-baseline.ts",
     "scripts/review-actions.ts",
     "scripts/review-capture.ts",
@@ -5045,6 +5046,7 @@
     "packages/workspace/tools.ts",
     "packages/workspace/workspace-custody-state.ts",
     "packages/workspace/worktree-gc.ts",
+    "scripts/release-versions.ts",
     "tests/skill-materialize.test.ts"
   ]
 }
