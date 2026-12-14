@@ -1198,7 +1198,7 @@ test.describe('ACT05 acceptance matrix', () => {
 
   test('A5 unrelated native required input blocks even with a retained choice', async ({ page }) => {
     const spec = acceptanceForm();
-    spec.elements.note.props = { stateKey: 'note', label: 'Delivery note', required: true };
+    (spec.elements.note as { props: Record<string, unknown> }).props = { stateKey: 'note', label: 'Delivery note', required: true };
     const payloads: unknown[] = [];
     await serveTaskFixture(page, acceptanceFixture(spec));
     await page.route('**/api/commands', route => {
@@ -1260,7 +1260,7 @@ test.describe('ACT05 acceptance matrix', () => {
 
   for (const zoom of [{ width: 560, label: '560px narrow' }, { scale: 2, label: '200% zoom' }] as const) {
     test(`A1 full labels and statuses survive ${zoom.label}`, async ({ page }) => {
-      if ('width' in zoom) await page.setViewportSize({ width: zoom.width, height: 900 });
+      if ('width' in zoom && zoom.width) await page.setViewportSize({ width: zoom.width, height: 900 });
       else await page.evaluate(() => { document.body.style.zoom = '2'; });
       await serveTaskFixture(page, acceptanceFixture(acceptanceForm()));
       await openApp(page);
