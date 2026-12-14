@@ -29,9 +29,8 @@ class BoundedTimeoutEvidence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / 'timeout.log'
             output = io.StringIO()
-            with patch.object(runner, 'CWD', directory), \
-                 patch.object(runner.subprocess, 'run', side_effect=run_with_short_timeout), redirect_stdout(output):
-                self.assertEqual(runner.run(argv, str(log), cap=17), 124)
+            with patch.object(runner.subprocess, 'run', side_effect=run_with_short_timeout), redirect_stdout(output):
+                self.assertEqual(runner.run(argv, str(log), cap=17, cwd=directory), 124)
             receipt = json.loads(output.getvalue())
             self.assertEqual(receipt['exitCode'], 124)
             self.assertEqual(receipt['termination'], 'TIMEOUT')

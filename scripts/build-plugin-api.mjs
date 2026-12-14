@@ -98,7 +98,7 @@ export async function buildPluginApi(destination) {
       name: '@gen-v1/plugin-api', version: '1.1.0', private: true, type: 'module',
       exports: {'.': {types: './types/plugins/contracts.d.ts', default: './index.mjs'}, './host-utilities': {types: './host-utilities.d.ts', default: './host-utilities.mjs'}},
       files: ['*.mjs', 'host-utilities.d.ts', 'types', 'README.md', 'LICENSE'],
-      peerDependencies: {zod: '4.6.6'}, engines: {node: '>=24.10.0'},
+      peerDependencies: {zod: '^4.6.0'}, engines: {node: '>=24.10.0'},
     };
     await writeFile(join(stage, 'package.json'), JSON.stringify(metadata, null, 2));
     await writeFile(join(stage, 'README.md'), readme);

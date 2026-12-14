@@ -29,13 +29,10 @@ class ReceiptSubstitution(unittest.TestCase):
                 {'commands': [{'boundedLogRef': 'fresh.log', 'exitCode': 1}]}
             ], 'changedFiles': [], 'reviewerApproval': False, 'flags': []})
             target.write_text(original)
-            fixture = root / 'fixture.py'
-            source = re.sub(r'^ROOT = .+$', lambda _: f'ROOT = {directory!r}', SCRIPT.read_text(), flags=re.M)
-            source = re.sub(r'^BASE = .+$', lambda _: f'BASE = {base!r}', source, flags=re.M)
-            fixture.write_text(source)
             records = root / 'records.json'
             records.write_text(json.dumps([{'boundedLogRef': ref, 'exitCode': 0} for ref in supplied]))
-            run = subprocess.run([sys.executable, str(fixture), str(records)], capture_output=True, text=True, timeout=10)
+            run = subprocess.run([sys.executable, str(SCRIPT), str(records), '--root', directory, '--base', base],
+                                 capture_output=True, text=True, timeout=10)
             return run, original, target.read_text()
 
     def test_rejects_unmatched_and_duplicate_references_without_rewriting(self):
