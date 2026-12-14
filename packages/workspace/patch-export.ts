@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { HarnessError } from "../contracts/index.ts";
+import { sha256Hex as sha256 } from "../core/hash.ts";
 import { nativeGitBytes } from "./git-storage.ts";
 import { withPathGuard } from "../core/file-access.ts";
 import type { WorkspacePatch, WorkspacePatchSkip } from "../contracts/workspace-patch.ts";
@@ -21,7 +22,6 @@ export interface PatchInput {
   files: PatchFileInfo[];
 }
 
-const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const sha1 = (data: Buffer) => createHash("sha1").update(data).digest("hex");
 const BINARY_SNIFF_BYTES = 8192;
 const PATCH_LIMIT_MESSAGE = "This patch is larger than 4 MiB. Use git diff in a terminal for changes this large.";

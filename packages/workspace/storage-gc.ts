@@ -4,6 +4,7 @@ import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { HarnessError } from "../contracts/index.ts";
+import { sha256Hex } from "../core/hash.ts";
 import { checkpointV1Schema, editReceiptV1Schema } from "../contracts/workspace-checkpoints.ts";
 import { readBoundFile, replaceOwnedFile } from "../core/file-access.ts";
 import { syncDirectoryAndAncestors } from "./checkpoint-blobs.ts";
@@ -193,7 +194,7 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
     } catch {
       bytes = null;
     }
-    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== trashDigest) {
+    if (!bytes || sha256Hex(bytes) !== trashDigest) {
       protectedTrash.add(name);
       continue;
     }
@@ -215,7 +216,7 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
       } finally {
         await file.close();
       }
-      if (createHash("sha256").update(await readBoundFile(staging, EDIT_JOURNAL_BLOB_MAX_BYTES)).digest("hex") !== trashDigest) {
+      if (sha256Hex(await readBoundFile(staging, EDIT_JOURNAL_BLOB_MAX_BYTES)) !== trashDigest) {
         throw new HarnessError("CAPABILITY_DENIED", "Recovered checkpoint blob verification failed.");
       }
       let targetExists = true;

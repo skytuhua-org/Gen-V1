@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { digest } from './digest.ts';
 import { toolOwnerSchema, type ToolOwner } from './tool-effects.ts';
 import { provisionManifestV1Schema, repositoryGroupV1Schema, type ProvisionManifestV1, type RepositoryGroupV1 } from './workspace-checkpoints.ts';
 
@@ -62,30 +61,3 @@ export interface ManagedChildAllocationInput {
 
 export const managedChildAllocationOperationKind='workspace.managed-child.allocate';
 
-/** Exact user-reviewed operation payload for one allocation. The operation's
- * ordinary M02 action commitment binds these bytes to the parent owner; the
- * nested allocation commitment makes the target/profile legible and stable. */
-export function managedChildAllocationOperationArgs(input:Omit<ManagedChildAllocationInput,'approvalId'>):Record<string,unknown>{
- return{
-  version:1,workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,projectId:input.projectId,
-  ownerDigest:digest(input.owner),backendProofRef:input.backendProofRef,profileDigest:input.profileDigest,
-  provisionManifestDigest:input.provisionManifest?digest(input.provisionManifest):null,
-  repositoryGroupDigest:input.repositoryGroup?digest(input.repositoryGroup):null,
-  allocationCommitment:managedChildApprovalCommitment(input),
- };
-}
-
-function managedChildApprovalCommitment(input: Omit<ManagedChildAllocationInput, 'approvalId'>): string {
-  return digest({
-    kind: 'workspace.managedChild.allocate.v1',
-    workId: input.workId,
-    parentThreadId: input.parentThreadId,
-    childThreadId: input.childThreadId,
-    projectId: input.projectId,
-    owner: input.owner,
-    backendProofRef: input.backendProofRef,
-    profileDigest: input.profileDigest,
-    provisionManifest: input.provisionManifest ?? null,
-    repositoryGroup: input.repositoryGroup ?? null,
-  });
-}

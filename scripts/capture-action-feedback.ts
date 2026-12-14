@@ -4,9 +4,9 @@
 // and fonts are identical across rows; rows add no titles/overlays. Emits
 // films, SHA-256 hashes and the matrix manifest under
 // docs/verification/action-feedback/. Verification-only: no product code.
+import {sha256Hex} from './hashing.ts';
 import { chromium, type Locator } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { serveTaskFixture, taskFixture } from '../tests/e2e/task-interface-fixture';
@@ -44,7 +44,7 @@ function startFilm(name: string) {
     }),
   };
 }
-const hashFile = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+const hashFile = (path: string) => sha256Hex(readFileSync(path));
 
 function acceptanceForm() {
   return { root: 'form', elements: {

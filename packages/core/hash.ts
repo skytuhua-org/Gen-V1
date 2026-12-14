@@ -5,6 +5,17 @@ import { HarnessError } from '../contracts/index.ts';
 export const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
 export const sha256Json = (value: unknown) => sha256Hex(JSON.stringify(value));
 
+// Explicit JSON digest semantics: canonical digests sort object keys
+// recursively (structurally equal values digest identically regardless of
+// insertion order) and delegate to the pure contracts leaf; raw digests
+// serialize insertion order as-is. Callers must choose deliberately — the two
+// disagree whenever key order differs, and approval commitments depend on the
+// choice staying fixed.
+import { digest as canonicalDigest } from '../contracts/digest.ts';
+export { canonicalJson } from '../contracts/digest.ts';
+export const canonicalJsonSha256Hex = (value: unknown) => canonicalDigest(value);
+export const rawJsonSha256Hex = (value: unknown) => sha256Hex(JSON.stringify(value));
+
 export async function sha256File(path: string, maxBytes?: number, limitMessage = 'File exceeds the digest size limit'): Promise<string> {
   const hash = createHash('sha256');
   let bytes = 0;

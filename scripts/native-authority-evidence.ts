@@ -1,5 +1,5 @@
+import {sha256Hex} from './hashing.ts';
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -196,7 +196,7 @@ const productionInputs = [
 ];
 
 function sha256(bytes: Buffer | string): string {
-  return createHash('sha256').update(bytes).digest('hex');
+  return sha256Hex(bytes);
 }
 
 function display(argv: readonly string[]): string {
