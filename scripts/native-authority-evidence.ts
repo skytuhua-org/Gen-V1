@@ -63,7 +63,7 @@ const specs: CommandSpec[] = [
   { id: 't02-positive-single-use-restart', testFiles: ['tests/native-authority-proof-v3.test.mjs'], testNamePattern: 'signed single-use', purpose: 'real Windows DPAPI effect-key custody signs, spends, persists and reopens one approved effect without redispatch' },
   { id: 't02-stale-forged-zero-dispatch', testFiles: ['tests/native-authority-proof-v3.test.mjs'], testNamePattern: 'forged and stale', purpose: 'forged and stale authenticated grants are denied before host dispatch' },
   { id: 't02-hard-kill-restart-counts', testFiles: ['tests/tool-effect-hard-crash-v3.test.mjs'], testNamePattern: 'actual Windows effect-key custody', purpose: 'actual hard-kill/restart effect counts at five durability boundaries with real Windows effect-key custody' },
-  { id: 't02-cancel-late-publication', testFiles: ['tests/native-authority-proof-v3.test.mjs'], testNamePattern: 'live revocation prevents late publication', purpose: 'live revocation prevents late publication while retaining the known counted effect' },
+  { id: 't02-cancel-late-publication', testFiles: ['tests/native-authority-proof-v3.test.mjs'], testNamePattern: 'live revocation prevents new admission and late publication', purpose: 'live revocation prevents post-cancel admission and late publication while retaining the known counted effect' },
   { id: 't05-native-settlement-worker', testFiles: ['tests/runtime-worker-settlement.test.ts'], purpose: 'native worker settlement authority, replacement fencing and terminal ownership behavior' },
   { id: 't05-concurrent-advisory-denial', testFiles: ['tests/plugin-advisory-composition-v3.test.ts'], purpose: 'asynchronous/concurrent advisory lookup failure, denial and source mutation cannot mutate installation authority' },
   { id: 't05-concurrent-advisory-cache-denial', testFiles: ['tests/package-screening-cache-v3.test.ts'], testNamePattern: 'concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if', purpose: 'durable advisory cache retains concurrent and stale known-bad denials without granting trust' },
@@ -112,7 +112,7 @@ const lanes: Omit<LaneEvidence, 'status'>[] = [
     id: 'T02-CANCEL-LATE-PUBLICATION-RETENTION',
     requirement: 'cancel prevents new admission and late publication while retaining known historical outcome',
     commandIds: ['t02-cancel-late-publication'],
-    evidenceBoundary: 'Real Service runtime cancellation, owner revocation, late executor progress suppression and durable successful effect retention with actual Windows DPAPI custody.',
+    evidenceBoundary: 'Real Service runtime cancellation, owner revocation, explicit post-cancel admission refusal with zero dispatch, late executor progress suppression and durable successful effect retention with actual Windows DPAPI custody.',
     limitations: ['The external effect is a controlled fixture write; it is not production provider or operating-system process confinement evidence.'],
   },
   {
