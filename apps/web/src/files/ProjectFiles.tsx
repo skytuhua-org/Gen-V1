@@ -956,6 +956,7 @@ function ProjectFilesReader({
 					body: previewBody,
 				}}
 				copyTarget={copyTarget}
+				revealVersion={revealVersion}
 				contentCopy={contentCopy}
 				previewActions={
 					accepted && !link.hidden && !hiddenReason ? (

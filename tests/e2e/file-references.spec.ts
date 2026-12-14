@@ -7,7 +7,7 @@ const text = (value = "line1\nline2\nline3\nline4\nline5") => ({ text: value, bi
 
 const folders: Record<string, { name: string; kind: string; bytes: number }[]> = {
 	"": [entry("src", "src", "directory", 0), entry("docs", "docs", "directory", 0), entry("package.json", "package.json")],
-	src: [entry("a.ts", "src/a.ts"), entry("b.ts", "src/b.ts"), entry("big.ts", "src/big.ts"), entry("bin.dat", "src/bin.dat")],
+	src: [entry("a.ts", "src/a.ts"), entry("b.ts", "src/b.ts"), entry("big.ts", "src/big.ts"), entry("bin.dat", "src/bin.dat"), entry("empty.ts", "src/empty.ts"), entry("readme-copy.md", "src/readme-copy.md")],
 	docs: [entry("readme.md", "docs/readme.md")],
 };
 
@@ -35,6 +35,7 @@ async function fixture(page: Page, query = "") {
 		const url = new URL(route.request().url());
 		const path = url.searchParams.get("path") ?? "";
 		if (path === "src/bin.dat") return route.fulfill({ json: { text: null, binary: true, sha256: "b".repeat(64), bindingId } });
+		if (path === "src/empty.ts") return route.fulfill({ json: { text: "", binary: false, sha256: "e".repeat(64), bindingId } });
 		return route.fulfill({ json: text() });
 	});
 	await page.route("**/api/projects/*/search?*", (route) =>
@@ -88,6 +89,26 @@ test("binary files ignore the requested line", async ({ page }) => {
 	await expect(page.getByText("Binary file; no text preview.")).toBeVisible();
 	await expect(page.getByRole("status").filter({ hasText: "past the end" })).toHaveCount(0);
 	await expect(page.locator(".files-message", { hasText: "Line 2" })).toHaveCount(0);
+});
+
+test("empty text files ignore the requested line", async ({ page }) => {
+	const { open } = await fixture(page, "?refs&reply=" + encodeURIComponent("Check `src/empty.ts:2`."));
+	await open();
+	await link(page, "Open src/empty.ts at line 2 in Files").click();
+	await expect(page.getByText("Empty text file")).toBeVisible();
+	await expect(page.getByRole("status").filter({ hasText: "past the end" })).toHaveCount(0);
+	await expect(page.locator(".files-message", { hasText: "Line 2" })).toHaveCount(0);
+	await expect(page.locator("mark.files-reveal-line")).toHaveCount(0);
+});
+
+test("markdown line reveals open in source mode with the line highlighted", async ({ page }) => {
+	const { open } = await fixture(page, "?refs&reply=" + encodeURIComponent("See `src/readme-copy.md:2`."));
+	await open();
+	await link(page, "Open src/readme-copy.md at line 2 in Files").click();
+	await expect(page.getByRole("button", { name: "Source", exact: true })).toHaveAttribute("aria-pressed", "true");
+	await expect(page.getByRole("button", { name: "Preview", exact: true })).toHaveAttribute("aria-pressed", "false");
+	await expect(page.locator("mark.files-reveal-line", { hasText: "line2" })).toBeVisible();
+	await expect(page.locator(".files-message", { hasText: "Line 2" })).toBeVisible();
 });
 
 test("rejected candidates stay plain and trigger no folder requests", async ({ page }) => {
