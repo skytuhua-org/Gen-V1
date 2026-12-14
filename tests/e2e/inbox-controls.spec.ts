@@ -744,3 +744,89 @@ test('list and reader scrollers expose a thin scrollbar instead of hiding it', a
   // issue forbids.
   expect([0, 6]).toContain(probe!.consumed);
 });
+test('INB05 repro: a focused row removed by membership change recovers focus to the next row', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await fixture(page);
+  // Unread filter shows question/failed/completed; mark the middle row read
+  // through its row toggle and the membership commit removes the focused row.
+  await choose(page, 'Unread');
+  await expect(rows(page)).toHaveCount(3);
+  // The read toggle lives in the row meta, outside .ui-list-row-main, and is
+  // hover/focus-revealed; a direct click is the real gesture and lands focus
+  // on the toggle inside the row.
+  const failed = page.locator('.ui-list-row', {hasText: 'Failed task'});
+  await failed.getByRole('button', {name: 'Mark as read', exact: true}).click();
+  await expect(rows(page)).toHaveCount(2);
+  // Focus must recover to the next row in the captured order, never strand on body.
+  await expect(rows(page).filter({hasText: 'Completed task'})).toBeFocused();
+});
+
+test('INB05 repro: removal recovery never emits read/unread/open actions', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await fixture(page);
+  await choose(page, 'Unread');
+  const before = await calls(page);
+  const failed = page.locator('.ui-list-row', {hasText: 'Failed task'});
+  await failed.getByRole('button', {name: 'Mark as read', exact: true}).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).filter({hasText: 'Completed task'})).toBeFocused();
+  // The only call is the read write the toggle itself issued; the recovery
+  // focus movement must not choose, mark, or open anything.
+  const after = await calls(page);
+  expect(after.length).toBe(before.length + 1);
+  expect(after[after.length - 1]).toEqual({type: 'read', id: 'failed'});
+});
+test('INB05: removing the first focused row recovers to the next row in order', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await fixture(page);
+  await choose(page, 'Unread');
+  // Captured order is question,failed,completed; removing the first row must
+  // recover forward, never backward off the list.
+  await rows(page).filter({hasText: 'Question'}).click();
+  await page.evaluate(() => window.inboxControls.removeItem!('question'));
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).filter({hasText: 'Failed task'})).toBeFocused();
+});
+
+test('INB05: removing the last focused row recovers to the previous row in order', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await fixture(page);
+  await choose(page, 'Unread');
+  await rows(page).filter({hasText: 'Completed task'}).click();
+  await page.evaluate(() => window.inboxControls.removeItem!('completed'));
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).filter({hasText: 'Failed task'})).toBeFocused();
+});
+
+test('INB05: removing every row recovers to the named Search Inbox input', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await fixture(page);
+  await choose(page, 'Unread');
+  await rows(page).filter({hasText: 'Question'}).click();
+  // One batched membership commit removes all three rows, so no row is
+  // eligible and the chain falls through to the visible named search input.
+  await page.evaluate(() => {
+    window.inboxControls.removeItem!('question');
+    window.inboxControls.removeItem!('failed');
+    window.inboxControls.removeItem!('completed');
+  });
+  await expect(rows(page)).toHaveCount(0);
+  await expect(page.getByRole('searchbox', {name: 'Search Inbox'})).toBeFocused();
+});
+
+test('INB05: removal never steals focus already resting on a real destination', async ({page}) => {
+  await page.setViewportSize({width: 1100, height: 560});
+  await fixture(page);
+  await choose(page, 'Unread');
+  // The user, not the removal, owns focus in the search field: recovery must
+  // not fire even though rows vanish in the same commit.
+  const search = page.getByRole('searchbox', {name: 'Search Inbox'});
+  await search.click();
+  await rows(page).filter({hasText: 'Question'}).click();
+  await search.click();
+  await expect(search).toBeFocused();
+  await page.evaluate(() => window.inboxControls.removeItem!('failed'));
+  await expect(rows(page)).toHaveCount(2);
+  await page.waitForTimeout(200);
+  await expect(search).toBeFocused();
+});
