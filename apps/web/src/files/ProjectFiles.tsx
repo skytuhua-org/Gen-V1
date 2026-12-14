@@ -812,7 +812,7 @@ function ProjectFilesReader({
 				)}
 				{line !== undefined && !missing && (
 					<p className="files-message files-limit" role={referenceTarget ? "status" : undefined}>
-						{referenceTarget ? `Line ${line}` : `Matching line {line}`}
+						{referenceTarget ? `Line ${line}` : `Matching line ${line}`}
 					</p>
 				)}
 				{file.binary || file.text === null ? (
