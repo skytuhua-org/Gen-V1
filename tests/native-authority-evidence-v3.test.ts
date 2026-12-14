@@ -5,6 +5,7 @@ import type { NativeAuthorityEvidence } from '../scripts/native-authority-eviden
 
 const artifactPath = 'docs/review-evidence/issue-3503/native-authority-residual-evidence.json';
 const markdownPath = 'docs/review-evidence/issue-3503/native-authority-residual-evidence.md';
+const reconciliationPath = 'docs/verification/m02s01-native-authority-evidence-reconciliation-r1.md';
 const requiredLanes = [
   'T02-SIGNED-SINGLE-USE-APPROVAL-DURABLE-RECEIPT',
   'T02-STALE-FORGED-GRANT-ZERO-DISPATCH',
@@ -94,4 +95,14 @@ it('publishes a human-readable markdown matrix with lane boundaries and command 
   }
   for (const command of evidence.commands) expect(markdown).toContain(`\`${command.id}\``);
   expect(markdown).toContain('not milestone acceptance');
+});
+
+it('publishes the append-only native-authority reconciliation without acceptance overclaim', async () => {
+  const reconciliation = await readFile(reconciliationPath, 'utf8');
+  expect(reconciliation).toContain('append-only reconciliation');
+  expect(reconciliation).toContain('374b529406d90059fdbab1dce1bc5e54bd60916e');
+  expect(reconciliation).toContain('post-cancel admission');
+  expect(reconciliation).toContain('CANCELLED_RUN');
+  expect(reconciliation).toContain('HOLD_NATIVE_AUTHORITY_PROOF');
+  expect(reconciliation).toContain('No M03 acceptance, independent review, operator approval, production trust anchor, or activation is claimed');
 });

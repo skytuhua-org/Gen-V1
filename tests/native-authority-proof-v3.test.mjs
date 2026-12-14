@@ -155,7 +155,7 @@ it.runIf(process.platform === 'win32')('denies forged and stale native grants be
   expect(await x.effects()).toEqual([]);
 });
 
-it.runIf(process.platform === 'win32')('live revocation prevents late publication while retaining the counted native effect', async () => {
+it.runIf(process.platform === 'win32')('live revocation prevents new admission and late publication while retaining the counted native effect', async () => {
   const root = await mkdtemp(join(tmpdir(), 'native-authority-cancel-'));
   const store = new Store(root);
   const initialized = await initializeEffectKey(root);
@@ -206,6 +206,17 @@ it.runIf(process.platform === 'win32')('live revocation prevents late publicatio
     await command('operation.approve', thread.id, { operationId: operation.id, revision: 1 });
     await entered.promise;
     expect((await readFile(externalPath, 'utf8')).split('\n').filter(Boolean)).toEqual([operation.id]);
+    const blockedOperation = {
+      id: 'native-cancelled-new-admission', threadId: thread.id, revision: 1, kind: 'fixture.external.write',
+      description: 'A pre-cancel approval must not admit after revocation', args: {}, resourceIds: [], preconditions: {},
+      status: 'prepared', approved: true, createdAt: new Date().toISOString(),
+    };
+    const ownerBeforeStop = store.get('thread', thread.id);
+    store.internal('fixture.native-cancel-preadmission', thread.id, () => {
+      store.put('operation', blockedOperation.id, thread.id, blockedOperation);
+      const approval = service.effects.issueApproval(blockedOperation, ownerBeforeStop);
+      store.put('approval', approval.approvalId, thread.id, approval);
+    });
     await command('run.stop', thread.id);
     release.resolve();
     await vi.waitFor(() => expect(service.effects.get(invocationId(operation))).toMatchObject({ state: 'SUCCEEDED' }));
@@ -217,6 +228,10 @@ it.runIf(process.platform === 'win32')('live revocation prevents late publicatio
     expect((await readFile(externalPath, 'utf8')).split('\n').filter(Boolean)).toEqual([operation.id]);
     expect(store.all('approval', thread.id).find(value => value.operationId === operation.id).remainingUses).toBe(0);
     expect(store.get('thread', thread.id)).toMatchObject({ runId: null, status: 'stopped', epoch: startedInput.epoch + 1 });
+    await expect(service.dispatchOperation(blockedOperation.id)).rejects.toMatchObject({ code: 'CANCELLED_RUN' });
+    expect(service.effects.get(invocationId(blockedOperation))).toBeNull();
+    expect(store.all('approval', thread.id).find(value => value.operationId === blockedOperation.id).remainingUses).toBe(1);
+    expect((await readFile(externalPath, 'utf8')).split('\n').filter(Boolean)).toEqual([operation.id]);
   } finally {
     release.resolve();
   }

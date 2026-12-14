@@ -1,9 +1,9 @@
 # Native authority and residual T05 evidence
 
 - Generator command: `pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md`
-- Generated: 2026-12-12T21:34:43.244Z
+- Generated: 2026-12-14T16:49:17.769Z
 - Platform/Node: win32 / v24.22.2
-- Git HEAD at generation: `695af5381ac57db414d95b2b33801ff0d5fe7d72`
+- Git HEAD at generation: `7fd9191c291e726c964d5f301724d66dc859792b`
 - Evidence class: command-bound current-source test matrix. This is not milestone acceptance, independent review, operator approval, activation or production-backend proof.
 
 | Lane | Status | Commands | Boundary |
@@ -11,7 +11,7 @@
 | `T02-SIGNED-SINGLE-USE-APPROVAL-DURABLE-RECEIPT` | PASS | `t02-positive-single-use-restart` | Direct Service host-operation lane using the production Service, ToolEffectLedger and actual current-user Windows DPAPI effect-key custody. |
 | `T02-STALE-FORGED-GRANT-ZERO-DISPATCH` | PASS | `t02-stale-forged-zero-dispatch` | Authenticated grant verification at the real Service operation dispatch boundary with actual Windows DPAPI custody. |
 | `T02-HARD-KILL-RESTART-EFFECT-COUNTS` | PASS | `t02-hard-kill-restart-counts` | Separate child processes are SIGKILLed inside real Store/ledger durability pauses, then independently recovered using actual Windows DPAPI effect-key custody. |
-| `T02-CANCEL-LATE-PUBLICATION-RETENTION` | PASS | `t02-cancel-late-publication` | Real Service runtime cancellation, owner revocation, late executor progress suppression and durable successful effect retention with actual Windows DPAPI custody. |
+| `T02-CANCEL-LATE-PUBLICATION-RETENTION` | PASS | `t02-cancel-late-publication` | Real Service runtime cancellation, owner revocation, explicit post-cancel admission refusal with zero dispatch, late executor progress suppression and durable successful effect retention with actual Windows DPAPI custody. |
 | `T05-NATIVE-SETTLEMENT` | PASS | `t05-native-settlement-worker`<br>`t02-hard-kill-restart-counts` | Runtime worker settlement authority plus native-custody tool-effect settlement after hard kill and restart. |
 | `T05-CONCURRENT-ADVISORY-DENIAL` | PASS | `t05-concurrent-advisory-denial`<br>`t05-concurrent-advisory-cache-denial` | Asynchronous advisory lookups race package source mutation/interruption; unavailable or denied advisory results cannot mutate the installed package index or prior installation, and durable cache concurrency retains known-bad denials without granting trust. |
 | `T05-LIVE-REVOCATION` | PASS | `t02-cancel-late-publication`<br>`t05-live-revocation-context-read`<br>`t05-live-revocation-agent-work`<br>`t05-appcontainer-live-approval-fence`<br>`t05-appcontainer-loaded-host-identity`<br>`t05-live-revocation-secret-delivery` | Live owner revocation is observed across direct tool effects, awaited context reads, delegated agent work, AppContainer approval fencing/operator host composition and real pending secret-delivery child teardown. |
@@ -24,7 +24,7 @@
 
 - Purpose: real Windows DPAPI effect-key custody signs, spends, persists and reopens one approved effect without redispatch
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "signed single-use" --maxWorkers=1`
-- Exit: 0; duration: 18683 ms; started: 2026-12-12T21:31:36.440Z
+- Exit: 0; duration: 15850 ms; started: 2026-12-14T16:46:22.734Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
 - Passed tests counted as evidence: 1
@@ -32,7 +32,7 @@
 
 - Purpose: forged and stale authenticated grants are denied before host dispatch
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "forged and stale" --maxWorkers=1`
-- Exit: 0; duration: 13289 ms; started: 2026-12-12T21:31:55.124Z
+- Exit: 0; duration: 13240 ms; started: 2026-12-14T16:46:38.585Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
 - Passed tests counted as evidence: 1
@@ -40,15 +40,15 @@
 
 - Purpose: actual hard-kill/restart effect counts at five durability boundaries with real Windows effect-key custody
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t "actual Windows effect-key custody" --maxWorkers=1`
-- Exit: 0; duration: 91810 ms; started: 2026-12-12T21:32:08.414Z
+- Exit: 0; duration: 92568 ms; started: 2026-12-14T16:46:51.825Z
 - Test Files  1 passed (1)
 - Tests  5 passed | 10 skipped (15)
 - Passed tests counted as evidence: 5
 ### `t02-cancel-late-publication`
 
-- Purpose: live revocation prevents late publication while retaining the known counted effect
-- Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "live revocation prevents late publication" --maxWorkers=1`
-- Exit: 0; duration: 13646 ms; started: 2026-12-12T21:33:40.224Z
+- Purpose: live revocation prevents post-cancel admission and late publication while retaining the known counted effect
+- Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "live revocation prevents new admission and late publication" --maxWorkers=1`
+- Exit: 0; duration: 13239 ms; started: 2026-12-14T16:48:24.393Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
 - Passed tests counted as evidence: 1
@@ -56,7 +56,7 @@
 
 - Purpose: native worker settlement authority, replacement fencing and terminal ownership behavior
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1`
-- Exit: 0; duration: 2765 ms; started: 2026-12-12T21:33:53.870Z
+- Exit: 0; duration: 2150 ms; started: 2026-12-14T16:48:37.632Z
 - Test Files  1 passed (1)
 - Tests  9 passed (9)
 - Passed tests counted as evidence: 9
@@ -64,7 +64,7 @@
 
 - Purpose: asynchronous/concurrent advisory lookup failure, denial and source mutation cannot mutate installation authority
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1`
-- Exit: 0; duration: 1159 ms; started: 2026-12-12T21:33:56.635Z
+- Exit: 0; duration: 872 ms; started: 2026-12-14T16:48:39.783Z
 - Test Files  1 passed (1)
 - Tests  7 passed (7)
 - Passed tests counted as evidence: 7
@@ -72,7 +72,7 @@
 
 - Purpose: durable advisory cache retains concurrent and stale known-bad denials without granting trust
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/package-screening-cache-v3.test.ts -t "concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if" --maxWorkers=1`
-- Exit: 0; duration: 702 ms; started: 2026-12-12T21:33:57.794Z
+- Exit: 0; duration: 603 ms; started: 2026-12-14T16:48:40.655Z
 - Test Files  1 passed (1)
 - Tests  7 passed | 32 skipped (39)
 - Passed tests counted as evidence: 7
@@ -80,7 +80,7 @@
 
 - Purpose: owner revocation during an awaited host read prevents late bytes and releases only after settlement
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/context-result-host.test.ts -t "revokes an owner during an awaited context read" --maxWorkers=1`
-- Exit: 0; duration: 2448 ms; started: 2026-12-12T21:33:58.496Z
+- Exit: 0; duration: 2084 ms; started: 2026-12-14T16:48:41.258Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 43 skipped (44)
 - Passed tests counted as evidence: 1
@@ -88,7 +88,7 @@
 
 - Purpose: live parent revocation fences delegated dispatch and keeps late child results historical
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/agent-work-v3.test.ts -t "revokes dispatch before cancelling children" --maxWorkers=1`
-- Exit: 0; duration: 983 ms; started: 2026-12-12T21:34:00.944Z
+- Exit: 0; duration: 765 ms; started: 2026-12-14T16:48:43.342Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 79 skipped (80)
 - Passed tests counted as evidence: 1
@@ -96,7 +96,7 @@
 
 - Purpose: production protected-host composition loads actual Windows DPAPI effect-key custody across restart and refuses lost custody
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t "actual product DPAPI custody" --maxWorkers=1`
-- Exit: 0; duration: 14624 ms; started: 2026-12-12T21:34:01.927Z
+- Exit: 0; duration: 13492 ms; started: 2026-12-14T16:48:44.107Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 21 skipped (22)
 - Passed tests counted as evidence: 1
@@ -105,7 +105,7 @@
 
 - Purpose: operator host composition binds actual running source, launcher and worker identities and never accepts self-consistent fabricated source blobs
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/windows-appcontainer-host-wiring.test.ts -t "self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good" --maxWorkers=1`
-- Exit: 0; duration: 4233 ms; started: 2026-12-12T21:34:16.551Z
+- Exit: 0; duration: 2744 ms; started: 2026-12-14T16:48:57.599Z
 - Test Files  1 passed (1)
 - Tests  4 passed | 22 skipped (26)
 - Passed tests counted as evidence: 4
@@ -113,7 +113,7 @@
 
 - Purpose: approval expiry, statement/key revocation, epoch floor and unavailable trust anchor latch closed without revival
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/windows-appcontainer-approval-fence.test.ts --maxWorkers=1`
-- Exit: 0; duration: 639 ms; started: 2026-12-12T21:34:20.784Z
+- Exit: 0; duration: 560 ms; started: 2026-12-14T16:49:00.343Z
 - Test Files  1 passed (1)
 - Tests  9 passed (9)
 - Passed tests counted as evidence: 9
@@ -121,7 +121,7 @@
 
 - Purpose: positive SecretRef delivery through the real approved operation lifecycle reaches an owned child exactly once after signed approval
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t "delivers the exact configured credential once" --maxWorkers=1`
-- Exit: 0; duration: 6323 ms; started: 2026-12-12T21:34:21.423Z
+- Exit: 0; duration: 4019 ms; started: 2026-12-14T16:49:00.903Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 22 skipped (23)
 - Passed tests counted as evidence: 1
@@ -129,7 +129,7 @@
 
 - Purpose: native loss, key revocation and Stop drain a real pending secret-delivery child while preserving uncertainty
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t "drains a real pending child" --maxWorkers=1`
-- Exit: 0; duration: 11067 ms; started: 2026-12-12T21:34:27.746Z
+- Exit: 0; duration: 9044 ms; started: 2026-12-14T16:49:04.922Z
 - Test Files  1 passed (1)
 - Tests  3 passed | 20 skipped (23)
 - Passed tests counted as evidence: 3
@@ -137,7 +137,7 @@
 
 - Purpose: secret reference resolution, approval lifetime, contract and HTTP redaction/boundary coverage
 - Command: `C:\hostedtoolcache\node\24.22.2\x64\node.exe node_modules\vitest\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-http-v3.test.ts --maxWorkers=1`
-- Exit: 0; duration: 4403 ms; started: 2026-12-12T21:34:38.813Z
+- Exit: 0; duration: 3764 ms; started: 2026-12-14T16:49:13.966Z
 - Test Files  4 passed (4)
 - Tests  51 passed (51)
 - Passed tests counted as evidence: 51
