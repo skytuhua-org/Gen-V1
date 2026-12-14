@@ -30,7 +30,12 @@ async function natural(region:Locator){
 
 async function wheelMovesChat(page:Page,region:Locator){
   await region.evaluate(node=>node.scrollIntoView({block:'start'}));
-  const scroll=page.locator('.conversation-scroll'),before=await scroll.evaluate(node=>node.scrollTop);
+  const scroll=page.locator('.conversation-scroll');
+  await scroll.evaluate(node=>{
+    const reserve=120,max=node.scrollHeight-node.clientHeight;
+    if (max-node.scrollTop<reserve) node.scrollTop=Math.max(0,max-reserve);
+  });
+  const before=await scroll.evaluate(node=>node.scrollTop);
   const box=await region.boundingBox();expect(box).not.toBeNull();
   await page.mouse.move(box!.x+Math.min(box!.width/2,150),Math.max(80,Math.min(box!.y+45,500)));
   await page.mouse.wheel(0,360);
