@@ -1,7 +1,7 @@
 import {ArtifactImage} from './ArtifactImage';
 import {SentenceReveal} from './SentenceReveal';
 import {WindowDocument} from './DocumentWindow';
-import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode ,useEffect} from 'react';
+import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, useEffect } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
 import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft, LoaderCircle } from 'lucide-react';
 import { Markdown } from './Markdown';
@@ -221,20 +221,27 @@ function useArtifactSubmission(actionId: string) {
 }
 
 function SubmissionFeedback({ submission, retry, errorRef, focusSuccessor }: { submission: ReturnType<typeof useArtifactSubmission>; retry: () => void; errorRef?: React.RefObject<HTMLSpanElement | null>; focusSuccessor?: React.RefObject<HTMLElement | null> }) {
-  // When the error region unmounts on acceptance while focus is inside it,
-  // focus collapses to document.body (#4565) — restore it to the surviving
-  // control instead. The flag survives the unmount because browsers do not
-  // fire blur for removed nodes; a deliberate user departure clears it first.
-  const focusInside = useRef(false);
+  // Focus continuity across the retry cycle (#4565): activating Retry starts
+  // a re-dispatch whose busy state disables the focused control — browsers
+  // blur disabled controls to document.body immediately, before the region
+  // even unmounts on acceptance. When the error clears, restore focus to the
+  // surviving control, but only when the user activated the retry and focus
+  // has not deliberately moved somewhere meaningful in the meantime.
+  const retryActivated = useRef(false);
+  // The error state clears at dispatch time, while the busy state still
+  // disables the successor — restoration must wait for acceptance, when the
+  // acknowledgment appears and the controls re-enable.
   useEffect(() => {
-    if (!submission.error && focusInside.current) {
-      focusInside.current = false;
-      focusSuccessor?.current?.focus();
+    if (!submission.acknowledgment || !retryActivated.current) return;
+    retryActivated.current = false;
+    const active = document.activeElement;
+    if ((!active || active === document.body || !document.contains(active)) && focusSuccessor?.current && !(focusSuccessor.current as HTMLButtonElement).disabled) {
+      focusSuccessor.current.focus();
     }
-  }, [submission.error, focusSuccessor]);
-  if (submission.error) return <span className="widget-action-feedback" onFocusCapture={() => { focusInside.current = true; }} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) focusInside.current = false; }}>
+  }, [submission.acknowledgment, focusSuccessor]);
+  if (submission.error) return <span className="widget-action-feedback">
     <span ref={errorRef} className="widget-action-error error-text" role="alert" tabIndex={-1}>{submission.error}</span>
-    <button type="button" className="widget-action-retry secondary" onClick={retry}>Retry</button>
+    <button type="button" className="widget-action-retry secondary" onClick={() => { retryActivated.current = true; retry(); }}>Retry</button>
   </span>;
   if (submission.busy) return <span className="widget-action-feedback" role="status">Submitting request</span>;
   if (!submission.acknowledgment) return null;
