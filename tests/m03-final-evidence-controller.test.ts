@@ -1,3 +1,4 @@
+import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { sha256Hex as sha256 } from '../packages/core/hash.ts';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,10 +6,12 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CommandEvidence } from '../packages/contracts/implementation-evidence.ts';
 import { gitBlobSha, REQUIRED_NATIVE_PROOF_CASE_IDS } from '../packages/core/windows-appcontainer-host-config.ts';
+import { canonicalJson, DEFAULT_APPROVAL_ROLE_KEY_IDS, type ApprovalRole, type ApprovalTrustAnchor } from '../packages/core/windows-appcontainer-approval-verifier.ts';
+import { HOST_RUNTIME_SOURCES } from '../scripts/prove-windows-appcontainer-packaged.ts';
 import {
   auditExistingM03Bundles, checkLegacyRecord, consumeM03FinalBundle, evaluateM03FinalEvidence, LEGACY_M03_RECORD, M03_BOUND_SOURCES,
   matchesRequiredCommand, NATIVE_PROOF_SCHEMA_VERSION, publishM03FinalBundle, REQUIRED_PACKAGED_CASE_IDS, REQUIRED_VALIDATION_COMMANDS, REQUIRED_WIRING_TEST_FILES,
-  repositoryIo, type ControllerIo, type M03FinalInputs,
+  repositoryIo, type ControllerIo, type M03FinalInputs, type M03ReleaseAuthorizationEvaluationInput,
 } from '../scripts/m03-final-evidence-controller.ts';
 
 // Synthetic fixtures only: none of these bytes is M03 proof.
@@ -17,6 +20,7 @@ const BASE = 'a'.repeat(40), OS = '10.0.20348', NODE = 'v24.22.2';
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2));
 const LAUNCHER = 'dist/synthetic/gen-appcontainer-launcher.exe', LOCK = 'synthetic/M03-source-lock.json';
 const NATIVE = 'synthetic/native-proof.json', PACKAGED = 'synthetic/packaged-proof.json';
+const RELEASE_AUTH = 'synthetic/m03-release-authorization.json', SECURITY_REPORT = 'synthetic/security-review-report.json', OPERATOR_REPORT = 'synthetic/operator-source-lock-report.json';
 
 function memoryIo(files: Map<string, Buffer>): ControllerIo { return { readBytes: path => files.get(path) ?? null }; }
 const token = { integrityLevel: 'Medium', elevated: false, administratorsGroupMember: false };
@@ -93,6 +97,50 @@ describe('repository path containment', () => {
 const codes = (items: { code: string }[]) => items.map(item => item.code);
 const phaseStatus = (result: { phases: { id: string; status: string }[] }, id: string) => result.phases.find(phase => phase.id === id)?.status;
 
+interface SyntheticReleaseKey { keyId: string; role: ApprovalRole; publicKeyHex: string; privateKey: KeyObject }
+function syntheticReleaseKey(keyId: string, role: ApprovalRole): SyntheticReleaseKey {
+  const pair = generateKeyPairSync('ed25519');
+  const jwk = pair.publicKey.export({ format: 'jwk' }) as { x?: string };
+  return { keyId, role, publicKeyHex: Buffer.from(jwk.x!, 'base64url').toString('hex'), privateKey: pair.privateKey };
+}
+const releaseKeys = [syntheticReleaseKey(DEFAULT_APPROVAL_ROLE_KEY_IDS.securityReview, 'securityReview'), syntheticReleaseKey(DEFAULT_APPROVAL_ROLE_KEY_IDS.operatorSourceLock, 'operatorSourceLock')] as const;
+const releaseAnchor = (over: Partial<Extract<ApprovalTrustAnchor, { status: 'AVAILABLE' }>> = {}): ApprovalTrustAnchor => ({
+  status: 'AVAILABLE', keys: releaseKeys.map(({ keyId, role, publicKeyHex }) => ({ keyId, role, publicKeyHex })), revokedStatementIds: [], revokedKeyIds: [], minimumEpoch: 1, ...over,
+});
+function signReleaseStatement(text: string, role: ApprovalRole, key: SyntheticReleaseKey): string {
+  return sign(null, Buffer.concat([Buffer.from(`M03_FINAL_EVIDENCE_RELEASE/${role}
+`, 'utf8'), Buffer.from(text, 'utf8')]), key.privateKey).toString('base64');
+}
+/** Builds a synthetic externally signed release authorization and the report-verification receipts that make it countable. */
+function releaseOptionsFor(files: Map<string, Buffer>, inputs: M03FinalInputs, includeReceipts = true): M03ReleaseAuthorizationEvaluationInput {
+  files.set(SECURITY_REPORT, json({ kind: 'synthetic-independent-security-review', outcome: 'no exceptions', sourceHashes: true }));
+  files.set(OPERATOR_REPORT, json({ kind: 'synthetic-operator-source-lock', decision: 'approve exact bytes' }));
+  if (includeReceipts) inputs.receipts.push(
+    { phase: 'independent-security-review', id: 'security-review-report-verification', command: receipt(files, 'security-review-report', ['node', 'scripts/verify-report.ts', SECURITY_REPORT], '2030-01-01T02:00:00.000Z', '2030-01-01T02:00:30.000Z') },
+    { phase: 'independent-security-review', id: 'operator-source-lock-report-verification', command: receipt(files, 'operator-source-lock-report', ['node', 'scripts/verify-report.ts', OPERATOR_REPORT], '2030-01-01T02:01:00.000Z', '2030-01-01T02:01:30.000Z') },
+  );
+  const finalInputBytes = json(inputs);
+  const blob = (path: string) => gitBlobSha(files.get(path)!);
+  const currentBlob = (field: keyof typeof M03_BOUND_SOURCES) => blob(M03_BOUND_SOURCES[field]);
+  const statement = {
+    schemaVersion: 1, statementKind: 'M03_FINAL_EVIDENCE_RELEASE', backendId: 'windows-appcontainer-v1', executionProfileId: 'WORKSPACE_EXECUTE_NO_NETWORK',
+    baseSha: inputs.baseSha, sourceLockSha256: sha256(files.get(LOCK)!), finalInputsSha256: sha256(finalInputBytes),
+    nativeProofSha256: sha256(files.get(NATIVE)!), packagedProofSha256: sha256(files.get(PACKAGED)!), launcherSha256: sha256(files.get(LAUNCHER)!),
+    launcherSourceBlobSha: currentBlob('launcherSourceBlobSha'), backendSourceBlobSha: currentBlob('backendSourceBlobSha'), proofScriptBlobSha: currentBlob('proofScriptBlobSha'),
+    packagedHarnessBlobSha: currentBlob('packagedHarnessBlobSha'), hostConfigBlobSha: currentBlob('hostConfigBlobSha'),
+    hostRuntimeBlobs: [...HOST_RUNTIME_SOURCES].sort().map(path => ({ path, blobSha: blob(path) })), osRelease: inputs.osRelease,
+    securityReviewReportSha256: sha256(files.get(SECURITY_REPORT)!), operatorSourceLockReportSha256: sha256(files.get(OPERATOR_REPORT)!),
+    hostScope: 'single-host-proof', securityReviewRef: 'synthetic-review-ref', operatorSourceLockRef: 'synthetic-operator-ref', supersessionEpoch: 1,
+    notBefore: '2029-12-31T00:00:00Z', notAfter: '2030-01-15T00:00:00Z', statementId: randomUUID(),
+  };
+  const text = canonicalJson(statement);
+  files.set(RELEASE_AUTH, json({ schemaVersion: 1, kind: 'M03_FINAL_EVIDENCE_RELEASE_AUTHORIZATION', statement: text, signatures: {
+    securityReview: { keyId: releaseKeys[0].keyId, signature: signReleaseStatement(text, 'securityReview', releaseKeys[0]) },
+    operatorSourceLock: { keyId: releaseKeys[1].keyId, signature: signReleaseStatement(text, 'operatorSourceLock', releaseKeys[1]) },
+  } }));
+  return { artifactPath: RELEASE_AUTH, securityReviewReportPath: SECURITY_REPORT, operatorSourceLockReportPath: OPERATOR_REPORT, finalInputBytes, trustAnchor: releaseAnchor(), now: new Date('2030-01-01T00:00:00Z') };
+}
+
 describe('M03 final evidence controller (synthetic inputs)', () => {
   it('reaches at most PARTIAL: review/approval identity holds at HOLD_CONTRACT_SHAPE and nothing is accepted', () => {
     const { files, inputs } = complete();
@@ -104,7 +152,7 @@ describe('M03 final evidence controller (synthetic inputs)', () => {
     expect(result.accepted).toBe(false);
     expect(result.bundle?.reviewerApproval).toBe(false);
     expect(result.bundle?.flags.every(flag => !flag.enabled)).toBe(true);
-    expect(result.remainingGates.some(gate => gate.startsWith('HOLD_CONTRACT_SHAPE'))).toBe(true);
+    expect(result.missingInputs.some(item => item.input.includes('External M03 final-evidence release authorization'))).toBe(true);
     expect(result.legacy).toMatchObject({ preserved: true, outcome: 'PARTIAL', migration: 'HOLD_CONTRACT_SHAPE', parsesAsV3: false });
   });
 
@@ -116,7 +164,7 @@ describe('M03 final evidence controller (synthetic inputs)', () => {
     expect(result.status).toBe('BLOCKED');
     expect(result.bundle).toBeNull();
     const missing = result.missingInputs.map(item => item.input).join(' | ');
-    for (const text of ['SourceLockV3', 'Repository native proof', 'Packaged-launcher proof', '#3224', 'pnpm typecheck', 'HOLD_CONTRACT_SHAPE']) expect(missing).toContain(text);
+    for (const text of ['SourceLockV3', 'Repository native proof', 'Packaged-launcher proof', '#3224', 'pnpm typecheck', 'External M03 final-evidence release authorization']) expect(missing).toContain(text);
   });
 
   it('rejects altered proof bytes, a stale backend source and an altered executable', () => {
@@ -250,6 +298,77 @@ describe('M03 final evidence controller (synthetic inputs)', () => {
     const result = evaluateM03FinalEvidence(inputs, memoryIo(files));
     expect(codes(result.issues)).toContain('LEGACY_RECORD_ALTERED');
   });
+
+  it('passes review only with a valid external dual-role release authorization while reviewerApproval and activation remain false', () => {
+    const { files, inputs } = complete();
+    const releaseAuthorization = releaseOptionsFor(files, inputs);
+    const result = evaluateM03FinalEvidence(inputs, memoryIo(files), { releaseAuthorization });
+    expect(result.issues).toEqual([]);
+    expect(result.missingInputs).toEqual([]);
+    expect(phaseStatus(result, 'independent-security-review')).toBe('PASS');
+    expect(result.status).toBe('PASS');
+    expect(result.accepted).toBe(true);
+    expect(result.bundle?.reviewerApproval).toBe(false);
+    expect(result.bundle?.flags.every(flag => !flag.enabled)).toBe(true);
+    expect(result.remainingGates.some(gate => gate.includes('Activation of security.executionProfilesV1 needs a separate explicit decision'))).toBe(true);
+  });
+
+  it('fails closed when final-input bytes, signed bindings or the ledger are mutated or replayed', () => {
+    const { files, inputs } = complete();
+    const releaseAuthorization = releaseOptionsFor(files, inputs);
+    const evaluate = (release = releaseAuthorization) => evaluateM03FinalEvidence(inputs, memoryIo(files), { releaseAuthorization: release });
+    expect(phaseStatus(evaluate({ ...releaseAuthorization, finalInputBytes: Buffer.concat([releaseAuthorization.finalInputBytes, Buffer.from(' ')]) }), 'independent-security-review')).toBe('BLOCKED');
+    expect(evaluate({ ...releaseAuthorization, recordStatement: () => ({ status: 'REPLAY' }) }).accepted).toBe(false);
+    const artifact = JSON.parse(files.get(RELEASE_AUTH)!.toString('utf8')) as { statement: string };
+    const statementId = (JSON.parse(artifact.statement) as { statementId: string }).statementId;
+    const revoked = evaluate({ ...releaseAuthorization, trustAnchor: releaseAnchor({ revokedStatementIds: [statementId] }) });
+    expect(revoked.accepted).toBe(false);
+    expect(codes(revoked.issues)).toContain('RELEASE_AUTHORIZATION_INVALID');
+  });
+
+  it('does not let exact bytes for one final-input manifest authorize a different evaluated object', () => {
+    const { files, inputs } = complete();
+    const releaseAuthorization = releaseOptionsFor(files, inputs);
+    const confused = evaluateM03FinalEvidence({ ...inputs, bundleId: 'M03-final-synthetic-substituted' }, memoryIo(files), { releaseAuthorization });
+    expect(confused.accepted).toBe(false);
+    expect(phaseStatus(confused, 'independent-security-review')).toBe('BLOCKED');
+    expect(confused.missingInputs.map(item => item.input).join(' | ')).toContain('same final-input object being evaluated');
+  });
+
+  it('requires the authorization, review report and operator report to be distinct artifacts', () => {
+    const { files, inputs } = complete();
+    const releaseAuthorization = releaseOptionsFor(files, inputs);
+    const artifact = JSON.parse(files.get(RELEASE_AUTH)!.toString('utf8')) as { statement: string; signatures: { securityReview: { keyId: string }; operatorSourceLock: { keyId: string } } };
+    const statement = JSON.parse(artifact.statement) as Record<string, unknown>;
+    statement['operatorSourceLockReportSha256'] = statement['securityReviewReportSha256'];
+    const text = canonicalJson(statement);
+    files.set(RELEASE_AUTH, json({ schemaVersion: 1, kind: 'M03_FINAL_EVIDENCE_RELEASE_AUTHORIZATION', statement: text, signatures: {
+      securityReview: { keyId: releaseKeys[0].keyId, signature: signReleaseStatement(text, 'securityReview', releaseKeys[0]) },
+      operatorSourceLock: { keyId: releaseKeys[1].keyId, signature: signReleaseStatement(text, 'operatorSourceLock', releaseKeys[1]) },
+    } }));
+    const result = evaluateM03FinalEvidence(inputs, memoryIo(files), { releaseAuthorization: { ...releaseAuthorization, operatorSourceLockReportPath: SECURITY_REPORT } });
+    expect(result.accepted).toBe(false);
+    expect(result.missingInputs.map(item => item.input).join(' | ')).toContain('three distinct artifacts');
+  });
+
+  it('fails closed for same-key/self-authored input and for a missing verified report receipt', () => {
+    const sameKey = complete();
+    const sameKeyRelease = releaseOptionsFor(sameKey.files, sameKey.inputs);
+    const artifact = JSON.parse(sameKey.files.get(RELEASE_AUTH)!.toString('utf8')) as { signatures: { operatorSourceLock: { keyId: string }; securityReview: { keyId: string } } };
+    artifact.signatures.operatorSourceLock.keyId = artifact.signatures.securityReview.keyId;
+    sameKey.files.set(RELEASE_AUTH, json(artifact));
+    const collapsed = evaluateM03FinalEvidence(sameKey.inputs, memoryIo(sameKey.files), { releaseAuthorization: sameKeyRelease });
+    expect(collapsed.accepted).toBe(false);
+    expect(phaseStatus(collapsed, 'independent-security-review')).toBe('BLOCKED');
+    expect(collapsed.issues.find(item => item.code === 'RELEASE_AUTHORIZATION_INVALID')?.message).toContain('SAME_KEY_BOTH_ROLES');
+
+    const missingReceipt = complete();
+    const noReceiptRelease = releaseOptionsFor(missingReceipt.files, missingReceipt.inputs, false);
+    const blocked = evaluateM03FinalEvidence(missingReceipt.inputs, memoryIo(missingReceipt.files), { releaseAuthorization: noReceiptRelease });
+    expect(blocked.accepted).toBe(false);
+    expect(phaseStatus(blocked, 'independent-security-review')).toBe('BLOCKED');
+    expect(blocked.missingInputs.map(item => item.input).join(' | ')).toContain(SECURITY_REPORT);
+  });
 });
 
 describe('M03 final bundle consumption and publication', () => {
@@ -258,6 +377,20 @@ describe('M03 final bundle consumption and publication', () => {
   it('re-derives an unaltered bundle without issues but never accepts it while a hold remains', () => {
     const { files, inputs, bytes } = built();
     expect(consumeM03FinalBundle(bytes, inputs, memoryIo(files))).toEqual({ accepted: false, status: 'PARTIAL', issues: [] });
+  });
+
+  it('consumes a release-authorized accepted bundle only when the same external authorization input is supplied', () => {
+    const { files, inputs } = complete();
+    const releaseAuthorization = releaseOptionsFor(files, inputs);
+    const result = evaluateM03FinalEvidence(inputs, memoryIo(files), { releaseAuthorization });
+    expect(result.accepted).toBe(true);
+    expect(consumeM03FinalBundle(json(result.bundle), inputs, memoryIo(files), { releaseAuthorization })).toEqual({ accepted: true, status: 'PASS', issues: [] });
+    const withoutAuthorization = consumeM03FinalBundle(json(result.bundle), inputs, memoryIo(files));
+    expect(withoutAuthorization.accepted).toBe(false);
+    expect(codes(withoutAuthorization.issues)).toEqual(['BUNDLE_NOT_REDERIVED']);
+    const mutated = consumeM03FinalBundle(json(result.bundle), inputs, memoryIo(files), { releaseAuthorization: { ...releaseAuthorization, finalInputBytes: Buffer.from('{}') } });
+    expect(mutated.accepted).toBe(false);
+    expect(codes(mutated.issues)).toEqual(['BUNDLE_NOT_REDERIVED']);
   });
 
   it('fails consumption for an altered proof, backend source, executable, log or lock', () => {
