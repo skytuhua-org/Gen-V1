@@ -90,14 +90,43 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
       const next = computeEligible();
       return previous === next ? previous : next;
     });
-    sync();
+    // MutationObserver callbacks and React state updaters run inside the
+    // microtask checkpoint, before the browser recalculates style for the
+    // very attribute removal being signalled — measured in the #4562 round-3
+    // reproduction: data-artifact-pending already absent while computed
+    // visibility still reads hidden. Worse, a remount mid-cascade can land
+    // after the final mutation, so no observer signal ever fires for it.
+    // The trailing verification is ordered by the event loop, not by time
+    // margins: the double-rAF leg is guaranteed to run after the first frame
+    // whose style recalculation applies the removal, and the timer leg covers
+    // windows where frame production itself is throttled (occlusion).
+    let trailing = 0;
+    let trailingTimer = 0;
+    const syncAfterStyleRecalc = () => {
+      if (!trailing) {
+        trailing = requestAnimationFrame(() => {
+          trailing = requestAnimationFrame(() => {
+            trailing = 0;
+            sync();
+          });
+        });
+      }
+      if (!trailingTimer) {
+        trailingTimer = window.setTimeout(() => {
+          trailingTimer = 0;
+          sync();
+        }, 250);
+      }
+    };
+    const syncObserved = () => { sync(); syncAfterStyleRecalc(); };
+    syncObserved();
     // Artifact visibility is gated by lifecycle attributes outside the original
     // filter: data-artifact-measuring/pending hold visibility:hidden through the
     // async measurement and journal-readiness cascade (multi-frame, load-dependent),
     // and data-entry-phase marks the entrance. Without observing them, a false
     // initial computation sticks forever (#4562) — under OS reduced motion no
     // incidental animation noise ever re-triggers the sync.
-    const observer = new MutationObserver(sync);
+    const observer = new MutationObserver(syncObserved);
     for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style', 'data-entry-phase', 'data-artifact-measuring', 'data-artifact-pending'] });
     const resize = new ResizeObserver(sync);
     resize.observe(field);
@@ -106,7 +135,7 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
     // chain has settled, so a false initial computation corrects itself on a
     // deterministic signal instead of incidental layout noise.
     const settle = requestAnimationFrame(sync);
-    return () => { observer.disconnect(); resize.disconnect(); window.removeEventListener('resize', sync); cancelAnimationFrame(settle); };
+    return () => { observer.disconnect(); resize.disconnect(); window.removeEventListener('resize', sync); cancelAnimationFrame(settle); if (trailing) { cancelAnimationFrame(trailing); trailing = 0; } if (trailingTimer) { clearTimeout(trailingTimer); trailingTimer = 0; } };
   }, [scope?.active, disabled]);
   const describedBy = invalid ? errorId : undefined;
   const choiceInputProps = { 'aria-invalid': invalid || undefined, 'aria-describedby': describedBy } as const;
