@@ -1,7 +1,7 @@
 import {ArtifactImage} from './ArtifactImage';
 import {SentenceReveal} from './SentenceReveal';
 import {WindowDocument} from './DocumentWindow';
-import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, useEffect } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
 import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft, LoaderCircle } from 'lucide-react';
 import { Markdown } from './Markdown';
@@ -220,10 +220,28 @@ function useArtifactSubmission(actionId: string) {
   return { busy: action.busy, error, active: owner !== null, acknowledgment, choices, submit, indicator } as const;
 }
 
-function SubmissionFeedback({ submission, retry, errorRef }: { submission: ReturnType<typeof useArtifactSubmission>; retry: () => void; errorRef?: React.RefObject<HTMLSpanElement | null> }) {
+function SubmissionFeedback({ submission, retry, errorRef, focusSuccessor }: { submission: ReturnType<typeof useArtifactSubmission>; retry: () => void; errorRef?: React.RefObject<HTMLSpanElement | null>; focusSuccessor?: React.RefObject<HTMLElement | null> }) {
+  // Focus continuity across the retry cycle (#4565): activating Retry starts
+  // a re-dispatch whose busy state disables the focused control — browsers
+  // blur disabled controls to document.body immediately, before the region
+  // even unmounts on acceptance. When the error clears, restore focus to the
+  // surviving control, but only when the user activated the retry and focus
+  // has not deliberately moved somewhere meaningful in the meantime.
+  const retryActivated = useRef(false);
+  // The error state clears at dispatch time, while the busy state still
+  // disables the successor — restoration must wait for acceptance, when the
+  // acknowledgment appears and the controls re-enable.
+  useEffect(() => {
+    if (!submission.acknowledgment || !retryActivated.current) return;
+    retryActivated.current = false;
+    const active = document.activeElement;
+    if ((!active || active === document.body || !document.contains(active)) && focusSuccessor?.current && !(focusSuccessor.current as HTMLButtonElement).disabled) {
+      focusSuccessor.current.focus();
+    }
+  }, [submission.acknowledgment, focusSuccessor]);
   if (submission.error) return <span className="widget-action-feedback">
     <span ref={errorRef} className="widget-action-error error-text" role="alert" tabIndex={-1}>{submission.error}</span>
-    <button type="button" className="widget-action-retry secondary" onClick={retry}>Retry</button>
+    <button type="button" className="widget-action-retry secondary" onClick={() => { retryActivated.current = true; retry(); }}>Retry</button>
   </span>;
   if (submission.busy) return <span className="widget-action-feedback" role="status">Submitting request</span>;
   if (!submission.acknowledgment) return null;
@@ -246,7 +264,8 @@ function Button({ element: { props } }: ComponentRenderProps) {
     submission.submit(mapActionPayload(props, store.getSnapshot().values), validation?.captures ?? [], target);
   };
   const tone = props.tone === 'primary' || props.variant === 'primary' ? 'primary' : props.tone === 'danger' ? 'secondary tone-danger' : 'secondary';
-  return <span className="surface-action"><button type="button" className={`widget-action-trigger ${tone}`} disabled={disabled} aria-busy={submission.busy || undefined} title={!props.actionId ? 'This control has no registered action.' : undefined} onClick={event => submit(event.currentTarget)}>{string(props.label, 'Continue')}<ActionIndicator state={submission.indicator} /></button><SubmissionFeedback submission={submission} retry={() => submit(null)} /></span>;
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <span className="surface-action"><button type="button" ref={trigger} className={`widget-action-trigger ${tone}`} disabled={disabled} aria-busy={submission.busy || undefined} title={!props.actionId ? 'This control has no registered action.' : undefined} onClick={event => submit(event.currentTarget)}>{string(props.label, 'Continue')}<ActionIndicator state={submission.indicator} /></button><SubmissionFeedback submission={submission} retry={() => submit(null)} focusSuccessor={trigger} /></span>;
 }
 function Chart({ element: { props } }: ComponentRenderProps) {
   const data = list(useData(props) ?? props.data);
@@ -489,7 +508,7 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
     submission.submit(mapActionPayload(props, submitted), validation?.captures ?? [], initiating, () => {
       for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
     });
-  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={submission.busy}>{children}</FormBusy.Provider><button ref={button} type="submit" className="widget-action-trigger primary" title={label} disabled={disabled} aria-disabled={disabled} aria-busy={submission.busy || undefined} aria-describedby={unmet ? hintId : undefined}>{submission.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{submission.busy ? 'Saving…' : label}</span><ActionIndicator state={submission.busy ? 'idle' : submission.indicator} idleIcon={<CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" />} /></button>{unmet && !submission.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}<SubmissionFeedback submission={submission} retry={retry} errorRef={errorRef} /></form>;
+  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={submission.busy}>{children}</FormBusy.Provider><button ref={button} type="submit" className="widget-action-trigger primary" title={label} disabled={disabled} aria-disabled={disabled} aria-busy={submission.busy || undefined} aria-describedby={unmet ? hintId : undefined}>{submission.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{submission.busy ? 'Saving…' : label}</span><ActionIndicator state={submission.busy ? 'idle' : submission.indicator} idleIcon={<CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" />} /></button>{unmet && !submission.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}<SubmissionFeedback submission={submission} retry={retry} errorRef={errorRef} focusSuccessor={button} /></form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }
