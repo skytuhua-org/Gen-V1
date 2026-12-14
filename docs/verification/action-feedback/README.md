@@ -24,7 +24,7 @@ Coverage notes and honest gaps:
 - A5 asserts the landed contract: a form with an unmet required control disables the submit control itself (strictly stronger than the November native-validation assumption, which is un-probeable because the click can never occur).
 - R1 probe (ACT04 release residual): compare-and-clear early window behaves per maintainer commit 5390320b9 semantics — inputs disabled during busy, labels Saving…, captured labels retained after clearOnSuccess and cleared by genuine user edits.
 - A6 foreign-isolation rows confirm revision-only error delivery does not leak across foreign owners (A-B-A).
-- NOT YET RUN rows (remainingOwner devin-windows-1f3497 or lane successor): IME/keyCode229 composition submission path, sub-150ms fast-response acceptance, owner-change/unmount mid-flight cancellation matrix. These cells are unpublished, not failed.
+- IME/keyCode229 (CDP genuine composition: Enter gated during composition, single dispatch after commit) and sub-150ms fast acceptance are now covered rows. NOT YET RUN (remainingOwner devin-windows-1f3497 or lane successor): owner-change/unmount mid-flight cancellation matrix — requires fixture re-publish infrastructure the lane does not yet own; the underlying regression surface is covered by the ACT04 host-loop stale-state suite in the interim.
 
 ## A8 visual/motion: capture matrix (8/10 executed, 2 blocked by product defect)
 

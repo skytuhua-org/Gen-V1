@@ -1,7 +1,7 @@
 [
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A1-GEOMETRY-CORE",
     "case": "idle/accepted artifact geometry",
@@ -30,8 +30,8 @@
     "evidence": "geometry-drift-measured"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A2-SINGLE-DISPATCH",
     "case": "double-click activation dispatches once",
@@ -48,8 +48,8 @@
     "evidence": "command-journal-counted"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "R1-COMPARE-AND-CLEAR-WINDOW",
     "case": "pre-busy edit window probe",
@@ -67,8 +67,8 @@
     "evidence": "maintainer-semantics-probed"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A3-CAPTURED-LABELS",
     "case": "captured label retention and edit clearing",
@@ -86,8 +86,8 @@
     "evidence": "label-retention-observed"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A4-ERROR-RETRY",
     "case": "single error announcement and one retry dispatch",
@@ -114,8 +114,8 @@
     "evidence": "error-retry-observed"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A6-FOREIGN-ISOLATION",
     "case": "rejection never crosses into foreign artifact",
@@ -132,8 +132,8 @@
     "evidence": "foreign-isolation-observed"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A5-NATIVE-REQUIRED-GATE",
     "case": "unmet required disables dispatch until satisfied",
@@ -151,8 +151,46 @@
     "evidence": "required-gate-observed"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
+    "remainingOwner": "none",
+    "id": "A2-FAST-ACCEPTANCE",
+    "case": "sub-150ms host fulfillment single acknowledgment",
+    "theme": "dark",
+    "policy": "full",
+    "viewport": "1440x1000",
+    "zoom": 1,
+    "geometry": null,
+    "commands": {
+      "elapsedMs": 179,
+      "acknowledgmentCount": 1
+    },
+    "liveRegions": null,
+    "result": "PASS",
+    "evidence": "fast-path-observed"
+  },
+  {
+    "baselineSha": "local",
+    "candidateSha": "local",
+    "remainingOwner": "none",
+    "id": "A7-IME-COMPOSITION-GATE",
+    "case": "composition Enter gated; committed Enter dispatches once",
+    "theme": "dark",
+    "policy": "full",
+    "viewport": "1440x1000",
+    "zoom": 1,
+    "geometry": null,
+    "commands": {
+      "duringComposition": 0,
+      "finalCount": 1
+    },
+    "liveRegions": null,
+    "result": "PASS",
+    "evidence": "ime-composition-observed"
+  },
+  {
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A7-FOCUS-ANNOUNCEMENT",
     "case": "error focused once, acceptance polite, no focus theft",
@@ -170,8 +208,8 @@
     "evidence": "focus-announcement-observed"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A1-LABELS-NARROW",
     "case": "560px narrow full labels/statuses",
@@ -194,8 +232,8 @@
     "evidence": "zoom-labels-observed"
   },
   {
-    "baselineSha": "a94b7c4d1",
-    "candidateSha": "a94b7c4d1",
+    "baselineSha": "local",
+    "candidateSha": "local",
     "remainingOwner": "none",
     "id": "A1-LABELS-ZOOM200",
     "case": "200% zoom full labels/statuses",

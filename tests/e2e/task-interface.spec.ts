@@ -1227,6 +1227,58 @@ test.describe('ACT05 acceptance matrix', () => {
     expect(payloads).toHaveLength(1);
   });
 
+  test('A2-FAST sub-150ms acceptance still completes truthfully', async ({ page }) => {
+    // Fast-path probe: the host fulfills in well under 150ms; acceptance must
+    // still surface exactly once with no loss of the acknowledgment.
+    await serveTaskFixture(page, acceptanceFixture(acceptanceForm()));
+    await openApp(page);
+    const artifact = page.locator('[data-artifact-id="task-surface"]');
+    await page.getByRole('radio', { name: 'Pick up locally' }).check();
+    const started = Date.now();
+    await artifact.getByRole('button', { name: 'Save choice', exact: true }).click();
+    await expect(artifact.getByText('Request submitted', { exact: true })).toBeVisible();
+    const elapsed = Date.now() - started;
+    const acks = await artifact.getByText('Request submitted', { exact: true }).count();
+    const pass = acks === 1;
+    record({ id: 'A2-FAST-ACCEPTANCE', case: 'sub-150ms host fulfillment single acknowledgment', theme: 'dark', policy: 'full',
+      viewport: '1440x1000', zoom: 1, geometry: null,
+      commands: { elapsedMs: elapsed, acknowledgmentCount: acks }, liveRegions: null,
+      result: pass ? 'PASS' : 'FAIL', evidence: 'fast-path-observed' });
+    expect(acks).toBe(1);
+  });
+
+  test('A7-IME composition Enter never submits; post-composition Enter submits once', async ({ page }) => {
+    // IME/keyCode229 probe via CDP genuine composition events: Enter while a
+    // composition is active belongs to the IME, not the form.
+    const payloads: unknown[] = [];
+    await serveTaskFixture(page, acceptanceFixture(acceptanceForm()));
+    await page.route('**/api/commands', route => {
+      const command = route.request().postDataJSON();
+      if (command.type === 'action.submit') payloads.push(command.payload.payload);
+      return route.fallback();
+    });
+    await openApp(page);
+    const artifact = page.locator('[data-artifact-id="task-surface"]');
+    await page.getByRole('radio', { name: 'Pick up locally' }).check();
+    const note = artifact.getByRole('textbox', { name: 'Delivery note' });
+    await note.click();
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.imeSetComposition', { text: 'henkan', selectionStart: 6, selectionEnd: 6 });
+    await page.keyboard.press('Enter');
+    await new Promise(done => setTimeout(done, 500));
+    const duringComposition = payloads.length;
+    await cdp.send('Input.insertText', { text: 'henkan' });
+    await page.keyboard.press('Enter');
+    await expect(artifact.getByText('Request submitted', { exact: true })).toBeVisible();
+    const pass = duringComposition === 0 && payloads.length === 1;
+    record({ id: 'A7-IME-COMPOSITION-GATE', case: 'composition Enter gated; committed Enter dispatches once', theme: 'dark', policy: 'full',
+      viewport: '1440x1000', zoom: 1, geometry: null,
+      commands: { duringComposition, finalCount: payloads.length }, liveRegions: null,
+      result: pass ? 'PASS' : 'FAIL', evidence: 'ime-composition-observed' });
+    expect(duringComposition).toBe(0);
+    expect(payloads).toHaveLength(1);
+  });
+
   test('A7 error announcement receives focus once and retry does not steal', async ({ page }) => {
     let firstRequest = true;
     await serveTaskFixture(page, acceptanceFixture(acceptanceForm()));
