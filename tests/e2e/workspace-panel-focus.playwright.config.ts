@@ -1,5 +1,7 @@
-import {defineConfig} from '@playwright/test';
-import {resolve} from 'node:path';
-export default defineConfig({expect:{timeout:15000},testDir: '.', testMatch: 'workspace-panel-focus.spec.ts', workers: 1, timeout: 45000,
-  outputDir: resolve('.harness-ui-shell/panel-focus'), use: {baseURL: 'http://127.0.0.1:5673', trace: 'retain-on-failure'},
-  webServer: {command: 'pnpm exec vite --config tests/e2e/vite.config.ts --port 5673 --strictPort', cwd: resolve(import.meta.dirname, '../..'), url: 'http://127.0.0.1:5673', reuseExistingServer: false}});
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:'workspace-panel-focus.spec.ts',timeout:45000,expectTimeout:15000,
+  output:{dir:'../../.harness-ui-shell/panel-focus'},
+  use:{baseURL:'http://127.0.0.1:5673',trace:'retain-on-failure'},
+  webServer:{viteConfigFile:'vite.config.ts',includeHost:false,port:5673},
+});

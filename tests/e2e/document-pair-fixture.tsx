@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import type { Snapshot } from '../../packages/contracts';
 import { Artifact } from '../../apps/web/src/Artifact';
 import '../../apps/web/src/styles.css';
@@ -13,4 +13,4 @@ function Fixture() {
   </main>;
 }
 document.body.style.overflow = 'auto';
-createRoot(document.getElementById('root')!).render(<Fixture />);
+renderFixture(Fixture);

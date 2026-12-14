@@ -5,7 +5,7 @@ for (const width of [1024, 1440]) test(`graph focus and hover details enter at a
  await page.setViewportSize({width, height: 1000});
  const node = page.getByRole('button', {name: 'Map modules', exact: true}), tooltip = page.getByRole('tooltip');
  await pauseNextEntry(page, '.task-node-popover[data-state="open"]');
- await node.focus(); await expectVisibleKeyboardFocus(node); await expectOpaqueEntry(tooltip);
+ await page.keyboard.press('Tab'); await node.focus(); await expectVisibleKeyboardFocus(node); await expectOpaqueEntry(tooltip);
  await node.press('Escape'); await expect(page.locator('.task-node-popover')).toHaveCount(0);
  await page.getByRole('button', {name: 'Outside graph', exact: true}).focus();
  await pauseNextEntry(page, '.task-node-popover[data-state="open"]'); await node.hover();
@@ -121,7 +121,7 @@ test('graph tooltip motion uses the approved enter and inert exit states',async(
   });
   target.closedPopoverObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-state','aria-hidden','inert']});
  });
- const node=page.getByRole('button',{name:'Map modules',exact:true});await node.focus();const tooltip=page.getByRole('tooltip');await expect(tooltip).toBeVisible();expect(await tooltip.evaluate(element=>{const style=getComputedStyle(element);return {duration:style.animationDuration,name:style.animationName};})).toEqual({duration:'0.08s',name:'ui-popover-fade'});await node.press('Escape');await expect(page.getByRole('tooltip')).toHaveCount(0);await expect(page.locator('.task-node-popover')).toHaveCount(0);
+ const node=page.getByRole('button',{name:'Map modules',exact:true});await page.keyboard.press('Tab');await node.focus();const tooltip=page.getByRole('tooltip');await expect(tooltip).toBeVisible();expect(await tooltip.evaluate(element=>{const style=getComputedStyle(element);return {duration:style.animationDuration,name:style.animationName};})).toEqual({duration:'0.08s',name:'ui-popover-fade'});await node.press('Escape');await expect(page.getByRole('tooltip')).toHaveCount(0);await expect(page.locator('.task-node-popover')).toHaveCount(0);
  const states=await page.evaluate(()=>(window as unknown as {closedPopoverStates:{state:string|null;ariaHidden:string|null;inert:boolean}[]}).closedPopoverStates);expect(states).toContainEqual({state:'closed',ariaHidden:'true',inert:true});
  await page.evaluate(()=>(window as unknown as {closedPopoverObserver?:MutationObserver}).closedPopoverObserver?.disconnect());
 });

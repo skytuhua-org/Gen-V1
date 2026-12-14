@@ -85,6 +85,8 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
           const open = new Event('open');
           this.dispatchEvent(open);
           this.onopen?.(open);
+          const exposed = window as unknown as { __fixtureEventSourceOpenCount?: number };
+          exposed.__fixtureEventSourceOpenCount = (exposed.__fixtureEventSourceOpenCount ?? 0) + 1;
         });
       }
 

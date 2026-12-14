@@ -2,7 +2,7 @@ export type MathSpan = Readonly<{start:number;end:number;raw:string;tex:string;m
 export type MathBudget = {expressions:number;sourceUnits:number};
 
 const MAX_SCAN_UNITS=100000,MAX_EXPRESSION_UNITS=4096;
-const linkToken=/\[[^\]]+\]\((?:https?:\/\/[^\s)]+|#[^\s)]+)\)/y;
+const linkToken=/!?\[[^\]]*\]\([^\s)]+\)/y;
 
 export function mathScanAllowed(originalSource:string,enabled:boolean):boolean{
   return enabled&&originalSource.length<=MAX_SCAN_UNITS;

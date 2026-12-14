@@ -14,7 +14,8 @@ for (const width of [1024, 1440]) test(`sidebar focus and hover cards enter at t
   const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
   const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]');
-  await row.focus(); await expectVisibleKeyboardFocus(row); await expectOpaqueEntry(card);
+  await page.getByRole('textbox', {name: 'Search threads', exact: true}).focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+  await expectVisibleKeyboardFocus(row); await expectOpaqueEntry(card);
   await row.press('Escape'); await expect(card).toHaveCount(0);
   await page.getByRole('button', {name: 'Outside target', exact: true}).focus();
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]'); await row.hover();
@@ -260,7 +261,7 @@ for(const settled of [false,true])for(const outcome of ['accepted','rejected'] a
    await expect(options(page,'Selected conversation')).toBeFocused();
   }else{
    await page.evaluate(()=>window.sidebarPresentation.accept!());
-   await expect(page.getByRole('status').filter({hasText:settled?'returned to your threads':'settled'})).toHaveCount(1);
+   await expect(page.locator('.sr-only[role="status"]')).toHaveText(`"Selected conversation" ${settled?'restored to working':'settled'}`);
    await expect(settledRow).toHaveCount(settled?0:1);
    await expect(page.getByRole('button',{name:'Selected conversation Ready',exact:true})).toBeFocused();
   }

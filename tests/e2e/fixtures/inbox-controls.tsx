@@ -7,7 +7,7 @@ import '../../../apps/web/src/styles.css';
 
 type Mode = 'success' | 'reject' | 'throw' | 'source-error';
 type Call = {type: 'refresh' | 'read' | 'unread' | 'open'; id?: string};
-declare global {interface Window {inboxControls: {calls: Call[]; items: AttentionItem[]; refreshMode: Mode; readMode: Mode; openMode: Mode; unreadMode?: Mode; holdRead?: Promise<void>; holdUnread?: Promise<void>; holdRefresh?: Promise<void>; holdOpen?: Promise<void>}}}
+declare global {interface Window {inboxControls: {calls: Call[]; items: AttentionItem[]; refreshMode: Mode; readMode: Mode; openMode: Mode; unreadMode?: Mode; holdRead?: Promise<void>; holdUnread?: Promise<void>; holdRefresh?: Promise<void>; holdOpen?: Promise<void>; removeItem?: (id: string) => void}}}
 window.inboxControls = {calls: [], items: [], refreshMode: 'success', readMode: 'success', openMode: 'success'};
 const initial: AttentionItem[] = [
   {id: 'question', threadId: 'thread-question', kind: 'request', title: 'Question', summary: 'Choose the destination in the canonical conversation.', state: 'needs-input', read: false, actionable: true},
@@ -25,6 +25,7 @@ function Fixture() {
     return initial;
   }), [error, setError] = useState('');
   window.inboxControls.items = items;
+  window.inboxControls.removeItem = (id: string) => setItems(current => current.filter(item => item.id !== id));
   const result = (mode: Mode, message: string, succeed: () => void) => {
     if (mode === 'throw') throw Error(message);
     if (mode === 'reject') return Promise.reject(Error(message));

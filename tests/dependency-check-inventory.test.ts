@@ -52,6 +52,16 @@ describe('npm package-lock v2/v3', () => {
     expect(snap.occurrences.map(o => o.name)).toEqual(['reg']);
   });
 
+  it('uses the real npm package identity for aliased dependencies', async () => {
+    await put('package.json', JSON.stringify({dependencies: {'is-negative': 'npm:negative-zero@2.0.3'}}));
+    await put('package-lock.json', npmLock({
+      'node_modules/is-negative': {name: 'negative-zero', version: '2.0.3', resolved: 'https://registry.npmjs.org/negative-zero/-/negative-zero-2.0.3.tgz'},
+    }));
+    const snap = await inventoryDependencies(root);
+    expect(snap.occurrences.map(o => o.name)).toEqual(['negative-zero']);
+    expect(snap.occurrences[0].directness).toBe('direct');
+  });
+
   it('taints the file when any pin resolves off the default registry', async () => {
     await put('package-lock.json', npmLock({
       'node_modules/good': {version: '1.0.0', resolved: 'https://registry.npmjs.org/good/-/good-1.0.0.tgz'},
@@ -94,6 +104,39 @@ packages:
     expect(snap.occurrences.find(o => o.name === 'react')!.directness).toBe('direct');
     expect(snap.occurrences.find(o => o.name === 'trans')!.directness).toBe('transitive');
     expect(snap.occurrences.find(o => o.name === 'lodash')!.importerPath).toBe('packages/util');
+  });
+
+  it('uses the target package identity for pnpm npm aliases', async () => {
+    await put('pnpm-lock.yaml', `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      is-negative:
+        specifier: npm:negative-zero@2.0.3
+        version: negative-zero@2.0.3
+packages:
+  negative-zero@2.0.3:
+    resolution: {integrity: sha512-alias}
+`);
+    const snap = await inventoryDependencies(root);
+    expect(snap.occurrences.map(o => o.name)).toEqual(['negative-zero', 'negative-zero']);
+    expect(snap.occurrences.every(o => o.directness === 'direct')).toBe(true);
+    expect(snap.occurrences.map(o => o.importerPath).sort()).toEqual(['.', undefined]);
+  });
+
+  it('does not query pnpm importer entries without registry-pin provenance', async () => {
+    await put('pnpm-lock.yaml', `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      unprovenanced:
+        specifier: ^1.0.0
+        version: 1.0.0
+packages: {}
+`);
+    const snap = await inventoryDependencies(root);
+    expect(snap.occurrences).toEqual([]);
+    expect(snap.coverage.find(c => c.relativePath === 'pnpm-lock.yaml')).toMatchObject({status: 'unreadable', reason: 'inconsistent-lock-pin'});
   });
 
   it.each([
@@ -185,6 +228,21 @@ describe('enumeration bounds and provenance', () => {
     const link = snap.coverage.find(c => c.relativePath === 'linkdir');
     expect(link?.status).toBe('excluded');
     expect(link?.reason).toBe('symlink');
+  });
+
+  it('reports an unreadable enumerated directory instead of silently omitting it', async () => {
+    await put('nested/package-lock.json', npmLock({'node_modules/a': {version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz'}}));
+    const target = join(root, 'nested'), originalReaddir = fs.readdir;
+    const mocked = vi.spyOn(fs, 'readdir').mockImplementation((async (path: unknown, options?: unknown) => {
+      if (String(path) === target) throw Object.assign(new Error('denied'), {code: 'EACCES'});
+      return (originalReaddir as (...args: unknown[]) => Promise<unknown>)(path, options);
+    }) as never);
+    syncBuiltinESMExports();
+    try {
+      const snap = await inventoryDependencies(root);
+      expect(snap.coverage.find(c => c.relativePath === 'nested')).toMatchObject({status: 'unreadable', reason: 'directory-read-failed'});
+      expect(snap.occurrences).toEqual([]);
+    } finally { mocked.mockRestore(); syncBuiltinESMExports(); }
   });
 
   it('marks oversized files and respects the cumulative budget', async () => {

@@ -19,7 +19,7 @@ A single local Windows user working with an agent across code, documents, data, 
 The conversation is the workspace. The agent creates and evolves interactive task applications, receives meaningful actions through them, and continues real work.
 
 ## Capabilities and Constraints
-Source identity: 0.6.5 is an unreleased visual workspace preview, not evidence of installed-Windows upgrade acceptance. `GENERATED_APPS_ENABLED = true` in `packages/core/widgets.ts` gates generated-app discovery, creation and artifact mounting. Generated apps are **preview**; this label is the PM default pending owner confirmation.
+Source identity: 0.6.5 is a published unsigned prerelease visual workspace preview, not evidence of installed-Windows upgrade acceptance. `GENERATED_APPS_ENABLED = true` in `packages/core/widgets.ts` gates generated-app discovery, creation and artifact mounting. Generated apps are **preview**; this label is the PM default pending owner confirmation.
 
 Implementation is not activation or acceptance: all additive v6 features are off by default (see the [M01–M17 matrix](docs/progress.md#m01m17-implementation-acceptance-and-activation)). Paired clients and remote read synchronization are not available. L-series controlled learning (automatic skill drafting/updates, work orders, model qualification and demonstration capture) is not claimed as shipped. Provider acceptance labels are **Verified** only for the historical owned OpenAI route and **Preview-unverified** for the others; see the [provider evidence table](docs/public/release-notes.md#provider-acceptance).
 

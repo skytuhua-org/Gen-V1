@@ -313,7 +313,7 @@ for (const width of [500, 360]) test(`short combined model picker keeps search a
   const list=page.getByRole('listbox',{name:'Available models'});
   const field=search(page);
   await expect(field).toBeFocused();
-  await expect(popup).toHaveCSS('animation-name','model-picker-fade-in');
+  await expect(popup).toHaveCSS('animation-name','ui-popover-fade');
   await expect(page.locator('.model-picker-scope')).toBeHidden();
   await expect(page.getByRole('button',{name:/^Start new task/})).toBeHidden();
   expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(66);

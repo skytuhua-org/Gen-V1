@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { constants, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { CommandEvidence } from '../packages/contracts/implementation-evidence.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const runner = new URL('../scripts/research-baseline.ts', import.meta.url).href;
@@ -80,7 +80,7 @@ describe('M01 explicit baseline command deadline', () => {
     expect(timeout.termination).toBe('TIMEOUT');
     expect(timeout.status).toBe('BLOCKED'); expect(report.commandTimeoutMs).toBe(750);
     expect(log).toContain('termination: TIMEOUT'); expect(log).not.toContain('command-complete:test');
-    expect(timeout.logDigest).toBe(createHash('sha256').update(log).digest('hex'));
+    expect(timeout.logDigest).toBe(sha256Hex(log));
     expect(() => process.kill(value.observed()[2]!.pid, 0)).toThrow();
     expect(report.commands.filter((_, index) => index !== 2).every(command => command.status === 'PASS')).toBe(true);
     expect(report.commands.every(command => existsSync(command.boundedLogRef))).toBe(true);

@@ -247,4 +247,20 @@ describe('real worker process over private pipes',()=>{
   await new Promise(resolve=>transport.onExit(resolve));
   expect(frames[0]).toMatchObject({kind:'ERROR',payload:{code:'ACTIVATION_FAILED'}});
  },30_000);
+ it('terminates a spawned worker asynchronously without blocking the event loop',async()=>{
+  const f=await fixture();
+  const launcher=createSpawnWorkerLauncher({entryPath:workerEntry,genVersion:'0.6.5',importLoader:loader});
+  const transport=await launcher.launch({packageDir:f.source,dataDir:f.data,generation:4,env:{PATH:process.env.PATH??'',HOME:process.env.HOME??''}});
+  try{
+   let ticks=0;
+   const ticker=setInterval(()=>{ticks+=1;},5);
+   try{
+    await expect(transport.terminate()).resolves.toBe(true);
+    await new Promise<void>(resolve=>setTimeout(resolve,15));
+   }finally{clearInterval(ticker);}
+   expect(ticks).toBeGreaterThan(0);
+  }finally{
+   await rm(f.directory,{recursive:true,force:true});
+  }
+ },30_000);
 });

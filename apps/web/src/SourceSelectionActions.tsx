@@ -2,6 +2,7 @@ import {useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode} from 're
 import {Popover} from '../../../packages/ui-shell/Popover';
 import '../../../packages/ui-shell/controls.css';
 import './source-workbench.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 export interface VisibleSourceSelection {start:number;end:number;text:string}
 export type SourceSelectionAction = 'ask'|'attach'|'open';
 /** Offsets are JavaScript UTF-16 code units in canonical source, not DOM offsets.
@@ -202,7 +203,7 @@ export function SourceSelectionActions({children,text,enabled,onAction,onOpenCan
         setCandidate(current=>current&&sameRange(current.range)?null:current);
       }
     }
-    catch(cause){if(version===revision.current)setError(cause instanceof Error?cause.message:'Source could not be captured.');}
+    catch(cause){if(version===revision.current)setError(errorMessage(cause, 'Source could not be captured.'));}
     finally{if(version===revision.current)setBusy(false);}
   }
   async function openCanonical(){
@@ -212,7 +213,7 @@ export function SourceSelectionActions({children,text,enabled,onAction,onOpenCan
     setBusy(true);
     setError('');
     try{await open();}
-    catch(cause){if(version===revision.current)setError(cause instanceof Error?cause.message:'Canonical source is unavailable.');}
+    catch(cause){if(version===revision.current)setError(errorMessage(cause, 'Canonical source is unavailable.'));}
     finally{if(version===revision.current)setBusy(false);}
   }
   return <div className="source-selection" data-escape-scope={candidate?'source-selection':undefined}><div ref={root} tabIndex={enabled?0:undefined} className="source-selection-text" aria-keyshortcuts="shift+ArrowRight control+a shift+f10" aria-describedby={describedBy} data-selection={candidate?'active':undefined}>{children}</div>
@@ -220,7 +221,7 @@ export function SourceSelectionActions({children,text,enabled,onAction,onOpenCan
     <span id={describedBy} className="sr-only">Selectable source. Use Shift plus arrow keys to select text, Control A to select all, Shift F10 for actions.</span>
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{note}</span>
     {enabled&&!exactRendering&&<p className="muted source-selection-fallback" role="status">Inline selection is unavailable for this formatted message. {onOpenCanonical?<button type="button" disabled={busy} onClick={()=>void openCanonical()}>Select canonical source</button>:'Open Sources to select the canonical message text.'}{error&&<span role="alert">{error}</span>}</p>}
-    {candidate&&enabled&&<Popover anchor={root} getAnchorRect={()=>candidate.range.getBoundingClientRect()} contentRef={toolbar} open width={430} height={error?96:52} preferredSide="above" align="start" onDismiss={()=>setCandidate(null)} role="toolbar" aria-label="Selected source" tabIndex={-1} className="ui-control-popup source-selection-toolbar" onPointerDown={event=>event.preventDefault()}>
+    {candidate&&enabled&&<Popover anchor={root} getAnchorRect={()=>candidate.range.getBoundingClientRect()} contentRef={toolbar} open width={430} height={error?96:52} preferredSide="above" align="start" onDismiss={()=>setCandidate(null)} role="toolbar" aria-label="Selected source" tabIndex={-1} className="ui-control-popup source-selection-toolbar" data-popover-motion onPointerDown={event=>event.preventDefault()}>
       <button type="button" disabled={busy} onClick={()=>void act('ask')}>Ask about this</button><button type="button" disabled={busy} onClick={()=>void act('attach')}>Attach to prompt</button><button type="button" disabled={busy} onClick={()=>void act('open')}>Open source</button>
       {error&&<span role="alert">{error}</span>}
     </Popover>}

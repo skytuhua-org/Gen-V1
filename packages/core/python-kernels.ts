@@ -4,7 +4,8 @@ import type { ToolOwner } from '../contracts/tool-effects.ts';
 import { sameToolOwner, type ToolResultGrantV1 } from '../contracts/tool-results.ts';
 import { pythonKernelIdentitySchema, pythonKernelV1Schema, type PythonKernelIdentity, type PythonKernelV1, type ProgramExecutor } from '../contracts/tool-program.ts';
 import { digest, type Store } from '../storage/store.ts';
-import { toolProgramStoreRow, toolProgramStoreRows, type PrepareToolProgram, type ToolPrograms, type ToolProgramResult } from './tool-programs.ts';
+import type { PrepareToolProgram, ToolPrograms, ToolProgramResult } from './tool-programs.ts';
+import { toolProgramStoreRow, toolProgramStoreRows } from './tool-programs-state.ts';
 
 export const PYTHON_RESET_NOTICE = 'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.';
 export function pythonKernelKey(identity: PythonKernelIdentity): string { return digest(pythonKernelIdentitySchema.parse(identity)); }

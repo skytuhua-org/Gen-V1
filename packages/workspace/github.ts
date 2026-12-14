@@ -1,17 +1,13 @@
 import {execFile} from 'node:child_process';
-import {scanDiff,SECRET_SCAN_FINDING_CAP} from './secret-scan.ts';
+import {scanOutgoingPushCommits,SECRET_SCAN_OUTPUT_LIMIT as SCAN_OUTPUT_LIMIT} from './secret-scan-push.ts';
 import {SecretScanHost} from './secret-scan-host.ts';
-// Scan output ceiling: with -U0 the patch is proportional to added bytes,
-// so 20 MiB always covers the scanner's 16 MiB total cap; larger pushes end
-// up scan-incomplete (approvable) instead of hitting the git output limit.
-const SCAN_OUTPUT_LIMIT=20*1024*1024;
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 import {lstat,mkdir,mkdtemp,open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import {processEnvironment} from '../capabilities/process.ts';
@@ -222,7 +218,7 @@ export class GitHubTools{
  async defaultBranch(projectId:string,threadId?:string){
   const{path,repo}=await this.repo(projectId,threadId);
   try{const data=z.object({defaultBranchRef:z.object({name:z.string().min(1).max(200)})}).parse(this.parseOutput(await this.run(path,['repo','view',repo,'--json','defaultBranchRef'])));return{base:data.defaultBranchRef.name,note:undefined as string|undefined};}
-  catch{return{base:'main',note:'The GitHub default branch could not be read, so the draft uses main as the base.'};}
+  catch{return{base:'main',note:'Default branch could not be read — check this before publishing.'};}
  }
  async create(projectId:string,threadId:string|undefined,input:Record<string,unknown>,beforeWrite?:()=>void){
   const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId);if(status.gitWrite!==true)throw new HarnessError('PROJECT_READ_ONLY','Pull request creation requires a writable managed working copy.');if(input.revision!==status.revision||input.head!==status.head)throw new HarnessError('REVISION_CHANGED','The reviewed working copy changed. Refresh before creating the pull request.');
@@ -240,36 +236,7 @@ export class GitHubTools{
    if(scanHost.active()){
     const binding={head:status.head,branch:status.branch??''};
     try{
-     const outgoingEntries=(await this.projects.git(path,['rev-list','--parents','-n','201',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
-     const commitCap=200,capped=outgoingEntries.length>commitCap,scanEntries=(capped?outgoingEntries.slice(0,commitCap):outgoingEntries).reverse().map((line)=>line.split(' '));
-     const merged={version:1 as const,rulesVersion:1 as const,scope:'push' as const,findings:[] as import('./secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('./secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
-     if(capped)merged.incompleteReasons.add('commit-cap');
-     for(const entry of scanEntries){
-      const sha=entry[0],isMerge=entry.length>2,isOctopus=entry.length>3;
-      // Merges are scanned with --remerge-diff: exactly the content the merge
-      // itself introduces (conflict resolutions, evil-merge edits) in standard
-      // unified format. Inherited lines are already covered by their own
-      // outgoing commits or are already published - scanning them per-parent
-      // both missed nothing and produced false positives on published content.
-      // --remerge-diff silently emits no patch for octopus merges (3+ parents),
-      // which would pass as a clean scan: treat them as unchecked instead.
-      if(isOctopus){merged.incompleteReasons.add('unreadable');continue;}
-      let diff;
-      try{diff=await this.projects.git(path,['show',...(isMerge?['--remerge-diff']:[]),'--unified=0','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha],undefined,undefined,SCAN_OUTPUT_LIMIT);}
-      catch(error){
-       // A patch too large to collect is unchecked, not unscannable: degrade
-       // to an incomplete (approvable) scan instead of hard-blocking the push.
-       if(error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'){merged.incompleteReasons.add('unreadable');continue;}
-       throw error;
-      }
-      const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha}});
-      merged.findings.push(...part.findings);
-      merged.skipped.push(...part.skipped);
-      if(part.incomplete!==false)for(const reason of part.incomplete.reasons)merged.incompleteReasons.add(reason);
-     }
-     merged.findings.sort((a,b)=>a.path.localeCompare(b.path)||a.line-b.line);
-     if(merged.findings.length>SECRET_SCAN_FINDING_CAP){merged.findings.length=SECRET_SCAN_FINDING_CAP;merged.incompleteReasons.add('finding-cap');}
-     const scanResult:import('./secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:1,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
+     const scanResult=await scanOutgoingPushCommits(args=>this.projects.git(path,args,undefined,undefined,SCAN_OUTPUT_LIMIT),status.head,scanHost.key());
      scanHost.enforce({projectId,threadId:threadId??'',scope:'push',binding,result:scanResult,...((input as {secretApprovalId?:string}).secretApprovalId!==undefined?{secretApprovalId:(input as {secretApprovalId?:string}).secretApprovalId!}:{})});
     }catch(error){
      if(error instanceof HarnessError&&(error.code==='SECRET_DETECTED'||error.code==='SECRET_APPROVAL_INVALID'||error.code==='SECRET_SCAN_FAILED'))throw error;
@@ -290,8 +257,34 @@ export class GitHubTools{
   return created;
   });
  }
+ /** Read-only recovery probe: the exact remote ref tip for a branch, or proof
+  * the ref does not exist. Never writes; every failure mode is 'unknown' so
+  * inspection can never confuse an unreachable remote with a missing write. */
+ async probeRemoteRef(projectId:string,threadId:string|undefined,branch:string):Promise<{state:'found';sha:string}|{state:'missing'}|{state:'unknown'}>{
+  try{
+   const{path,repo}=await this.repo(projectId,threadId);
+   let credentialConfig:string[]=[],environment:NodeJS.ProcessEnv={...this.environment(),GCM_INTERACTIVE:'never'},token:string|undefined;
+   try{token=await this.auth.token();}catch{/* anonymous read — public repositories */}
+   if(token){credentialConfig=['-c','credential.https://github.com.helper='+'!'+quote(this.executable)+' auth git-credential'];environment.GH_TOKEN=token;}
+   const output=await this.projects.git(path,[...credentialConfig,'ls-remote','--',this.remoteUrl(repo),'refs/heads/'+branch],undefined,environment);
+   const line=output.split('\n').find(text=>text.trim().length>0);
+   if(!line)return{state:'missing'};
+   const sha=/^([0-9a-f]{40})\s/.exec(line.trim())?.[1];
+   return sha?{state:'found',sha}:{state:'unknown'};
+  }catch{return{state:'unknown'};}
+ }
+ /** Read-only recovery probe: pull requests GitHub records for a head branch.
+  * Never writes; every failure mode is 'unknown'. */
+ async probePullRequests(projectId:string,threadId:string|undefined,branch:string):Promise<{state:'found';items:{number:number;url:string;headRefOid:string;state:'OPEN'|'CLOSED'|'MERGED'}[]}|{state:'missing'}|{state:'unknown'}>{
+  try{
+   const{path,repo}=await this.repo(projectId,threadId);
+   const items=checkedGithubOutput(pullRequestListSchema,this.parseOutput(await this.run(path,['pr','list','--repo',repo,'--head',branch,'--state','all','--limit','50','--json','number,title,url,state,headRefOid,headRefName,isDraft'])));
+   const matches=items.filter(item=>item.headRefName===branch).map(item=>({number:item.number,url:item.url,headRefOid:item.headRefOid,state:item.state}));
+   return matches.length?{state:'found',items:matches}:{state:'missing'};
+  }catch{return{state:'unknown'};}
+ }
  // Status reads may use persisted observations; review effects require a fresh provider read.
- async details(projectId:string,threadId:string|undefined,pullNumber:number,fresh=false){const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId),observationId=createHash('sha256').update(`${repo}#${pullNumber}`).digest('hex'),stored=this.projects.store.get<unknown>('prCheckObservation',observationId),storedParsed=stored===undefined?undefined:prCheckObservationSchema.safeParse(stored),current=storedParsed?.success?storedParsed.data:undefined,present=(record:PrCheckObservation,stale:boolean)=>({repo,item:record.item,head:status.head,revision:status.revision,canReview:!stale&&status.gitWrite===true&&record.headOid===status.head,checkObservation:{headOid:record.headOid,observedAt:record.observedAt,state:record.state,checks:record.checks,stale,attempt:record.attempt,nextEligibleAt:record.nextEligibleAt}});
+ async details(projectId:string,threadId:string|undefined,pullNumber:number,fresh=false){const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId),observationId=sha256Hex(`${repo}#${pullNumber}`),stored=this.projects.store.get<unknown>('prCheckObservation',observationId),storedParsed=stored===undefined?undefined:prCheckObservationSchema.safeParse(stored),current=storedParsed?.success?storedParsed.data:undefined,present=(record:PrCheckObservation,stale:boolean)=>({repo,item:record.item,head:status.head,revision:status.revision,canReview:!stale&&status.gitWrite===true&&record.headOid===status.head,checkObservation:{headOid:record.headOid,observedAt:record.observedAt,state:record.state,checks:record.checks,stale,attempt:record.attempt,nextEligibleAt:record.nextEligibleAt}});
   if(!fresh&&current&&current.nextEligibleAt>new Date().toISOString())return present(current,true);
   let item:z.infer<typeof pullRequestDetailsSchema>;
   try{item=checkedGithubOutput(pullRequestDetailsSchema,this.parseOutput(await this.run(path,['pr','view',String(number.parse(pullNumber)),'--repo',repo,'--json','number,title,url,state,baseRefOid,headRefOid,headRefName,isDraft,files,statusCheckRollup'])));pullIdentity(item,repo,pullNumber);}

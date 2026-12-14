@@ -1,11 +1,15 @@
 import { DatabaseSync } from "node:sqlite";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 const MESSAGE_WINDOW = 300;
 
 import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { digest } from "../contracts/digest.ts";
 import { HarnessError, type CommandReceipt, type HostCommand, type Message, type RuntimeUsage, type Snapshot, type Thread, type WorkspaceEvent } from "../contracts/index.ts";
 import { applyMigrations, type Migration } from "./migrations.ts";
+import { dueWakeupRows as scanDueWakeupRows, ensureWakeupIndexes as ensureWakeupIndexDefinitions, expiredWakeupOccurrenceRows as scanExpiredWakeupOccurrenceRows, hasInvalidSchedulerJson as scanInvalidSchedulerJson, sqliteJson, sqliteJsonType, type SchedulerRow } from "./store-wakeup.ts";
+export { sqliteJson } from "./store-wakeup.ts";
+export type { SchedulerRow } from "./store-wakeup.ts";
 import type { CompactionCandidateV1, CompactionMetadataV1, CompactionProjectionV1 } from '../contracts/request-context.ts';
 import type { NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
 
@@ -19,12 +23,7 @@ export function compactionOwnerKey(thread: Thread, modelId: string, accountId: s
   return digest([thread.id, thread.projectId ?? null, thread.workspaceId ?? null, modelId, accountId, thread.sessionPath]);
 }
 
-function normalized(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(normalized);
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, normalized(v)]));
-  return value;
-}
-export function digest(value: unknown): string { return createHash("sha256").update(JSON.stringify(normalized(value))).digest("hex"); }
+export { digest };
 function invalidStoreJson(details: Record<string, unknown>): never {
   throw new HarnessError('STORE_INVALID', 'Durable store JSON is invalid.', details);
 }
@@ -32,18 +31,6 @@ function parseDurableJson(body: string, details: Record<string, unknown>): unkno
   try { return JSON.parse(body); }
   catch { invalidStoreJson(details); }
 }
-export const sqliteJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
-const sqliteJsonType = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_type(${column},'${path}') END`;
-const wakeupDueTime = sqliteJson('body', '$.nextDueAtMs');
-// Exclude known inactive states; unrecognized values on an otherwise due row
-// must reach the scheduler's schema validation.
-const activeWakeup = (column: string) => `${sqliteJsonType(column, '$.paused')} IS NOT 'true'
-  AND COALESCE(${sqliteJson(column, '$.state')}, '') NOT IN ('CANCELLED','DELIVERED','BLOCKED')`;
-const timedWakeup = `kind='backgroundWakeup' AND ${activeWakeup('body')}
-  AND ${sqliteJson('body', '$.trigger.kind')} IS NOT 'HOST_EVENT'`;
-const invalidSchedulerJson = `kind IN ('backgroundWakeup','backgroundOccurrence','backgroundOccurrenceBackfill')
-  AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END=1`;
-export type SchedulerRow = { id: string; body: string; rowId: number };
 
 /** Joins an existing transaction; otherwise records one private host event atomically. */
 export function writeStoreEvent<T>(store: Store, type: string, apply: () => T): T {
@@ -68,6 +55,7 @@ export class Store {
    * point rolls the orphan back first and only reports STORE_INCONSISTENT
    * while the store stays unreconcilable. */
   private reconcileRequired = false;
+  private readTransactionDepth = 0;
   private committedEvents: WorkspaceEvent[] = [];
   private drainingEvents = false;
   private readonly statements: {
@@ -109,49 +97,44 @@ export class Store {
     }
   }
   private ensureWakeupIndexes(): void {
-    const existing = new Map((this.connection.prepare("SELECT name,sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_due','wakeup_invalid_json','wakeup_expired_claims','wakeup_backfill_turn')").all() as {name:string;sql:string}[]).map(row => [row.name, row.sql]));
-    const replace = (name: string, create: string): void => {
-      if (existing.get(name) === create) return;
-      // A concurrently ticking host must see either complete index definition.
-      // Initialization closes the connection (rolling back) if the DDL fails.
-      this.connection.exec(`BEGIN IMMEDIATE; DROP INDEX IF EXISTS ${name}; ${create}; COMMIT`);
-    };
-    replace('wakeup_due', `CREATE INDEX wakeup_due ON entities(${wakeupDueTime}) WHERE ${timedWakeup}`);
-    replace('wakeup_invalid_json', `CREATE INDEX wakeup_invalid_json ON entities(kind) WHERE ${invalidSchedulerJson}`);
-    replace('wakeup_expired_claims', `CREATE INDEX wakeup_expired_claims ON entities(${sqliteJson('body','$.state')},${sqliteJson('body','$.leaseExpiresAtMs')}) WHERE kind='backgroundOccurrence'`);
-    replace('wakeup_backfill_turn', `CREATE INDEX wakeup_backfill_turn ON entities(${sqliteJson('body','$.turn')}) WHERE kind='backgroundOccurrenceBackfill'`);
+    ensureWakeupIndexDefinitions(this.connection);
   }
   dueWakeupRows(stamp: number, limit: number, after: { dueAt: number; rowId: number } | null) {
-    const cursor = after ? `AND (${wakeupDueTime}, rowid) > (?, ?)` : '';
-    return this.db.prepare(`SELECT id, body, rowid AS rowId, ${wakeupDueTime} AS dueAt
-      FROM entities INDEXED BY wakeup_due WHERE ${timedWakeup} AND ${wakeupDueTime} <= ? ${cursor}
-      ORDER BY ${wakeupDueTime}, rowid LIMIT ?`).all(stamp, ...(after ? [after.dueAt, after.rowId] : []), limit) as (SchedulerRow & { dueAt: number })[];
+    return scanDueWakeupRows(this.db, stamp, limit, after);
   }
   expiredWakeupOccurrenceRows(stamp: number, limit: number, cursor: number | null): SchedulerRow[] {
-    const query = this.db.prepare(`
-      SELECT occurrence.id, occurrence.body, occurrence.rowid AS rowId FROM entities AS occurrence INDEXED BY wakeup_expired_claims
-      JOIN entities AS wakeup ON wakeup.kind = 'backgroundWakeup'
-        AND wakeup.id = ${sqliteJson('occurrence.body', '$.wakeupId')}
-      WHERE occurrence.kind = 'backgroundOccurrence'
-        AND ${sqliteJson('occurrence.body', '$.state')} = 'CLAIMED'
-        AND ${sqliteJson('occurrence.body', '$.leaseExpiresAtMs')} <= ?
-        AND ${activeWakeup('wakeup.body')}
-        ${cursor === null ? '' : 'AND occurrence.rowid > ?'}
-      ORDER BY occurrence.rowid LIMIT ?
-    `);
-    return query.all(stamp, ...(cursor === null ? [] : [cursor]), limit) as SchedulerRow[];
+    return scanExpiredWakeupOccurrenceRows(this.db, stamp, limit, cursor);
   }
   hasInvalidSchedulerJson(): boolean {
-    return this.db.prepare(`SELECT 1 FROM entities INDEXED BY wakeup_invalid_json WHERE ${invalidSchedulerJson} LIMIT 1`).get() !== undefined;
+    return scanInvalidSchedulerJson(this.db);
   }
+  private preflightSchemaVersion(): void {
+    const table = this.connection.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='migrations'").get();
+    if (!table) return;
+    const row = this.connection.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM migrations").get() as { version: unknown };
+    if (typeof row.version === "number" && row.version > 1) {
+      throw new HarnessError("STORAGE_DOWNGRADE_UNSUPPORTED", `Database schema version ${row.version} is newer than this binary supports (1).`);
+    }
+  }
+
   private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
-    this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+    this.connection.exec("PRAGMA busy_timeout=5000");
+    this.preflightSchemaVersion();
+    const journalMode = this.connection.prepare("PRAGMA journal_mode=WAL").get() as { journal_mode?: unknown } | undefined;
+    const fileBacked = (this.connection.prepare("PRAGMA database_list").all() as { name: string; file: string }[])
+      .some(row => row.name === "main" && row.file !== "");
+    if (fileBacked && String(journalMode?.journal_mode ?? "").toLowerCase() !== "wal") {
+      throw new HarnessError("STORAGE_INIT_FAILED", `Expected WAL journal mode for file-backed store, got ${String(journalMode?.journal_mode ?? "unknown")}.`);
+    }
+    this.connection.exec("PRAGMA foreign_keys=ON");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
       CREATE INDEX IF NOT EXISTS entities_thread ON entities(kind,thread_id);
       CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE NOT NULL, type TEXT NOT NULL, thread_id TEXT, payload TEXT NOT NULL, occurred_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS events_thread_type_seq ON events(thread_id,type,seq);
       CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, hash TEXT NOT NULL, body TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS receipts_event_seq ON receipts(${sqliteJson('body', '$.eventSeq')});
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
     this.ensureWakeupIndexes();
@@ -248,15 +231,17 @@ export class Store {
   /** One chronological read across entity kinds for thread export. Kind values
    * are allowlisted and bound as parameters; SQL text never carries input. */
   timelineFor(threadId: string, kinds: readonly string[]): { kind: string; value: unknown }[] {
+    this.reconcileIfNeeded();
     const allowed = new Set(['message', 'dataVersion', 'operation', 'request', 'artifact', 'resource', 'toolEffect']);
     if (!kinds.length || kinds.some(kind => !allowed.has(kind))) throw new HarnessError('INVALID_INPUT', 'Unknown timeline entity kind');
-    const key = kinds.join(',');
+    const normalizedKinds = [...new Set(kinds)].sort();
+    const key = normalizedKinds.join(',');
     let statement = this.timelineStatements.get(key);
     if (!statement) {
-      statement = this.db.prepare(`SELECT kind, body FROM entities WHERE thread_id=? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY rowid`);
+      statement = this.db.prepare(`SELECT kind, body FROM entities WHERE thread_id=? AND kind IN (${normalizedKinds.map(() => '?').join(',')}) ORDER BY rowid`);
       this.timelineStatements.set(key, statement);
     }
-    const rows = statement.all(threadId, ...kinds) as { kind: string; body: string }[];
+    const rows = statement.all(threadId, ...normalizedKinds) as { kind: string; body: string }[];
     return rows.map(row => ({ kind: row.kind, value: parseDurableJson(row.body, { table: 'entities', kind: row.kind }) }));
   }
   put(kind: string, id: string, threadId: string | null, value: unknown): void {
@@ -319,7 +304,7 @@ export class Store {
   private commit(type: string, threadId: string | null, apply: () => unknown, command?: HostCommand): {event:WorkspaceEvent;result:unknown};
   private commit(type: null, threadId: null, apply: () => unknown): {event:null;result:unknown};
   private commit(type: string | null, threadId: string | null, apply: () => unknown, command?: HostCommand): {event:WorkspaceEvent|null;result:unknown} {
-    if (this.transactionOpen) throw new Error("Nested command transaction");
+    if (this.transactionOpen || this.readTransactionDepth > 0) throw new Error("Nested command transaction");
     if (this.connection.isTransaction) {
       // A failed rollback can leave this connection's own transaction open;
       // the store owns the connection, so reclaim it instead of wedging.
@@ -427,15 +412,17 @@ export class Store {
     const expireReceipts = this.db.prepare(`UPDATE receipts SET body=json_object('commandId',id,'eventSeq',${sqliteJson('body','$.eventSeq')},'result',null,'expired',json('true')) WHERE id IN (SELECT id FROM receipts WHERE ${sqliteJson('body','$.eventSeq')}<=? AND COALESCE(${sqliteJson('body','$.expired')},0)!=1 AND id NOT IN (SELECT ${sqliteJson('body','$.command.id')} FROM entities WHERE kind IN ('workspaceAction','workspaceActionOutcome') AND ${sqliteJsonType('body','$.command.id')}='text' UNION SELECT ${sqliteJson('body','$.threadCommandId')} FROM entities WHERE kind='intakeApprovalClaim' AND ${sqliteJsonType('body','$.threadCommandId')}='text' UNION SELECT ${sqliteJson('body','$.messageCommandId')} FROM entities WHERE kind='intakeApprovalClaim' AND ${sqliteJsonType('body','$.messageCommandId')}='text') LIMIT ?)`);
     let removedEvents = 0, removedReceipts = 0, batches = 0;
     while (options.maxBatches === undefined || batches < options.maxBatches) {
-      this.db.exec("BEGIN IMMEDIATE"); this.transactionOpen = true;
+      if (this.transactionOpen || this.readTransactionDepth > 0) throw new Error("Nested command transaction");
+      this.reconcileIfNeeded();
+      this.connection.exec("BEGIN IMMEDIATE"); this.transactionOpen = true;
       let batchEvents = 0, batchReceipts = 0;
       try {
         batchEvents = Number(removeEvents.run(floor, batch).changes);
         if (options.receipts !== 'keep') batchReceipts = Number(expireReceipts.run(floor, batch).changes);
-        this.db.exec("COMMIT");
+        this.connection.exec("COMMIT");
       } catch (error) {
         try { this.connection.exec("ROLLBACK"); } catch { /* Preserve the batch failure. */ }
-        throw error;
+        throw Store.transactionError(error);
       } finally {
         this.transactionOpen = false;
         // Reuse command recovery so readers never observe abandoned deletions.
@@ -451,27 +438,45 @@ export class Store {
    * a command write through the open transaction instead of opening a nested
    * one (Store rejects nested commits). */
   get inTransaction(): boolean { return this.transactionOpen; }
+  /** True while a tracked read-only snapshot transaction is open. */
+  get inReadTransaction(): boolean { return this.readTransactionDepth > 0; }
   /** Multi-statement projections need one committed view: a second
-   * connection can commit between the archived-set read and the entity scan.
-   * Inside a command transaction the write txn already pins the view. */
-  private readConsistent<T>(read: () => T): T {
-    if (this.transactionOpen) return read();
+   * connection can commit between related queries. Inside an open write or
+   * read transaction the enclosing transaction already pins the view. */
+  readTransaction<T>(read: () => T): T {
+    if (this.transactionOpen || this.readTransactionDepth > 0) {
+      const value = read();
+      if (value && typeof (value as unknown as Promise<unknown>).then === "function") {
+        void Promise.resolve(value).catch(() => {});
+        throw new Error("Async work cannot run in a SQLite transaction");
+      }
+      return value;
+    }
     this.reconcileIfNeeded();
     try { this.connection.exec("BEGIN DEFERRED"); }
     catch (error) { throw Store.transactionError(error); }
+    this.readTransactionDepth++;
     try {
       const value = read();
+      if (value && typeof (value as unknown as Promise<unknown>).then === "function") {
+        void Promise.resolve(value).catch(() => {});
+        throw new Error("Async work cannot run in a SQLite transaction");
+      }
       this.connection.exec("COMMIT");
       return value;
     } catch (error) {
       try { this.connection.exec("ROLLBACK"); } catch { /* Preserve the read failure. */ }
       throw Store.transactionError(error);
     } finally {
+      this.readTransactionDepth--;
       // A still-open transaction here means rollback failed after the read
       // transaction was abandoned. Reconcile before any later read so that
       // uncommitted residue cannot become a stale committed view.
       if (this.connection.isTransaction) this.reconcileRequired = true;
     }
+  }
+  private readConsistent<T>(read: () => T): T {
+    return this.readTransaction(read);
   }
   private visibleEntities() {
     const archivedRows = this.connection.prepare("SELECT id,body FROM entities WHERE kind=?").all("archivedThread") as { id: string; body: string }[];

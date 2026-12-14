@@ -1,6 +1,7 @@
 import {readFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {homedir,userInfo} from 'node:os';
+import {resolveDataDir,resolvePluginDir} from '../packages/host-environment/index.ts';
 import {installPluginPackage,removePlugin,readPluginIndex,verifyPluginPackage} from '../packages/plugins/installation.ts';
 import {hostFlagEnabled} from '../packages/core/host-flags.ts';
 import {openEffectKey,type EffectKeyCustody} from '../packages/core/host-effect-authenticator.ts';
@@ -8,9 +9,9 @@ import {createOsvAdvisoryDatabase} from '../packages/plugins/osv-advisory.ts';
 import {createStoreScreeningCache} from '../packages/plugins/screening-cache.ts';
 import {PluginScreeningExceptionAuthority} from '../packages/plugins/screening-exception.ts';
 import {Store} from '../packages/storage/store.ts';
-const [action,...args]=process.argv.slice(2),root=resolve(process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
+const [action,...args]=process.argv.slice(2),root=resolvePluginDir(process.env,homedir());
 const version=JSON.parse(await readFile(resolve('package.json'),'utf8')).version as string;
-const dataDir=resolve(process.env.HARNESS_DATA_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenerativeHarness'));
+const dataDir=resolveDataDir(process.env,homedir());
 async function exceptionAuthority(){
  let store:Store|undefined,custody:EffectKeyCustody|undefined;
  try{

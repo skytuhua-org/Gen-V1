@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
 import { createOfficialRuntime, type OfficialRuntimeDependencies } from '../packages/runtime-official/index.ts';
+import { PLANNING_CHILD_SYSTEM_PROMPT, SIDE_SYSTEM_PROMPT } from '../packages/runtime-pi/tool-definitions.ts';
 
 function queue<T>() {
   const values: T[] = [];
@@ -71,6 +72,36 @@ describe('official Claude SDK runtime', () => {
       expect(fake.setMcpServers).not.toHaveBeenCalled();
       const content='<tool_call>{"name":"skill_manage"}</tool_call>';fake.events.push({type:'assistant',session_id:fake.options.sessionId,message:{content:[{type:'text',text:content}]}});await vi.waitFor(()=>expect(events.some(event=>event.type==='assistant.message'&&event.content===content)).toBe(true));expect(onTool).not.toHaveBeenCalled();
     }finally{await runtime.dispose();}
+  });
+  it.each([
+    ['planning_child', PLANNING_CHILD_SYSTEM_PROMPT, 'allow', 'deny'],
+    ['side', SIDE_SYSTEM_PROMPT, 'deny', 'deny'],
+  ] as const)('propagates the %s tool profile into official metadata and system prompt', async (toolProfile, systemPrompt, progressBehavior, uiBehavior) => {
+    const fake = scripted(), runtime = createOfficialRuntime({ dataDir: await mkdtemp(join(tmpdir(), 'official-profile-tools-')) }, fake.dependencies);
+    runtime.configure({ onEvent: () => {}, onTool: async () => null });
+    try {
+      await runtime.start(run({ toolProfile }));
+      expect(fake.options.systemPrompt).toBe(systemPrompt);
+      await expect(fake.options.canUseTool!('mcp__host__task_finish', {}, {})).resolves.toMatchObject({ behavior: 'allow' });
+      await expect(fake.options.canUseTool!('mcp__host__agent_progress', {}, {})).resolves.toMatchObject({ behavior: progressBehavior });
+      await expect(fake.options.canUseTool!('mcp__host__ui_present', {}, {})).resolves.toMatchObject({ behavior: uiBehavior });
+    } finally {
+      await runtime.dispose();
+    }
+  });
+  it.each([['0', 'deny'], ['1', 'allow']] as const)('tracks the verification workflow capability in official host metadata (%s)', async (flag, behavior) => {
+    vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', flag);
+    const fake = scripted(), runtime = createOfficialRuntime({ dataDir: await mkdtemp(join(tmpdir(), 'official-verification-tools-')) }, fake.dependencies);
+    runtime.configure({ onEvent: () => {}, onTool: async () => null });
+    try {
+      await runtime.start(run());
+      await expect(fake.options.canUseTool!('mcp__host__verification_declare', {}, {})).resolves.toMatchObject({ behavior });
+      await expect(fake.options.canUseTool!('mcp__host__security_finding_record', {}, {})).resolves.toMatchObject({ behavior });
+      await expect(fake.options.canUseTool!('mcp__host__agent_progress', {}, {})).resolves.toMatchObject({ behavior: 'allow' });
+    } finally {
+      await runtime.dispose();
+      vi.unstubAllEnvs();
+    }
   });
   it.each(['error response', 'rejected control request'])('withholds input and redacts a failed MCP registration (%s)', async failure => {
     const fake = scripted(), events: RuntimeEvent[] = [];
@@ -301,7 +332,10 @@ describe('official Claude SDK runtime', () => {
       const cancelling = runtime.cancel(run()); barrier.resolve(); await cancelling;
       expect(await starting).toMatchObject({ code: 'OFFICIAL_RUN_ABORTED' });
       fake.events.push({ type: 'assistant', session_id: 'late', message: { content: [{ type: 'text', text: 'stale' }] } });
-      await new Promise(resolve => setTimeout(resolve, 10));
+      // Negative causal settlement: the abort is fully awaited and event dispatch is in-process
+      // microtask work, so draining past a macrotask boundary is the exact settle point - a
+      // wrongly accepted stale frame would already be causally visible.
+      await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
       expect(fake.accepted).toHaveLength(0);
       expect(events.filter(event => event.type === 'settled')).toHaveLength(1);
       expect(events.some(event => event.type === 'assistant.message')).toBe(false);
@@ -329,7 +363,9 @@ describe('official Claude SDK runtime', () => {
     const manifest = JSON.parse(await readFile(sessionPath, 'utf8'));
     expect(((Object.values(manifest.inputs)) as {observed?:boolean}[]).filter((input) => input.observed)).toHaveLength(1);
     fake.events.push({ type: 'result', subtype: 'success', session_id: fake.options.sessionId, user_message_uuids: [first.uuid], queued_turn_count: 1 });
-    await new Promise(resolve => setTimeout(resolve, 10));
+    // Negative causal settlement: result-frame handling is in-process microtask work on the
+    // test-controlled event push, so draining past a macrotask boundary is the exact settle point.
+    await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
     expect(events.some(event => event.type === 'settled')).toBe(false);
     const second = fake.accepted[1];
     fake.events.push({ type: 'result', subtype: 'success', session_id: fake.options.sessionId, user_message_uuids: [second.uuid], queued_turn_count: 0 });

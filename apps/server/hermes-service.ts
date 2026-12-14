@@ -3,6 +3,7 @@ import {Service,type ServiceOptions} from '../../packages/core/service.ts';
 import { networkProxyFetch } from '../../packages/core/network-proxy-transport.ts';
 import {accountResolver} from '../../packages/core/accounts.ts';
 import type {Store} from '../../packages/storage/store.ts';
+import { parseDurableStateJson, checkedDurableState, durableStateRow } from '../../packages/storage/durable-rows.ts';
 import {HarnessError,type Message,type RuntimeAdapter} from '../../packages/contracts/index.ts';
 import type {AttemptUsageInputV1} from '../../packages/contracts/token-efficiency.ts';
 import {createHermesRuntime} from '../../packages/runtime-hermes/index.ts';
@@ -33,19 +34,9 @@ import {fileURLToPath} from 'node:url';
 function invalidHermesEvidence(): never {
  throw new HarnessError('HERMES_SERVICE_STORE_INVALID', 'Durable Hermes service evidence is invalid.');
 }
-function parseHermesJson(body: string): unknown {
- try { return JSON.parse(body); }
- catch { invalidHermesEvidence(); }
-}
-function hermesRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
- const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
- return row === undefined ? null : {threadId: row.threadId, value: parseHermesJson(row.body)};
-}
-function checkedHermesEvidence<T>(schema: z.ZodType<T>, value: unknown): T {
- const parsed = schema.safeParse(value);
- if (!parsed.success) invalidHermesEvidence();
- return parsed.data as T;
-}
+const parseHermesJson = (body: string) => parseDurableStateJson(body, invalidHermesEvidence);
+const hermesRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidHermesEvidence);
+const checkedHermesEvidence = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidHermesEvidence);
 const hermesOutboxSchema = z.looseObject({messageId: z.string().optional()});
 function storedHermesOutboxMessageId(store: Store, inputId: string, threadId: string): string | null | undefined {
  const row = hermesRow(store, 'outbox', inputId);
@@ -130,7 +121,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
   },
   forkApi:request=>runtime.fork(request),
   idleExecutor:createHermesIdleExecutor({store,runtime,service:()=>service!,executeTool:(call,work,signal)=>service!.idleReviewTool(call,work.owner,signal)}),
-  intakeAuth:{token:()=>backgroundAuth.token()},serviceSupervisor},memoryExtractionTimeoutMs:memoryExtractionTimeout(),memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction'});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary'});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),agentWorkRuntimeFactory:(work,spec)=>{const adapter=runtime.createTaskRuntime();
+  intakeAuth:{token:()=>backgroundAuth.token()},serviceSupervisor},memoryExtractionTimeoutMs:memoryExtractionTimeout(),memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction',projectSemanticInput:true,retryDisabled:true});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary',projectSemanticInput:true,retryDisabled:true});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),agentWorkRuntimeFactory:(work,spec)=>{const adapter=runtime.createTaskRuntime();
     // Typed child over the task runtime: START opens the run, STEER/FOLLOW_UP
     // continue it; no demonstrated live-steer channel is claimed. ctx() is
     // read lazily so the minted child runId/epoch bind the native run.
@@ -149,7 +140,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
         try{if(input.kind==='START')await adapter.start(run);else await adapter.followUp(run);}
         catch(error){service!.releaseAgentWorkInference(run);throw error;}
         return {inputId: input.inputId, owner: input.owner, receiptId: `hermes.${input.kind.toLowerCase()}:${input.inputId}`, entered: true as const};},
-      cancel:async()=>{let ctx:ReturnType<typeof spec.ctx>|null=null;try{ctx=spec.ctx();}catch{/* A start cancelled before RUNNING has no native authority to cancel. */}if(ctx){await adapter.cancel(ctx);service!.releaseAgentWorkInference(ctx);}},dispose:async()=>{let ctx:ReturnType<typeof spec.ctx>|null=null;try{ctx=spec.ctx();}catch{/* Disposal still releases the adapter object for a never-started child. */}await adapter.dispose();if(ctx){if(usage)usage.seal(ctx,attemptIds);service!.releaseAgentWorkInference(ctx);}}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:{...integrations.operationExecutors,'integration.dependency.scan':depScan.execute},sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction'}),enhanceRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'composer-enhance'}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
+      cancel:async()=>{let ctx:ReturnType<typeof spec.ctx>|null=null;try{ctx=spec.ctx();}catch{/* A start cancelled before RUNNING has no native authority to cancel. */}if(ctx){await adapter.cancel(ctx);service!.releaseAgentWorkInference(ctx);}},dispose:async()=>{let ctx:ReturnType<typeof spec.ctx>|null=null;try{ctx=spec.ctx();}catch{/* Disposal still releases the adapter object for a never-started child. */}await adapter.dispose();if(ctx){if(usage)usage.seal(ctx,attemptIds);service!.releaseAgentWorkInference(ctx);}}};},prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:{...integrations.operationExecutors,'integration.dependency.scan':depScan.execute},sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction',projectSemanticInput:true,retryDisabled:true}),enhanceRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'composer-enhance',projectSemanticInput:true,retryDisabled:true}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
  registerWorkspaceHost(service,{projects,terminals,dependencyScan:depScan,integrations:integrations.manager,secretReferences:()=>integrations!.secretReferences(),context7Key:async key=>{await integrations!.configurePrivate({context7ApiKey:key});}});
  const dispose=service.dispose.bind(service);let closing:Promise<void>|undefined;
  service.dispose=()=>closing??=(async()=>{const results=await Promise.allSettled([dispose(),integrations!.close(),terminals.dispose(),projects.dispose()]);const failures=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Workspace shutdown could not be confirmed.');})();

@@ -185,8 +185,8 @@ describe('M16 C3 browser adapter via sidecar driver', () => {
     const contents = fakeContents();
     const { driver, call } = harness({ browsers: [fakeBrowser({ contents })] });
     const target = targetOf((await call(driver.candidates('CONSENTED_EXISTING_TAB')))[0]!);
-    const action = { actionId: 'a1', grantId: 'g1', target, action: 'CLICK' as const, redactedParameters: { x: 50, y: 60 }, preObservationRef: null, postObservationRef: null, effectReceipt: null };
-    const result = await call(driver.dispatch(action));
+    const action = { actionId: 'a1', grantId: 'g1', target, action: 'CLICK' as const, redactedParameters: { x: 1, y: 1 }, preObservationRef: null, postObservationRef: null, effectReceipt: null };
+    const result = await call(driver.dispatch(action, { x: 50, y: 60 }));
     expect(result.receipt).toContain('gen-v1-browser:a1');
     expect(contents.inputs.map(i => i.type)).toEqual(['mouseMove', 'mouseDown', 'mouseUp']);
     expect(contents.inputs[0]).toMatchObject({ x: 50, y: 60 });
@@ -235,6 +235,34 @@ describe('M16 C3 browser adapter via sidecar driver', () => {
     await expect(call(driver.dispatch(go('http://169.254.169.254/meta')))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
     await call(driver.dispatch(go('https://public.example/next')));
     expect(urls).toEqual(['https://public.example/next']);
+  });
+
+  it('rejects non-string TYPE/KEYPRESS/NAVIGATE/CLICK parameters and credential text at the driver boundary', async () => {
+    const contents = fakeContents();
+    const { driver, call } = harness({ browsers: [fakeBrowser({ contents })] });
+    const target = targetOf((await call(driver.candidates('CONSENTED_EXISTING_TAB')))[0]!);
+    const make = (action: 'TYPE' | 'KEYPRESS' | 'NAVIGATE' | 'CLICK', params: Record<string, unknown>) => ({
+      actionId: 'a-strict', grantId: 'g1', target, action, redactedParameters: params,
+      preObservationRef: null, postObservationRef: null, effectReceipt: null,
+    });
+
+    // Exact #3782 T03 regression: array-wrapped credential text must never be coerced via String(params.text).
+    await expect(call(driver.dispatch(make('TYPE', { text: ['password: hunter2'] }), { text: ['password: hunter2'] }))).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(driver.dispatch(make('TYPE', { text: 12345 }), { text: 12345 }))).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(driver.dispatch(make('TYPE', { text: { nested: 'x' } }), { text: { nested: 'x' } }))).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(driver.dispatch(make('TYPE', { text: null }), { text: null }))).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(driver.dispatch(make('TYPE', { text: 'a'.repeat(2001) }), { text: 'a'.repeat(2001) }))).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(driver.dispatch(make('TYPE', { password: 'x', text: 'ok' }), { password: 'x', text: 'ok' }))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+    await expect(call(driver.dispatch(make('TYPE', { text: 'password: hunter2' }), { text: 'password: hunter2' }))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+    await expect(call(driver.dispatch(make('KEYPRESS', { key: ['Enter'] }), { key: ['Enter'] }))).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(driver.dispatch(make('NAVIGATE', { url: ['https://public.example'] }), { url: ['https://public.example'] }))).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(call(driver.dispatch(make('CLICK', { x: '50', y: '60' }), { x: '50', y: '60' }))).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(contents.inputs).toEqual([]);
+
+    // Positive: valid plain-string TYPE and KEYPRESS still dispatch cleanly.
+    await call(driver.dispatch(make('TYPE', { text: 'hi' }), { text: 'hi' }));
+    await call(driver.dispatch(make('KEYPRESS', { key: 'Enter' }), { key: 'Enter' }));
+    expect(contents.inputs.map(i => i.type)).toEqual(['char', 'char', 'keyDown', 'keyUp']);
   });
 });
 

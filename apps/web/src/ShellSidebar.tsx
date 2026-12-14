@@ -3,28 +3,19 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
-  BarChart3,
   Check,
   ChevronDown,
   ChevronRight,
   Circle,
-  Download,
   ExternalLink,
   FileDown,
-  FolderPlus,
   GitBranch,
-  GitPullRequest,
-  ListFilter,
   MoreHorizontal,
-  PanelLeftClose,
   PanelRight,
   Pencil,
   Pin,
+  Settings,
   BellOff,
-  Search,
-  Settings2,
-  SquarePen,
-  X,
 } from 'lucide-react';
 import {displayThreadTitle} from './thread-title';
 import {threadSearchTitleParts} from './thread-search';
@@ -33,14 +24,11 @@ import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
 import { ariaKeyShortcuts, shortcutKeys } from './keyboard-bindings';
 import { MotionRegion } from './task-motion';
-import { useUpdateControl } from './UpdateControl';
-import { useWorkspace } from './workspace-context';
 import { useDesktop } from './desktop-context';
 import './sidebar-context.css';
 import {ThreadHoverCard} from './thread-hover/ThreadHoverCard';
 import {createThreadHoverCache} from './thread-hover/data';
 import type {ThreadHoverScope} from './thread-hover/facts';
-import {GenMark} from './GenMark';
 import {loadPersonalThreadHover,type ThreadHoverPRTarget} from './thread-hover/host';
 import { projectColor, threadDragPayload } from './project-colors';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
@@ -49,6 +37,8 @@ import { useThreadMove } from './sidebar-thread-move';
 import { downloadThreadMarkdown } from './thread-export-api';
 import { REORDER_PAUSED, sectionOf, useThreadReorder, type SidebarSection } from './sidebar-reorder';
 import './sidebar-thread-move.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
+import {ShellSidebarChrome} from './ShellSidebarChrome';
 
 const threadAge = (value: string, now: number) => {
   const date = Date.parse(value);
@@ -70,7 +60,7 @@ export const threadRowLabel = (thread: Thread) =>
   `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
 
 /** Display title capped for one-line screen-reader transition announcements (#2201). */
-export const announcementTitle = (thread: Thread) => {
+const announcementTitle = (thread: Thread) => {
   const title = displayThreadTitle(thread);
   return title.length > 60 ? `${title.slice(0, 57)}…` : title;
 };
@@ -164,6 +154,7 @@ export function ShellSidebar({
   onConnectProject,
   ensureManualOrder,
   pageControls,
+  positionalShortcuts = false,
 }: {
   elementRef: RefObject<HTMLElement | null>;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -201,13 +192,13 @@ export function ShellSidebar({
   archive: (id: string) => void;
   /** Switch sidebar ordering to manual so a drag reorder becomes visible; resolves true when it changed. */
   ensureManualOrder?: () => Promise<boolean>;
+  /** Advertise the owner window's positional row shortcuts on each visible row. */
+  positionalShortcuts?: boolean;
 }) {
-  const workspace = useWorkspace();
   const desktop = useDesktop();
   const canExportThreads = desktop?.context.surface.kind !== 'navigation';
   const [hoverCache]=useState(createThreadHoverCache<ThreadHoverPRTarget>);
   const [menuId, setMenuId] = useState<string | null>(null);
-  const [appMenuOpen,setAppMenuOpen]=useState(false),update=useUpdateControl();
   const menuFocusInside = useRef(false);
   const [filter, setFilter] = useState<'all' | 'working' | 'waiting'>('all');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -305,6 +296,33 @@ export function ShellSidebar({
     ...(settledFolded ? [] : visibleSettled),
   ];
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
+  // C1 insertion arrival (spec 1182 rev2): the first loaded list is priming,
+  // not insertion — rows present then never animate. Rows that appear in
+  // `matching` only after priming are genuine insertions and mount with
+  // ui-item-in once. Bookkeeping lives in a layout effect, never in render:
+  // abandoned concurrent renders must not consume insertion marks for rows
+  // that never committed. The effect adds the marks and forces one pre-paint
+  // re-render, so the animation property is applied before first paint.
+  // Each mark is cleared when its mount animation ends — sidebar rows are
+  // reparented across sections in normal use, and an enduring mark would
+  // replay the insertion on every later remount (#4547).
+  const knownSidebarThreads = useRef<Set<string> | null>(null);
+  const insertedSidebarThreads = useRef(new Set<string>());
+  const [, forceInsertionMark] = useState(0);
+  const matchingKey = matching.map(item => item.id).join('|');
+  useLayoutEffect(() => {
+    if (!loaded) return;
+    if (knownSidebarThreads.current === null) {
+      knownSidebarThreads.current = new Set(matchingKey.split('|').filter(Boolean));
+      return;
+    }
+    let inserted = false;
+    for (const id of matchingKey.split('|').filter(Boolean)) {
+      if (!knownSidebarThreads.current.has(id)) { insertedSidebarThreads.current.add(id); inserted = true; }
+      knownSidebarThreads.current.add(id);
+    }
+    if (inserted) forceInsertionMark(tick => tick + 1);
+  }, [loaded, matchingKey]);
   const fallbackThreadIndex = selectedId ? navigableIndexes.get(selectedId) ?? 0 : 0;
   const rovingThreadIndex = navigableThreads.length ? Math.min(activeThreadIndex ?? fallbackThreadIndex, navigableThreads.length - 1) : 0;
   const focusThreadRow = (index: number) => {
@@ -475,7 +493,7 @@ export function ShellSidebar({
             onSelect: async () => { const next = !item.presentation?.unread; if (await presentation(item, {unread: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'marked unread' : 'marked read'}`); }},
           ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
-            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
+            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(errorMessage(cause, 'Thread presentation could not save.'), {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
@@ -488,16 +506,23 @@ export function ShellSidebar({
     const showStatus = Boolean(item.runId) || item.status !== 'ready';
     const copy=item.kind==='side'||item.kind==='delegate'?null:item.workspaceId??null;
     const scope:ThreadHoverScope={authority:{kind:'local'},threadId:item.id,projectId:item.projectId??null,workingCopyId:copy,revision:item.threadRevision??threadNavigationRevision(item)};
+    const positionalIndex = navigableIndexes.get(item.id);
+    const positionalShortcut = positionalShortcuts && positionalIndex !== undefined && positionalIndex < 9 ? ariaKeyShortcuts([`thread-sidebar-${positionalIndex + 1}`], preferences.keybindings) : '';
+    const rowAriaShortcuts = [rowShortcuts, positionalShortcut].filter(Boolean).join(' ');
 
 
     return (
       <div
         key={leavingGhost ? `leaving-${item.id}` : item.id}
         data-thread-id={item.id}
+        data-arrival={!leavingGhost && insertedSidebarThreads.current.has(item.id) ? 'true' : undefined}
         data-leaving={leavingGhost || undefined}
         aria-hidden={leavingGhost || undefined}
         inert={leavingGhost || undefined}
-        onAnimationEnd={leavingGhost ? event => { if (event.target === event.currentTarget) finishLeaving(item.id); } : undefined}
+        // Accept both animation names: the reduced-motion media query in
+        // sidebar-context.css substitutes ui-popover-fade for ui-item-in on
+        // insertion rows, and the substitution is what animationend reports.
+        onAnimationEnd={event => { if (event.animationName === 'ui-item-in' || event.animationName === 'ui-popover-fade') insertedSidebarThreads.current.delete(item.id); if (leavingGhost && event.target === event.currentTarget) finishLeaving(item.id); }}
         data-reorder-locked={locked || undefined}
         title={locked ? REORDER_PAUSED : undefined}
         className={`sidebar-thread-row ${compactSettled ? 'sidebar-settled-row' : ''} ${item.id === selectedId ? 'active' : ''} ${item.kind === 'delegate' ? 'sidebar-delegate' : ''} ${reorder.dragging?.id === item.id ? 'sidebar-drag-source' : ''}`}
@@ -519,7 +544,7 @@ export function ShellSidebar({
             reorder.begin(item);
           }}
           onDragEnd={reorder.end}
-          aria-keyshortcuts={rowShortcuts}
+          aria-keyshortcuts={rowAriaShortcuts}
           aria-describedby={[locked ? reorderPauseId : '', compactSettled ? '' : `thread-project-${item.id}`].filter(Boolean).join(' ') || undefined}
           onKeyDown={event => {
             let hoverKeyHandled = false;
@@ -707,139 +732,37 @@ export function ShellSidebar({
       aria-label="Thread navigation"
       data-dragging={reorder.dragging ? 'true' : undefined}
     >
-      <div className="brand-row">
-        <span className="brand-mark">
-          <GenMark />
-        </span>
-        <strong>Gen V1</strong>
-        <span className="sidebar-app-actions">
-          <ActionMenu label="App controls" icon={<Settings2 size={16}/>} iconOnly open={appMenuOpen} onOpenChange={setAppMenuOpen} items={[
-            {id:'settings',label:'Settings',accessibleLabel:'Settings',shortcut:shortcutKeys(preferences.keybindings.openSettings),onSelect:settings},
-            {id:'pull-requests',label:'Pull requests',icon:<GitPullRequest size={15}/>,onSelect:onOpenPullRequests??(()=>workspace.setActiveTab('linked-pull-requests'))},
-            {id:'usage',label:'Usage',icon:<BarChart3 size={15}/>,onSelect:onOpenUsage??(()=>workspace.setActiveTab('usage'))},
-            {id:'updates',label:update.ready?'Restart to update':'Check for updates',icon:<Download size={15}/>,title:update.message,disabled:update.disabled,onSelect:()=>void update.run()},
-          ]}/>
-          {update.available&&<span className="sidebar-update-dot" role="status" aria-label="Update available"/>}
-        </span>
-        <button
-          type="button"
-          className="icon-button sidebar-close"
-          aria-label={mobile ? 'Close navigation' : 'Collapse sidebar'}
-          title={mobile ? 'Close navigation' : `Collapse sidebar (${shortcutKeys(preferences.keybindings.toggleSidebar)})`}
-          aria-keyshortcuts={ariaKeyShortcuts(['toggle-sidebar'], preferences.keybindings)}
-          aria-expanded={mobile ? open : !layout.sidebarCollapsed}
-          aria-controls="threads-nav"
-          onClick={mobile ? close : toggleCollapsed}
-        >
-          <PanelLeftClose size={16} />
-        </button>
-      </div>
-      <div className="navigation-actions">
-        <div className="search-field">
-          <Search size={13} />
-          <input
-            ref={searchRef}
-            data-escape-scope="true"
-            aria-label="Search threads"
-            title={`Search threads (${shortcutKeys(preferences.keybindings.search)})`}
-            aria-keyshortcuts={ariaKeyShortcuts(['search'], preferences.keybindings)}
-            placeholder="Search"
-            value={search}
-            onChange={event => setSearch(event.target.value)}
-            onKeyDown={event => {
-              if (document.querySelector('dialog[open]')) return;
-              if (!event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'Enter') {
-                const first = navigableThreads[0];
-                if (first) {
-                  event.preventDefault();
-                  select(first.id);
-                  setMenuId(null);
-                }
-                return;
-              }
-              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-                if (!navigableThreads.length) return;
-                event.preventDefault();
-                focusThreadRow(event.key === 'ArrowDown' ? 0 : navigableThreads.length - 1);
-                return;
-              }
-              if (event.key !== 'Escape') return;
-              event.stopPropagation();
-              if (search) setSearch('');
-              else if (mobile) close();
-              else event.currentTarget.blur();
-            }}
-          />
-          {search.length > 0 && (
-            <button
-              type="button"
-              className="icon-button sidebar-search-clear"
-              aria-label="Clear search"
-              onClick={() => { setSearch(''); searchRef.current?.focus(); }}
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
-        <ActionMenu
-          label="Filter threads"
-          title={`Filter threads: currently ${filter}`}
-          icon={<ListFilter size={15} aria-hidden="true" />}
-          iconOnly
-          open={filterMenuOpen}
-          onOpenChange={setFilterMenuOpen}
-          triggerClassName={`icon-button sidebar-action-btn sidebar-filter ${filter !== 'all' ? 'selected' : ''}`}
-          menuClassName="sidebar-filter-menu"
-          menuWidth={160}
-          items={([
-            ['all', 'All threads'],
-            ['working', 'Working'],
-            ['waiting', 'Waiting for input'],
-          ] as const).map(([id, label]) => ({
-            id,
-            label,
-            radio: true,
-            checkStart: true,
-            checked: filter === id,
-            onSelect: () => setFilter(id),
-          }))}
-        />
-        {onConnectProject && (
-          <button
-            type="button"
-            className="icon-button sidebar-action-btn"
-            aria-label="Connect project"
-            title="Connect project"
-            onClick={onConnectProject}
-          >
-            <FolderPlus size={15} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="icon-button sidebar-action-btn new-thread"
-          aria-label="New thread"
-          title={`New thread (${shortcutKeys(preferences.keybindings.newThread)})`}
-          aria-keyshortcuts={ariaKeyShortcuts(['new-thread'], preferences.keybindings)}
-          onClick={create}
-          disabled={!loaded || creating}
-        >
-          <SquarePen size={15} />
-        </button>
-      </div>
-      {locked && <span id={reorderPauseId} className="sr-only">{REORDER_PAUSED}</span>}
-      {/* Persistent live region: announcements must update an existing
-          element — mounting a status region is missed by some screen readers. */}
-      <div className="sr-only" role="status" aria-atomic="true">
-        {reorderNotice ?? liveStatus}
-      </div>
-      <div className="sidebar-search-meta" aria-hidden="true">{locked ? `${searchStatus} · Reordering paused` : searchStatus}</div>
-      {filter !== 'all' && (
-        <div className="sidebar-filter-chip">
-          <span>Showing {filter} threads</span>
-          <button type="button" className="icon-button" aria-label="Clear thread filter" title="Show all threads" onClick={() => setFilter('all')}><X size={12} /></button>
-        </div>
-      )}
+      <ShellSidebarChrome
+        mobile={mobile}
+        open={open}
+        layout={layout}
+        preferences={preferences}
+        searchRef={searchRef}
+        search={search}
+        setSearch={setSearch}
+        close={close}
+        toggleCollapsed={toggleCollapsed}
+        loaded={loaded}
+        creating={creating}
+        create={create}
+        settings={settings}
+        onOpenPullRequests={onOpenPullRequests}
+        onOpenUsage={onOpenUsage}
+        onConnectProject={onConnectProject}
+        filter={filter}
+        setFilter={setFilter}
+        filterMenuOpen={filterMenuOpen}
+        setFilterMenuOpen={setFilterMenuOpen}
+        locked={locked}
+        reorderPauseId={reorderPauseId}
+        reorderNotice={reorderNotice}
+        liveStatus={liveStatus}
+        searchStatus={searchStatus}
+        navigableThreads={navigableThreads}
+        focusThreadRow={focusThreadRow}
+        select={select}
+        closeThreadMenus={() => setMenuId(null)}
+      />
       <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef}>
         {group('pinned', 'Pinned', pinned, {
           list: 'pinned',
@@ -906,6 +829,20 @@ export function ShellSidebar({
         {pageControls}
       </nav>
       {navigation}
+      <div className="sidebar-footer">
+        <button
+          type="button"
+          className="sidebar-settings-button"
+          aria-label="Settings"
+          title={`Settings (${shortcutKeys(preferences.keybindings.openSettings)})`}
+          aria-keyshortcuts={ariaKeyShortcuts(['open-settings'], preferences.keybindings)}
+          onClick={settings}
+        >
+          <Settings size={15} aria-hidden="true" />
+          <span>Settings</span>
+          <kbd className="sidebar-settings-shortcut" aria-hidden="true">{shortcutKeys(preferences.keybindings.openSettings)}</kbd>
+        </button>
+      </div>
     </aside>
   );
 }

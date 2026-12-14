@@ -95,10 +95,8 @@ export function storedInteractiveGrant(store: Store, grantId: string): Interacti
 export type GrantState = 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'NEEDS_NEW_PERMISSION';
 
 export function grantState(grant: InteractiveGrantV1, nowMs: number, currentRevocationGeneration?: number): GrantState {
-  // revocationGeneration is bumped exactly by revocation: a holder passing
-  // its recorded generation sees REVOKED once they differ, and a reader of
-  // the record itself sees REVOKED once it is non-zero.
-  if (currentRevocationGeneration !== undefined ? currentRevocationGeneration !== grant.revocationGeneration : grant.revocationGeneration !== 0) return 'REVOKED';
+  if (grant.revocationGeneration !== 0) return 'REVOKED';
+  if (currentRevocationGeneration !== undefined && currentRevocationGeneration !== grant.revocationGeneration) return 'REVOKED';
   if (nowMs >= grant.expiresAtMs) return 'EXPIRED';
   return 'ACTIVE';
 }
@@ -254,7 +252,8 @@ export class BrowserConsentHost {
   validateTarget(grant: InteractiveGrantV1, observed: ControlTargetIdentityV1, origin: string | null = observed.origin): GrantState {
     // Read the live record: the caller's object may be a stale snapshot taken
     // before a revocation, and revocation must never be missed (S03/D04).
-    const live = storedInteractiveGrant(this.store, grant.grantId) ?? grant;
+    const live = storedInteractiveGrant(this.store, grant.grantId);
+    if (!live) return 'REVOKED';
     const state = grantState(live, this.now());
     if (state !== 'ACTIVE') return state;
     if (!sameTargetIdentity(live.target, observed)) return 'NEEDS_NEW_PERMISSION';
@@ -272,7 +271,8 @@ export class BrowserConsentHost {
   authorizeAction(grant: InteractiveGrantV1, action: 'CAPTURE' | ControlInteractOperation, currentRevocationGeneration?: number): void {
     // Authorize the live record, never the caller's snapshot: a grant revoked
     // after issue must not stay authorized (S03/D04).
-    const live = storedInteractiveGrant(this.store, grant.grantId) ?? grant;
+    const live = storedInteractiveGrant(this.store, grant.grantId);
+    if (!live) throw new HarnessError('CAPABILITY_DENIED', 'The control grant is expired or revoked.');
     if (grantState(live, this.now(), currentRevocationGeneration) !== 'ACTIVE') throw new HarnessError('CAPABILITY_DENIED', 'The control grant is expired or revoked.');
     if (!allowsOrigin(live.target, live.allowedOrigins)) throw new HarnessError('CAPABILITY_DENIED', 'The selected origin is outside the consent.');
     if (action === 'CAPTURE') { if (!live.capturePermission) throw new HarnessError('CAPABILITY_DENIED', 'Observation was not consented for this target.'); return; }

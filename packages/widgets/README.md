@@ -6,10 +6,11 @@ is parsed by Shopify's `@remote-dom/polyfill` inside the worker; only validated
 snapshots cross into the real DOM. The receiver never assigns generated HTML to
 `innerHTML`, executes generated script, or dispatches arbitrary DOM setters.
 
-**Availability:** `GENERATED_APPS_ENABLED=false`. Creation and mounting stay
-disabled until final acceptance. Current delivery focuses on one polished trusted
+**Availability:** `GENERATED_APPS_ENABLED=true`. Creation and mounting are
+preview-enabled after the recorded storage, startup and browser responsiveness
+gates; the isolation boundary below is unchanged. Current delivery focuses on one polished trusted
 signing flow; capability expansion is frozen. The runtime contract below does not
-claim production enablement or genuine novel-app acceptance.
+claim production acceptance or genuine novel-app acceptance.
 
 Integration:
 

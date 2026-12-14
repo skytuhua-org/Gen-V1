@@ -6,6 +6,8 @@ import {agentStatuses, type AgentStatus, type AgentSummary} from '../../../../pa
 import {useDesktop, useDetachedSurface, usePendingSurface} from '../desktop-context';
 import {ComposerView} from '../ComposerView';
 import {ComposerCommands,ComposerSkillBindings,type ComposerCommandsHandle} from '../ComposerCommands';
+import {PastedTextChip} from '../PastedText';
+import {insertDraftText} from '../saved-drafts';
 import {command} from '../api';
 import {LoadingState} from '../LoadingState';
 import {AgentsSkeleton, ConversationSkeleton} from '../ViewSkeletons';
@@ -23,7 +25,7 @@ export interface AgentsWorkspaceProps {
  controller: AgentsWorkspaceController;
  composers: SharedAgentComposers;
  onOpenConversation(threadId: string, intent?: 'model'): void;
- preferences?: {density?: 'compact' | 'comfortable'; projectColors?: Record<string, string>};
+ preferences?: {density?: 'compact' | 'comfortable'; projectColors?: Record<string, string>; composerSpellcheck?: boolean};
  projects?: readonly {id: string; name: string}[];
  hasConversations?: boolean;
  /** Same path as the sidebar New thread action; the zero-agent hero hides its action without it. */
@@ -156,7 +158,7 @@ function Agent({node, controller, composers, onOpenConversation, preferences}: {
   </header>
   <div className="agents-activity">{agent.modelId && <span className="agents-model">{agent.modelId}</span>}<p>{plainSummary(agent.currentAction || (agent.status === 'completed' ? 'Work completed' : statusLabel(agent.status)))}</p>{agent.reportedPercent !== null && <progress max={100} value={agent.reportedPercent} aria-label={`${agent.title} progress`}/>}</div>
   {agent.threadId ? <Transcript agent={agent} controller={controller}/> : <p className="agents-empty">Transcript unavailable.</p>}
-  {composers.supports(agent) ? <InlineComposer agent={agent} composers={composers} controller={controller} onOpenConversation={onOpenConversation}/> : child && <p className="agents-readonly">{agent.status === 'working' ? 'Follow-up unavailable' : 'Read-only'}</p>}
+  {composers.supports(agent) ? <InlineComposer agent={agent} composers={composers} controller={controller} onOpenConversation={onOpenConversation} preferences={preferences}/> : child && <p className="agents-readonly">{agent.status === 'working' ? 'Follow-up unavailable' : 'Read-only'}</p>}
   {Boolean(children.length) && <div className="agents-children"><button type="button" className="agents-disclosure" aria-expanded={!view.collapsed} aria-controls={groupId} onClick={toggle}>{view.collapsed ? <ChevronRight size={15}/> : <ChevronDown size={15}/>}Subagents · {children.length}</button><div id={groupId} hidden={view.collapsed}>{children.map(child => <Agent key={child.agent.agentId} node={child} controller={controller} composers={composers} onOpenConversation={onOpenConversation} preferences={preferences}/>)}</div></div>}
  </section>;
 }
@@ -193,7 +195,7 @@ function Transcript({agent, controller}: {agent: AgentSummary; controller: Agent
   {state.error && <ErrorState className="agents-error" message={state.error} retryLabel="Retry history" onRetry={() => {void controller.retryHistory(agent.agentId);}} />}
  </div>{view.unread && <button type="button" className="agents-new-output" onClick={() => {controller.setView(agent.agentId, {atEnd: true, unread: false}, true); log.current?.scrollTo({top: log.current.scrollHeight});}}>New output</button>}</div>;
 }
-function InlineComposer({agent, composers, controller,onOpenConversation}: {agent: AgentSummary; composers: SharedAgentComposers; controller: AgentsWorkspaceController;onOpenConversation:AgentsWorkspaceProps['onOpenConversation']}) {
+function InlineComposer({agent, composers, controller,onOpenConversation, preferences}: {agent: AgentSummary; composers: SharedAgentComposers; controller: AgentsWorkspaceController;onOpenConversation:AgentsWorkspaceProps['onOpenConversation']; preferences?: AgentsWorkspaceProps['preferences']}) {
  const state = useSyncExternalStore(listener => composers.subscribe(agent, listener), () => composers.getSnapshot(agent)), input = useRef<HTMLTextAreaElement>(null), commands=useRef<ComposerCommandsHandle>(null);
  useEffect(() => {void composers.prepare(agent);}, [composers, agent.threadId, agent.agentId, agent.revision]);
  const desktop = useDesktop(), surface = agent.threadId ? {kind: 'thread' as const, threadId: agent.threadId} : null;
@@ -203,6 +205,7 @@ function InlineComposer({agent, composers, controller,onOpenConversation}: {agen
  if (modeOwner.current.held !== held) modeOwner.current = {...modeOwner.current, held, revision: modeOwner.current.revision + 1};
  useEffect(() => {modeOwner.current.active = true; return () => {modeOwner.current.active = false; modeOwner.current.revision++;};}, []);
  const send = () => {if (!currentHeld.current) void composers.submit(agent);};
+ const insertPasteText = (text: string) => {const area = input.current; const result = insertDraftText(area?.value ?? state.draft, text, area?.selectionStart ?? 0); void composers.edit(agent, result.text); requestAnimationFrame(() => {area?.focus(); area?.setSelectionRange(result.caret, result.caret);});};
  const [mode, setMode] = useState<'build' | 'plan'>(agent.mode ?? 'build');
  useEffect(() => {if (agent.mode) setMode(agent.mode);}, [agent.mode]);
  const toggleMode = () => {
@@ -225,7 +228,9 @@ function InlineComposer({agent, composers, controller,onOpenConversation}: {agen
   });
  };
  return <><div inert={held}><ComposerView className="agents-composer" onSubmit={event => {event.preventDefault(); send();}}>
-  <textarea ref={input} aria-label={`Message to ${agent.title}`} placeholder={agent.parentId ? 'Follow up…' : 'Ask anything…'} rows={1} value={state.draft} disabled={held || !state.ready} onFocus={() => controller.setView(agent.agentId, {focus: 'composer'})} onChange={event => {void composers.edit(agent, event.target.value);}} onKeyDown={event => {if(commands.current?.keyDown(event))return;if (isComposing(event) || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return; if (event.key === 'Enter') {event.preventDefault(); send();}}}/>
+  <textarea ref={input} aria-label={`Message to ${agent.title}`} spellCheck={preferences?.composerSpellcheck === true} placeholder={agent.parentId ? 'Follow up…' : 'Ask anything…'} rows={1} value={state.draft} disabled={held || !state.ready} onFocus={() => controller.setView(agent.agentId, {focus: 'composer'})} onChange={event => {void composers.edit(agent, event.target.value);}} onKeyDown={event => {if(commands.current?.keyDown(event))return;if (isComposing(event) || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return; if (event.key === 'Enter') {event.preventDefault(); send();}}}/>
+  {Boolean(state.pastes?.length) && <div className="pasted-text-chips" role="group" aria-label="Pasted texts">{state.pastes!.map(paste => <PastedTextChip key={paste.id} paste={paste} disabled={held || state.busy || !state.ready} onEdit={text => composers.editPaste(agent, paste.id, text)} onRemove={() => composers.removePaste(agent, paste.id)} onInsert={text=>{insertPasteText(text);void composers.removePaste(agent,paste.id);}}/>)}</div>}
+
   {!agent.parentId&&<><ComposerSkillBindings bindings={state.skills??[]} retry={state.retry} disabled={held} onRemove={id=>{void composers.removeSkill(agent,id).catch(()=>{});}}/><ComposerCommands ref={commands} input={input} draft={state.draft} threadId={agent.threadId??undefined} projectId={agent.projectId??undefined} mode={mode} disabled={held||!state.ready||state.busy||state.stopping} onDraft={text=>{void composers.edit(agent,text);}} onModel={()=>{if(agent.threadId)onOpenConversation(agent.threadId,'model');}} onMode={async next=>{if(agent.status==='working')throw Error('Wait for the active run to finish to change mode.');const revision=modeOwner.current.revision,owner=desktop?desktop.ownership(surface):0;if(agent.threadId)await command('thread.mode',{mode:next},agent.threadId,undefined,()=>modeOwner.current.active&&!currentHeld.current&&modeOwner.current.revision===revision&&owner!==undefined&&(!desktop||desktop.ownership(surface)===owner));setMode(next);}} skills={state.skills??[]} onSkill={(_entry,binding)=>composers.addSkill(agent,binding)}/></>}
   <div className="agents-composer-actions">
    {!agent.parentId && <div className="agents-composer-tools">
@@ -235,7 +240,7 @@ function InlineComposer({agent, composers, controller,onOpenConversation}: {agen
    </div>}
    <span className="agents-composer-status" role="status">{state.ticket ? `${state.ticket.status.replaceAll('_', ' ')}${state.ticket.error ? ': ' + state.ticket.error : ''}` : state.busy ? 'Sending…' : ''}</span>
    {!agent.parentId && agent.status === 'working' && <button type="button" className="agents-composer-stop" aria-label={`Stop ${agent.title}`} title={state.stopping ? 'Stopping…' : 'Stop'} disabled={held || state.stopping} onClick={() => {if (!currentHeld.current) void composers.stop(agent);}}><Square size={11}/></button>}
-   <button type="submit" className="agents-composer-send" aria-label={`${state.retry ? 'Retry send to' : 'Send to'} ${agent.title}`} title={state.retry ? 'Retry send' : 'Send'} disabled={held || !composers.canSend(agent) || !state.retry && !state.draft.trim()}><ArrowUp size={13}/></button>
+   <button type="submit" className="agents-composer-send" aria-label={`${state.retry ? 'Retry send to' : 'Send to'} ${agent.title}`} title={state.retry ? 'Retry send' : 'Send'} disabled={held || !composers.canSend(agent) || !state.retry && !state.draft.trim() && !(state.pastes?.length ?? 0)}><ArrowUp size={13}/></button>
   </div>
   {!agent.parentId && !(state.modelId || agent.modelId) && <p className="agents-readonly">Choose a model in this conversation to send.</p>}
   {state.error && <ErrorState className="agents-error" message={state.error} />}

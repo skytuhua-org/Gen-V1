@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {FileCheckpoints} from '../../apps/web/src/FileCheckpoints';
 import {disabledCheckpointAdapter,type CheckpointOwner,type FileCheckpoint,type FileCheckpointAdapter} from '../../apps/web/src/file-checkpoint-api';
 import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
@@ -13,11 +13,11 @@ import '../../apps/web/src/shell.css';
 import '../../apps/web/src/workspace-tools.css';
 import './file-checkpoints-fixture.css';
 
+const query=new URLSearchParams(location.search),state=query.get('state');
 const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic example'}}}});
 snapshot.artifacts=[];
 snapshot.data=[{id:'recorded',threadId:'task-thread',revision:1,createdAt:'2026-11-10T18:42:00Z',provenance:'Synthetic recorded executor comparison',value:{title:'src/workspace-layout.ts',before:'const panelWidth = 360;',after:new URLSearchParams(location.search).has('long-pair')?'const sample = '+'wideText'.repeat(48):'const panelWidth = 420;'}}];
 if(new URLSearchParams(location.search).get('state')==='empty-recorded')snapshot.data=[];
-const query=new URLSearchParams(location.search),state=query.get('state');
 // T07: controlled display-preference variants for the recorded comparison renderer.
 const prefs=query.get('prefs');
 const recordedPreferences={...DEFAULT_PREFERENCES,diffDefaultExpanded:true,
@@ -72,9 +72,9 @@ function Fixture(){
   </section><section className="wo5-checkpoints-tool" aria-label="Changes">
    <FileCheckpoints owner={currentOwner} preferences={{...DEFAULT_PREFERENCES,diffDefaultExpanded:true}} initialSource="History" adapter={state==='unavailable'?undefined:adapter} checkpointSupport={query.get('support')==='unavailable'?'unavailable':'available'}
     current={<div className="panel-empty"><strong>Live working-copy changes</strong><p>Synthetic current Git source · work-one</p></div>}
-    recorded={<RecordedDiffPanel snapshot={snapshot} threadId="task-thread" preferences={recordedPreferences}/>}
+    recorded={<RecordedDiffPanel snapshot={snapshot} threadId={state==='unbound-recorded'?undefined:state==='unavailable-recorded'?'missing-thread':'task-thread'} preferences={recordedPreferences}/>}
     history={<GitHistory base="/api/projects/project-one" query={new URLSearchParams({threadId:'task-thread'})} preferences={recordedPreferences}/>}/>
   </section></div>
  </main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

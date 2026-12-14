@@ -42,4 +42,18 @@ describe('declared secret field JSON boundaries', () => {
     const input = JSON.stringify({ ordinary: 'unknown"value', nested: { text: 'visible' } });
     expect(createSecretRedactor([], { fields: ['api_key'] }).redact(input)).toEqual({ text: input, redactions: 0 });
   });
+
+  it('redacts declared keys written as JSON unicode escapes with mixed-case hexadecimal digits', () => {
+    const input = '{"\\u0061pi_\\u006Bey":"secret-after-escape","after":"visible"}';
+    const result = createSecretRedactor([], { fields: ['api_key'] }).redact(input);
+    expect(JSON.parse(result.text)).toEqual({ api_key: '[REDACTED]', after: 'visible' });
+    expect(result.redactions).toBe(1);
+  });
+
+  it('redacts declared astral keys written as JSON surrogate-pair escapes', () => {
+    const input = '{"\\ud83d\\ude00_key":"astral-secret","after":"visible"}';
+    const result = createSecretRedactor([], { fields: ['😀_key'] }).redact(input);
+    expect(JSON.parse(result.text)).toEqual({ '😀_key': '[REDACTED]', after: 'visible' });
+    expect(result.redactions).toBe(1);
+  });
 });

@@ -44,3 +44,53 @@ for (const destination of destinations) describe(`secret approval lifetime: ${de
     expect(resolve).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('secret approval custody bounds', () => {
+  const destination = destinations[0]!;
+  function fixture(now = 1_000, monotonic = 5_000) {
+    let time = now, mono = monotonic;
+    const ledger = new SecretReferenceLedger(() => time, () => mono);
+    ledger.register({ version: 1, refId: 'bounded-fixture', purpose: 'approval custody fixture', owner: 'account-1', destination }, () => 'synthetic-secret-only');
+    return { ledger, advanceTo: (next: number) => { time = next; }, advanceMonotonicTo: (next: number) => { mono = next; } };
+  }
+
+  it('drops consumed approvals before enforcing the pending custody bound', async () => {
+    const { ledger } = fixture();
+    const approval = ledger.approve('bounded-fixture', destination);
+    expect(approval).not.toHaveProperty('consumed');
+    expect(approval).not.toHaveProperty('monotonicExpiresAt');
+    await ledger.resolve('bounded-fixture', destination, approval);
+    for (let index = 0; index < 1024; index++) ledger.approve('bounded-fixture', destination);
+    expect(() => ledger.approve('bounded-fixture', destination)).toThrowError(/Too many secret approvals/);
+  });
+
+  it('prunes expired approvals before enforcing the pending custody bound', () => {
+    const { ledger, advanceTo } = fixture();
+    ledger.approve('bounded-fixture', destination, { ttlMs: 1 });
+    advanceTo(1_002);
+    for (let index = 0; index < 1024; index++) ledger.approve('bounded-fixture', destination);
+    expect(() => ledger.approve('bounded-fixture', destination)).toThrowError(/Too many secret approvals/);
+  });
+
+  it('counts in-flight resolution custody and releases it after settlement', async () => {
+    const { ledger } = fixture();
+    let finish!: (value: string) => void;
+    const pending = new Promise<string>(resolve => { finish = resolve; });
+    ledger.register({ version: 1, refId: 'pending-fixture', purpose: 'pending custody fixture', owner: 'account-1', destination }, () => pending);
+    const approval = ledger.approve('pending-fixture', destination);
+    const resolution = ledger.resolve('pending-fixture', destination, approval);
+    for (let index = 0; index < 1023; index++) ledger.approve('bounded-fixture', destination);
+    expect(() => ledger.approve('bounded-fixture', destination)).toThrowError(/Too many secret approvals/);
+    finish('synthetic-pending-secret');
+    await resolution;
+    expect(() => ledger.approve('bounded-fixture', destination)).not.toThrow();
+  });
+
+  it('does not revive an expired approval when wall time moves backwards', async () => {
+    const { ledger, advanceTo, advanceMonotonicTo } = fixture();
+    const approval = ledger.approve('bounded-fixture', destination, { ttlMs: 50 });
+    advanceMonotonicTo(5_050);
+    advanceTo(900);
+    await expect(ledger.resolve('bounded-fixture', destination, approval)).rejects.toMatchObject({ code: 'SECRET_REF_APPROVAL' });
+  });
+});

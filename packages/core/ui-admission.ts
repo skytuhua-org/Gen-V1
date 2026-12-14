@@ -1,17 +1,14 @@
 import { z } from 'zod';
 import type { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow } from '../storage/durable-rows.ts';
 import { HarnessError, type ActionDefinition, type ArtifactPresentation, type ArtifactRecord, type DataBinding, type DataRecord, type InputRequest, type Operation, type ResourceGrant, type SurfaceSpec } from '../contracts/index.ts';
 import { admitSchema } from './widgets.ts';
 import { documentExportEvidence } from '../ui-catalog/document-export-evidence.ts';
 
 
 function invalidUiState(): never {throw new HarnessError('UI_STORE_INVALID','Durable UI admission state is invalid.');}
-function uiJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidUiState();}}
-function uiRow(store:Store,kind:string,id:string):{threadId:string|null;value:unknown}|null{
- const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
- return row===undefined?null:{threadId:row.threadId,value:uiJson(row.body)};
-}
-function checkedUiState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidUiState();return parsed.data;}
+const uiRow=(store:Store,kind:string,id:string)=>durableStateRow(store,kind,id,invalidUiState);
+const checkedUiState=<T>(schema:z.ZodType<T>,value:unknown):T=>checkedDurableState(schema,value,invalidUiState);
 const uiDataSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),revision:z.number().int().positive(),value:z.unknown(),provenance:z.string().optional(),createdAt:z.string()});
 function storedUiData(store:Store,id:string,revision?:number):DataRecord|null{
  const key=revision===undefined?id:`${id}@${revision}`,row=uiRow(store,revision===undefined?'data':'dataVersion',key);if(!row)return null;

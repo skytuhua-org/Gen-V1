@@ -31,6 +31,10 @@ export const BACKGROUND_SCHEDULER_LIMITS = {
  * identity; the event payload itself is never an authority grant. */
 export const BACKGROUND_HOST_EVENTS = ["runtime.settled", "humanStep.answered"] as const;
 
+const safeInteger = z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER);
+const safeNonnegativeInteger = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const safePositiveInteger = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
 const backgroundWorkKindSchema = z.enum(["COMMAND", "REVIEW", "MAINTENANCE", "EXTERNAL_TASK"]);
 export type BackgroundWorkKind = z.infer<typeof backgroundWorkKindSchema>;
 const backgroundLifetimeSchema = z.enum(["RUN", "APPROVED_SERVICE"]);
@@ -42,7 +46,7 @@ export type BackgroundOutcome = z.infer<typeof backgroundOutcomeSchema>;
  * token binds the observed process instance (Linux /proc starttime); a null
  * token means identity is unproven and reads/stops must return UNKNOWN. */
 const processIdentityV1Schema = z.strictObject({
-  pid: z.number().int().positive(),
+  pid: safePositiveInteger,
   creationToken: z.string().min(1).max(200).nullable(),
   platform: z.string().min(1).max(40),
   capturedAt: z.string().min(1),
@@ -59,17 +63,17 @@ export const backgroundWorkV1Schema = z.strictObject({
   state: backgroundWorkStateSchema,
   outcome: backgroundOutcomeSchema.nullable(),
   blockedReason: z.string().min(1).max(200).nullable(),
-  leaseGeneration: z.number().int().min(0),
-  leaseExpiresAtMs: z.number().int().nullable(),
-  deadlineMs: z.number().int(),
+  leaseGeneration: safeNonnegativeInteger,
+  leaseExpiresAtMs: safeInteger.nullable(),
+  deadlineMs: safeInteger,
   outputRef: z.string().min(1).max(300).nullable(),
 }).refine(value => value.state !== "SETTLED" || value.outcome !== null, "SETTLED requires an observed terminal outcome")
   .refine(value => value.state !== "UNKNOWN" || value.outcome === null, "UNKNOWN must not claim an outcome");
 export type BackgroundWorkV1 = z.infer<typeof backgroundWorkV1Schema>;
 
 export const wakeupTriggerSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("AT_UTC"), dueAtMs: z.number().int() }),
-  z.strictObject({ kind: z.literal("INTERVAL_UTC"), anchorMs: z.number().int(), intervalMs: z.number().int().positive() }),
+  z.strictObject({ kind: z.literal("AT_UTC"), dueAtMs: safeInteger }),
+  z.strictObject({ kind: z.literal("INTERVAL_UTC"), anchorMs: safeInteger, intervalMs: safePositiveInteger }),
   z.strictObject({ kind: z.literal("HOST_EVENT"), eventKind: z.enum(BACKGROUND_HOST_EVENTS), correlationKey: z.string().min(1).max(300) }),
 ]);
 export type WakeupTriggerV1 = z.infer<typeof wakeupTriggerSchema>;
@@ -79,15 +83,15 @@ const wakeupStateSchema = z.enum(["PENDING", "CLAIMED", "DELIVERED", "CANCELLED"
 export const wakeupV1Schema = z.strictObject({
   wakeupId: z.string().min(1).max(200),
   taskId: z.string().min(1).max(200),
-  scheduleRevision: z.number().int().positive(),
+  scheduleRevision: safePositiveInteger,
   trigger: wakeupTriggerSchema,
   /** Display metadata only; never used to compute due instants in v6. */
   scheduleTimezone: z.string().min(1).max(100).nullable(),
   occurrenceKey: z.string().min(1).max(600).nullable(),
   state: wakeupStateSchema,
-  claimGeneration: z.number().int().min(0),
-  leaseExpiresAtMs: z.number().int().nullable(),
-  deadlineMs: z.number().int(),
+  claimGeneration: safeNonnegativeInteger,
+  leaseExpiresAtMs: safeInteger.nullable(),
+  deadlineMs: safeInteger,
 });
 export type WakeupV1 = z.infer<typeof wakeupV1Schema>;
 
@@ -104,14 +108,14 @@ const occurrenceDispatchSchema = z.enum(["NOT_DISPATCHED", "DISPATCHED_UNCONFIRM
 export const backgroundOccurrenceV1Schema = z.strictObject({
   occurrenceKey: z.string().min(1).max(600),
   wakeupId: z.string().min(1).max(200),
-  scheduleRevision: z.number().int().positive(),
-  scheduledDueAtMs: z.number().int().nullable(),
+  scheduleRevision: safePositiveInteger,
+  scheduledDueAtMs: safeInteger.nullable(),
   hostEventId: z.string().min(1).max(300).nullable(),
   state: occurrenceStateSchema,
   dispatch: occurrenceDispatchSchema,
-  claimGeneration: z.number().int().min(0),
+  claimGeneration: safeNonnegativeInteger,
   admissionId: z.string().min(1).max(200).nullable(),
-  leaseExpiresAtMs: z.number().int().nullable(),
+  leaseExpiresAtMs: safeInteger.nullable(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
@@ -123,7 +127,7 @@ const humanRequiredActionSchema = z.enum(["answer", "approval", "credential"]);
 export const humanStepV1Schema = z.strictObject({
   requestId: z.string().min(1).max(200),
   owner: toolOwnerSchema,
-  questionRevision: z.number().int().positive(),
+  questionRevision: safePositiveInteger,
   responseSchema: z.record(z.string(), z.unknown()),
   requiredAction: humanRequiredActionSchema,
   deliveryState: humanStepDeliverySchema,
@@ -136,7 +140,7 @@ const intakeDispositionSchema = z.enum(["REJECTED", "PROPOSED", "APPROVED"]);
 export const intakeV1Schema = z.strictObject({
   intakeId: z.string().min(1).max(200),
   sourceInstallation: z.string().min(1).max(200),
-  repositoryId: z.number().int().positive(),
+  repositoryId: safePositiveInteger,
   eventId: z.string().min(1).max(200),
   deliveryId: z.string().min(1).max(300),
   payloadDigest: Sha256Hex,
@@ -144,7 +148,7 @@ export const intakeV1Schema = z.strictObject({
   proposedTask: z.strictObject({
     title: z.string().min(1).max(300),
     sourceUrl: z.string().min(1).max(2048),
-    issueNumber: z.number().int().positive(),
+    issueNumber: safePositiveInteger,
   }),
   disposition: intakeDispositionSchema,
 });
@@ -244,7 +248,7 @@ export const backgroundWorkItemResponseSchema = z.strictObject({
     argv: z.array(z.string().max(4096)).max(64),
     cwd: z.string().min(1).max(1024),
   }).nullable(),
-  processIdentity: z.strictObject({pid: z.number().int().positive(), creationToken: z.string().min(1).max(200).nullable()}).nullable(),
+  processIdentity: z.strictObject({pid: safePositiveInteger, creationToken: z.string().min(1).max(200).nullable()}).nullable(),
   deadlineMs: responseCount,
   startedAtMs: responseCount.nullable(),
   settledAtMs: responseCount.nullable(),
@@ -273,7 +277,7 @@ export const backgroundHumanStepResponseSchema = z.strictObject({
   deliveryState: humanStepDeliverySchema,
   resumeBinding: z.strictObject({workId: responseId, threadId: responseId}),
 });
-export const backgroundIntakeRecordResponseSchema = z.strictObject({
+const backgroundIntakeRecordResponseSchema = z.strictObject({
   intakeId: responseId,
   sourceInstallation: z.string().min(1).max(200),
   repositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),

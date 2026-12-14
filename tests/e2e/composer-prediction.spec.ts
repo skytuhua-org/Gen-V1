@@ -143,7 +143,7 @@ test('desktop workspace snapshot notifications witness the run without SSE event
     };
   });
   const host = await fixture(page); await host.settle(); await expect(page.locator('.composer-prediction-text')).toHaveText(text);
-  await host.publish(); await expect(page.locator('.composer [role="status"][aria-live="polite"]')).toHaveText(`Suggested message: ${text} Tab to accept. Escape to dismiss.`); expect(host.calls).toHaveLength(1);
+  await host.publish(); await expect(page.locator('.composer .sr-only[role="status"][aria-live="polite"]')).toHaveText(`Suggested message: ${text} Tab to accept. Escape to dismiss.`); expect(host.calls).toHaveLength(1);
   await page.reload(); await host.draft.focus(); await flushEffects(page); await expect(page.locator('.composer-prediction-text')).toHaveCount(0); expect(host.calls).toHaveLength(1);
 });
 

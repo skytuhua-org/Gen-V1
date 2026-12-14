@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {splitWorkspaceLayoutSchema,type SplitWorkspaceLayout,type SplitWorkspaceNode} from '../packages/contracts/split-workspace.ts';
 import {applySplitWorkspaceCommand,createSplitWorkspaceLayout,minimumSplitSize,minimumViewSize,splitDropEdge} from '../packages/core/split-workspace-layout.ts';
+import {enqueueSplitCommand} from '../apps/web/src/WorkspaceSplitLayout.tsx';
 import type {SurfaceRef} from '../packages/contracts/workspace.ts';
 
 const view=(id:string,threadId=id):SurfaceRef=>({id,kind:'thread',binding:{authority:{kind:'local'},threadId}});
@@ -139,5 +140,19 @@ describe('durable split workspace',()=>{
   const unmeasured=apply(layout,'pane.resize',{splitId:'split-right',ratio:.3});
   const unmeasuredNode=unmeasured.root as Extract<SplitWorkspaceNode,{kind:'split'}>;
   expect(unmeasuredNode.ratio).toBe(.3);
+ });
+
+ it('queues structural commands FIFO and coalesces only adjacent resize entries',()=>{
+  type Entry={kind:'resize'|'op';id:string};
+  const op=(id:string):Entry=>({kind:'op',id}),resize=(id:string):Entry=>({kind:'resize',id});
+  let queue:Entry[]=[];
+  for(const entry of [op('one'),op('two'),op('three')])queue=enqueueSplitCommand(queue,entry);
+  expect(queue.map(entry=>entry.id)).toEqual(['one','two','three']);
+  queue=enqueueSplitCommand(queue,resize('first'));
+  queue=enqueueSplitCommand(queue,resize('second'));
+  expect(queue.map(entry=>entry.id)).toEqual(['one','two','three','second']);
+  queue=enqueueSplitCommand(queue,op('four'));
+  queue=enqueueSplitCommand(queue,resize('after-op'));
+  expect(queue.map(entry=>entry.id)).toEqual(['one','two','three','second','four','after-op']);
  });
 });

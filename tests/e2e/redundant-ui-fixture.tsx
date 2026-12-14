@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {ProjectContextSurface} from '../../apps/web/src/ProjectContextSurface';
 import {WorkspaceSurfaceBody} from '../../apps/web/src/WorkspaceSurfaceBody';
 import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
@@ -60,4 +60,4 @@ function Fixture(){
   <UsageDialog open={Boolean(usageThreadId)} onClose={()=>setUsageThreadId(undefined)} reports={report?[report]:[]} loading={state==='usage-loading'} error={state==='usage-error'?'Usage refresh failed. Try again.':undefined}/>
  </main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

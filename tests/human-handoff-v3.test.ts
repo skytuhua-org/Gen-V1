@@ -246,7 +246,9 @@ describe("M10 human handoff host binding", () => {
     await service.command(command("background.human.request", { requestId: "req-bound", questionRevision: 1, responseSchema: SCHEMA, requiredAction: "answer", workId: work.workId }, thread.id));
     const answered = await service.command(command("background.human.respond", { requestId: "req-bound", revision: 1, response: { answer: "go" } }, thread.id));
     const inputId = (answered.result as { inputId: string }).inputId;
-    await new Promise(resolve => setTimeout(resolve, 80));
+    // Positive causal wait: the follow-up delivery is asynchronous in-process work, so poll for
+    // the start instead of guessing its latency.
+    await vi.waitFor(() => expect(starts).toContain(inputId));
     expect(starts).toContain(inputId);
     const processing = store.get<{ status: string; runId: string | null }>("outbox", inputId)!;
     expect(processing.status).toBe("processing");

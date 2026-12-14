@@ -47,7 +47,7 @@ type M02FlagKey = (typeof M02_FLAG_KEYS)[number];
 
 // M04 flag set: context compiler observation, progressive tool disclosure and
 // loss-aware compaction gates.
-export const M04_FLAG_KEYS = ["context.compilerV1", "tools.deferredV1", "context.lossAwareCompactionV1", "context.precomputeExperimentV1"] as const;
+export const M04_FLAG_KEYS = ["context.compilerV1", "tools.deferredV1", "context.lossAwareCompactionV1", "context.precomputeExperimentV1", "context.autoCompactionV1", "tools.grantAwareSurfaceV1"] as const;
 type M04FlagKey = (typeof M04_FLAG_KEYS)[number];
 
 // M08 flag set: managed-workspace lifecycle. All default false and only the
@@ -144,15 +144,15 @@ type DataFlagKey = (typeof DATA_FLAG_KEYS)[number];
 
 // Media flag set: subscription image generation in threads. Off until the
 // provider call path is proven on a real signed-in account (#1311 T01).
-export const MEDIA_FLAG_KEYS = ["media.imageGenerationV1"] as const;
-export type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
+const MEDIA_FLAG_KEYS = ["media.imageGenerationV1"] as const;
+type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 
 // Secret-scan flag set: pre-write scanning of every Gen-performed commit and
 // push for likely secrets, with user-bound approvals. Off until the scanner,
 // enforcement call sites and review sheet each land their own proof; no
 // milestone claims this key yet.
-export const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
-export type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
+const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
+type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
 export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
 
@@ -179,6 +179,8 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "models.newTaskProfilesV1", owner: "m11", description: "Operator-approved static task-role routing applied only at new-task creation." },
   { key: "tools.deferredV1", owner: "m04", description: "Progressive tool schema disclosure." },
   { key: "context.lossAwareCompactionV1", owner: "m04", description: "Loss-aware native compaction." },
+  { key: "context.autoCompactionV1", owner: "m04", description: "Cost-driven automatic compaction triggering; off until trigger custody and memory-preservation evidence pass." },
+  { key: "tools.grantAwareSurfaceV1", owner: "m04", description: "Filter shipped host tool schemas by the resource grants present in the input; grant-bound tools without any matching grant can never execute." },
   { key: "context.precomputeExperimentV1", owner: "m04", description: "Experimental summary precomputation." },
   { key: "sessions.branchV1", owner: "m14", description: "Immutable Inspect captures and explicitly labeled quoted-context new tasks; native fork stays unsupported by the tested task adapters." },
   { key: "sessions.inertImportV1", owner: "m14", description: "Strict ArchiveV1 inert history imports: staged validation, owner-bound dedup and atomic publication." },

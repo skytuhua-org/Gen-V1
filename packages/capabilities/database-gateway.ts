@@ -1,6 +1,6 @@
 // Published T03 adapter contracts with a focused MySQL gateway integration.
 // HTTP routes, attachment authorization and other engines are separate stages.
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { DATABASE_LIMITS, databaseConnectionV1Schema, type DatabaseCell, type DatabaseColumn, type DatabaseConnectionV1, type DatabaseQueryResultV1, type DatabaseSchemaV1 } from '../contracts/database.ts';
 import { HarnessError } from '../contracts/index.ts';
 import { createSecretRedactor, type SecretRedactor } from '../core/secret-references.ts';
@@ -65,7 +65,7 @@ export function normalizeCell(value: unknown): DatabaseCell {
   if (typeof value === 'number') { if (!Number.isFinite(value)) throw malformed(); return value; }
   if (typeof value === 'bigint') return value.toString();
   if (value instanceof Date) { if (!Number.isFinite(value.getTime())) throw malformed(); return value.toISOString(); }
-  if (value instanceof Uint8Array) return { kind: 'bytes', length: value.byteLength, sha256: createHash('sha256').update(value).digest('hex'), previewHex: Buffer.from(value.subarray(0, 64)).toString('hex') };
+  if (value instanceof Uint8Array) return { kind: 'bytes', length: value.byteLength, sha256: sha256Hex(value), previewHex: Buffer.from(value.subarray(0, 64)).toString('hex') };
   let text: string;
   if (typeof value === 'string') text = value;
   else { try { text = JSON.stringify(value); } catch { throw malformed(); } if (typeof text !== 'string') throw malformed(); }
@@ -229,7 +229,7 @@ export class DatabaseGateway {
       parameterBytes += bytes(value) + 1; return parameterBytes > DATABASE_LIMITS.maxSerializedBytes;
     }))) throw invalid();
     const sql = request.sql, params = request.params ? [...request.params] : undefined;
-    return this.run(profile, timeoutMs, request.signal, async (entry, budget) => normalizeResult(profile, await entry.adapter.query({ sql, params, limit, timeoutMs: budget.remaining(), signal: budget.signal }), limit, createHash('sha256').update(sql).digest('hex'), budget));
+    return this.run(profile, timeoutMs, request.signal, async (entry, budget) => normalizeResult(profile, await entry.adapter.query({ sql, params, limit, timeoutMs: budget.remaining(), signal: budget.signal }), limit, sha256Hex(sql), budget));
   }
   async preview(connection: DatabaseConnectionV1, request: DatabaseTablePreview): Promise<DatabaseQueryResultV1> {
     const profile = this.profile(connection), limit = bounded(request.limit, DATABASE_LIMITS.defaultRows, DATABASE_LIMITS.maxRows), timeoutMs = bounded(request.timeoutMs, DATABASE_LIMITS.defaultTimeoutMs, DATABASE_LIMITS.maxTimeoutMs);

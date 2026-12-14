@@ -1,12 +1,12 @@
 import {expect,it} from 'vitest';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {Store,digest} from '../packages/storage/store.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,type ManagedChildAllocationInput} from '../packages/contracts/managed-child-workspace.ts';
 import {actionCommitment as operationActionCommitment} from '../packages/core/tool-effects.ts';
 import type {ApprovalV1} from '../packages/contracts/tool-effects.ts';
 import {gitProjectFixture} from './fixtures/git-project.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 async function fixture(){
  const {root,store,tools:projects,projectId}=await gitProjectFixture('gen-managed-child-');
@@ -79,7 +79,7 @@ it.runIf(process.platform==='win32')('retains a dirty cancelled child, requires 
 
 it.runIf(process.platform==='win32')('copies only the exact approved non-secret provisioning manifest and refuses secret entries with zero allocation',async()=>{
  const f=await fixture();
- const text='{"node":"24"}'+String.fromCharCode(10)+'',tracked='provisioned tracked bytes'+String.fromCharCode(10),bytes=Buffer.byteLength(text),trackedBytes=Buffer.byteLength(tracked),sha=createHash('sha256').update(text).digest('hex'),trackedSha=createHash('sha256').update(tracked).digest('hex');
+ const text='{"node":"24"}'+String.fromCharCode(10)+'',tracked='provisioned tracked bytes'+String.fromCharCode(10),bytes=Buffer.byteLength(text),trackedBytes=Buffer.byteLength(tracked),sha=sha256Hex(text),trackedSha=sha256Hex(tracked);
  await writeFile(join(f.parentBinding.path,'toolchain.json'),text);
  await writeFile(join(f.parentBinding.path,'one.txt'),tracked);
  await writeFile(join(f.parentBinding.path,'.env'),'SECRET=1'+String.fromCharCode(10));

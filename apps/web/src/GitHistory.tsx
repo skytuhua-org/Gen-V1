@@ -3,7 +3,7 @@ import {ChevronLeft,ChevronRight,GitCommitHorizontal,RotateCw} from 'lucide-reac
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {GitHistoryCommitDetailSchema,GitHistoryPageSchema,GitHistoryPatchSchema,type GitHistoryCommit,type GitHistoryCommitDetail,type GitHistoryPatch} from '../../../packages/contracts/code-review.ts';
 import {z} from 'zod';
-import {ApiError,authenticated,read} from './api.ts';
+import {ApiError,getJson} from './api.ts';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {displayFilePath} from './files/FilesView';
 import {CheckpointDiff,checkpointErrorFallback,escapeAction,formatTime,plural} from './FileCheckpoints';
@@ -13,7 +13,7 @@ import {ConnectFolderNotice} from './ConnectFolderNotice';
 import './git-history.css';
 
 const checked=<T,>(schema:z.ZodType<T>,value:unknown):T=>{const parsed=schema.safeParse(value);if(!parsed.success)throw new Error('The Git history response is invalid.');return parsed.data;};
-const get=<T,>(schema:z.ZodType<T>,url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<unknown>).then(value=>checked(schema,value));
+const get=<T,>(schema:z.ZodType<T>,url:string,signal?:AbortSignal)=>getJson<unknown>(url, signal).then(value=>checked(schema,value));
 export const relative=(iso:string)=>{
   const then=Date.parse(iso);if(!Number.isFinite(then))return '';
   const span=Math.max(0,Date.now()-then),minute=60_000,hour=60*minute,day=24*hour;

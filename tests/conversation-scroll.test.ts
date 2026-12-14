@@ -1,7 +1,7 @@
-import {afterEach,expect,it,vi} from 'vitest';
-import {createConversationScroll,createHistoryAnchor,observeConversationExtent} from '../apps/web/src/conversation-scroll';
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import {createConversationScroll,createHistoryAnchor,observeConversationExtent,type ReadingScrollOptions} from '../apps/web/src/conversation-scroll';
 
-function fixture(){
+function fixture(scrollOptions?:ReadingScrollOptions){
  let now=0,nextFrame=0;
  const frames=new Map<number,FrameRequestCallback>();
  const root={dataset:{} as Record<string,string>};
@@ -11,7 +11,7 @@ function fixture(){
  const preference=Object.assign(new EventTarget(),{matches:false});
  const content={} as Element;
  const selection={isCollapsed:true,anchorNode:null as Element|null,focusNode:null as Element|null};
- const element=Object.assign(new EventTarget(),{scrollTop:0,scrollHeight:1000,clientHeight:400,clientWidth:600,children:[content],getClientRects:()=>[{}],ownerDocument:{getSelection:()=>selection},contains:(node:Node)=>node===content});
+ const element=Object.assign(new EventTarget(),{scrollTop:0,scrollHeight:1000,clientHeight:400,clientWidth:600,children:[content],hidden:false,isConnected:true,parentElement:null,hasAttribute:()=>false,getAttribute:()=>null,getBoundingClientRect:()=>({top:0,bottom:400,left:0,right:600,width:600,height:400}),getClientRects:()=>[{}],ownerDocument:{getSelection:()=>selection},contains:(node:Node)=>node===content});
  let resized:ResizeObserverCallback=()=>{};
  vi.stubGlobal('document',page);
  vi.stubGlobal('performance',{now:()=>now});
@@ -19,7 +19,7 @@ function fixture(){
  vi.stubGlobal('requestAnimationFrame',(callback:FrameRequestCallback)=>{frames.set(++nextFrame,callback);return nextFrame;});
  vi.stubGlobal('cancelAnimationFrame',(id:number)=>frames.delete(id));
  vi.stubGlobal('ResizeObserver',class{constructor(callback:ResizeObserverCallback){resized=callback;}observe(){}unobserve(){}disconnect(){}});
- const scroll=createConversationScroll(element as unknown as HTMLElement);
+ const scroll=createConversationScroll(element as unknown as HTMLElement,scrollOptions);
  const tick=(count=1)=>{for(let i=0;i<count;i++){now+=16;const callbacks=[...frames.values()];frames.clear();callbacks.forEach(callback=>callback(now));}};
  const intent=(type:string,properties:Record<string,unknown>={})=>element.dispatchEvent(Object.assign(new Event(type),properties));
  return {element,scroll,tick,frames,page,preference,intent,mutations,selection,content,motion:(value:string)=>{root.dataset.motion=value;for(const notify of mutations)notify();},resize:()=>resized([],{} as ResizeObserver)};
@@ -257,4 +257,233 @@ it('settles an in-flight prompt move when the document hides or motion policy dr
  f.page.visibilityState='visible';f.element.scrollTop=0;const again=vi.fn();
  f.scroll.navigateTo(400,again);f.tick(2);f.motion('off');
  expect(f.element.scrollTop).toBe(400);expect(again).toHaveBeenCalledTimes(1);expect(f.frames.size).toBe(0);f.scroll.dispose();
+});
+
+
+describe('reading compensation',()=>{
+ function readingFixture(){
+  const callbacks:{owner:string;top:number;reason:string}[]=[];
+  const rows:any[]=[];
+  const root:any={
+   isConnected:true,hidden:false,
+   hasAttribute:()=>false,getAttribute:()=>null,
+   getClientRects:()=>[{}],
+   parentElement:null,
+   contains:(node:any)=>rows.some(row=>row===node),
+   querySelectorAll:(selector:string)=>selector==='[data-message-id]'?rows.filter(row=>row.isConnected):[],
+  };
+  const f=fixture({
+   readingRoot:(owner:string)=>owner==='one'?root as HTMLElement:null,
+   onPositionChange:(owner:string,position:{top:number;tail:false},reason:string)=>{callbacks.push({owner,top:position.top,reason});},
+  });
+  root.parentElement=f.element;
+  f.element.contains=(node:any)=>node===root||rows.some(row=>row===node);
+  const layout=()=>{for(const row of rows)row.rectTop=row.offset-f.element.scrollTop;};
+  let top=0;
+  Object.defineProperty(f.element,'scrollTop',{configurable:true,get:()=>top,set:(value:number)=>{top=value;layout();}});
+  const addRows=(count:number,height=50)=>{
+   const start=rows.length?rows[rows.length-1].offset+rows[rows.length-1].height:0;
+   for(let i=0;i<count;i++){
+    const index=rows.length;
+    rows.push({
+     offset:start+i*height,height,
+     dataset:{messageId:'m'+index},
+     isConnected:true,
+     rectTop:0,
+     getBoundingClientRect(){return {top:this.rectTop,bottom:this.rectTop+this.height,left:0,right:600,width:600,height:this.height};},
+    });
+   }
+   layout();
+  };
+  const grow=(index:number,extra:number)=>{
+   rows[index].height+=extra;
+   for(let i=index+1;i<rows.length;i++)rows[i].offset+=extra;
+   layout();
+  };
+  const fireMutations=()=>{for(const notify of f.mutations)notify();};
+  addRows(20);
+  return {...f,rows,root,callbacks,addRows,grow,layout,fireMutations};
+ }
+
+ it('compensates growth above the reading row exactly and immediately',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  expect(f.element.scrollTop).toBe(200);
+  expect(f.scroll.readingAnchor()?.primary.id).toBe('m4');
+  f.grow(0,100);f.element.scrollHeight=1100;
+  f.fireMutations();f.tick(1);
+  expect(f.element.scrollTop).toBe(300);
+  expect(f.callbacks).toEqual([{owner:'one',top:300,reason:'reading-compensation'}]);
+  f.scroll.dispose();
+ });
+
+ it('never writes or scans rows for streamed growth below the reader',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  const scan=vi.spyOn(f.root,'querySelectorAll');
+  scan.mockClear();
+  f.addRows(5);f.element.scrollHeight=1250;
+  for(let i=0;i<20;i++){f.fireMutations();f.tick(1);}
+  expect(f.element.scrollTop).toBe(200);
+  expect(f.callbacks).toEqual([]);
+  expect(scan).not.toHaveBeenCalled();
+  f.scroll.dispose();
+ });
+
+ it('compensates shrink above and equal-total movement to within one pixel',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  f.rows[0].height-=20;for(let i=1;i<f.rows.length;i++)f.rows[i].offset-=20;f.layout();f.element.scrollHeight=980;
+  f.fireMutations();f.tick(1);
+  expect(Math.abs(f.element.scrollTop-180)).toBeLessThanOrEqual(1);
+  f.scroll.dispose();
+ });
+
+ it('falls back to the next retained row when the primary disappears',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  const anchor=f.scroll.readingAnchor()!;
+  f.grow(0,100);f.element.scrollHeight=1100;
+  f.rows[4].isConnected=false;
+  f.fireMutations();f.tick(1);
+  expect(anchor.next?.id).toBe('m5');
+  expect(f.element.scrollTop).toBe(300);
+  f.scroll.dispose();
+ });
+
+ it('preserves the clamped top when no retained row survives',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  for(const row of f.rows)row.isConnected=false;
+  f.fireMutations();f.tick(1);
+  expect(f.element.scrollTop).toBe(200);
+  expect(f.callbacks).toEqual([]);
+  f.scroll.dispose();
+ });
+
+ it('clamps compensation exactly at zero when rows above collapse away',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  for(let i=0;i<5;i++)f.grow(i,-50); // rows 0-4 fully collapse: total shrink 250
+  f.element.scrollHeight=750;
+  f.fireMutations();f.tick(1);
+  expect(f.element.scrollTop).toBe(0);
+  f.scroll.dispose();
+ });
+
+ it('manual wheel intent invalidates pending compensation before it runs',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  f.grow(0,100);f.element.scrollHeight=1100;
+  f.fireMutations();
+  f.intent('wheel',{deltaY:-80});
+  f.tick(2);
+  expect(f.element.scrollTop).toBe(200);
+  expect(f.callbacks).toEqual([]);
+  f.scroll.dispose();
+ });
+
+ it('compensation is immediate under every motion policy',()=>{
+  for(const policy of ['full','system','reduced','off']){
+   const f=readingFixture();
+   f.scroll.update('one',{top:200,tail:false});
+   f.motion(policy);
+   f.grow(0,100);f.element.scrollHeight=1100;
+   f.fireMutations();f.tick(1);
+   expect(f.element.scrollTop).toBe(300);
+   expect(f.frames.size).toBe(0);
+   f.scroll.dispose();
+  }
+ });
+
+ it('hidden, inert and foreign owners never compensate',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  f.grow(0,100);f.element.scrollHeight=1100;
+  f.root.hidden=true;
+  f.fireMutations();f.tick(1);
+  expect(f.element.scrollTop).toBe(200);
+  f.root.hidden=false;f.root.hasAttribute=(name:string)=>name==='inert';
+  f.fireMutations();f.tick(1);
+  expect(f.element.scrollTop).toBe(200);
+  f.scroll.dispose();
+ });
+
+ it('an owner outside the scrollport never captures at all',()=>{
+  const f=readingFixture();
+  f.element.contains=()=>false;
+  f.scroll.update('one',{top:200,tail:false});
+  expect(f.scroll.readingAnchor()).toBeNull();
+  f.scroll.dispose();
+ });
+
+ it('tail following never compensates and jump drops the anchor',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:0,tail:true});
+  expect(f.scroll.readingAnchor()).toBeNull();
+  f.grow(0,100);f.element.scrollHeight=1100;
+  f.fireMutations();f.resize();f.tick(60);
+  expect(f.element.scrollTop).toBe(700);
+  expect(f.callbacks).toEqual([]);
+  f.scroll.dispose();
+ });
+
+ it('endNavigation records a detached position and recaptures; stale tokens are null',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  const token=f.scroll.beginNavigation();
+  f.scroll.navigateTo(400);
+  f.tick(20);
+  expect(f.element.scrollTop).toBe(400);
+  expect(f.scroll.endNavigation(token)).toEqual({top:400,tail:false});
+  expect(f.scroll.readingAnchor()?.owner).toBe('one');
+  expect(f.scroll.endNavigation(token+1)).toBeNull();
+  f.scroll.dispose();
+ });
+
+ it('user input during navigation invalidates the token',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  const token=f.scroll.beginNavigation();
+  f.scroll.navigateTo(400);
+  f.intent('wheel',{deltaY:-50});
+  f.tick(20);
+  expect(f.scroll.endNavigation(token)).toBeNull();
+  f.scroll.dispose();
+ });
+
+ it('readingAnchor returns a defensive snapshot',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  const first=f.scroll.readingAnchor()!;
+  first.primary.id='mutated';first.owner='mutated';
+  const second=f.scroll.readingAnchor()!;
+  expect(second.primary.id).toBe('m4');
+  expect(second.owner).toBe('one');
+  f.scroll.dispose();
+ });
+
+ it('owner switch to a thread without a reading root drops compensation state',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  expect(f.scroll.readingAnchor()).not.toBeNull();
+  f.scroll.update('two',{top:0,tail:false});
+  expect(f.scroll.readingAnchor()).toBeNull();
+  f.grow(0,100);
+  f.fireMutations();f.tick(2);
+  expect(f.element.scrollTop).toBe(0);
+  expect(f.callbacks).toEqual([]);
+  f.scroll.dispose();
+ });
+
+ it('dispose cancels every queued reading frame and observer',()=>{
+  const f=readingFixture();
+  f.scroll.update('one',{top:200,tail:false});
+  f.grow(0,100);f.element.scrollHeight=1100;
+  f.fireMutations();
+  f.scroll.dispose();
+  f.tick(3);
+  expect(f.element.scrollTop).toBe(200);
+  expect(f.mutations.size).toBe(0);
+ });
 });

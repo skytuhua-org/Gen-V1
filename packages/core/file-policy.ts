@@ -1,3 +1,4 @@
+import { HarnessError } from '../contracts/index.ts';
 import { agentFileRuleSchema } from '../contracts/agent-file-policy.ts';
 
 /** Locale-independent case fold + NFC, applied to rules and candidate paths alike. */
@@ -9,9 +10,9 @@ interface CompiledRule {
 	basename?: string;
 }
 
-function compileRule(rule: string): CompiledRule | undefined {
-	const parsed = agentFileRuleSchema.safeParse(rule.trim().normalize('NFC'));
-	if (!parsed.success) return undefined;
+function compileRule(rule: string): CompiledRule {
+	const parsed = agentFileRuleSchema.safeParse(rule.normalize('NFC'));
+	if (!parsed.success) throw new HarnessError('AGENT_FILE_POLICY_INVALID', 'A persisted agent file rule is invalid.');
 	const value = fold(parsed.data);
 	if (value.includes('/')) return { segments: value.split('/') };
 	return { basename: value };
@@ -49,9 +50,9 @@ export interface AgentFilePolicyMatcher {
 	deniesPath(rootRelativePath: string): boolean;
 }
 
-/** Bounded matcher over already-validated rules; invalid entries are skipped so a corrupt store never weakens policy silently — callers validate persisted records on save. */
+/** Bounded matcher over validated rules. Invalid durable input fails closed by throwing instead of silently weakening enforcement. */
 export function compileFilePolicy(rules: readonly string[]): AgentFilePolicyMatcher {
-	const compiled = rules.map(compileRule).filter((rule): rule is CompiledRule => rule !== undefined);
+	const compiled = rules.map(compileRule);
 	const basenames = compiled.map(rule => rule.basename).filter((name): name is string => name !== undefined);
 	const paths = compiled.map(rule => rule.segments).filter((segments): segments is string[] => segments !== undefined);
 	const basename = (name: string) => basenames.some(pattern => matchSegment(pattern, name));
@@ -59,8 +60,9 @@ export function compileFilePolicy(rules: readonly string[]): AgentFilePolicyMatc
 		size: compiled.length,
 		deniesBasename(name: string) { return basename(fold(name)); },
 		deniesPath(rootRelativePath: string) {
-			const parts = rootRelativePath.split('/').map(fold);
-			if (parts.length === 0 || parts.some(part => part === '')) return false;
+			if (rootRelativePath === '') return false;
+			const parts = rootRelativePath.replace(/\\/g, '/').split('/').map(fold);
+			if (parts.some(part => part === '' || part === '.' || part === '..')) return true;
 			return basename(parts[parts.length - 1]) || paths.some(segments => matchPath(segments, parts));
 		},
 	};

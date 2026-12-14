@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Json } from '../../packages/core/hash.ts';
 
 const nonsemanticLocationArgs = new Set(['--manifest', '--out', '--auth-file', '--gen-v1-rows']);
 
@@ -26,5 +26,5 @@ export function semanticDriverArgv(argv: readonly string[]): string[] {
 }
 
 export function driverArgvDigest(argv: readonly string[]): string {
-  return createHash('sha256').update(JSON.stringify(semanticDriverArgv(argv))).digest('hex');
+  return sha256Json(semanticDriverArgv(argv));
 }

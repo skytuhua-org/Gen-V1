@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, relative, isAbsolute } from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { PDFDocument } from "pdf-lib";
@@ -14,6 +14,7 @@ import { createFixtures } from "../scripts/create-fixtures.ts";
 import { CASES, scoreResults, type EvalResult } from "../evals/cases.ts";
 import { runEvals } from "../evals/runner.ts";
 import { applyReviews } from "../evals/review.ts";
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const roots: string[] = [];
 afterEach(async () => { await Promise.all(roots.splice(0).map(p => rm(p, { recursive: true, force: true }))); });
@@ -47,7 +48,7 @@ async function sandbox() {
   return { root, ctx, calls, records, operations, progress, controller };
 }
 function approve(op: Operation): Operation { return { ...op, approved: true, status: "running" }; }
-const hash = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
+const hash = (s: string | Buffer) => sha256Hex(s);
 
 describe("trusted surface admission", () => {
   it("publishes strict schemas and valid examples for every requested component", () => {
@@ -82,6 +83,16 @@ describe("trusted surface admission", () => {
     expect(() => validateSurface({ root: "0", elements: chain })).toThrow();
     expect(() => validateSurface({ root: "a", elements: { a: { type: "Text", props: { text: "x".repeat(128 * 1024) } } } })).toThrow();
     expect(() => validateSurface({ root: "a", elements: { a: { type: "Stack", props: {} }, orphan: { type: "Stack", props: {}, children: ["orphan"] } } })).toThrow();
+  });
+  it("rejects repeated, shared, fan-out and root-owned child references", () => {
+    const text = (id: string) => ({ type: "Text", props: { text: id } });
+    expect(() => validateSurface({ root: "root", elements: { root: { type: "Stack", props: {}, children: Array.from({ length: 200 }, () => "leaf") }, leaf: text("leaf") } })).toThrow(expect.objectContaining({ code: "INVALID_SURFACE" }));
+    const fanout: Record<string, { type: string; props: Record<string, unknown>; children?: string[] }> = { root: { type: "Stack", props: {}, children: ["n1", "n1"] } };
+    for (let index = 1; index <= 11; index++) fanout[`n${index}`] = index === 11 ? text("leaf") : { type: "Stack", props: {}, children: [`n${index + 1}`, `n${index + 1}`] };
+    expect(Object.keys(fanout)).toHaveLength(12);
+    expect(() => validateSurface({ root: "root", elements: fanout })).toThrow(/Shared child/);
+    expect(() => validateSurface({ root: "root", elements: { root: { type: "Stack", props: {}, children: ["a", "b"] }, a: { type: "Stack", props: {}, children: ["shared"] }, b: { type: "Stack", props: {}, children: ["shared"] }, shared: text("shared") } })).toThrow(/Shared child/);
+    expect(() => validateSurface({ root: "root", elements: { root: { type: "Stack", props: {}, children: ["leaf"] }, leaf: { type: "Stack", props: {}, children: ["root"] } } })).toThrow(/root cannot be a child|cycle/);
   });
   it("accepts exact graph bounds and rejects UTF-8 byte overflow across valid props", () => {
     const children = Array.from({ length: 199 }, (_, i) => `n${i}`);
@@ -152,6 +163,14 @@ describe("domain permission wrapper and file operations", () => {
     expect((dense.value as any).truncated).toBe(true);
     expect((dense.value as any).matches.reduce((count: number, match: any) => count + match.text.length, 0)).toBeLessThanOrEqual(8192);
   });
+  it("keeps file replacement preparation discoverable by normal coding edit terms", () => {
+    const tool = DOMAIN_TOOLS.find(tool => tool.name === "file_replace_prepare");
+    expect(tool).toBeDefined();
+    for (const term of ["repository", "project", "file", "edit", "write", "patch", "mutation"]) expect(tool?.description.toLowerCase()).toContain(term);
+    const patch = DOMAIN_TOOLS.find(tool => tool.name === "file_patch_prepare");
+    expect(patch).toBeDefined();
+    for (const term of ["repository", "project", "file", "edit", "sha-256"]) expect(patch?.description.toLowerCase()).toContain(term);
+  });
   it("prepares without writing and rejects absent approval and changed source bytes", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");
     const op = await handleDomainTool("file_replace_prepare", { resourceId: "file", content: "replacement", expectedSha256: hash("original"), changeSummary: "Replace original with replacement" }, s.ctx) as Operation;
@@ -171,6 +190,25 @@ describe("domain permission wrapper and file operations", () => {
     expect(s.calls).toContainEqual({ id: "file", path: undefined, write: true });
     expect(s.progress.length).toBeGreaterThan(0);
     await expect(handleDomainTool("database_inspect", { resourceId: "app-db" }, s.ctx)).rejects.toThrow(/denied/i);
+  });
+  it("prepares and executes exact anchored patches without storing unchanged file bytes", async () => {
+    const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "alpha beta gamma");
+    const op = await handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "beta", replace: "delta" }], expectedSha256: hash("alpha beta gamma"), changeSummary: "Rename beta to delta" }, s.ctx) as Operation;
+    expect((op.args as { content?: unknown }).content).toBeUndefined();
+    expect(op.preconditions.outputSha256).toBe(hash("alpha delta gamma"));
+    expect(await readFile(join(s.root, "file.txt"), "utf8")).toBe("alpha beta gamma");
+    const result = await executeDomainOperation(approve(op), s.ctx) as any;
+    expect(await readFile(join(s.root, "file.txt"), "utf8")).toBe("alpha delta gamma");
+    expect(result.sha256).toBe(hash("alpha delta gamma"));
+    expect(await reconcileDomainOperation({ ...op, status: "unknown" }, s.ctx)).toMatchObject({ status: "succeeded", basis: "postcondition" });
+  });
+  it("rejects ambiguous, missing, no-op and stale exact anchors", async () => {
+    const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "repeat repeat");
+    await expect(handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "repeat", replace: "once" }], expectedSha256: hash("repeat repeat") }, s.ctx)).rejects.toMatchObject({ code: "INVALID_TOOL_ARGUMENTS" });
+    await expect(handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "missing", replace: "once" }], expectedSha256: hash("repeat repeat") }, s.ctx)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "repeat", replace: "repeat" }], expectedSha256: hash("repeat repeat") }, s.ctx)).rejects.toMatchObject({ code: "INVALID_TOOL_ARGUMENTS" });
+    await expect(handleDomainTool("file_patch_prepare", { resourceId: "file", edits: [{ find: "repeat", replace: "once" }], expectedSha256: hash("stale") }, s.ctx)).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    expect(s.operations.length).toBe(0);
   });
   it("rejects readonly grants at prepare and rejects cross-thread or non-running operation dispatch", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");

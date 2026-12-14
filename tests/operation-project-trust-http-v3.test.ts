@@ -1,5 +1,6 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Operation } from '../packages/contracts';
+import { operationProjectTrustDecisionSchema, operationProjectTrustStatusSchema, operationProjectTrustTargetSchema } from '../packages/contracts/operation-project-trust.ts';
 import { serverTestApp } from './fixtures/server-test-app.ts';
 
 afterEach(async () => { vi.unstubAllEnvs(); });
@@ -87,4 +88,21 @@ it('does not expose a review through a foreign thread or stale operation revisio
   const stale = await f.app.inject({ url: f.url.replace('operationRevision=2', 'operationRevision=1'), headers: f.headers });
   expect(stale.statusCode).toBe(400); expect(stale.json().error.code).toBe('PROJECT_TRUST_REVIEW_STALE');
   expect(f.store.sequence).toBe(sequence);
+});
+
+describe('operation project trust integer evidence boundaries', () => {
+  it('rejects imprecise operation revision, trust revision, and owner epoch evidence', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1;
+    const target = {threadId:'thread-1',operationId:'operation-1',operationRevision:1};
+    const owner = {threadId:'thread-1',runId:null,epoch:0,projectId:null,workspaceId:null,accountBinding:null};
+    const current = {trustId:'trust-1',revision:1,decision:'trusted' as const};
+    expect(operationProjectTrustTargetSchema.safeParse({...target,operationRevision:safe}).success).toBe(true);
+    expect(operationProjectTrustTargetSchema.safeParse({...target,operationRevision:unsafe}).success).toBe(false);
+    expect(operationProjectTrustDecisionSchema.safeParse({...target,reviewId:'review-1',expectedTrustRevision:safe,decision:'declined'}).success).toBe(true);
+    expect(operationProjectTrustDecisionSchema.safeParse({...target,reviewId:'review-1',expectedTrustRevision:unsafe,decision:'declined'}).success).toBe(false);
+    const status = {...target,version:1 as const,enabled:true as const,owner:{...owner,epoch:safe},current};
+    expect(operationProjectTrustStatusSchema.safeParse(status).success).toBe(true);
+    expect(operationProjectTrustStatusSchema.safeParse({...status,owner:{...owner,epoch:unsafe}}).success).toBe(false);
+    expect(operationProjectTrustStatusSchema.safeParse({...status,current:{...current,revision:unsafe}}).success).toBe(false);
+  });
 });

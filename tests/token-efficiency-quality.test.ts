@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { scoreQualityBatch, type BlindQualityScore, type QualityCase, type QualityExecution, type SealedArmMapping } from '../evals/token-efficiency/quality.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const hex = (value: string) => sha256Hex(value);
 const controls = (override = {}) => ({
   security: true, ownership: true, approval: true, provenance: true,
   recovery: true, artifactIntegrity: true, requiredUserConstraints: true,

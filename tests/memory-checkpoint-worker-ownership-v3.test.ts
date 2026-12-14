@@ -34,7 +34,9 @@ it('retains checkpoint cleanup through unexpected worker exit and rejects a late
  try{
   f.child.emit('message',{type:'memory.checkpoint',request:f.request});await vi.waitFor(()=>expect(callback).toHaveBeenCalledOnce());
   f.child.connected=false;f.child.exitCode=1;f.child.emit('exit',1,null);let closed=false;const disposing=f.runtime.dispose().then(()=>{closed=true;});
-  await new Promise(done=>setTimeout(done,10));expect(closed).toBe(false);release(ack(f.request));await disposing;
+  // Negative causal settlement: disposal is gated on the test-controlled checkpoint ack, so it
+  // cannot complete; draining past a macrotask boundary is the exact settle point for any wrongful in-process completion.
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));expect(closed).toBe(false);release(ack(f.request));await disposing;
   expect(f.sent.some(value=>value.type==='memory.checkpoint.result'&&value.value)).toBe(false);
  }finally{release(ack(f.request));await f.runtime.dispose();}
 });

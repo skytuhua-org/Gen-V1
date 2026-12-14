@@ -16,8 +16,47 @@ interface CleanLine {
 
 // GitHub writes `2026-11-21T08:00:00.0000000Z <content>`; a UTF-8 BOM may lead the first line.
 const TIMESTAMP = /^\uFEFF?\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?/;
-// CSI: ESC '[' + parameter bytes [0-9;?]* + intermediate bytes [ -/]* + final byte [@-~].
-const ANSI = /\u001B\[[0-9;?]*[ -/]*[@-~]/g;
+// Strip CSI, OSC/DCS-style string controls, and ordinary escape sequences. In
+// particular, GitHub log hyperlinks use OSC 8; removing only CSI would leave
+// their `]8;;` fragments and target URLs in the failure excerpt.
+function stripAnsi(text: string): string {
+  let output = '';
+  let index = 0;
+  while (index < text.length) {
+    if (text[index] !== '\u001B') { output += text[index]; index += 1; continue; }
+    if (index + 1 >= text.length) break;
+    const kind = text[index + 1]!;
+    if (kind === '[') {
+      index += 2;
+      while (index < text.length) {
+        const code = text.charCodeAt(index);
+        index += 1;
+        if (code >= 0x40 && code <= 0x7e) break;
+      }
+      continue;
+    }
+    if (kind === ']' || kind === 'P' || kind === 'X' || kind === '^' || kind === '_') {
+      index += 2;
+      while (index < text.length) {
+        if (kind === ']' && text[index] === '\u0007') { index += 1; break; }
+        if (text[index] === '\u001B') {
+          if (text[index + 1] === '\\') index += 2;
+          break;
+        }
+        index += 1;
+      }
+      continue;
+    }
+    index += 1;
+    while (index < text.length) {
+      const code = text.charCodeAt(index);
+      if (code < 0x20 || code > 0x2f) break;
+      index += 1;
+    }
+    if (index < text.length) index += 1;
+  }
+  return output;
+}
 
 /** Azure blob storage error bodies answer expired job-log URLs. */
 export function isBlobMissing(raw: string): boolean {
@@ -36,12 +75,18 @@ export function extractFailureExcerpt(raw: string): FailureExcerpt {
   const cleaned: CleanLine[] = [];
   const rawLines = raw.split(/\r?\n/);
   if (rawLines[rawLines.length - 1] === '') rawLines.pop(); // trailing newline is not a log line
-  let group = -1;
+  const groups: number[] = [];
+  let nextGroup = 1;
   for (const line of rawLines) {
-    const text = line.replace(TIMESTAMP, '').replace(ANSI, '');
-    if (text.startsWith('##[endgroup]')) continue;
-    if (text.startsWith('##[group]')) { group += 1; cleaned.push({ text: `▸ ${text.slice('##[group]'.length)}`, error: false, group }); continue; }
-    cleaned.push({ text: text.startsWith('##[error]') ? text.slice('##[error]'.length) : text, error: text.startsWith('##[error]'), group: Math.max(group, 0) });
+    const text = stripAnsi(line.replace(TIMESTAMP, ''));
+    if (text.startsWith('##[endgroup]')) { groups.pop(); continue; }
+    if (text.startsWith('##[group]')) {
+      const group = nextGroup++;
+      groups.push(group);
+      cleaned.push({ text: `▸ ${text.slice('##[group]'.length)}`, error: false, group });
+      continue;
+    }
+    cleaned.push({ text: text.startsWith('##[error]') ? text.slice('##[error]'.length) : text, error: text.startsWith('##[error]'), group: groups[groups.length - 1] ?? 0 });
   }
   const errors = cleaned.flatMap((line, index) => line.error ? [index] : []);
   const keptErrors = errors.slice(-CI_FAILURE_LIMITS.maxErrorLines);

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import { ShellSidebar } from '../../apps/web/src/ShellSidebar';
 import { matchingThreads } from '../../apps/web/src/thread-search';
 import type { Thread } from '../../packages/contracts';
@@ -58,4 +58,4 @@ function Fixture() {
     </main>
   </div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture />);
+renderFixture(Fixture);

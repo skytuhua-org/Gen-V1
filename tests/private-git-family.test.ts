@@ -2,7 +2,7 @@ import {afterEach,expect,it} from 'vitest';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {deflateSync} from 'node:zlib';
-import {link,lstat,mkdir,mkdtemp,open,readFile,rename,rm,writeFile} from 'node:fs/promises';
+import {link,lstat,mkdir,mkdtemp,open,readdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Store} from '../packages/storage/store.ts';
@@ -12,6 +12,7 @@ import type {Thread} from '../packages/contracts/index.ts';
 import {copyBoundGitMetadata,withPathGuard} from '../packages/core/file-access.ts';
 import {directoryIdentity,importGitFamily,withLegacyGitView,type PrivateGitFamily} from '../packages/workspace/git-storage.ts';
 
+// Real Git/import process cases measured below 14s on the Windows shard; 30s keeps margin without a minute-long mask.
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
 async function fixture(){
@@ -40,7 +41,7 @@ it('imports once into protected private bare storage and creates three independe
  const committed=await f.tools.gitAction(f.projectId,'one',{type:'commit',message:'Managed fixture',revision:status.revision});expect(committed.head).not.toBe(status.head);
  const branched=await f.tools.gitAction(f.projectId,'one',{type:'branch',name:'fixture/independent',revision:committed.revision});expect(branched.branch).toBe('fixture/independent');
  expect((await f.tools.gitStatus(f.projectId,'two')).files).toHaveLength(0);expect((await f.tools.gitStatus(f.projectId,'three')).head).toBe(status.head);expect(await readFile(join(f.path,'one.txt'),'utf8')).toBe('base\n');
-},60000);
+},30000);
 it('does not consume original metadata after private import and ignores dependency bulk for managed status',async()=>{
  const f=await fixture(),binding=await f.add('one');await rename(join(f.path,'.git'),join(f.path,'original-metadata'));
  await mkdir(join(binding.path,'node_modules'));for(let start=0;start<10010;start+=100)await Promise.all(Array.from({length:Math.min(100,10010-start)},(_,i)=>writeFile(join(binding.path,'node_modules',String(start+i)),'dependency')));
@@ -48,14 +49,22 @@ it('does not consume original metadata after private import and ignores dependen
  expect(status.files).toEqual([expect.objectContaining({path:'new.bin',untracked:true,binary:true})]);
  await f.tools.gitAction(f.projectId,'one',{type:'stage',paths:['new.bin'],revision:status.revision});await writeFile(join(binding.path,'new.bin'),Buffer.from([0,5,2,3]));const binary=await f.tools.gitStatus(f.projectId,'one');
  expect(binary.files[0]?.binary).toBe(true);expect(binary.diff).toContain('Binary files');expect(binary.diff).toMatch(/index [0-9a-f]{40}\.\.[0-9a-f]{40}/);expect(binary.diff).not.toContain('GIT binary patch');
-},60000);
+},30000);
 it('keeps original bindings in place, reports tracked-only coverage and rejects legacy mutations',async()=>{
  const f=await fixture();await writeFile(join(f.path,'one.txt'),'legacy change\n');await writeFile(join(f.path,'untracked.txt'),'hidden from tracked projection');
  const status=await f.tools.gitStatus(f.projectId);expect(status).toMatchObject({mode:'legacy',gitWrite:false,untrackedIncluded:false});expect(status.diff).toContain('+legacy change');
  expect((await f.tools.binding(f.projectId)).path).toBe(f.path);expect(status.files.map(x=>x.path)).toEqual(['one.txt']);
  await expect(f.tools.gitAction(f.projectId,undefined,{type:'stage',paths:['one.txt'],revision:status.revision})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  f.git('commit','-qam','external');await rm(join(f.path,'one.txt'));expect((await f.tools.gitStatus(f.projectId)).files).toContainEqual(expect.objectContaining({path:'one.txt',worktree:'D'}));
-},60000);
+},30000);
+it('keeps conflicted regular files readable in a legacy status view',async()=>{
+ const f=await fixture(),base=f.git('rev-parse','--abbrev-ref','HEAD');
+ f.git('checkout','-qb','side');await writeFile(join(f.path,'one.txt'),'side\n');f.git('commit','-qam','side');
+ f.git('checkout','-q',base);await writeFile(join(f.path,'one.txt'),'main\n');f.git('commit','-qam','main');
+ try{f.git('merge','side');}catch{/* The fixture intentionally leaves the merge unresolved. */}
+ const status=await f.tools.gitStatus(f.projectId);
+ expect(status.files).toContainEqual(expect.objectContaining({path:'one.txt'}));
+},30000);
 it.each(['identity','gitDirectoryIdentity','commonDirectoryIdentity']as const)('refuses stored %s substitution before managed Git starts',async(field)=>{
  const f=await fixture(),binding=await f.add('one'),saved=binding.workspace!;
  f.store.internal('fixture',null,()=>f.store.put('workspaceBinding',saved.id,'one',{...saved,[field]:{dev:'0',ino:'0'}}));
@@ -75,7 +84,7 @@ it('streams metadata beyond the unchanged ordinary snapshot budget with a bounde
  await expect(withPathGuard([{path:metadata,leaf:false,tree:true,readOnly:true}],signal,async()=>true)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});
  await withPathGuard([{path:metadata,leaf:false,tree:true,readOnly:true,gitMetadataImport:true}],signal,async entries=>{expect(entries).toHaveLength(1);await copyBoundGitMetadata(entries[0]!,destination,signal,()=>{});});
  expect((await lstat(destination)).size).toBe(65*1024*1024);expect((await lstat(destination)).nlink).toBe(1);
-},60000);
+},30000);
 it('imports safe author and GitHub origin scalars and drops arbitrary source configuration',async()=>{
  const f=await fixture();f.git('remote','add','origin','https://github.com/example/project.git');f.git('config','credential.helper','DO_NOT_EXECUTE');f.git('config','core.worktree',join(f.root,'elsewhere'));f.git('config','maintenance.strategy','DO_NOT_EXECUTE');
  const binding=await f.add('one'),config=await readFile(join(binding.workspace!.commonDirectory,'config'),'utf8');
@@ -87,7 +96,7 @@ it('keeps a failed import unavailable and supports ordinary non-Git project sess
  await expect(f.add('broken')).rejects.toThrow();expect(f.store.get('workspaceGitFamily',f.projectId)).toBeNull();expect((await lstat(join(f.path,'.git'))).isDirectory()).toBe(true);
  const plain=join(f.root,'plain');await mkdir(plain);const result=await f.tools.connect({id:'plain',type:'workspace.project.connect',payload:{name:'Plain',path:plain}}),project=(result.result as {projects:{id:string;rootPath?:string}[]}).projects.find(p=>p.rootPath===plain)!;
  const thread={id:'plain',title:'Plain',projectId:project.id,projectName:'Plain',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'ready' as const,epoch:0,runId:null,modelId:null,sessionPath:null,kind:'main' as const};f.store.internal('fixture',null,()=>f.store.put('thread',thread.id,thread.id,thread));await expect(f.tools.prepareWorkspace(thread)).resolves.toBeUndefined();expect((await f.tools.binding(project.id,thread.id)).path).toBe(plain);
-},60000);
+},30000);
 it('refuses a legacy scratch view inside a broad source grant',async()=>{
  const f=await fixture();await f.add('one');const family=f.store.get<PrivateGitFamily>('workspaceGitFamily',f.projectId)!;
  await expect(withLegacyGitView(family,tmpdir(),undefined,'git',new AbortController().signal,async()=>true,await directoryIdentity(tmpdir()))).rejects.toThrow(/outside source grants/);
@@ -103,7 +112,7 @@ it('keeps incremental legacy objects out of the authoritative managed family',as
  await f.tools.gitAction(f.projectId,'one',{type:'stage',paths:['future.txt'],revision:before.revision});
  expect(execFileSync('git',['--git-dir='+common,'cat-file','blob',oid],{windowsHide:true,encoding:'utf8'})).toBe(wanted);
  execFileSync('git',['--git-dir='+common,'fsck','--full','--no-reflogs'],{windowsHide:true,stdio:'pipe'});
-},60000);
+},30000);
 
 it.each(['side','legacy-side']as const)('rejects %s conversations at the canonical project-tool binding',async(mode)=>{
  const f=await fixture();const now=new Date().toISOString(),thread:Thread={id:'read-only-side',title:'Side',projectId:f.projectId,projectName:'Fixture',createdAt:now,updatedAt:now,status:'ready',epoch:0,runId:null,modelId:null,sessionPath:null,...(mode==='side'?{kind:'side'}:{kind:'main',sideParentId:'parent'})};
@@ -141,7 +150,7 @@ it('returns a stable opaque bindingId on folder and file reads per admitted copy
  f.git('-C',one.path,'add','one.txt');f.git('-C',one.path,'commit','-qm','edit');
  const again=await f.tools.files(f.projectId,'bind-one'),sub=await f.tools.files(f.projectId,'bind-one','sub');
  expect(again.bindingId).toBe(folderA.bindingId);expect(sub.bindingId).toBe(folderA.bindingId);
-},60000);
+},30000);
 
 it('retries a recorded interrupted import without requiring or consuming its partial bytes',async()=>{
  const f=await fixture(),parent=join(f.store.dataDir,'git',f.projectId),staged=join(parent,'repository.git');
@@ -163,7 +172,7 @@ it('retries a recorded interrupted import without requiring or consuming its par
  expect(await readFile(join(staged,'incomplete-marker'),'utf8')).toBe('retained partial metadata');
  expect(await directoryIdentity(staged)).toEqual(identity);
  expect(await readFile(join(f.path,'one.txt'),'utf8')).toBe('base\n');
-},60000);
+},30000);
 
 it('holds an ambiguous legacy import intact without publishing it',async()=>{
  const f=await fixture(),staged=join(f.store.dataDir,'git',f.projectId,'repository.git');
@@ -222,7 +231,7 @@ it('mints stable per-file review identities that change only with their own endp
  const committed=await f.tools.gitStatus(f.projectId,'review-one');
  const committedTwo=committed.files.find(file=>file.path==='two.txt')!;
  expect((committedTwo.review!.unstaged as {fingerprint:string}).fingerprint).toBe((two.review!.unstaged as {fingerprint:string}).fingerprint);
-},60000);
+},30000);
 
 it('distinguishes same-size binary edits and gives owners that differ per worktree',async()=>{
  const f=await fixture(),one=await f.add('bin-one'),two=await f.add('bin-two');
@@ -236,7 +245,7 @@ it('distinguishes same-size binary edits and gives owners that differ per worktr
  await writeFile(join(one.path,'blob.bin'),Buffer.from([1,9,3]));
  const edited=await f.tools.gitStatus(f.projectId,'bin-one');
  expect((edited.files[0]!.review!.unstaged as {fingerprint:string}).fingerprint).not.toBe(first);
-},60000);
+},30000);
 
 it('leaves untracked and deleted-side rows without fingerprints and keeps legacy owners stable',async()=>{
  const f=await fixture(),binding=await f.add('mixed');
@@ -249,7 +258,7 @@ it('leaves untracked and deleted-side rows without fingerprints and keeps legacy
  const legacyA=await f.tools.gitStatus(f.projectId),legacyB=await f.tools.gitStatus(f.projectId);
  expect(legacyA.review?.owner).toBe(legacyB.review?.owner);
  expect(legacyA.files[0]?.review?.unstaged).toEqual({fingerprint:expect.any(String)});
-},60000);
+},30000);
 
 it('preserves cancellation raised during review identity computation',async()=>{
  const f=await fixture(),binding=await f.add('cancel-review');
@@ -259,4 +268,70 @@ it('preserves cancellation raised during review identity computation',async()=>{
  try{
   await expect(inner.status(binding.workspace!.gitDirectory,binding.path,controller.signal,true,'owner')).rejects.toMatchObject({code:'CANCELLED'});
  }finally{inner.fileReview=original;}
-},60000);
+},30000);
+
+it('avoids projecting tracked files for metadata-only legacy reads, matches managed history, and cleans up on failure (#3719)',async()=>{
+ const f=await fixture();
+ await mkdir(join(f.path,'nested','deep'),{recursive:true});
+ await mkdir(join(f.path,'assets'),{recursive:true});
+ await writeFile(join(f.path,'nested','deep','file.txt'),'nested line 1\n');
+ await writeFile(join(f.path,'assets','blob.bin'),Buffer.from([0,1,2,3,4,255]));
+ f.git('add','.');f.git('commit','-qm','add nested and binary');
+ const managedBinding=await f.add('managed-compare');
+ // Leave dirty tracked + untracked worktree state in the legacy repo to verify reads never mutate it.
+ await writeFile(join(f.path,'one.txt'),'dirty legacy worktree\n');
+ await writeFile(join(f.path,'untracked-note.txt'),'keep me untouched\n');
+ const indexBefore=f.git('ls-files','--stage'),statusBefore=f.git('status','--porcelain=v1');
+ const family=f.store.get<PrivateGitFamily>('workspaceGitFamily',f.projectId)!;
+ const rootId=await directoryIdentity(f.path);
+ const gitExe=process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'git';
+
+ // Metadata-only legacy view must contain only .git (no tracked working-tree copies) and clean up after itself.
+ let metaSnapshot='';
+ const metaEntries=await withLegacyGitView(family,f.path,undefined,gitExe,new AbortController().signal,async(_metadata,worktree)=>{
+  metaSnapshot=worktree;
+  return (await readdir(worktree)).sort();
+ },rootId,{worktree:false});
+ expect(metaEntries).toEqual(['.git']);
+ await expect(lstat(metaSnapshot)).rejects.toMatchObject({code:'ENOENT'});
+
+ // Action failure in metadata-only view must still remove the temporary view cleanly.
+ let failedSnapshot='';
+ await expect(withLegacyGitView(family,f.path,undefined,gitExe,new AbortController().signal,async(_metadata,worktree)=>{
+  failedSnapshot=worktree;
+  throw new Error('injected metadata read failure');
+ },rootId,{worktree:false})).rejects.toThrow('injected metadata read failure');
+ await expect(lstat(failedSnapshot)).rejects.toMatchObject({code:'ENOENT'});
+
+ // Repeated metadata-only tool reads (history + commit + file + stash) match managed outputs and leave source untouched.
+ const [legacyHistory,managedHistory,legacyHistoryAgain]=await Promise.all([
+  f.tools.gitHistory(f.projectId,undefined,{}),
+  f.tools.gitHistory(f.projectId,'managed-compare',{}),
+  f.tools.gitHistory(f.projectId,undefined,{}),
+ ]);
+ expect(legacyHistory.commits.map(c=>({oid:c.oid,subject:c.subject}))).toEqual(managedHistory.commits.map(c=>({oid:c.oid,subject:c.subject})));
+ expect(legacyHistoryAgain.commits.map(c=>c.oid)).toEqual(legacyHistory.commits.map(c=>c.oid));
+ const topOid=legacyHistory.commits[0]!.oid;
+ expect(legacyHistory.snapshotId).toBeTruthy();
+ expect(managedHistory.snapshotId).toBeTruthy();
+ const legacyCommit=await f.tools.gitHistoryCommit(f.projectId,undefined,{snapshotId:legacyHistory.snapshotId!,oid:topOid});
+ const managedCommit=await f.tools.gitHistoryCommit(f.projectId,'managed-compare',{snapshotId:managedHistory.snapshotId!,oid:topOid});
+ expect(legacyCommit.files.map(file=>file.path).sort()).toEqual(managedCommit.files.map(file=>file.path).sort());
+ expect(legacyCommit.files.map(file=>file.path)).toContain('nested/deep/file.txt');
+ expect(legacyCommit.files.map(file=>file.path)).toContain('assets/blob.bin');
+ const legacyPatch=await f.tools.gitHistoryFile(f.projectId,undefined,{comparisonId:legacyCommit.comparisonId,path:'nested/deep/file.txt'});
+ const managedPatch=await f.tools.gitHistoryFile(f.projectId,'managed-compare',{comparisonId:managedCommit.comparisonId,path:'nested/deep/file.txt'});
+ expect(legacyPatch.text).toBe(managedPatch.text);
+ expect(legacyPatch.text).toContain('+nested line 1');
+ const legacyBinPatch=await f.tools.gitHistoryFile(f.projectId,undefined,{comparisonId:legacyCommit.comparisonId,path:'assets/blob.bin'});
+ const managedBinPatch=await f.tools.gitHistoryFile(f.projectId,'managed-compare',{comparisonId:managedCommit.comparisonId,path:'assets/blob.bin'});
+ expect(legacyBinPatch.state).toBe(managedBinPatch.state);
+ const stashes=await f.tools.stashList(f.projectId);
+ expect(stashes).toMatchObject({total:0,entries:[],gitWrite:false});
+ // Source worktree, untracked file, and Git index remain completely unchanged.
+ expect(f.git('ls-files','--stage')).toBe(indexBefore);
+ expect(f.git('status','--porcelain=v1')).toBe(statusBefore);
+ expect(await readFile(join(f.path,'one.txt'),'utf8')).toBe('dirty legacy worktree\n');
+ expect(await readFile(join(f.path,'untracked-note.txt'),'utf8')).toBe('keep me untouched\n');
+ expect(managedBinding.path).not.toBe(f.path);
+},30000);

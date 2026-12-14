@@ -1,5 +1,4 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { bundleStatus, validatePhaseEvidence, type CommandEvidence, type PhaseEvidence } from '../packages/contracts/implementation-evidence.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const command = (overrides: Partial<CommandEvidence> = {}): CommandEvidence => ({
   argv: ['node', 'fixture'], cwdIdentity: '/fixture', executableIdentity: '/node',
@@ -74,7 +74,7 @@ it('reserves an M15 command evidence ID before running its command', async () =>
     const log = readFileSync(base + '.log', 'utf8'), record = JSON.parse(readFileSync(base + '.json', 'utf8'));
     expect(log).toContain('first output');
     expect(log).not.toContain('second output');
-    expect(record.logDigest).toBe(createHash('sha256').update(log).digest('hex'));
+    expect(record.logDigest).toBe(sha256Hex(log));
   } finally {
     writeFileSync(join(cwd, 'release'), '');
     await closed;

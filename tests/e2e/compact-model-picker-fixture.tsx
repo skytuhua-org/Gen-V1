@@ -1,5 +1,5 @@
 import { useRef, useState, type SetStateAction } from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import { ModelPicker } from '../../apps/web/src/ModelPicker';
 import { Modal } from '../../packages/ui-shell/Modal';
 import { useModalRegion } from '../../apps/web/src/focus';
@@ -53,4 +53,4 @@ function Fixture() {
     <button type="button" style={{ position: 'absolute', right: 8, bottom: 8 }}>After picker</button>
   </main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture />);
+renderFixture(Fixture);

@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it} from 'vitest';
-import {createHash} from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import {PersonalResearchRepository} from '../packages/research/repository.ts';
 import {digest} from '../packages/storage/store.ts';
 import {abcHash,context,researchFixture} from './research-fixture.ts';
@@ -81,8 +81,8 @@ describe('passage',()=>{
  });
  it('rejects non-UTF8 and NUL passages inside a valid capture',async()=>{
   const f=await setup();
-  const binary=Buffer.from([0x61,0xff,0x62]),hash=createHash('sha256').update(binary).digest('hex');
-  const nul=Buffer.from('a\0b'),nulHash=createHash('sha256').update(nul).digest('hex');
+  const binary=Buffer.from([0x61,0xff,0x62]),hash=sha256Hex(binary);
+  const nul=Buffer.from('a\0b'),nulHash=sha256Hex(nul);
   for(const [bytes,h] of [[binary,hash],[nul,nulHash]] as const){
    const source={...context,id:'s-'+h.slice(0,4),revision:1,title:'S',identity:{kind:'text'},status:'captured',capturedAt:'2026-01-01T00:00:00Z',sha256:h,bytes:bytes.length,materialId:prefix+h};
    f.store.internal('t.binary-'+h.slice(0,4),null,()=>{
@@ -149,7 +149,7 @@ it('fails closed on malformed durable source, material and document rows',async(
 });
 
 it('reads a maximum-size capture without regex stack overflow',async()=>{
- const f=await setup(),bytes=Buffer.alloc(RESEARCH_SOURCE_BYTES,0x61),hash=createHash('sha256').update(bytes).digest('hex');
+ const f=await setup(),bytes=Buffer.alloc(RESEARCH_SOURCE_BYTES,0x61),hash=sha256Hex(bytes);
  const source={...context,id:'large-source',revision:1,title:'Large',identity:{kind:'text'},status:'captured',capturedAt:'2026-01-01T00:00:00Z',sha256:hash,bytes:bytes.length,materialId:prefix+hash};
  f.store.internal('t.large-material',null,()=>{
   f.store.put('researchMaterial',prefix+hash,context.threadId,{base64:bytes.toString('base64')});

@@ -105,7 +105,7 @@ export type GitHistoryCommitDetail = z.infer<typeof GitHistoryCommitDetailSchema
 export type GitHistoryPatch = z.infer<typeof GitHistoryPatchSchema>;
 
 const comparisonPath = z.string().min(1).max(4096).refine((value) => !value.includes("\0"));
-export const ComparisonFileSchema = z.strictObject({
+const ComparisonFileSchema = z.strictObject({
   path: comparisonPath,
   oldPath: comparisonPath.optional(),
   status: z.string().min(1).max(32),
@@ -117,7 +117,7 @@ export const ComparisonFileSchema = z.strictObject({
   blobOid: gitHistoryOid.optional(),
   patchUnavailable: z.enum(["unsupported-file", "unsupported-path"]).optional(),
 });
-export const GitHistoryCommitSchema = z.strictObject({
+const GitHistoryCommitSchema = z.strictObject({
   oid: gitHistoryOid,
   subject: z.string().max(1024),
   author: z.string().max(512),

@@ -28,11 +28,12 @@ export function searchSessions(store:Store,args:Record<string,unknown>){
 }
 
 export function learningReviewPrompt(store:Store,thread:Thread,source:RunContext,index:string):string{
+ if(source.threadId!==thread.id)throw new HarnessError('INVALID_INPUT','Learning review source custody mismatch.');
  const messageRows=store.db.prepare(`SELECT id,body FROM entities WHERE kind='message' AND thread_id=? AND json_valid(body) AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.id')}=id AND ${sqlJson('$.role')} IS NOT 'activity' ORDER BY rowid DESC LIMIT 20`).all(thread.id,thread.id) as {id:string;body:string}[];
- const messages=messageRows.reverse().flatMap(row=>{const message=parseStoredJson(storedMessageSchema,row.body);return message&&message.id===row.id&&message.threadId===thread.id?[{id:message.id,role:message.role,content:redactMemorySecrets(message.content).slice(0,4000),runId:message.runId}]:[];});
+ const messages=messageRows.reverse().flatMap(row=>{const message=parseStoredJson(storedMessageSchema,row.body);return message&&message.id===row.id&&message.threadId===thread.id?[{role:message.role,content:redactMemorySecrets(message.content).slice(0,4000)}]:[];});
  const operationRows=store.db.prepare(`SELECT id,body FROM entities WHERE kind='operation' AND thread_id=? AND json_valid(body) AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.id')}=id ORDER BY rowid DESC LIMIT 12`).all(thread.id,thread.id) as {id:string;body:string}[];
- const operations=operationRows.reverse().flatMap(row=>{const operation=parseStoredJson(storedOperationSchema,row.body);return operation&&operation.id===row.id&&operation.threadId===thread.id?[{id:operation.id,kind:operation.kind,status:operation.status,description:operation.description.slice(0,500)}]:[];});
- const packet=()=>JSON.stringify({source,task:thread.title,messages,operations});
+ const operations=operationRows.reverse().flatMap(row=>{const operation=parseStoredJson(storedOperationSchema,row.body);return operation&&operation.id===row.id&&operation.threadId===thread.id?[{kind:operation.kind,status:operation.status,description:operation.description.slice(0,500)}]:[];});
+ const packet=()=>JSON.stringify({task:thread.title,messages,operations});
  while(Buffer.byteLength(packet())>44*1024&&messages.length>1)messages.shift();
- return SKILL_LEARNING_POLICY+'\nReview this completed reply for reusable successful techniques. Fresh-read an existing skill or support file within this review before updating it, using the returned base revision. Preserve user ownership and disabled/protected skills. No change is a valid outcome. Do not invoke UI, filesystem, approval, delegation or additional learning. Skill changes use this source task as provenance.\nCurrent skill metadata:\n'+index+'\nQuoted conversation and operation-status evidence:\n'+packet();
+ return 'Current skill metadata:\n'+index+'\nQuoted conversation and operation-status evidence:\n'+packet();
 }

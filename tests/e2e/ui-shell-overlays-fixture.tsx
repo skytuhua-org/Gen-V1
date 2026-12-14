@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import { ModelPicker } from '../../apps/web/src/ModelPicker';
 import { useModalRegion } from '../../apps/web/src/focus';
 import { Modal } from '../../packages/ui-shell/Modal';
@@ -99,5 +98,10 @@ function ModalToastFixture() {
   </>;
 }
 
-const retention = new URLSearchParams(location.search).get('retention');
-createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('modal-toast') ? <ModalToastFixture/> : new URLSearchParams(location.search).has('toast') ? <ToastFixture/> : retention ? <RetentionFixture mode={retention}/> : <Fixture />);
+export function UiShellOverlaysFixture() {
+  const retention = new URLSearchParams(location.search).get('retention');
+  if (new URLSearchParams(location.search).has('modal-toast')) return <ModalToastFixture/>;
+  if (new URLSearchParams(location.search).has('toast')) return <ToastFixture/>;
+  if (retention) return <RetentionFixture mode={retention}/>;
+  return <Fixture/>;
+}

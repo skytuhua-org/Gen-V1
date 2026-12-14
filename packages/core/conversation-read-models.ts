@@ -1,4 +1,5 @@
-import {createHash, createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
+import {createHmac, randomBytes, timingSafeEqual} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {z} from 'zod';
 import {HarnessError, type WorkspaceEvent} from '../contracts/index.ts';
 import {
@@ -62,7 +63,7 @@ export class ConversationReadModels {
     // as the existing bounded Agent reader does; only the digest leaves this callback.
     store.db.function('gen_conversation_revision', {deterministic: true}, body => {
       if (typeof body !== 'string') throw unavailable();
-      return createHash('sha256').update(body).digest('hex');
+      return sha256Hex(body);
     });
     this.sequence = this.floor = store.sequence;
     this.stop = store.subscribe(event => this.onEvent(event));
@@ -85,17 +86,17 @@ export class ConversationReadModels {
   private read<T>(action: () => T): T {
     this.active();
     // A single synchronous SQLite read transaction fences cross-connection commits.
-    this.store.db.exec('BEGIN');
-    let open = true;
-    try {
+    const { sequence, value } = this.store.readTransaction(() => {
       const sequence = this.store.sequence;
       if (sequence !== this.sequence) this.reset(sequence);
-      const value = action(); this.active(); this.store.db.exec('COMMIT'); open = false;
-      // Do not release an old capture after a writer committed during its snapshot.
-      const current = this.store.sequence;
-      if (current !== sequence) {this.reset(current); throw resync();}
-      return value;
-    } catch (error) {if (open) this.store.db.exec('ROLLBACK'); throw error;}
+      const value = action();
+      this.active();
+      return { sequence, value };
+    });
+    // Do not release an old capture after a writer committed during its snapshot.
+    const current = this.store.sequence;
+    if (current !== sequence) { this.reset(current); throw resync(); }
+    return value;
   }
   // Static admission statements are prepared once per database: subscriber
   // loops re-admit scopes on every matching event.

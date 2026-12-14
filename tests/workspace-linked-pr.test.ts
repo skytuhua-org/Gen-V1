@@ -89,7 +89,7 @@ it('rejects project and thread fields on profile auth while keeping project acti
 });
 
 it('keeps profile auth beneath real host, origin, session cookie and CSRF hooks',async()=>{
- const{service,auth}=await fixture(),app=await buildServer(service,{port:4317,dev:false});cleanup.push(()=>app.close());const url='/api/github/auth/start',send=(headers:Record<string,string>,payload={})=>app.inject({method:'POST',url,headers,payload});
+ const{service,auth}=await fixture(),app=await buildServer(service,{port:4317,dev:true});cleanup.push(()=>app.close());const url='/api/github/auth/start',send=(headers:Record<string,string>,payload={})=>app.inject({method:'POST',url,headers,payload});
  expect((await send({host:'evil.example'})).json().error.code).toBe('INVALID_HOST');expect((await send({host:'127.0.0.1:4317',origin:'https://evil.example'})).json().error.code).toBe('INVALID_ORIGIN');expect((await send({host:'127.0.0.1:4317'})).json().error.code).toBe('AUTH_REQUIRED');
  const bootstrap=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),cookie=String(bootstrap.headers['set-cookie']).split(';')[0],headers={host:'127.0.0.1:4317',origin:'http://127.0.0.1:4317',cookie};
  expect((await send(headers)).json().error.code).toBe('CSRF_REQUIRED');expect(auth.start).not.toHaveBeenCalled();expect((await send({...headers,'x-harness-csrf':bootstrap.json().csrfToken})).statusCode).toBe(200);expect(auth.start).toHaveBeenCalledTimes(1);
@@ -112,7 +112,7 @@ it('routes exact git history reads beneath the same ownership and schema hooks',
 });
 
 it('protects comparison routes with the actual host, origin and Personal session hooks',async()=>{
- const {service,comparisons}=await fixture(),app=await buildServer(service,{port:4317,dev:false});cleanup.push(()=>app.close());
+ const {service,comparisons}=await fixture(),app=await buildServer(service,{port:4317,dev:true});cleanup.push(()=>app.close());
  const urls=['/api/projects/project/git/comparison?scope=staged&threadId=alpha','/api/projects/project/git/comparison/file?comparisonId='+'a'.repeat(64)+'&path=file&threadId=alpha','/api/projects/project/pull-requests/12/comparison?threadId=alpha','/api/projects/project/pull-request-comparison/file?comparisonId='+'a'.repeat(64)+'&path=file&threadId=alpha'];
  for(const url of urls){expect((await app.inject({url,headers:{host:'evil.example'}})).json().error.code).toBe('INVALID_HOST');expect((await app.inject({url,headers:{host:'127.0.0.1:4317',origin:'https://foreign.invalid'}})).json().error.code).toBe('INVALID_ORIGIN');expect((await app.inject({url,headers:{host:'127.0.0.1:4317'}})).json().error.code).toBe('AUTH_REQUIRED');}
  for(const reader of Object.values(comparisons))expect(reader).not.toHaveBeenCalled();

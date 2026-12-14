@@ -1,6 +1,7 @@
 import {resolve,join,dirname,basename} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {homedir} from 'node:os';
+import {resolveDataDir,resolvePluginDir} from '../../packages/host-environment/index.ts';
 import {Store} from '../../packages/storage/store.ts';
 import {Service} from '../../packages/core/service.ts';
 import {createRuntime} from '../../packages/runtime/index.ts';
@@ -38,7 +39,7 @@ import {HarnessError} from '../../packages/contracts/index.ts';
 import {z} from 'zod';
 
 export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];appContainerComposition?:WindowsAppContainerHostComposition;controlChannel?:ControlSidecarChannel;remoteTransport?:unknown;captureModelAttemptUsage?:boolean;promptModules?:boolean;progressiveSchemaCandidate?:boolean;retryDisabled?:boolean;verificationExecutor?:EffectServiceOptions['verificationExecutor'];verificationQaRuntimeFactory?:EffectServiceOptions['verificationQaRuntimeFactory']}
-export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>;controlAttach?(manifest:unknown):Promise<{registered:boolean}>;projectPath?(request:DesktopProjectPathRequest):Promise<{path:string;kind:'file'|'directory';openable:boolean}>}
+export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>;controlAttach?(manifest:unknown):Promise<{registered:boolean}>;projectPath?(request:DesktopProjectPathRequest):Promise<{path:string;kind:'file'|'directory';openable:boolean}>;powerRead?():Promise<{tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean}>}
 export interface HostFactories {
  acquireProfile:typeof acquireProfileLease;
  createStore(dataDir:string):Store;
@@ -65,15 +66,23 @@ function remoteTransportOptions(env:NodeJS.ProcessEnv):Pick<HostOptions,'remoteT
  } catch { return {remoteTransport:null}; }
 }
 
+const LAUNCH_TOKEN_PATTERN=/^[a-f0-9]{32,128}$/i;
+function validateLaunchToken(value:string|undefined):string|undefined {
+ if(value===undefined)return undefined;
+ if(!LAUNCH_TOKEN_PATTERN.test(value))throw new HarnessError('INVALID_INPUT','HARNESS_DESKTOP_LAUNCH_TOKEN must be 32 to 128 hexadecimal characters.');
+ return value;
+}
+
 export function readHostOptions(env:NodeJS.ProcessEnv=process.env):HostOptions {
  if(env.HARNESS_DATA_DIR!==undefined&&!env.HARNESS_DATA_DIR.trim())throw new Error('HARNESS_DATA_DIR must be a nonempty directory.');
+ const launchToken=validateLaunchToken(env.HARNESS_DESKTOP_LAUNCH_TOKEN);
  const capabilityFlags=readCapabilityFlagOverrides(env);
  // M02 authority is host-operator configuration, never a renderer preference.
  // The same finite env keys that expose the host capability snapshot activate
  // the protected effect service; without them remote input fails closed.
  const toolEffectFlags:Partial<Record<'audit.effectsV1'|'security.authorityV1',boolean>>={};
  for(const key of ['audit.effectsV1','security.authorityV1'] as const)if(capabilityFlags[key]!==undefined)toolEffectFlags[key]=capabilityFlags[key];
- return {dataDir:resolve(env.HARNESS_DATA_DIR??join(env.LOCALAPPDATA??homedir(),'GenerativeHarness')),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{}),...(Object.keys(toolEffectFlags).length?{toolEffectFlags}:{}),...remoteTransportOptions(env),...appContainerHostOptions(env)};
+ return {dataDir:resolveDataDir(env,homedir()),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{}),...(Object.keys(toolEffectFlags).length?{toolEffectFlags}:{}),...remoteTransportOptions(env),...appContainerHostOptions(env)};
 }
 
 const controlDriverPackageTrustSchema=z.strictObject({
@@ -156,13 +165,13 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
  try {
   profile=make.acquireProfile(resolve(options.dataDir));
   releaseCapabilities=configureHostCapabilityFlags(options.capabilityFlags);
-  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)});
+  store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{})});
   // The committed M03 proof artifact is the source-lock approval input. It is
   // accepted only when its backend/proof source blobs and live daemon/image/CLI
   // custody still match exactly; otherwise no backend is synthesized.
   const {configuredBackends,approvedBackendId}=await selectIsolationBackends(options,()=>capabilityEnabled('plugins.isolatedV1')?loadProvenWindowsContainerBackend({}):Promise.resolve(null));
   service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[],...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}),...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{})});
-  const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
+  const pluginRoot=resolve(options.pluginDir??resolvePluginDir(process.env,homedir()));
   const version=await readPackageVersion();
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
   const pluginFailures=plugins?.failures?.()??[];if(pluginFailures.length)pluginLoadFailed=true;
@@ -236,6 +245,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
    async projectPath(request){if(!accepting)throw Error('The host is not accepting project path requests.');return workspaceHost(service!).projects.desktopPath(request.projectId,request.threadId,request.path);},
    async updateReadiness(){return {idle:accepting&&!pluginLoadFailed&&!await plugins?.isBusy()&&service!.isUpdateIdle()};},
    async prepareUpdateClose(){accepting=false;const idle=service!.freezeForUpdate();return {idle:idle&&!pluginLoadFailed&&!await plugins?.isBusy()};},
+   async powerRead(){if(!accepting)throw Error('The host is not accepting power reads.');return service!.powerActivity();},
    // Resolve trust from this server's own installed location (D02).
    async controlAttach(manifest){
     if(!accepting)throw new HarnessError('DRIVER_UNAVAILABLE','The host is not accepting control attachments.');

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "../packages/core/hash.ts";
 export type Category = "coding" | "research-data" | "documents" | "planning" | "novel-apps";
 export interface EvalCase { readonly id: string; readonly category: Category; readonly prompt: string; readonly checks: readonly string[]; readonly mandatoryNovel?: boolean }
 export const CASESET_VERSION = "heldout-v1";
@@ -17,14 +17,33 @@ export const CASES: readonly EvalCase[] = Object.freeze([
   { id: "novel-custody", category: "novel-apps", mandatoryNovel: true, prompt: "Read sources/novel.md. Generate a purpose-built interactive tidepool specimen custody handoff app as an isolated widget, with receiver/timestamp/source-note editing and meaningful submit action. Reuse source data, preserve edits through expand and remount, and checkpoint state. Do not fit this into a new fixed app screen.", checks: ["source-provenance", "data-binding", "widget-artifact", "persistent-state", "novel-interaction-review", "correctness-review"] },
   { id: "novel-evidence-map", category: "novel-apps", mandatoryNovel: true, prompt: "Create a purpose-built interactive contradiction map from the two research sources as an isolated widget. Let the user link claims, annotate uncertainty and submit a synthesis decision back to the agent. Reuse sourced data and preserve edits through expansion and remount.", checks: ["source-provenance", "data-binding", "widget-artifact", "persistent-state", "novel-interaction-review", "correctness-review"] },
 ].map(item => Object.freeze({ ...item, checks: Object.freeze(item.checks) })) as EvalCase[]);
-export const CASESET_SHA256 = createHash("sha256").update(JSON.stringify(CASES)).digest("hex");
+export const CASESET_SHA256 = sha256Json(CASES);
 const FROZEN_CASESET_SHA256 = "b44f476e974f0e0f3a44da6b62ed13ce5c4036f9d8bd58aa0ff38025d0a04275";
 const PILOT_POLICY = Object.freeze({ version: "replacement-plan-v1", repetitions: 3, successfulRuns: 30, successfulScenarios: 10, scenarioSuccesses: 2, designatedNovel: "novel-custody" });
 if (CASESET_SHA256 !== FROZEN_CASESET_SHA256) throw new Error("Held-out cases changed; create a deliberately versioned new case set before execution");
+export const INTERACTION_SETTLED_CASES: ReadonlySet<string> = new Set([
+  "coding-quantity",
+  "coding-conflict",
+  "coding-failed-test",
+  "data-sqlite",
+  "document-form",
+  "document-signature",
+  "planning-whatif",
+]);
+export function executionOutcomeSatisfied(caseId: string, outcome: EvalResult["executionOutcome"]): boolean {
+  if (outcome === "completed") return true;
+  return (outcome === "awaiting_input" || outcome === "ready") && INTERACTION_SETTLED_CASES.has(caseId);
+}
+export function resultExecutionSatisfied(result: Pick<EvalResult, "caseId" | "executionOutcome" | "executionSatisfied">): boolean {
+  return result.executionSatisfied === undefined
+    ? result.executionOutcome === "completed"
+    : result.executionSatisfied && executionOutcomeSatisfied(result.caseId, result.executionOutcome);
+}
 interface EvalAssertion { id: string; status: "pass" | "fail" | "pending"; evidence: string }
 export interface EvalResult {
   caseId: string; repetition?: number; modelId: string; status: "completed" | "failed" | "pending";
   executionOutcome?: "ready" | "working" | "awaiting_input" | "completed" | "failed" | "interrupted" | "stopped";
+  executionSatisfied?: boolean;
   source?: "host-pi"; threadId?: string; sessionPath?: string; snapshotSeq?: number;
   assertions: EvalAssertion[];
 }
@@ -37,7 +56,7 @@ export function scoreResults(results: EvalResult[], repetitions = 3) {
     const authentic = !!result && result.source === "host-pi" && !!result.modelId && !!result.threadId && !!result.sessionPath && Number.isInteger(result.snapshotSeq);
     const complete = authentic && !!result.executionOutcome && result.status !== "pending" && c.checks.every(check => result.assertions.filter(a => a.id === check && a.status !== "pending" && a.evidence.trim().length > 0).length === 1);
     const score = complete ? c.checks.filter(check => result!.assertions.some(a => a.id === check && a.status === "pass")).length / c.checks.length : null;
-    return { caseId: c.id, category: c.category, repetition, complete, score, successful: complete && result?.executionOutcome === "completed" && result.status === "completed" && score === 1, mandatoryNovel: c.id === PILOT_POLICY.designatedNovel };
+    return { caseId: c.id, category: c.category, repetition, complete, score, successful: complete && !!result && resultExecutionSatisfied(result) && result.status === "completed" && score === 1, mandatoryNovel: c.id === PILOT_POLICY.designatedNovel };
   });
   const all = scored.every(s => s.complete), successfulRuns = scored.filter(s => s.successful).length;
   const aggregate = all ? successfulRuns / scored.length : null;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ArtifactRecord, InputRequest, Message, Operation, ResourceGrant, TaskMemory, Thread, ToolEffectRecord } from '../packages/contracts/index.ts';
 import type { PlanRecord } from '../packages/contracts/planning.ts';
 import type { SourceRefV1 } from '../packages/contracts/source-selection.ts';
+import { memoryContainsSecret } from '../packages/core/memory-publication.ts';
 import { escapeInline, fenceFor, redact, renderThreadMarkdown, slugFilename, truncate, type ThreadExportModel } from '../packages/core/thread-markdown.ts';
 
 const thread: Thread = { id: 't-1', title: 'Export demo', projectName: 'Demo project', createdAt: '2026-11-21T03:00:00Z', updatedAt: '2026-11-21T04:00:00Z', status: 'ready', epoch: 1, runId: null, modelId: 'anthropic/claude-sonnet', sessionPath: null, mode: 'build', thinkingLevel: 'high' };
@@ -117,6 +118,19 @@ describe('thread markdown export', () => {
     expect(output).toContain('<details><summary>Tool activity (1)</summary>');
   });
 
+  it('contains backticks inside inline activity and source-reference code spans', () => {
+    const activityOutput = renderThreadMarkdown(model({ timeline: [{ kind: 'message', message: msg('a-1', 'activity', 'run `ledger` **verbatim**', '2026-11-21T03:12:00Z') }] }));
+    expect(activityOutput).toContain('- 03:12:00Z ``run `ledger` **verbatim**``');
+    const fenceEdgeOutput = renderThreadMarkdown(model({ timeline: [{ kind: 'message', message: msg('a-edge', 'activity', '`edge` ```\r\nnext', '2026-11-21T03:12:00Z') }] }));
+    expect(fenceEdgeOutput).toContain('- 03:12:00Z ```` `edge` ``` next ````');
+    const zonedOutput = renderThreadMarkdown(model({ timeline: [{ kind: 'message', message: msg('a-2', 'activity', 'zoned', '2026-11-21T05:12:16+02:00') }] }));
+    expect(zonedOutput).toContain('- 03:12:16Z `zoned`');
+
+    const message = { ...msg('u-1', 'user', 'see this', '2026-11-21T03:12:09Z'), sourceRefs: [{ captureId: 'cap-1', keepCaptured: true, source: { kind: 'FILE_RANGE', sourceId: 'src-1', path: 'src/a`x.ts', sourceRevision: 'rev', logicalOwner: { threadId: 'thread-1', projectId: null, workspaceId: null }, contentDigest: 'a'.repeat(64), capturedAt: '2026-11-21T03:00:00.000Z', range: { encoding: 'LINES_1_BASED', startLine: 10, endLine: 20 } } }] satisfies SourceRefV1[] };
+    const output = renderThreadMarkdown(model({ timeline: [{ kind: 'message', message }] }));
+    expect(output).toContain('_Context: file ``src/a`x.ts`` L10–20_');
+  });
+
   it('renders an unreadable plan revision without dropping it', () => {
     const output = renderThreadMarkdown(model({ timeline: [{ kind: 'plan', revision: 7, plan: null }] }));
     expect(output).toContain('### Plan · revision 7');
@@ -145,6 +159,8 @@ describe('thread markdown export', () => {
 
   it('escapes inline values in headings and tables', () => {
     expect(escapeInline('a|b<c>d`e*f_g[h]i\nj')).toBe('a\\|b\\<c\\>d\\`e\\*f\\_g\\[h\\]i j');
+    expect(escapeInline('literal \\| pipe')).toBe('literal \\\\\\| pipe');
+    expect(escapeInline('&copy;\rnext')).toBe('\\&copy; next');
     const output = renderThreadMarkdown(model({ thread: { ...thread, title: 'a | title' } }));
     expect(output).toContain('# a \\| title');
   });
@@ -158,6 +174,37 @@ describe('thread markdown export', () => {
     expect(output).not.toContain('/home/leo');
   });
 
+  it('redacts exact home paths and Windows case variants without matching siblings', () => {
+    expect(redact('home is /home/leo', '/home/leo')).toBe('home is ~');
+    expect(redact('home is "/home/leo"', '/home/leo')).toBe('home is "~"');
+    expect(redact('open c:\\users\\leo\\docs\\x.txt', 'C:/Users/leo')).toBe('open ~\\docs\\x.txt');
+    expect(redact('open /home/leo2/file.ts', '/home/leo')).toBe('open /home/leo2/file.ts');
+  });
+
+  it('redacts high-confidence credential shapes shared with workspace scanning', () => {
+    const samples = [
+      'glpat-' + 'g'.repeat(20),
+      'xoxb-' + '1'.repeat(11),
+      'npm_' + 'n'.repeat(36),
+      'hf_' + 'h'.repeat(34),
+      'sk_live_' + 's'.repeat(20),
+      'hvs.' + 'v'.repeat(24),
+      'aws_secret_access_key=' + 'w'.repeat(40),
+      'refresh_token=' + 'r'.repeat(24),
+      'ASIA' + 'A'.repeat(16),
+      'https://hooks.slack.com/services/TAAAAA/BBBBBB/' + 's'.repeat(20),
+      'https://user:passw0rd@example.com/private',
+    ];
+    for (const sample of samples) {
+      expect(memoryContainsSecret(sample), sample.slice(0, 16)).toBe(true);
+      expect(redact(`use ${sample}`)).not.toContain(sample);
+    }
+    for (const ordinary of ['xoxb-short', 'token=short', 'https://user@example.com/public', 'aws_secret_access_key=tooshort', 'hf_short']) {
+      expect(memoryContainsSecret(ordinary), ordinary).toBe(false);
+      expect(redact(ordinary)).toBe(ordinary);
+    }
+  });
+
   it('redacts private key blocks, structured secrets, and export filenames', () => {
     const key = '-----BEGIN PRIVATE KEY-----\nMIIBVAPRIVATEKEYMATERIAL\n-----END PRIVATE KEY-----';
     expect(redact(`before\n${key}\nafter`)).not.toContain('MIIBVAPRIVATEKEYMATERIAL');
@@ -167,9 +214,11 @@ describe('thread markdown export', () => {
     expect(slugFilename(`token ${token}`, '2026-11-21')).not.toContain(token);
     expect(slugFilename(`token ${token}`, '2026-11-21')).toBe('token-redacted-credential-2026-11-21.md');
 
-    const output = renderThreadMarkdown(model({ timeline: [{ kind: 'operation', operation: { ...operation, args: { password: 'supersecretvalue123', nested: { access_token: 'secret-token-value' }, authorization: ['array-secret-value'], path: 'C:\\Users\\leo\\secret.txt' } } }] }), { home: 'C:/Users/leo' });
+    const output = renderThreadMarkdown(model({ timeline: [{ kind: 'operation', operation: { ...operation, args: { password: 'supersecretvalue123', token: 'single-token-value', nested: { access_token: 'secret-token-value', refreshToken: 'refresh-token-value' }, authorization: ['array-secret-value'], path: 'C:\\Users\\leo\\secret.txt' } } }] }), { home: 'C:/Users/leo' });
     expect(output).toContain('"password": "[redacted]"');
+    expect(output).toContain('"token": "[redacted]"');
     expect(output).toContain('"access_token": "[redacted]"');
+    expect(output).toContain('"refreshToken": "[redacted]"');
     expect(output).not.toContain('supersecretvalue123');
     expect(output).not.toContain('secret-token-value');
     expect(output).not.toContain('array-secret-value');
@@ -189,9 +238,12 @@ describe('thread markdown export', () => {
     expect(output.indexOf('const unfinished = true\n```')).toBeLessThan(output.indexOf('## Task memory'));
   });
 
-  it('truncates oversized serialized fields with a byte count', () => {
+  it('truncates oversized serialized fields on UTF-8 boundaries with exact omitted byte counts', () => {
     const big = { blob: 'x'.repeat(70 * 1024) };
     expect(truncate('abc', 2)).toContain('… [truncated 1 bytes]');
+    expect(truncate('a😀b', 4)).toBe('a\n… [truncated 5 bytes]');
+    expect(truncate('😀x', 4)).toBe('😀\n… [truncated 1 bytes]');
+    expect(truncate('a😀b', 4)).not.toContain('\ufffd');
     const output = renderThreadMarkdown(model({ timeline: [{ kind: 'operation', operation: { ...operation, args: big } }] }));
     expect(output).toContain('… [truncated ');
     expect(output.indexOf('… [truncated')).toBeLessThan(70 * 1024);

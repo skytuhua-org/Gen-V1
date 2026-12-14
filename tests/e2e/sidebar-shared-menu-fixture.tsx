@@ -1,5 +1,5 @@
 import {useRef, useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {Toaster} from '../../packages/ui-shell/Toast';
 import {ShellSidebar} from '../../apps/web/src/ShellSidebar';
 import {DesktopProvider} from '../../apps/web/src/desktop-context';
@@ -53,4 +53,4 @@ function Fixture() {
     </div>
   </WorkspaceProvider></DesktopProvider>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

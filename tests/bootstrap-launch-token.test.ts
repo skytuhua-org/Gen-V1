@@ -1,13 +1,21 @@
 import {expect, it} from 'vitest';
 import {serverTestApp} from './fixtures/server-test-app.ts';
 
-async function fixture(launchToken?: string) {
-  return (await serverTestApp('gen-launch-token-', {authenticate: false, recover: true, removeRoot: 'guarded', serverOptions: {launchToken}})).app;
+async function fixture(launchToken?: string, dev = false) {
+  return (await serverTestApp('gen-launch-token-', {authenticate: false, recover: true, removeRoot: 'guarded', serverOptions: {dev, launchToken}})).app;
 }
 const host = {host: '127.0.0.1:4317'};
 
-it('issues sessions without a launch token when the host was not desktop-launched', async () => {
+it('fails closed before minting a production session when no launch token is configured', async () => {
   const app = await fixture();
+  const response = await app.inject({url: '/api/bootstrap', headers: host});
+  expect(response.statusCode).toBe(503);
+  expect(response.json().error.code).toBe('LAUNCH_TOKEN_UNAVAILABLE');
+  expect(response.headers['set-cookie']).toBeUndefined();
+});
+
+it('issues sessions without a launch token only in development mode', async () => {
+  const app = await fixture(undefined, true);
   const response = await app.inject({url: '/api/bootstrap', headers: host});
   expect(response.statusCode).toBe(200);
   expect(response.json()).toMatchObject({csrfToken: expect.any(String)});
@@ -29,7 +37,7 @@ it('requires the desktop launch token before minting a session', async () => {
 });
 
 it('converges replacement sessions for concurrent bootstrap requests with the same invalid cookie', async () => {
-  const app = await fixture();
+  const app = await fixture(undefined, true);
   const stale = 'harness_session=' + 'a'.repeat(64);
   const [first, second] = await Promise.all([
     app.inject({url: '/api/bootstrap', headers: {...host, cookie: stale}}),

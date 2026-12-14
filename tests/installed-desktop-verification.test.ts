@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,readFile,realpath,rename,symlink,rm,lstat} from 
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {EventEmitter} from 'node:events';
-import {createHash} from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import {PassThrough} from 'node:stream';
 import type {ChildProcess} from 'node:child_process';
 import {nsisApplicationGuid,assertClearInstallPreflight,assertOwnedInstallEntries,installedCommandArguments,packageContentManifest,assertMatchingContents,parseOwnedUninstaller,assertInstalledCleanExit,assertWindowsDestinationFits,type InstallPreflight} from '../scripts/verify-installed-desktop.ts';
@@ -97,7 +97,7 @@ describe('installed desktop verification custody',()=>{
    const executable=join(root,'Gen V1.exe');
    await writeFile(executable,'owned fixture');
    const stat=await lstat(executable,{bigint:true});
-   const executableIdentity={dev:String(stat.dev),ino:String(stat.ino),sha256:createHash('sha256').update('owned fixture').digest('hex')};
+   const executableIdentity={dev:String(stat.dev),ino:String(stat.ino),sha256:sha256Hex('owned fixture')};
    const usedPorts=new Set<number>(),portsByPhase:number[][]=[];
    for(const phase of ['retention','enabled-memory','flag-free']){
     const directory=join(root,phase);await mkdir(directory);
@@ -116,7 +116,7 @@ describe('installed desktop verification custody',()=>{
    const executable=join(root,'Gen V1.exe'),directory=join(root,'profile');
    await mkdir(directory);await writeFile(executable,'owned fixture');
    const stat=await lstat(executable,{bigint:true});
-   const executableIdentity={dev:String(stat.dev),ino:String(stat.ino),sha256:createHash('sha256').update('owned fixture').digest('hex')};
+   const executableIdentity={dev:String(stat.dev),ino:String(stat.ino),sha256:sha256Hex('owned fixture')};
    const launch=vi.fn(async()=>{
     if(change==='executable')await writeFile(executable,'mutated');
     else if(change==='profile'){await rename(directory,directory+'-previous');await mkdir(directory);}
@@ -523,7 +523,7 @@ describe('bounded installed startup output custody',()=>{
   state.child.stderr.write(line.subarray(0,7));state.child.stderr.write(line.subarray(7));
   const value=state.capture.read(),bytes=Buffer.concat([Buffer.from('PRIVATE_SOURCE_TOKEN\n'),line]);
   expect(value.events).toEqual([{...event,stream:'stderr',observedElapsedMs:20}]);
-  expect(value.streams.stderr).toEqual({bytes:bytes.length,hashedBytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),truncated:false});
+  expect(value.streams.stderr).toEqual({bytes:bytes.length,hashedBytes:bytes.length,sha256:sha256Hex(bytes),truncated:false});
   expect(JSON.stringify(value)).not.toContain('PRIVATE_SOURCE_TOKEN');expect(value.firstFailure).toEqual(value.events[0]);
  });
  it('drops malformed, private and extra fields and accepts the next complete line',()=>{
@@ -538,7 +538,7 @@ describe('bounded installed startup output custody',()=>{
   const bulk=Buffer.alloc(400000,80);state.child.stdout.write(bulk);state.child.stdout.write(Buffer.alloc(400000,81));
   const value=state.capture.read();expect(value.events).toHaveLength(32);expect(value.firstFailure).toMatchObject({stage:'startup-failed'});
   expect(value.streams.stdout).toMatchObject({bytes:50*line.length+failure.length+800000,hashedBytes:262144,truncated:true});
-  expect(value.streams.stdout.sha256).toBe(createHash('sha256').update(Buffer.concat([...Array.from({length:50},()=>line),failure,bulk]).subarray(0,262144)).digest('hex'));
+  expect(value.streams.stdout.sha256).toBe(sha256Hex(Buffer.concat([...Array.from({length:50},()=>line),failure,bulk]).subarray(0,262144)));
   expect(state.child.stdout.readableLength).toBe(0);expect(JSON.stringify(value).length).toBeLessThan(9000);
  });
  it('retains a renderer loss before the final generic failure',()=>{
@@ -558,7 +558,7 @@ describe('installed verifier integration seam',()=>{
   const root=await realpath(await mkdtemp(join(tmpdir(),'installed-seam-')));
   const executable=join(root,'Gen V1.exe');
   await writeFile(executable,Buffer.from('synthetic-exe'));
-  const setupSha256=createHash('sha256').update('synthetic-setup').digest('hex');
+  const setupSha256=sha256Hex('synthetic-setup');
   return{root,cleanup:()=>rm(root,{recursive:true,force:true}),input:{setupSha256,executable,expected:manifestFile,packageVersion:'0.6.5'}};
  };
  const buildBinding=(installerSha256:string,overrides:Record<string,unknown>={})=>({reference:'ci-run/44418295418',sourceSha:'4110b56a3fc0b7cc81be0af7712bb90933f13428',installerSha256,payloadSha256:'c'.repeat(64),...overrides});
@@ -568,7 +568,7 @@ describe('installed verifier integration seam',()=>{
    const resolution=await installedVerification.resolveInstalledVerifierProvenance({...input,buildBinding:buildBinding(input.setupSha256)});
    expect(resolution.status).toBe('bound');
    if(resolution.status!=='bound')throw Error('unreachable');
-   expect(resolution.provenance).toEqual({sourceSha:'4110b56a3fc0b7cc81be0af7712bb90933f13428',packageVersion:'0.6.5',installerSha256:input.setupSha256,executableSha256:createHash('sha256').update('synthetic-exe').digest('hex'),payloadSha256:'c'.repeat(64)});
+   expect(resolution.provenance).toEqual({sourceSha:'4110b56a3fc0b7cc81be0af7712bb90933f13428',packageVersion:'0.6.5',installerSha256:input.setupSha256,executableSha256:sha256Hex('synthetic-exe'),payloadSha256:'c'.repeat(64)});
    expect(resolution.buildReference).toBe('ci-run/44418295418');
   }finally{await cleanup();}
  });

@@ -1,14 +1,18 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({ command: vi.fn() }));
-vi.mock('../apps/web/src/api.ts', () => ({
-  authenticated: (send: () => Promise<Response>) => send(),
-  command: fixture.command,
-  read: async (response: Response) => {
+vi.mock('../apps/web/src/api.ts', () => {
+  const read = async (response: Response) => {
     if (response.ok) return response.json();
     throw new Error('Request failed');
-  },
-}));
+  };
+  return {
+    authenticated: (send: () => Promise<Response>) => send(),
+    command: fixture.command,
+    read,
+    getJson: (url: string, signal?: AbortSignal) => fetch(url, { credentials: 'same-origin', cache: 'no-store', ...(signal ? { signal } : {}) }).then(read),
+  };
+});
 
 import {
   getCaptureMessages,

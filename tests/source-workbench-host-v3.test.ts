@@ -1,5 +1,4 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import {mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -17,9 +16,10 @@ import type {ConnectionAccount} from '../packages/contracts/accounts.ts';
 import {createWorkspaceCanvas, WorkspaceRepository} from '../packages/core/workspace-layout.ts';
 import type {WorkspaceProfile} from '../packages/contracts/workspace.ts';
 import type {WorkspaceBinding} from '../packages/workspace/tools.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha = (text: string) => sha256Hex(text);
 afterEach(async () => {vi.restoreAllMocks(); for (const close of cleanup.splice(0).reverse()) await close(); try {__setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);} catch {/* The initial failing fixture predates the flag. */}});
 
 function fixture(options: ServiceOptions = {}, seedAssistant = true) {
@@ -530,8 +530,8 @@ it('denies evidence assembled across an account change', async () => {
 });
 
 it('uses the existing authenticated host and CSRF boundaries for captures and source reads', async () => {
-  const f = fixture(); f.workbench(); const {buildServer} = await import('../apps/server/server.ts'); const app = await buildServer(f.service, {port: 4317, dev: false}); cleanup.push(() => app.close());
-  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: host});
+  const f = fixture(); f.workbench(); const {buildServer} = await import('../apps/server/server.ts'); const app = await buildServer(f.service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)}); cleanup.push(() => app.close());
+  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: {...host, 'x-harness-launch': 'a'.repeat(64)}});
   const headers = {...host, cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken};
   const url = '/api/workbench/sources/capture', payload = {commandId: 'http-capture', source: f.source};
   expect((await app.inject({method: 'POST', url, headers: host, payload})).statusCode).toBe(401);
@@ -543,8 +543,8 @@ it('uses the existing authenticated host and CSRF boundaries for captures and so
 
 it('composes unrelated host routes without exposing workbench APIs when its owning service is absent', async () => {
   const f = fixture(), {buildServer} = await import('../apps/server/server.ts');
-  const app = await buildServer({store: f.store, models: f.runtime.models} as unknown as Service, {port: 4317, dev: false}); cleanup.push(() => app.close());
-  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: host});
+  const app = await buildServer({store: f.store, models: f.runtime.models} as unknown as Service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)}); cleanup.push(() => app.close());
+  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: {...host, 'x-harness-launch': 'a'.repeat(64)}});
   const headers = {...host, cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken};
   expect((await app.inject({url: '/api/models', headers})).statusCode).toBe(200);
   expect((await app.inject({url: '/api/workbench/threads/' + f.thread.id, headers})).statusCode).toBe(404);
@@ -568,7 +568,8 @@ it('coalesces same-command admission so a concurrent retry cannot report rejecti
   const models = f.runtime.models, spy = vi.spyOn(f.runtime, 'models').mockImplementationOnce(async options => {entered(); await gate; return models(options);});
   const first = f.send('coalesced-send', [captured.ref]); await began; __setCapabilityFlagForTests('ui.sourceWorkbenchV1', false);
   let settled = false; const retry = f.send('coalesced-send', [captured.ref]).then(value => {settled = true; return value;}, error => {settled = true; return error;});
-  try {await new Promise(resolve => setTimeout(resolve, 0)); expect(settled).toBe(false); expect(spy).toHaveBeenCalledTimes(1); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); release(); expect(await retry).toEqual(await first); expect(f.store.all('outbox', f.thread.id)).toHaveLength(1);}
+  try {// Negative causal settlement: the first admission is suspended on the test-controlled gate and the retry's coalescing evaluation is in-process microtask work, so draining past a macrotask boundary is the exact settle point.
+  await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)); expect(settled).toBe(false); expect(spy).toHaveBeenCalledTimes(1); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); release(); expect(await retry).toEqual(await first); expect(f.store.all('outbox', f.thread.id)).toHaveLength(1);}
   finally {__setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); release(); await Promise.allSettled([first, retry]);}
 });
 
@@ -630,7 +631,8 @@ it('coalesces recovery retries while retained-source authorization is pending', 
   const request = {commandId: 'coalesced-recovery', logicalOwner: f.owner, inputId: 'blocked-queued', action: 'KEEP_CAPTURED' as const};
   const first = f.workbench.recoverInput(request); await began; __setCapabilityFlagForTests('ui.sourceWorkbenchV1', false);
   let settled = false; const retry = f.workbench.recoverInput(request).then(value => {settled = true; return value;}, error => {settled = true; return error;});
-  try {await new Promise(resolve => setTimeout(resolve, 0)); expect(settled).toBe(false); expect(spy).toHaveBeenCalledTimes(1); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); release(); expect(await retry).toEqual(await first);}
+  try {// Negative causal settlement: the first recovery is suspended on the test-controlled gate and the retry's coalescing evaluation is in-process microtask work, so draining past a macrotask boundary is the exact settle point.
+  await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)); expect(settled).toBe(false); expect(spy).toHaveBeenCalledTimes(1); __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); release(); expect(await retry).toEqual(await first);}
   finally {__setCapabilityFlagForTests('ui.sourceWorkbenchV1', true); release(); await Promise.allSettled([first, retry]);}
 });
 

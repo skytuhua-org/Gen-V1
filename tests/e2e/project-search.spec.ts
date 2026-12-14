@@ -6,6 +6,7 @@ const search = (page: Page) =>
 const hits = (page: Page) => page.locator(".project-search-hit");
 const preview = (page: Page) =>
 	page.getByRole("region", { name: "File content" });
+const previewContent = (page: Page) => page.locator(".files-preview-content");
 async function fixture(page: Page, query = "") {
 	await page.route("**/api/**", (route) =>
 		route.fulfill({
@@ -184,7 +185,7 @@ test("keyboard-only scope selection, result navigation, line preview and Escape 
 	await expect(search(page)).toBeFocused();
 	await page.keyboard.press("ArrowDown");
 	await page.keyboard.press("Enter");
-	await expect(preview(page)).toBeFocused();
+	await expect(previewContent(page)).toBeFocused();
 	await expect(page.locator(".files-matching-line")).toBeVisible();
 });
 
@@ -622,7 +623,7 @@ for (const motion of ["system", "reduced", "off"])
 		await expect(hits(page).first()).toBeVisible();
 		await search(page).press("ArrowDown");
 		await page.keyboard.press("Enter");
-		await expect(preview(page)).toBeFocused();
+		await expect(previewContent(page)).toBeFocused();
 		await expect(page.locator(".files-matching-line")).toBeVisible();
 		expect(
 			await page
@@ -1659,11 +1660,11 @@ test("images read only through the bound route: dedupe, notes and the eight-imag
 	for (const note of [
 		"[image: lost, unavailable]",
 		"[image: fake, unavailable]",
-		"[image: remote — external images are not fetched]",
-		"[image: vector — unsupported image type]",
-		"[image: os — not allowed]",
-		"[image: n5 — too many images]",
-		"[image: n6 — too many images]",
+		"[image: remote, external images are not fetched]",
+		"[image: vector, unsupported image type]",
+		"[image: os, not allowed]",
+		"[image: n5, too many images]",
+		"[image: n6, too many images]",
 	])
 		await expect(article(page)).toContainText(note);
 	// Source mode performs zero image reads for the same document.

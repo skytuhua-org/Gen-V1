@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { Store } from '../packages/storage/store.ts';
 import { HostFixture } from './host-fixture.ts';
+// The stalled-close case intentionally waits about 20s before forcing release; 40s covers fixture startup without the 90s mask.
+
 
 it('shares host fixture cleanup across concurrent and repeated teardown calls', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'gen-host-close-'));
@@ -53,4 +55,4 @@ it('bounds a stalled close stage and force-releases instead of hanging', async (
   } finally {
     try { await fixture.close(); } finally { await rm(folder, { recursive: true, force: true }); }
   }
-}, 90_000);
+}, 40_000);

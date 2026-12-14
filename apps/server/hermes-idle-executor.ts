@@ -6,6 +6,8 @@ import type {BackgroundWorkOptions} from '../../packages/core/background-work.ts
 import type {Store} from '../../packages/storage/store.ts';
 import {storedExecutionResources,storedExecutionThread} from '../../packages/core/execution-context-state.ts';
 
+const IDLE_OUTPUT_CAP_BYTES = 4 * 1024 * 1024;
+
 type IdleWork = Parameters<NonNullable<BackgroundWorkOptions['idleExecutor']>>[0];
 type ForkingRuntime = RuntimeAdapter & {
   fork(request: ReviewForkRequestV1): ReviewForkHandleV1 & { runtime?: RuntimeAdapter };
@@ -81,11 +83,15 @@ export function createHermesIdleExecutor(input: {
     }
     if (admitted.status !== 'ADMITTED') return unavailable(`The pinned Hermes fork is unavailable: ${admitted.status}.`);
     const fork = admitted.fork as ReviewForkHandleV1 & { runtime?: RuntimeAdapter };
+    const disposeFork = async (): Promise<{ confirmed: boolean; failed: boolean; failure?: unknown }> => {
+      try { await fork.dispose(); return { confirmed: fork.teardownConfirmed === true, failed: false }; }
+      catch (failure) { return { confirmed: false, failed: true, failure }; }
+    };
     const child = fork.runtime;
     if (!child) {
-      await fork.dispose().catch(() => {});
-      return { outcome: 'FAILED', teardownConfirmed: fork.teardownConfirmed, advisory: null,
-        error: fork.teardownConfirmed ? 'The pinned Hermes fork did not expose its owned runtime.' : 'The pinned Hermes fork did not expose its owned runtime and teardown remains unconfirmed.' };
+      const teardown = await disposeFork();
+      return { outcome: 'FAILED', teardownConfirmed: teardown.confirmed, advisory: null,
+        error: teardown.confirmed ? 'The pinned Hermes fork did not expose its owned runtime.' : 'The pinned Hermes fork did not expose its owned runtime and teardown remains unconfirmed.' };
     }
 
     const ctx = { threadId: fork.forkId, runId: `idle-${randomUUID()}`, epoch: 1 };
@@ -101,7 +107,11 @@ export function createHermesIdleExecutor(input: {
       child.configure({
         onEvent: event => {
           if (event.threadId !== ctx.threadId || event.runId !== ctx.runId || event.epoch !== ctx.epoch) return;
-          if (event.type === 'assistant.message' && typeof event.content === 'string') content += event.content;
+          if (event.type === 'assistant.message' && typeof event.content === 'string') {
+            if (Buffer.byteLength(content) + Buffer.byteLength(event.content) > IDLE_OUTPUT_CAP_BYTES)
+              failure = new HarnessError('HERMES_OUTPUT_LIMIT', 'The idle review output exceeds its bound.');
+            else content += event.content;
+          }
           if (event.type === 'model.observation') {
             const parsed = modelRequestObservationV1Schema.safeParse(event.observation);
             if (parsed.success && parsed.data.owner.threadId === ctx.threadId && parsed.data.owner.runId === ctx.runId && parsed.data.owner.epoch === ctx.epoch) modelObservations.push(parsed.data);
@@ -119,11 +129,11 @@ export function createHermesIdleExecutor(input: {
     const abort = () => { toolAbort.abort(); void fork.cancel().catch(() => {}); };
     signal.addEventListener('abort', abort, { once: true });
     let outcome: 'SUCCEEDED' | 'FAILED' | 'CANCELLED' = 'FAILED';
-    let error: string | undefined;
+    let error: string | undefined, teardownConfirmed = false;
     if (signal.aborted) {
       clearTimeout(toolTimer);
-      await fork.dispose().catch(() => {});
-      return { outcome: 'CANCELLED', teardownConfirmed: fork.teardownConfirmed, advisory: null };
+      const teardown = await disposeFork();
+      return { outcome: 'CANCELLED', teardownConfirmed: teardown.confirmed, advisory: null };
     }
     try {
       await child.start({
@@ -150,9 +160,13 @@ export function createHermesIdleExecutor(input: {
       error = cause instanceof Error ? cause.message : String(cause);
     } finally {
       signal.removeEventListener('abort', abort);
-      try { await fork.dispose(); }
-      catch (cause) { error = error ?? (cause instanceof Error ? cause.message : String(cause)); outcome = 'FAILED'; }
-      finally { clearTimeout(toolTimer); }
+      const teardown = await disposeFork();
+      teardownConfirmed = teardown.confirmed;
+      if (teardown.failed) {
+        error = error ?? (teardown.failure instanceof Error ? teardown.failure.message : String(teardown.failure));
+        outcome = 'FAILED';
+      }
+      clearTimeout(toolTimer);
     }
     const tokenTotal = (field: 'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheWriteTokens') =>
       modelObservations.length > 0 && modelObservations.every(observation => typeof observation.usage[field] === 'number')
@@ -161,7 +175,7 @@ export function createHermesIdleExecutor(input: {
     const inputTokens = tokenTotal('inputTokens'), outputTokens = tokenTotal('outputTokens');
     return {
       outcome,
-      teardownConfirmed: fork.teardownConfirmed,
+      teardownConfirmed,
       error,
       advisory: outcome === 'SUCCEEDED' ? {
         kind: 'idle-review',

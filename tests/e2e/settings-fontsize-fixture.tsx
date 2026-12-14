@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {CompactSettings} from '../../apps/web/src/CompactSettings';
 import {Modal} from '../../packages/ui-shell/Modal';
 import '../../apps/web/src/styles.css';
@@ -9,4 +9,4 @@ function Fixture() {
   const [open, setOpen] = useState(true);
   return <div className="app-shell"><p>Synthetic font-size fixture</p><Modal open={open} title="Settings" className="settings-dialog" onClose={() => setOpen(false)}><CompactSettings scopeKey="fontsize" close={() => setOpen(false)} addResource={() => {}}/></Modal></div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

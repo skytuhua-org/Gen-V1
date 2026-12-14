@@ -1,29 +1,20 @@
 import {expect,it} from 'vitest';
 import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
+import {sidebarFixtureSource} from './fixtures/sidebar-fixture-source.ts';
 import type {Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
-const browserFixture=useBundledBrowserServer(`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
+const browserFixture=useBundledBrowserServer(sidebarFixtureSource(`
   import {matchingThreads} from './apps/web/src/thread-search';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
   const threads=[
    {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
    {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
   ];
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[search,setSearch]=useState('');
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:178,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
-   const matching=matchingThreads(threads,[],search,'recent');
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark" data-sidebar-collapsed={collapsed}><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `,{edgeOnWindows:true});
+ `,`
+  const [search,setSearch]=useState('');
+  const layout={sidebarCollapsed:collapsed,sidebarWidth:178,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+  const matching=matchingThreads(threads,[],search,'recent');
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`,' data-sidebar-collapsed={collapsed}'),{edgeOnWindows:true});
 async function openPage():Promise<Page>{
  const page=await browserFixture.newPage();
  await page.goto(`${browserFixture.origin}/`);

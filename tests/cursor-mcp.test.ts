@@ -35,3 +35,10 @@ it('does not forward a tool effect when its native client disconnects while rece
   try { await waiting; abort.abort(); await expect(request).rejects.toThrow(); await new Promise(yes => setTimeout(yes, 20)); release(); await new Promise(yes => setTimeout(yes, 50)); expect(effects).toBe(0); }
   finally { release(); await gate.close(); await new Promise<void>(yes => server.close(() => yes())); }
 });
+
+it('shares one close settlement across concurrent and repeated gate teardown', async () => {
+  const gate = await createCursorMcpGate({ url: 'http://127.0.0.1:1/mcp', headers: { Authorization: 'Bearer parent-only' } }, [], async () => {});
+  const first = gate.close(), second = gate.close(), third = gate.close();
+  expect(second).toBe(first); expect(third).toBe(first);
+  await expect(first).resolves.toBeUndefined();
+});

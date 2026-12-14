@@ -20,6 +20,26 @@ test('fixed CSS browser slots resend after owner zoom changes and remain occlude
  await page.evaluate(()=>document.getElementById('geometry-modal')!.remove());await expect.poll(()=>page.evaluate(()=>window.geometryCalls.at(-1)?.native)).toEqual({x:125,y:125,width:375,height:250});
 });
 
+test('unrelated nested mutations do not recompute docked browser hit tests',async({page})=>{
+ await openGeometryFixture(page);await expect.poll(()=>page.evaluate(()=>window.geometryCalls?.length??0)).toBe(1);
+ await page.evaluate(()=>{
+  const probe=window as unknown as {hitTests:number};probe.hitTests=0;
+  const original=document.elementFromPoint.bind(document);
+  document.elementFromPoint=(x,y)=>{probe.hitTests++;return original(x,y);};
+  const host=document.createElement('div');host.id='unrelated-stream';host.innerHTML='<section><p><span>seed</span></p></section>';document.body.prepend(host);
+ });
+ await page.waitForTimeout(350);
+ await page.evaluate(()=>{
+  (window as unknown as {hitTests:number}).hitTests=0;
+  const target=document.querySelector('#unrelated-stream p')!;
+  for(let index=0;index<30;index++){const token=document.createElement('span');token.textContent='token';target.append(token);}
+ });
+ await page.waitForTimeout(350);
+ expect(await page.evaluate(()=>(window as unknown as {hitTests:number}).hitTests)).toBe(0);
+ await page.evaluate(()=>document.getElementById('root')!.classList.add('geometry-relevant-mutation'));
+ await expect.poll(()=>page.evaluate(()=>(window as unknown as {hitTests:number}).hitTests)).toBeGreaterThan(0);
+});
+
 test('the docked browser slot tracks app zoom at 50%, 150% and 200%',async({page})=>{
  await openGeometryFixture(page);await expect.poll(()=>page.evaluate(()=>window.geometryCalls?.length??0)).toBe(1);
  for(const [zoom,native]of [[0.5,{x:50,y:50,width:150,height:100}],[1.5,{x:150,y:150,width:450,height:300}],[2,{x:200,y:200,width:600,height:400}]] as const){

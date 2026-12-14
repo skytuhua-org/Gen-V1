@@ -144,7 +144,7 @@ function ProjectPickerDialog({ authority, projects, selectedProjectId, overview,
     </footer>
     <p className="project-picker-hint">↑↓ navigate · Enter select · Esc close</p>
     <Popover anchor={colorAnchor} open={Boolean(editing)} width={296} height={248} initialFocus={colorInput} onDismiss={closeColor} getBoundary={() => dialogRef.current?.getBoundingClientRect() ?? null}
-      role="group" aria-label="Project color" tabIndex={-1} className="ui-control-popup project-picker-colors" onKeyDown={event => {
+      role="group" aria-label="Project color" tabIndex={-1} className="ui-control-popup project-picker-colors" data-popover-motion onKeyDown={event => {
         if (isComposing(event) && event.key === 'Escape') { event.preventDefault(); return; }
         if (event.key === 'Escape' && locked) { event.preventDefault(); event.stopPropagation(); }
       }}>

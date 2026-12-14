@@ -26,7 +26,7 @@ async function showLiveUsage(page:Page){
  const direct=page.locator('.composer-usage-launcher');await expect(direct).toHaveAttribute('aria-label','Show live usage');
  if(await direct.isVisible())await direct.click();else{await page.getByRole('button',{name:'More composer actions',exact:true}).click();await page.getByRole('menuitem',{name:'Show live usage',exact:true}).click();}
  const usage=page.getByRole('region',{name:'Live usage',exact:true});await expect(usage).toBeVisible();
- await page.getByRole('button',{name:'Inspect live usage',exact:true}).click();await expect(page.getByRole('region',{name:'Runtime usage details',exact:true})).toBeVisible();return usage;
+ await expect(usage.getByRole('button',{name:'Open Usage details',exact:true})).toBeVisible();await expect(usage.locator('.floating-usage-details')).toHaveCount(0);return usage;
 }
 const overlap=(a:{x:number;y:number;width:number;height:number},b:{x:number;y:number;width:number;height:number})=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
 test('expanded protected tools stay compact and clear the original conversation and composer',async({page})=>{
@@ -38,7 +38,7 @@ test('expanded protected tools stay compact and clear the original conversation 
  expect(overlap(u,composer)).toBe(false);expect(overlap(u,bubble)).toBe(false);expect(overlap(c,composer)).toBe(false);
  await expect(context.getByRole('button',{name:/Close|Move|Resize|Detach/})).toHaveCount(0);await expect(usage.getByRole('button',{name:/Close|Move|Resize|Detach/})).toHaveCount(0);
  await page.screenshot({path:'.harness-ui-cleanup-20261104/compact-ui/expanded-desktop.png'});
- await page.keyboard.press('Escape');await page.getByRole('button',{name:'Minimize live usage',exact:true}).click();
+ await page.keyboard.press('Escape');await page.getByRole('button',{name:'Hide live usage',exact:true}).click();
  await expect.poll(async()=>(await page.locator('.split-workspace').boundingBox())!.width).toBeCloseTo(baseWidth,0);
 });
 

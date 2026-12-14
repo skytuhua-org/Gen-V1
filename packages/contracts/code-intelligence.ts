@@ -164,7 +164,6 @@ export const codeIntelligenceCapabilitySchema = z.strictObject({
   executionBackend: z.enum(['available', 'BLOCKED_BACKEND_SELECTION', 'UNSUPPORTED_BACKEND']),
   debuggerBackend: z.boolean(),
 });
-export type CodeIntelligenceCapability = z.infer<typeof codeIntelligenceCapabilitySchema>;
 
 export const codeIntelligenceProblemRecordSchema = z.strictObject({
   id: z.string().min(1).max(256),
@@ -175,7 +174,6 @@ export const codeIntelligenceProblemRecordSchema = z.strictObject({
   introduced: z.array(codeDiagnosticSchema).max(1000),
   existing: z.array(codeDiagnosticSchema).max(1000),
 });
-export type CodeIntelligenceProblemRecord = z.infer<typeof codeIntelligenceProblemRecordSchema>;
 export const codeIntelligenceProblemsResponseSchema = z.strictObject({ problems: z.array(codeIntelligenceProblemRecordSchema).max(100) });
 export const editPreviewsResponseSchema = z.strictObject({ previews: z.array(editPreviewV1Schema).max(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner) });
 
@@ -184,9 +182,8 @@ export const navigationResultSchema = z.strictObject({
   locations: z.array(codeLocationSchema).max(100),
   truncated: z.boolean(),
 });
-export type NavigationResult = z.infer<typeof navigationResultSchema>;
 
-export const renameReviewFileSchema = z.strictObject({
+const renameReviewFileSchema = z.strictObject({
   path: nonEmpty,
   beforeDigest: sha256,
   hunks: z.array(z.strictObject({
@@ -195,7 +192,6 @@ export const renameReviewFileSchema = z.strictObject({
     afterText: z.string().max(4 * 1024 * 1024),
   })).max(4096),
 });
-export type RenameReviewFile = z.infer<typeof renameReviewFileSchema>;
 export const renamePlanResponseSchema = z.strictObject({ plan: renamePlanV1Schema, review: z.array(renameReviewFileSchema).max(256) });
 
 /** Durable rename recovery state. The journal is positive write/recovery

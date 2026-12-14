@@ -100,3 +100,27 @@ describe('isBlobMissing', () => {
     expect(isBlobMissing('')).toBe(false);
   });
 });
+
+describe('extractFailureExcerpt control-sequence and nested-group ownership', () => {
+  it('strips OSC hyperlinks and string control payloads without leaking fragments', () => {
+    const link = '\u001b]8;;https://example.test\u001b\\link\u001b]8;;\u001b\\';
+    const log = [stamp(0, `${link} before \u001bPhidden-payload\u001b\\ after`), stamp(1, '##[error]failed')].join('\n');
+    const { excerpt } = extractFailureExcerpt(log);
+    expect(excerpt).toContain('link before');
+    expect(excerpt).toContain('after');
+    expect(excerpt).toContain('failed');
+    expect(excerpt).not.toContain('https://example.test');
+    expect(excerpt).not.toContain('hidden-payload');
+    expect(excerpt).not.toContain(']8;;');
+    expect(excerpt).not.toContain('\u001b');
+  });
+
+  it('returns to the outer group after a nested endgroup marker', () => {
+    const log = ['##[group]Outer', 'outer context', '##[group]Inner', 'inner context', '##[endgroup]', 'after inner', '##[error]boom'].join('\n');
+    const { excerpt } = extractFailureExcerpt(log);
+    expect(excerpt).toContain('▸ Outer');
+    expect(excerpt).toContain('outer context');
+    expect(excerpt).toContain('after inner');
+    expect(excerpt).toContain('boom');
+  });
+});

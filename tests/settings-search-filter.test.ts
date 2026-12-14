@@ -33,6 +33,12 @@ describe('one centralized settings search (T06)', () => {
     expect(search('accounts').map(row => row.id)).toContain('harness-accounts');
     expect(search('Copilot').map(row => row.id)).toContain('provider-github-copilot');
   });
+  it('finds the Hooks section and its rows through the registry', () => {
+    expect(search('formatter').map(row => row.id)).toEqual(expect.arrayContaining(['hooks-enabled', 'hooks-list']));
+    expect(search('automation').map(row => row.id)).toContain('hooks-enabled');
+    expect(search('hooks').every(row => row.section === 'hooks' || row.section === 'skills')).toBe(true);
+    expect(supported.find(row => row.id === 'hooks-list')?.group).toBe('Hooks');
+  });
   it('returns one truthful empty result for unknown phrases and keeps platform scope', () => {
     expect(search('no-match-9f8c7b6a')).toEqual([]);
     expect(search('preview').length).toBeGreaterThan(0);
@@ -53,5 +59,13 @@ describe('one centralized settings search (T06)', () => {
     for (const id of ['appearance-apply', 'appearance-save-color', 'notification-quiet-hours', 'agent-file-deny-rules', 'environment-variable-name', 'environment-variable-value', 'network-proxy-url', 'network-proxy-bypass-list', 'network-proxy-credentials', 'skill-review-after-model-iterations', 'draft-backup-file']) {
       expect(sources).toContain(`data-setting-id="${id}"`);
     }
+  });
+});
+
+describe('desktop-only power settings', () => {
+  it('surfaces the keep-awake rows through search on desktop only', () => {
+    expect(search('power', 'desktop').map(row => row.id)).toEqual(expect.arrayContaining(['keep-awake-tasks', 'keep-awake-schedules']));
+    expect(search('power', 'browser').map(row => row.id).filter(id => id.startsWith('keep-awake'))).toEqual([]);
+    expect(search('sleep', 'desktop').map(row => row.id)).toEqual(expect.arrayContaining(['keep-awake-tasks', 'keep-awake-schedules']));
   });
 });

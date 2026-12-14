@@ -9,6 +9,7 @@ import {
  CodeIntelligence,LanguageServerPool,encodedLength,toUtf16Offset,fromUtf16Offset,applyTextEdit,
  type LanguageServerAdapter,type LanguageServerDescriptor,type LspDiagnostic,type LspDocument,
 } from '../packages/core/code-intelligence.ts';
+import {stripEol} from '../packages/core/code-intelligence-lsp.ts';
 import {diagnosticObservationV1Schema} from '../packages/contracts/code-intelligence.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 
@@ -59,6 +60,15 @@ it('positions are converted between encodings, never treated as byte offsets',()
  // 'z' sits at UTF-32 index 3; a mid-surrogate UTF-16 offset clamps to the boundary.
  expect(fromUtf16Offset(line,4,'UTF32')).toBe(3);
  expect(fromUtf16Offset(line,3,'UTF32')).toBe(2);
+});
+
+it('strips exactly one trailing line terminator without touching interior carriage returns',()=>{
+ expect(stripEol('alpha\r\n')).toBe('alpha');
+ expect(stripEol('alpha\n')).toBe('alpha');
+ expect(stripEol('alpha\r')).toBe('alpha');
+ expect(stripEol('alpha\rbeta')).toBe('alpha\rbeta');
+ expect(stripEol('alpha\n\n')).toBe('alpha\n');
+ expect(stripEol('alpha')).toBe('alpha');
 });
 
 it('applying an edit never rewrites untouched line endings',()=>{

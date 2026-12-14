@@ -30,24 +30,26 @@ describe('compact settings and unified context presentation', () => {
     expect(html).toContain('Private · no content');
   });
 
-  it('keeps browser in-app notification preferences editable while sound stays disabled', () => {
-    const preferences = getPreferences({ preferences: { notificationQuietHours: { enabled: true, start: '23:00', end: '07:00' } } });
+  it('disables browser delivery preferences without hiding or rewriting their values', () => {
+    const preferences = getPreferences({ preferences: { inAppNotifications: false, notificationPreview: 'private', notificationQuietHours: { enabled: true, start: '23:00', end: '07:00' } } });
     const html = renderToStaticMarkup(createElement(NotificationSettings, { preferences, busy: false, update: async () => {}, desktop: false }));
-    expect(html).toContain('Desktop notifications and sounds only work in the Windows app.');
+    expect(html).toContain('These delivery preferences apply only in the Windows app. Inbox history remains available here.');
     expect(html).toContain('Volume applies to sounds in the Windows app.');
     expect(html).not.toContain('<fieldset class="settings-card" disabled=""');
-    expect(html).toMatch(/aria-label="Notification volume"[^>]*disabled/);
-    expect(html).toContain('Notification preview privacy');
-    expect(html).toContain('Quiet hours start');
+    for (const label of ['Notification volume', 'Notification preview privacy', 'Quiet hours', 'Quiet hours start', 'Quiet hours end']) expect(html).toMatch(new RegExp(`aria-label="${label}"[^>]*disabled`));
+    expect(html).toContain('Preview sound');
+    expect(html).toContain('23:00');
+    expect(html).toContain('Private · no content');
+    expect(html).not.toContain('Desktop notifications and sounds only work in the Windows app.');
     expect(html).not.toContain('System notifications and sound require the Windows app.');
   });
 
   it('keeps notification controls enabled in the Windows build (#1714 T03)', () => {
-    const preferences = getPreferences({});
+    const preferences = getPreferences({ preferences: { notificationQuietHours: { enabled: true, start: '23:00', end: '07:00' } } });
     const html = renderToStaticMarkup(createElement(NotificationSettings, { preferences, busy: false, update: async () => {}, desktop: true }));
     expect(html).toContain('<fieldset class="settings-card"');
     expect(html).not.toContain('disabled=""');
-    expect(html).not.toContain('Desktop notifications and sounds only work in the Windows app.');
+    expect(html).not.toContain('These delivery preferences apply only in the Windows app. Inbox history remains available here.');
   });
 
   it('shows a concise validated plan and keeps empty companion groups hidden', () => {

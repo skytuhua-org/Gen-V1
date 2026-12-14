@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
 import { Service } from '../packages/core/service';
 import { Store } from '../packages/storage/store';
 import { capabilityEnabled, M04_FLAG_KEYS, __setCapabilityFlagForTests } from '../packages/core/capability-flags';
@@ -13,6 +12,7 @@ import { createInferenceBudgetLedger } from '../packages/runtime-hermes/context-
 import type { NativeCompactionEnvelopeV1, NativeCompactionReceiptV1, NativeCompactionOwnerV1 } from '../packages/contracts/native-compaction.ts';
 import type { SourceRefV1 } from '../packages/contracts/source-selection.ts';
 import type { ModelRequestObservationV1 } from '../packages/contracts/model-request.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
@@ -33,7 +33,8 @@ it('only projects minimal, current request observations under the host flag', as
   const observed = () => (store.get<{ value: { lastRequest?: unknown } }>('usage', ctx.threadId)?.value)?.lastRequest;
   const budget = createInferenceBudgetLedger(null).preview({ sequence: 4, inputIds: ['input'], phase: 'foreground' }, 13);
   const observedBudget = () => store.get<{ value: { inferenceBudget?: unknown } }>('usage', ctx.threadId)?.value?.inferenceBudget;
-  expect(M04_FLAG_KEYS.map(key => capabilityEnabled(key))).toEqual([false, false, false, false]);
+  // The union registry carries six M04 gates: main's four plus the cascade's context.autoCompactionV1 and tools.grantAwareSurfaceV1.
+  expect(M04_FLAG_KEYS.map(key => capabilityEnabled(key))).toEqual([false, false, false, false, false, false]);
   emit(1);
   callbacks.onEvent({ ...ctx, type: 'context.budget', provider: 'hermes', budget });
   expect(observed()).toBeUndefined();
@@ -441,7 +442,7 @@ async function captureMessage(f: CompactionFixture, id: string): Promise<SourceR
   const descriptor = await f.service.sourceWorkbench.describe({logicalOwner, locator: {kind: 'MESSAGE', sourceId: id}});
   return (await f.service.sourceWorkbench.capture({commandId: 'capture-' + id, source: {kind: 'MESSAGE', sourceId: id,
     sourceRevision: descriptor.sourceRevision, contentDigest: descriptor.contentDigest, logicalOwner, capturedAt: '2026-01-01T00:00:00.000Z',
-    range: {encoding: 'UTF16', start: 0, end: content.length, selectedTextDigest: createHash('sha256').update(content).digest('hex')}}})).ref;
+    range: {encoding: 'UTF16', start: 0, end: content.length, selectedTextDigest: sha256Hex(content)}}})).ref;
 }
 function deliveredSource(f: CompactionFixture, id: string, ref: SourceRefV1) {
   f.store.internal('input.processing', f.threadId, () => {
@@ -562,12 +563,15 @@ it('applies only the protected source-cut CAS and records the exact native recei
   expect(f.runtime.nativeHistoryDigest).toHaveBeenCalledOnce();
   const envelope = vi.mocked(f.runtime.compactProtected!).mock.calls[0][4];
   expect(envelope.plan.sourceSha256).toBe('d'.repeat(64));
-  expect(envelope.plan.retainedIndices).toEqual([0, 2, 3]);
+  // Cascade retention semantics: user messages beyond the last are no longer force-retained — index 0 folds into the extraction-biased summary. The tail from the last user message (indices 2-3) stays verbatim.
+  expect(envelope.plan.retainedIndices).toEqual([2, 3]);
   expect(envelope.plan.owner).toMatchObject({threadId: f.threadId, runId: expect.stringMatching(/^compaction:/), epoch: 5,
     workspaceId: 'thread:' + f.threadId, modelId: 'test/model', accountId: null, generation: 1});
   const usage = f.store.get<{value: {compaction: {candidates: unknown[]}}}>('usage', f.threadId);
   expect(usage?.value.compaction.candidates).toEqual([expect.objectContaining({status: 'APPLIED', verdict: 'APPLIED', measuredBeforeBytes: 20000, measuredAfterBytes: 8192,
-    metadata: expect.objectContaining({sourceInterval: null, usageObservationRef: `compactionUsage:${envelope.plan.candidateId}`}), retainedConstraints: expect.arrayContaining(['native-record:' + 'd'.repeat(64) + ':0'])})]);
+    metadata: expect.objectContaining({sourceInterval: null, usageObservationRef: `compactionUsage:${envelope.plan.candidateId}`}), retainedConstraints: expect.arrayContaining(['native-record:' + 'd'.repeat(64) + ':2'])})]);
+  // Index 0 (the older user instruction) is not among the retained constraints: the cascade folds it into the extraction summary instead of force-retaining the verbatim record.
+  expect((f.store.all('compactionUsage', f.threadId)[0] as {nativeReceipt?: {retainedConstraints?: string[]}}).nativeReceipt?.retainedConstraints??[]).not.toContain('native-record:' + 'd'.repeat(64) + ':0');
   expect(f.store.get('compactionAttempt', envelope.plan.candidateId)).toMatchObject({metadata: {usageObservationRef: `compactionUsage:${envelope.plan.candidateId}`}});
   expect(f.store.all('compactionUsage', f.threadId)).toEqual([expect.objectContaining({nativeReceipt: nativeProof(envelope), settled: true})]);
 });
@@ -673,7 +677,8 @@ it.each(['prepared input', 'stop', 'model'] as const)('retains native applicatio
     else expect(projection?.candidates).toEqual([expect.objectContaining({status: 'APPLIED', verdict: 'APPLIED', measuredBeforeBytes: 20000, measuredAfterBytes: 8192})]);
     if (change === 'prepared input') {
       await vi.waitFor(() => expect(f.runtime.start).toHaveBeenCalledOnce());
-      expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 3});
+      // The cascade's stale-input repreparation releases the queued input's claim after the compaction epoch rotation, so redelivery re-prepares against the current basis and the generation rotates once more than in the pre-cascade flow.
+      expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 4});
     } else {
       expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 2});
       expect(f.service.thread(f.threadId)).toMatchObject(change === 'stop' ? {status: 'stopped', runId: null} : {modelId: 'test/other', runId: null});
@@ -703,11 +708,11 @@ it('rejects a queued draft generation that changes before the native commit gate
 
 it('returns the same admitted compaction through authenticated HTTP and exposes its measured result', async () => {
   const f = await ownedCompactionFixture(), {buildServer} = await import('../apps/server/server.ts');
-  const app = await buildServer(f.service, {port: 4317, dev: false});
+  const app = await buildServer(f.service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)});
   try {
     const host = {host: '127.0.0.1:4317'};
     expect((await app.inject({method: 'POST', url: '/api/commands', headers: host, payload: f.command})).statusCode).toBe(401);
-    const bootstrap = await app.inject({url: '/api/bootstrap', headers: host});
+    const bootstrap = await app.inject({url: '/api/bootstrap', headers: {...host, 'x-harness-launch': 'a'.repeat(64)}});
     const headers = {...host, cookie: String(bootstrap.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.json().csrfToken};
     const first = await app.inject({method: 'POST', url: '/api/commands', headers, payload: f.command});
     expect(first.statusCode).toBe(200);
@@ -720,6 +725,11 @@ it('returns the same admitted compaction through authenticated HTTP and exposes 
   } finally {await app.close();}
 });
 
+async function expectCompactionRefused(f:Awaited<ReturnType<typeof ownedCompactionFixture>>){
+  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
+  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+}
+
 it.each(['silent', 'settled without compaction', 'failed', 'receipt without host admission'] as const)('rejects a %s native result', async result => {
   const f = await ownedCompactionFixture();
   vi.mocked(f.runtime.compactProtected!).mockImplementation(async (ctx, _path, _model, _account, envelope) => {
@@ -727,8 +737,7 @@ it.each(['silent', 'settled without compaction', 'failed', 'receipt without host
     if (result === 'failed') f.callbacks().onEvent({...ctx, type: 'error', message: 'Native compaction failed'});
     return result === 'receipt without host admission' ? nativeProof(envelope) : undefined as unknown as NativeCompactionReceiptV1;
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
   expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 1});
 });
 
@@ -759,8 +768,7 @@ it.each(['threadId', 'runId', 'epoch', 'workspaceId', 'generation', 'instruction
       expect(() => f.callbacks().onCompactionCommit!(request)).toThrow(expect.objectContaining({code: 'HERMES_COMPACTION_OWNER'}));
       return nativeProof(envelope);
     });
-    await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-    expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+    await expectCompactionRefused(f);
   });
 
 it('does not share mutable expected owner or source identity with the adapter', async () => {
@@ -771,8 +779,7 @@ it('does not share mutable expected owner or source identity with the adapter', 
     expect(() => f.callbacks().onCompactionCommit!(commitRequest(envelope))).toThrow(expect.objectContaining({code: 'HERMES_COMPACTION_OWNER'}));
     return nativeProof(envelope);
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
 });
 
 it.each(['run', 'epoch', 'workspace', 'generation', 'instruction', 'registry', 'decision', 'approval', 'work', 'flag'] as const)
@@ -827,8 +834,7 @@ it.each(['selected content', 'capture record', 'explicit choice'] as const)('ref
     });
     return f.confirm(ctx, envelope);
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
 });
 
 it('uses an older input recovery choice only after delivery and keeps the explicitly retained source version', async () => {
@@ -854,8 +860,7 @@ it.each([{archiveRef: null}, {archiveSha256: null}, {afterBytes: 20000}, {afterB
     vi.mocked(f.runtime.compactProtected!).mockImplementation(async (_ctx, _path, _model, _account, envelope) => {
       f.callbacks().onCompactionCommit!(commitRequest(envelope)); return {...nativeProof(envelope), ...patch};
     });
-    await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-    expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+    await expectCompactionRefused(f);
     expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 1});
   });
 

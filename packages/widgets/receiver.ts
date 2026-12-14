@@ -12,17 +12,34 @@ function receiverBootstrap() {
   let worker: Worker | undefined;
   let messageWindow = performance.now(), messages = 0;
   function stopWorker() { stopped = true; worker?.terminate(); worker = undefined; }
+  const utf8Bytes = (value: string) => {
+    let bytes = 0;
+    for (let index = 0; index < value.length; index++) {
+      const code = value.charCodeAt(index);
+      if (code < 0x80) bytes += 1;
+      else if (code < 0x800) bytes += 2;
+      else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length && (value.charCodeAt(index + 1) & 0xfc00) === 0xdc00) { bytes += 4; index++; }
+      else bytes += 3;
+    }
+    return bytes;
+  };
   function render(data: RenderTree) {
     const seen = new Set<number>();
     function reconcile(container: Node, children: RenderNode[]) {
-      let cursor = container.firstChild;
+      // Reparenting can move a later sibling while a nested child is reconciled.
+      // Never retain a live-node cursor across that recursive work: update every
+      // child first, then use only the current direct-child list for cleanup and ordering.
+      const sequence: Node[] = [], retained = new Set<Node>();
       for (const spec of children) {
         let node = nodes.get(spec.id);
         if (node && (spec.tag === '#text' ? node.nodeType !== 3 : !(node instanceof HTMLElement) || node.localName !== spec.tag)) throw new Error('Node identity changed');
         if (!node) { node = spec.tag === '#text' ? document.createTextNode('') : document.createElement(spec.tag); nodes.set(spec.id, node); reverse.set(node, spec.id); }
         seen.add(spec.id);
-        if (node !== cursor) container.insertBefore(node, cursor);
-        cursor = node.nextSibling;
+        sequence.push(node);
+        retained.add(node);
+        // Adopt before descending so ancestor/descendant inversions cannot form
+        // a live DOM cycle while the child subtree is being reconciled.
+        if (node.parentNode !== container) container.appendChild(node);
         if (spec.tag === '#text') { if (node.textContent !== spec.text) node.textContent = spec.text!; continue; }
         const element = node as HTMLElement;
         for (const attr of Array.from(element.attributes)) if (!Object.hasOwn(spec.attrs, attr.name)) element.removeAttribute(attr.name);
@@ -33,7 +50,11 @@ function receiverBootstrap() {
         if (spec.checked !== undefined) control.checked = spec.checked;
         if (spec.selectedIndex !== undefined && document.activeElement !== element) (element as HTMLSelectElement).selectedIndex = spec.selectedIndex;
       }
-      while (cursor) { const next = cursor.nextSibling; container.removeChild(cursor); cursor = next; }
+      for (const child of Array.from(container.childNodes)) if (!retained.has(child)) container.removeChild(child);
+      for (let index = 0; index < sequence.length; index++) {
+        const node = sequence[index]!, current = container.childNodes[index] ?? null;
+        if (current !== node) container.insertBefore(node, current);
+      }
     }
     reconcile(root, data.tree);
     for (const id of nodes.keys()) if (!seen.has(id)) nodes.delete(id);
@@ -43,7 +64,7 @@ function receiverBootstrap() {
     const message = event.data;
     if (event.source !== parent || !message || Object.entries(identity).some(([key, value]) => message[key] !== value)) return;
     if (message.type === 'worker.start' && !worker && !stopped) {
-      if (typeof message.payload?.source !== 'string' || message.payload.source.length > 2_000_000) { stopWorker(); send('receiver.error'); return; }
+      if (typeof message.payload?.source !== 'string' || utf8Bytes(message.payload.source) > 2_000_000) { stopWorker(); send('receiver.error'); return; }
       try {
         // A data URL Worker has an opaque origin, including when native storage
         // getters are recovered. The sandbox stays allow-scripts ONLY.

@@ -179,13 +179,13 @@ function extractionAdapter(run: (input: StartRun, callbacks: RuntimeCallbacks) =
   };
   return { runtime, starts, callbacks: () => callbacks };
 }
-const extractionCut = (input: StartRun) => JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)) as { sourceRunId: string; access: { threadId: string; accountId: string | null }; sources: { ref: import('../packages/contracts/project-memory.ts').MemorySourceRefV1; content: string }[] };
+const extractionCut = (input: StartRun) => JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)) as { sources: { id: string; content: string }[] };
 
 it('extracts only the actual settled run through a fresh pinned tool-free auxiliary factory and publishes proposals', async () => {
   const auxiliary = extractionAdapter((input, callbacks) => {
     const cut = extractionCut(input), source = cut.sources.find(source => source.content.includes('SQLite'))!;
-    callbacks.onEvent({ ...input, type: 'assistant.message', messageId: 'proposal', content: JSON.stringify([{ kind: 'DECISION', text: 'SQLite is the selected project persistence mechanism.', sourceRefs: [source.ref] }]) });
-    callbacks.onEvent({ ...input, type: 'usage', usage: { inputTokens: 40, outputTokens: 12, cost: 0.002 } });
+    callbacks.onEvent({ ...input, type: 'assistant.message', messageId: 'proposal', content: JSON.stringify([{ kind: 'DECISION', text: 'SQLite is the selected project persistence mechanism.', sourceRefs: [source.id] }]) });
+    callbacks.onEvent({ ...input, type: 'usage', usage: { inputTokens: 40, outputTokens: 12, cacheReadTokens: 25, cacheWriteTokens: 5, cost: 0.002 } });
     callbacks.onEvent({ ...input, type: 'settled' });
   });
   const factory = vi.fn((_job: MemoryExtractionJob) => auxiliary.runtime), f = await fixture({ memoryExtractionRuntimeFactory: factory });
@@ -202,12 +202,12 @@ it('extracts only the actual settled run through a fresh pinned tool-free auxili
   const input = auxiliary.starts[0], cut = extractionCut(input);
   expect(input).toMatchObject({ modelId: foreground.modelId, accountId: null, sessionPath: null, resources: [] });
   expect(input.threadId).not.toBe('thread'); expect(input.runId).not.toBe(foreground.runId); expect(input.memory).toBeUndefined(); expect(input.memoryCheckpoint).toBeUndefined();
-  expect(cut.sourceRunId).toBe(foreground.runId); expect(cut.sources.length).toBeGreaterThan(0);
+  expect(cut.sources.length).toBeGreaterThan(0);
   expect(input.prompt).not.toContain('Unrelated previous task');
   const current = await f.currentAccess(), view = f.service.projectMemory.read(current);
   expect(view.items).toHaveLength(1); expect(view.items[0].item).toMatchObject({ state: 'PROPOSED', assertedBy: { kind: 'AGENT' }, text: 'SQLite is the selected project persistence mechanism.' });
   expect(f.service.projectMemory.accepted(current)).toEqual([]);
-  expect(f.service.projectMemory.usage(current).extraction).toMatchObject({ modelCalls: 1, inputTokens: 40, outputTokens: 12, cost: 0.002, pending: 0 });
+  expect(f.service.projectMemory.usage(current).extraction).toMatchObject({ modelCalls: 1, inputTokens: 40, outputTokens: 12, cacheReadTokens: 25, cacheWriteTokens: 5, cost: 0.002, pending: 0 });
   f.callbacks().onEvent({ ...foreground, type: 'settled' });
   await f.service.deliverOutbox('thread'); expect(factory).toHaveBeenCalledOnce();
 });
@@ -268,7 +268,7 @@ it('recovers orphaned auxiliary reservations without replaying inference or eras
   });
   await f.service.recover();
   expect(factory).not.toHaveBeenCalled();
-  expect(f.service.projectMemory.usage(await f.currentAccess()).extraction).toMatchObject({ modelCalls: 1, inputTokens: null, outputTokens: null, cost: null, pending: 0 });
+  expect(f.service.projectMemory.usage(await f.currentAccess()).extraction).toMatchObject({ modelCalls: 1, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null, pending: 0 });
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'memory-schedule:interrupted')).toMatchObject({ settled: true, interrupted: true, usage: { modelCalls: 0 } });
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'interrupted-model-call')).toMatchObject({ settled: false, interrupted: true, usage: { modelCalls: 1, inputTokens: null, outputTokens: null, cost: null } });
 });
@@ -319,7 +319,7 @@ it('cancels and drains auxiliary extraction before admitting new foreground work
     await vi.waitFor(() => expect(auxiliary.runtime.cancel).toHaveBeenCalled());
     expect(accepted).toBe(false); expect(f.starts).toHaveLength(1);
     const input = auxiliary.starts[0], cut = extractionCut(input);
-    auxiliary.callbacks().onEvent({ ...input, type: 'assistant.message', content: JSON.stringify([{ kind: 'FACT', text: 'Late cancelled claim must not publish.', sourceRefs: [cut.sources[0].ref] }]) });
+    auxiliary.callbacks().onEvent({ ...input, type: 'assistant.message', content: JSON.stringify([{ kind: 'FACT', text: 'Late cancelled claim must not publish.', sourceRefs: [cut.sources[0].id] }]) });
     auxiliary.callbacks().onEvent({ ...input, type: 'usage', usage: { inputTokens: 5, outputTokens: 3, cost: 0.001 } });
     auxiliary.callbacks().onEvent({ ...input, type: 'settled' });
     release(); await next; await f.service.deliverOutbox('thread');

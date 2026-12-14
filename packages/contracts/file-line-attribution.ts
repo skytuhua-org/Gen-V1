@@ -13,7 +13,7 @@ export const LINE_ATTRIBUTION_LIMITS = {
   requestMs: 8_000,
 } as const;
 
-export const lineAttributionReasonSchema = z.enum([
+const lineAttributionReasonSchema = z.enum([
   'stale',
   'changed',
   'untracked',
@@ -27,10 +27,9 @@ export const lineAttributionReasonSchema = z.enum([
   'timeout',
   'unavailable',
 ]);
-export type LineAttributionReason = z.infer<typeof lineAttributionReasonSchema>;
 
 /** In-process HMAC proof: version prefix plus a base64url SHA-256 tag. Never logged or persisted. */
-export const lineAttributionProofSchema = z.string().regex(/^v1\.[A-Za-z0-9_-]{43}$/);
+const lineAttributionProofSchema = z.string().regex(/^v1\.[A-Za-z0-9_-]{43}$/);
 const sha1Hex = z.string().regex(/^[0-9a-f]{40}$/);
 
 export const lineAttributionRequestSchema = z.strictObject({

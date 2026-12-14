@@ -2,15 +2,16 @@
 
 Changes are grouped by release. Verification scopes are recorded separately from feature availability.
 
-## 0.6.5 — YYYY-MM-DD
+## 0.6.5 — 2026-12-05
 
-Source preview covering changes since v0.6.1, including the 0.6.4 source preview.
-Source availability does not establish installed-release acceptance. Advanced
+Published unsigned prerelease covering changes since v0.6.1, including the 0.6.4 source preview.
+Published as a non-draft prerelease on 2026-12-05 with a Windows x64 installer;
+publication does not establish installed-release acceptance. Advanced
 host capabilities below remain separately gated; a source implementation does
 not enable them by default.
 
-Interim scope: see [Pending 0.6.5 freeze gates (not yet merged)](#pending-065-freeze-gates-not-yet-merged)
-for unmerged scope, not shipped changes. #584 is deferred.
+Unmerged scope: see [Pending 0.6.5 freeze gates (not yet merged)](#pending-065-freeze-gates-not-yet-merged)
+for scope not included in the published prerelease. #584 is deferred.
 
 Providers: OpenAI — **Verified** (recorded live acceptance); Claude, Gemini,
 Cursor, Pi, OpenAI-Codex, GitHub Copilot, xAI, Kimi, OpenCode and Meta/Muse —
@@ -177,6 +178,10 @@ These items are in 0.6.5 scope but not merged and ship only if they pass freeze 
   compact composer, plan and workspace-surface behavior.
 - Independent installed-Windows memory retention and opt-in qualification (#782):
   draft CI-only work, not completed acceptance or a user-facing feature.
+- Opt-in "Keep the PC awake" switches for Windows (#1322): the desktop can hold a
+  `prevent-app-suspension` request only while task runs are active or schedules
+  are armed; display sleep, lid close and explicit Sleep stay unaffected, and
+  the hold releases on completion, stop, backend loss or quit.
 
 ### Known issues
 

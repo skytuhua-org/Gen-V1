@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {createHash, randomUUID} from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {mkdirSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import type {ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
@@ -10,8 +10,9 @@ import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {digest} from '../packages/storage/store.ts';
 import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
 import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha = (text: string) => sha256Hex(text);
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -177,9 +178,9 @@ it.runIf(process.platform === 'win32').each([false, true])('extracts an actually
   const auxiliaryStarts: StartRun[] = []; let auxiliaryCallbacks!: RuntimeCallbacks;
   const auxiliary: RuntimeAdapter = {configure(value) {auxiliaryCallbacks = value;}, models: async () => [], start: async input => {
     auxiliaryStarts.push(input);
-    const selected = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)).sources.find((source: MemorySourceSnapshot) => source.ref.sourceKind === 'FILE') as MemorySourceSnapshot;
+    const selected = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)).sources.find((source: {id: string; kind: string; content: string}) => source.kind === 'FILE') as {id: string; kind: string; content: string};
     expect(selected).toBeDefined();
-    auxiliaryCallbacks.onEvent({...input, type: 'assistant.message', content: JSON.stringify([{kind: 'DECISION', text: selected.content, sourceRefs: [selected.ref]}])});
+    auxiliaryCallbacks.onEvent({...input, type: 'assistant.message', content: JSON.stringify([{kind: 'DECISION', text: selected.content, sourceRefs: [selected.id]}])});
     auxiliaryCallbacks.onEvent({...input, type: 'settled'});
   }, followUp: async () => {}, compact: async () => {}, cancel: async () => {}, history: async () => [], dispose: vi.fn(async () => {})};
   const f = await fixture({memoryExtractionRuntimeFactory: () => auxiliary}), path = join(f.path, 'decisions.md');

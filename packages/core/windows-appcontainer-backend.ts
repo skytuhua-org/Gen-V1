@@ -3,7 +3,8 @@ import {z} from 'zod';
 import type {Readable,Writable} from 'node:stream';
 import {copyFile,lstat,mkdir,readdir,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import {createHash,randomBytes} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {release} from 'node:os';
 import {basename,join,resolve} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
@@ -56,7 +57,7 @@ const ENV_NAME=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function backendError(code:string,message:string,details?:Record<string,unknown>):never{throw new HarnessError(code,message,details);}
 export function windowsAppContainerConfigurationSha256(configuration:WindowsAppContainerApprovedBackendConfiguration):string{
-  return createHash('sha256').update(stableJson(configuration),'utf8').digest('hex');
+  return sha256Hex(stableJson(configuration));
 }
 
 function assertApprovedConfiguration(options:WindowsAppContainerBackendOptions):WindowsAppContainerApprovedBackendConfiguration{
@@ -193,6 +194,43 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       backendError('EXECUTION_BINDING_CHANGED','The installed AppContainer launcher or host release does not match the approved configuration.');
   };
 
+
+  // Security-critical launch staging: canonicalize the declared execution roots,
+  // prove the staging tree is outside them, confine the working directory and
+  // executable inside them, stage a foreign executable read-only, bind its bytes
+  // to the approved digest, and write the validated environment. Shared by the
+  // service and interactive launch paths so the confinement proof cannot drift.
+  async function stageApprovedTree(request:{readonly writeRoots:readonly string[];readonly readRoots:readonly string[];readonly cwd:string;readonly executable:string;readonly executableSha256:string;readonly environment:Readonly<Record<string,string>>},staging:string,payload:string,envFile:string,writeRoots:string[],readRoots:string[]):Promise<{cwd:string;executable:string}>{
+for(const root of request.writeRoots)writeRoots.push(await canonical(root));
+    for(const root of request.readRoots){const path=await canonical(root);if(!writeRoots.some(entry=>entry.toLowerCase()===path.toLowerCase()))readRoots.push(path);}
+    const declared=[...writeRoots,...readRoots];
+    // status.json is the only exit signal, so the workload must never be able to write the staging tree.
+    const stagingCanonical=await canonical(stagingRoot);
+    if(declared.some(root=>inside(root,stagingCanonical)||inside(stagingCanonical,root)))backendError('CAPABILITY_DENIED','The AppContainer staging root must be outside every declared execution root.');
+    const cwd=await canonical(request.cwd);
+    if(!declared.some(root=>inside(root,cwd)))backendError('CAPABILITY_DENIED','The launch working directory is outside the declared execution roots.');
+    const requestExecutable=await canonical(request.executable);
+    let executable=requestExecutable;
+    if(!declared.some(root=>inside(root,requestExecutable))){
+      const name=basename(requestExecutable);
+      if(!/^[a-zA-Z0-9_. -]{1,160}$/.test(name))backendError('INVALID_INPUT','Executable name cannot be staged.');
+      executable=join(payload,name);
+      await copyFile(requestExecutable,executable);
+      readRoots.push(payload);
+    }
+    if(await fileSha256(executable)!==request.executableSha256)backendError('EXECUTION_BINDING_CHANGED','The executable bytes do not match the approved digest.');
+    const environment:Record<string,string>={...request.environment,SystemRoot:process.env.SystemRoot??'C:\\Windows',LOCALAPPDATA:staging};
+    const envLines=Object.entries(environment).map(([name,value])=>{
+      if(!ENV_NAME.test(name)||value.includes('\0')||value.includes('\r')||value.includes('\n'))backendError('INVALID_INPUT','AppContainer environment is invalid.');
+      return `${name}=${value}`;
+    });
+    await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',flag:'wx'});
+    for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
+    await assertObservedLauncher();
+    await sweepOrphans(launcherPath,ledgerDir);
+    return{cwd,executable};
+  }
+
   async function prepareServiceLaunch(request:ApprovedLaunch&{workId:string;environment:Readonly<Record<string,string>>;timeoutMs:number;assertCurrent:()=>void}){
     if(!Array.isArray(request.secretRefs)||request.secretRefs.length)backendError('SECRET_REFS_UNSUPPORTED','The Windows AppContainer backend delivers no secret material; secret references are refused.');
     if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend only runs on win32.');
@@ -207,32 +245,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     let custodyExpiry:ReturnType<typeof setTimeout>|null=null;
     try{
       await mkdir(payload,{recursive:true});
-      for(const root of request.writeRoots)writeRoots.push(await canonical(root));
-      for(const root of request.readRoots){const path=await canonical(root);if(!writeRoots.some(entry=>entry.toLowerCase()===path.toLowerCase()))readRoots.push(path);}
-      const declared=[...writeRoots,...readRoots];
-      const stagingCanonical=await canonical(stagingRoot);
-      if(declared.some(root=>inside(root,stagingCanonical)||inside(stagingCanonical,root)))backendError('CAPABILITY_DENIED','The AppContainer staging root must be outside every declared execution root.');
-      const cwd=await canonical(request.cwd);
-      if(!declared.some(root=>inside(root,cwd)))backendError('CAPABILITY_DENIED','The launch working directory is outside the declared execution roots.');
-      const requestExecutable=await canonical(request.executable);
-      let executable=requestExecutable;
-      if(!declared.some(root=>inside(root,requestExecutable))){
-        const name=basename(requestExecutable);
-        if(!/^[a-zA-Z0-9_. -]{1,160}$/.test(name))backendError('INVALID_INPUT','Executable name cannot be staged.');
-        executable=join(payload,name);
-        await copyFile(requestExecutable,executable);
-        readRoots.push(payload);
-      }
-      if(await fileSha256(executable)!==request.executableSha256)backendError('EXECUTION_BINDING_CHANGED','The executable bytes do not match the approved digest.');
-      const environment:Record<string,string>={...request.environment,SystemRoot:process.env.SystemRoot??'C:\\Windows',LOCALAPPDATA:staging};
-      const envLines=Object.entries(environment).map(([name,value])=>{
-        if(!ENV_NAME.test(name)||value.includes('\0')||value.includes('\r')||value.includes('\n'))backendError('INVALID_INPUT','AppContainer environment is invalid.');
-        return `${name}=${value}`;
-      });
-      await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',flag:'wx'});
-      for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
-      await assertObservedLauncher();
-      await sweepOrphans(launcherPath,ledgerDir);
+      const{cwd,executable}=await stageApprovedTree(request,staging,payload,envFile,writeRoots,readRoots);
       const timeoutMs=Math.max(1,Math.min(request.timeoutMs,24*60*60*1000));
       const revokeService=async()=>{
         const result=await runToCompletion(launcherPath,['revoke','--profile',profile,'--ledger',ledgerDir],60_000);
@@ -330,33 +343,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     };
     try{
       await mkdir(payload,{recursive:true});stagingOwned=true;
-      for(const root of request.writeRoots)writeRoots.push(await canonical(root));
-      for(const root of request.readRoots){const path=await canonical(root);if(!writeRoots.some(entry=>entry.toLowerCase()===path.toLowerCase()))readRoots.push(path);}
-      const declared=[...writeRoots,...readRoots];
-      // status.json is the only exit signal, so the workload must never be able to write the staging tree.
-      const stagingCanonical=await canonical(stagingRoot);
-      if(declared.some(root=>inside(root,stagingCanonical)||inside(stagingCanonical,root)))backendError('CAPABILITY_DENIED','The AppContainer staging root must be outside every declared execution root.');
-      const cwd=await canonical(request.cwd);
-      if(!declared.some(root=>inside(root,cwd)))backendError('CAPABILITY_DENIED','The launch working directory is outside the declared execution roots.');
-      const requestExecutable=await canonical(request.executable);
-      let executable=requestExecutable;
-      if(!declared.some(root=>inside(root,requestExecutable))){
-        const name=basename(requestExecutable);
-        if(!/^[a-zA-Z0-9_. -]{1,160}$/.test(name))backendError('INVALID_INPUT','Executable name cannot be staged.');
-        executable=join(payload,name);
-        await copyFile(requestExecutable,executable);
-        readRoots.push(payload);
-      }
-      if(await fileSha256(executable)!==request.executableSha256)backendError('EXECUTION_BINDING_CHANGED','The executable bytes do not match the approved digest.');
-      const environment:Record<string,string>={...request.environment,SystemRoot:process.env.SystemRoot??'C:\\Windows',LOCALAPPDATA:staging};
-      const envLines=Object.entries(environment).map(([name,value])=>{
-        if(!ENV_NAME.test(name)||value.includes('\0')||value.includes('\r')||value.includes('\n'))backendError('INVALID_INPUT','AppContainer environment is invalid.');
-        return `${name}=${value}`;
-      });
-      await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',flag:'wx'});
-      for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
-      await assertObservedLauncher();
-      await sweepOrphans(launcherPath,ledgerDir);
+      const{cwd,executable}=await stageApprovedTree(request,staging,payload,envFile,writeRoots,readRoots);
       await options.beforeSpawn?.();
       request.assertCurrent();
       assertApproval();

@@ -393,4 +393,30 @@ describe('feedback primitives', () => {
     await page.close();
   });
 
+  it('applies one motion policy to toast FLIP movement', async () => {
+    for (const motion of [undefined, 'system', 'reduced', 'off'] as const) {
+      const page = await open();
+      if (motion) await page.evaluate(value => { document.documentElement.dataset.motion = value; }, motion);
+      await page.evaluate(`for (const message of ['One', 'Two', 'Three']) window.toast(message)`);
+      await expect.poll(() => page.locator('.ui-toast').count()).toBe(3);
+      const moving = await page.evaluate<boolean>(`new Promise(resolve => {
+        window.toast('Four');
+        requestAnimationFrame(() => resolve([...document.querySelectorAll('.ui-toast')].some(node => node.getAnimations().some(animation => !(typeof CSSAnimation !== 'undefined' && animation instanceof CSSAnimation)))));
+      })`);
+      expect(moving, `motion=${motion ?? 'missing'}`).toBe(!['reduced', 'off'].includes(motion ?? ''));
+      await page.close();
+    }
+
+    const page = await open();
+    await page.emulateMedia({reducedMotion: 'reduce'});
+    await page.evaluate(`for (const message of ['One', 'Two', 'Three']) window.toast(message)`);
+    await expect.poll(() => page.locator('.ui-toast').count()).toBe(3);
+    const moving = await page.evaluate<boolean>(`new Promise(resolve => {
+      window.toast('Four');
+      requestAnimationFrame(() => resolve([...document.querySelectorAll('.ui-toast')].some(node => node.getAnimations().some(animation => !(typeof CSSAnimation !== 'undefined' && animation instanceof CSSAnimation)))));
+    })`);
+    expect(moving).toBe(false);
+    await page.close();
+  });
+
 });

@@ -3,7 +3,6 @@ import { mkdtemp, writeFile, readFile, rm, access as fsAccess } from 'node:fs/pr
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PDFDocument } from 'pdf-lib';
-import { createHash } from 'node:crypto';
 import { deflateSync } from 'node:zlib';
 import { handleDomainTool, executeDomainOperation, type DomainContext } from '../packages/capabilities/index.ts';
 import type { Operation } from '../packages/contracts/index.ts';
@@ -11,6 +10,7 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const clean of cleanups.splice(0)) await clean(); });
 import { validateCanonicalPng } from '../packages/capabilities/signature-png.ts';
 import { validateSignaturePng } from '../packages/ui-catalog/signature-data.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 function chunk(type: string, data: Uint8Array) {
   const body = Buffer.concat([Buffer.from(type), data]); let crc = 0xffffffff;
   for (const byte of body) { crc ^= byte; for (let n = 0; n < 8; n++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
@@ -38,10 +38,10 @@ async function setup() {
 it('binds every signature resource and hash to approval and exports the prepared bytes', async () => {
   const x = await setup(), operation = await x.prepare();
   expect(operation.resourceIds).toEqual(['source', 'output', 'mark']);
-  expect(operation.preconditions['signature:mark']).toBe(createHash('sha256').update(png).digest('hex'));
+  expect(operation.preconditions['signature:mark']).toBe(sha256Hex(png));
   const result = await executeDomainOperation({ ...operation, approved: true, status: 'running' }, x.ctx) as { sha256: string };
   expect(result.sha256).toBe(operation.preconditions.outputSha256);
-  expect(createHash('sha256').update(await readFile(join(x.dir, 'signed.pdf'))).digest('hex')).toBe(result.sha256);
+  expect(sha256Hex(await readFile(join(x.dir, 'signed.pdf')))).toBe(result.sha256);
 });
 it('rejects a changed mark before creating any export', async () => {
   const x = await setup(), operation = await x.prepare();

@@ -68,7 +68,7 @@ const auditSchema = z.strictObject({
 
 export type PluginScreeningExceptionGrant = z.infer<typeof exceptionGrantSchema>;
 export type PluginScreeningExceptionAudit = z.infer<typeof auditSchema>;
-export type ScreeningExceptionBinding = z.infer<typeof exceptionBindingSchema>;
+type ScreeningExceptionBinding = z.infer<typeof exceptionBindingSchema>;
 
 const GRANT_KIND = 'pluginScreeningExceptionGrant';
 const AUDIT_KIND = 'pluginScreeningExceptionAudit';

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {FloatingWindow} from '../../apps/web/src/FloatingWindow';
 import {FloatingRail} from '../../apps/web/src/FloatingRail';
 import {clampFloatingLayout,type FloatingLayout} from '../../apps/web/src/floating-layout';
@@ -27,4 +27,4 @@ function Fixture(){
   </main>
  </div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

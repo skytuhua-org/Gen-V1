@@ -47,7 +47,8 @@ it('discovers loopback models and completes with wire memory and zero monetary c
  await vi.waitFor(()=>expect(events.some(([type])=>type==='settled')).toBe(true),{timeout:2000,interval:10});
  expect(observedCount).toBe(1);
  expect(bodies).toHaveLength(1);
- expect(bodies[0]).toMatchObject({model:'model.gguf',stream:false,temperature:0,max_tokens:64});
+ expect(bodies[0]).toMatchObject({model:'model.gguf',stream:false,temperature:0,max_tokens:64,response_format:{json_schema:{schema:{items:{properties:{sourceRefs:{items:{type:'string',maxLength:8}}}}}}}});
+ expect(JSON.stringify(bodies[0].response_format)).not.toContain('ownerThreadId');
  expect(bodies[0].messages).toEqual([{role:'system',content:expect.stringContaining('JSON')},{role:'system',content:'wire memory'},{role:'user',content:'extract evidence'}]);
  expect(events.find(([type])=>type==='assistant.message')?.[1]).toMatchObject({content:'{"ok":true}',inputIds:['input-a']});
  expect(events.find(([type])=>type==='usage')?.[1]).toMatchObject({usage:{inputTokens:11,outputTokens:3,contextTokens:14,cost:0,activity:'idle'}});

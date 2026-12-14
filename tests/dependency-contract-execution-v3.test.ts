@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -89,7 +89,7 @@ describe('M01 current dependency compatibility execution', () => {
     expect(receipt.status, JSON.stringify(receipt.issues)).toBe('PASS');
     expect(receipt.releaseApproved).toBe(false);
     expect(receipt.source?.headSha).toBe(value.lock.executionBaseSha);
-    expect(receipt.source?.sourceLockDigest).toBe(createHash('sha256').update(originalLock).digest('hex'));
+    expect(receipt.source?.sourceLockDigest).toBe(sha256Hex(originalLock));
     expect(receipt.tests).toEqual([
       { testId: 'tests/gate.test.ts', status: 'PASS', passed: 1, failed: 0, unexecuted: 0 },
       { testId: 'tests/second.test.ts', status: 'PASS', passed: 1, failed: 0, unexecuted: 0 },
@@ -101,9 +101,9 @@ describe('M01 current dependency compatibility execution', () => {
       expect(command.cwdIdentity).toBe(realpathSync(value.root));
       expect(command.termination).toBe('NONE');
       expect(command.exitCode).toBe(0);
-      expect(command.logDigest).toBe(createHash('sha256').update(readFileSync(command.boundedLogRef)).digest('hex'));
+      expect(command.logDigest).toBe(sha256Hex(readFileSync(command.boundedLogRef)));
     }
-    expect(receipt.report?.digest).toBe(createHash('sha256').update(readFileSync(receipt.report!.path)).digest('hex'));
+    expect(receipt.report?.digest).toBe(sha256Hex(readFileSync(receipt.report!.path)));
     expect(JSON.parse(readFileSync(join(value.out, 'compatibility.json'), 'utf8'))).toEqual(receipt);
     expect(readFileSync(value.lockPath)).toEqual(originalLock);
     expect(readFileSync(join(value.out, 'source-lock.json'))).toEqual(originalLock);
@@ -312,7 +312,7 @@ describe('M01 current dependency compatibility execution', () => {
     expect(reportText).not.toContain('dependency-report-bearer-secret-20261125');
     expect(reportText).not.toContain('failureMessages');
     expect(reportText).not.toContain('fullName');
-    expect(receipt.report!.digest).toBe(createHash('sha256').update(reportText).digest('hex'));
+    expect(receipt.report!.digest).toBe(sha256Hex(reportText));
   }, 120_000);
 
   it('projects output setup failure without raw private path text', async () => {
@@ -335,7 +335,7 @@ describe('M01 current dependency compatibility execution', () => {
     expect(receipt.status, JSON.stringify(receipt.issues)).toBe('PASS');
     const reportBytes = readFileSync(receipt.report!.path);
     expect(JSON.parse(reportBytes.toString('utf8')).format).toBe('M01.RedactedTestReport.v1');
-    expect(receipt.report?.digest).toBe(createHash('sha256').update(reportBytes).digest('hex'));
+    expect(receipt.report?.digest).toBe(sha256Hex(reportBytes));
   }, 120_000);
 
   it('blocks a Vitest report with malformed UTF-8', async () => {

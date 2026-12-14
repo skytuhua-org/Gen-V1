@@ -33,7 +33,7 @@ test('Current and Recorded remain separate, keyboard reachable sources',async({p
 test('Recorded empty state explains what appears there (#2767)',async({page})=>{
  await page.goto('/file-checkpoints?state=empty-recorded');await page.getByRole('tab',{name:'Recorded',exact:true}).click();
  const empty=page.locator('.panel-empty').filter({hasText:'No recorded diffs'});await expect(empty.getByText('No recorded diffs',{exact:true})).toBeVisible();await expect(empty).toContainText('Diffs the agent records while working in this conversation appear here.');
- expect(await empty.locator('p').evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
+ expect(await empty.getByText('Diffs the agent records while working in this conversation appear here.',{exact:true}).evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
 });
 test('Git history unavailable states are informational while real failures keep Retry (#2773)',async({page})=>{
  let failure={code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'};
@@ -356,4 +356,16 @@ test('intraline marks leave a truncated or malformed comparison untouched',async
  await page.goto('/file-checkpoints?state=truncated');await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
  await expect(page.locator('.file-checkpoints-review .unified-diff').first()).toContainText('const panelWidth = 360;');
  expect(await page.locator('.file-checkpoints-review .intraline-mark').count()).toBe(0);
+});
+
+for (const [state,copy] of [
+  ['unbound-recorded','Recorded diffs appear here when a conversation is open.'],
+  ['unavailable-recorded','Changes recorded for an unavailable conversation.'],
+]) test(`Recorded keeps the ${state} owner empty`,async({page})=>{
+  await page.goto('/file-checkpoints?state='+state);
+  await page.getByRole('tab',{name:'Recorded',exact:true}).click();
+  const panel=page.getByRole('tabpanel',{name:'Recorded',exact:true});
+  await expect(panel).toContainText(copy);
+  await expect(panel).toContainText('No recorded diffs');
+  await expect(panel.locator('details')).toHaveCount(0);
 });

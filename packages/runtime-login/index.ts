@@ -1,6 +1,7 @@
 import {spawn} from 'node:child_process';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
+import {resolveDataDir} from '../host-environment/index.ts';
 import {join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
@@ -27,7 +28,7 @@ export function parseConnectionLogin(args:string[]):LoginRequest{
  }
  if(!isConnectionProviderId(provider))throw Error('Choose an available connection from Settings.');
  if(isOfficialRuntimeProviderId(provider)&&noOpen)throw Error('This provider uses its native sign-in flow; --no-open applies to Pi OAuth connections.');
- return {provider,dataDir:resolve(dataDir??process.env.HARNESS_DATA_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenerativeHarness')),noOpen,...(accountId?{accountId}:{})};
+ return {provider,dataDir:resolve(dataDir??resolveDataDir(process.env,homedir())),noOpen,...(accountId?{accountId}:{})};
 }
 
 async function officialLogin({provider,dataDir}:{provider:OfficialRuntimeProviderId;dataDir:string}):Promise<void>{

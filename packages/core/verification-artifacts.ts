@@ -9,6 +9,7 @@ import {toolOwnerSchema, type ToolOwner} from '../contracts/tool-effects.ts';
 import type {CheckObservationV1, VisualObservationV1} from '../contracts/verification.ts';
 import {verificationArtifactRecordSchema, verificationArtifactRefSchema, verificationArtifactRootSchema, type VerificationArtifactAttestation, type VerificationArtifactRecord, type VerificationArtifactRoot} from '../contracts/verification-artifacts.ts';
 import {digest, type Store} from '../storage/store.ts';
+import { parseDurableStateJson, checkedDurableState, durableStateRow } from "../storage/durable-rows.ts";
 import {observationMatchesThreadOwner} from './verification-gate.ts';
 import {storedExecutionArchiveMarker,storedExecutionThread} from './execution-context-state.ts';
 
@@ -20,15 +21,8 @@ const denied = (message: string) => new HarnessError('VERIFICATION_ARTIFACT_UNAV
 function invalidArtifactState(): never {
   throw new HarnessError('VERIFICATION_ARTIFACT_STORE_INVALID', 'Durable verification artifact state is invalid.');
 }
-function artifactJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidArtifactState(); }
-}
-function checkedArtifactState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidArtifactState();
-  return parsed.data;
-}
+const artifactJson = (body: string) => parseDurableStateJson(body, invalidArtifactState);
+const checkedArtifactState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidArtifactState);
 function checkedArtifactRecord(row: {id: string; threadId: string | null; body: string}): VerificationArtifactRecord {
   const record = checkedArtifactState(verificationArtifactRecordSchema, artifactJson(row.body));
   if (record.ref !== row.id || row.threadId !== record.owner.threadId) invalidArtifactState();
@@ -154,10 +148,10 @@ export class VerificationArtifactStore {
   private root(create: boolean): VerificationArtifactRoot {
     const storage = directory(this.store.dataDir);
     if (!sameIdentity(storage, this.initialStorage)) throw denied('Verification storage root was replaced.');
-    const retained = this.store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(rootKind, rootId) as {threadId: string | null; body: string} | undefined;
+    const retained = durableStateRow(this.store, rootKind, rootId, invalidArtifactState);
     if (retained) {
       if (retained.threadId !== null) invalidArtifactState();
-      const expected = checkedArtifactState(verificationArtifactRootSchema, artifactJson(retained.body));
+      const expected = checkedArtifactState(verificationArtifactRootSchema, retained.value);
       if (!sameIdentity(expected.storage, storage) || !sameIdentity(expected.artifacts, directory(this.parent)) || !sameIdentity(expected.namespace, directory(this.namespace, true)))
         throw denied('Verification artifact storage identity changed.');
       return expected;

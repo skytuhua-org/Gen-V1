@@ -7,6 +7,7 @@ import { usageCost, usageCount, usagePercent, usageReset, type UsageProviderRepo
 import type { ModelRequestObservationV1 } from '../../../packages/contracts/model-request';
 import './usage-dialog.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 export interface UsageDialogProps {
   open: boolean; onClose: () => void; reports?: readonly UsageProviderReport[];
@@ -14,6 +15,15 @@ export interface UsageDialogProps {
   loading?: boolean; error?: string; onRefresh?: () => Promise<void>;
 }
 const tabs = ['Cost', 'Tokens', 'Limits', 'Requests'] as const;
+const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
+// Initial-tab precedence (issue #4129): Cost when any report has measured cost,
+// then Tokens, then Limits, deterministic Cost empty state otherwise. Never Requests.
+export function initialUsageTab(reports: readonly UsageProviderReport[]): typeof tabs[number] {
+  if (reports.some(report => positive(report.cost?.amount))) return 'Cost';
+  if (reports.some(report => positive(report.inputTokens) || positive(report.cacheReadTokens) || positive(report.cacheWriteTokens) || positive(report.outputTokens) || positive(report.totalTokens) || positive(report.contextTokens))) return 'Tokens';
+  if (reports.some(report => report.limits?.some(limit => positive(limit.usedPercent)))) return 'Limits';
+  return 'Cost';
+}
 const elapsed = (value: number | null) => value === null ? 'Not reported' : `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)} ms`;
 // `queued` is the epoch-ms admission point, not an elapsed offset like the
 // other stages — render it as a time, not a duration.
@@ -36,7 +46,14 @@ const REQUEST_METRICS = [
   ['cacheWriteTokens', 'Cache write'],
 ] as const;
 export function UsageDialog({ open, onClose, reports = [], requests = [], loading = false, error, onRefresh }: UsageDialogProps) {
-  const [tab, setTab] = useState<typeof tabs[number]>('Cost'), [scope, setScope] = useState(''), [provider, setProvider] = useState('');
+  const [tab, setTab] = useState<typeof tabs[number]>(() => open ? initialUsageTab(reports) : 'Cost'), [scope, setScope] = useState(''), [provider, setProvider] = useState('');
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    // React's adjust-state-during-render pattern: the first committed frame of a
+    // closed-to-open transition already carries the computed tab semantics.
+    setPrevOpen(open);
+    if (open) setTab(initialUsageTab(reports));
+  }
   const [refreshing, setRefreshing] = useState(false), [refreshError, setRefreshError] = useState('');
   const pending = useRef(false), generation = useRef(0), id = useId();
   useEffect(() => { generation.current++; return () => { generation.current++; }; }, [open]);
@@ -60,7 +77,7 @@ export function UsageDialog({ open, onClose, reports = [], requests = [], loadin
     if (!onRefresh || pending.current) return;
     pending.current = true; setRefreshing(true); setRefreshError(''); const owner = generation.current;
     try { await onRefresh(); }
-    catch (cause) { if (generation.current === owner) setRefreshError(cause instanceof Error ? cause.message : 'Usage could not be refreshed. Try again.'); }
+    catch (cause) { if (generation.current === owner) setRefreshError(errorMessage(cause, 'Usage could not be refreshed. Try again.')); }
     finally { if (generation.current === owner) { pending.current = false; setRefreshing(false); } }
   };
   return <Modal open={open} title="Usage" onClose={onClose} className="usage-dialog">

@@ -11,7 +11,7 @@ export interface ExplorerProjectRef {
   rootPath?: string;
   authority?: { kind: string };
 }
-export interface ExplorerConnectResult {
+interface ExplorerConnectResult {
   projects: readonly ExplorerProjectRef[];
   connectedProjectId?: string;
 }

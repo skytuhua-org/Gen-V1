@@ -138,10 +138,12 @@ test('artifact dock follows a tool entrance transform without losing its scrolle
   const artifact = page.locator('.artifact-in-workspace');
   await expect(artifact).toBeVisible();
   await page.addStyleTag({content: '@keyframes testToolEntrance {from {transform: translateX(72px)} to {transform: translateX(0)}} .workspace-right.test-tool-entrance {animation: testToolEntrance 1200ms linear !important}'});
-  await page.locator('.workspace-panel-content').evaluate(async body => {
+  await page.locator('.workspace-panel-content').evaluate(body => {
     body.parentElement!.classList.add('test-tool-entrance');
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   });
-  const delta = await artifact.evaluate(node => node.getBoundingClientRect().left - document.querySelector('.workspace-panel-content')!.getBoundingClientRect().left - 12);
-  expect(Math.abs(delta)).toBeLessThanOrEqual(3);
+  await expect.poll(async () => artifact.evaluate(node => {
+    const panel = document.querySelector('.workspace-right')!;
+    if (!panel.getAnimations().some(animation => animation.playState === 'running')) return Number.POSITIVE_INFINITY;
+    return Math.abs(node.getBoundingClientRect().left - document.querySelector('.workspace-panel-content')!.getBoundingClientRect().left - 12);
+  }), {timeout: 1000}).toBeLessThanOrEqual(3);
 });

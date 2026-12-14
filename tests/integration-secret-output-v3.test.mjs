@@ -1,5 +1,5 @@
 const { afterEach, describe, expect, it } = await import('vitest');
-const { createHash } = await import('node:crypto');
+const { sha256Hex } = await import('../packages/core/hash.ts');
 const { mkdir, mkdtemp, rm, writeFile } = await import('node:fs/promises');
 const { tmpdir } = await import('node:os');
 const { join } = await import('node:path');
@@ -44,7 +44,7 @@ async function fixture(leakDescription = false) {
   await mkdir(join(bundle, 'node_modules/m03-owned-mcp-fixture'), { recursive: true });
   await writeFile(join(bundle, 'node_modules/m03-owned-mcp-fixture/package.json'),
     JSON.stringify({ name: 'm03-owned-mcp-fixture', version: '1.0.0' }));
-  const licenseText = 'owned fixture license\n', licenseBytes = Buffer.byteLength(licenseText), licenseSha256 = createHash('sha256').update(licenseText).digest('hex');
+  const licenseText = 'owned fixture license\n', licenseBytes = Buffer.byteLength(licenseText), licenseSha256 = sha256Hex(licenseText);
   for (const id of integrationIds) {
     await mkdir(join(bundle, 'third-party/integrations', id), { recursive: true });
     await writeFile(join(bundle, 'third-party/integrations', id, 'LICENSE'), licenseText);
@@ -54,7 +54,7 @@ async function fixture(leakDescription = false) {
     upstream: { repository: 'https://example.invalid/owned-fixture', pin: 'owned-fixture' },
     files: [{ path: `third-party/integrations/${id}/LICENSE`, bytes: licenseBytes, sha256: licenseSha256, source: 'owned-test-fixture' },
       ...(id === 'context7' ? [{ path: entry, bytes: Buffer.byteLength(script),
-        sha256: createHash('sha256').update(script).digest('hex'), source: 'owned-test-fixture' }] : [])],
+        sha256: sha256Hex(script), source: 'owned-test-fixture' }] : [])],
     skills: [], capabilities: { skills: [], mcp: id === 'context7', hooks: [], commands: [] },
     ...(id === 'context7' ? { runtime: { kind: 'node', entry, args: [],
       package: 'm03-owned-mcp-fixture', version: '1.0.0' } } : {}),

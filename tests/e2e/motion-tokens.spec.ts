@@ -13,6 +13,7 @@ async function recordMotion(page: Page) {
     Element.prototype.animate = function (frames, options) {
       const animation = animate.call(this, frames, options), timing = animation.effect!.getTiming();
       if (this.matches('.floating-window,.document-text-window')) { records.push({ name: 'panel', target: this.className, duration: Number(timing.duration), easing: timing.easing!, frames: (animation.effect as KeyframeEffect).getKeyframes() }); animations.push(animation); }
+      else if (this.matches('.disclosure-node')) { records.push({ name: 'disclosure-insert', target: this.className, duration: Number(timing.duration), easing: timing.easing!, frames: (animation.effect as KeyframeEffect).getKeyframes() }); animations.push(animation); }
       return animation;
     };
     document.addEventListener('animationstart', event => {
@@ -61,7 +62,7 @@ for (const width of [1024, 1440]) {
     await page.route('**/api/bootstrap', route => route.fulfill({ json: { csrfToken: 'motion-fixture' } }));
     await page.route('**/api/projects/*/files?*', route => route.fulfill({ json: { entries: [{ name: 'motion.txt', path: 'motion.txt', kind: 'file', bytes: 10 }], bindingId: 'motion-fixture-binding' } }));
     await standalone(page, 'files-reading');
-    await hoverTiming(page.getByRole('button', { name: 'motion.txt', exact: true }));
+    await hoverTiming(page.getByRole('button', { name: 'motion.txt 10 B file', exact: true }));
   });
 
   test(`graph reveals only new connections and never replays expanded snapshots at ${width}`, async ({ page }) => {
@@ -110,14 +111,24 @@ for (const width of [1024, 1440]) {
     await expect(page.locator('.task-map-route')).toHaveCSS('animation-duration', '0.18s');
     await expect(page.locator('.task-map-route')).toHaveCSS('animation-timing-function', enter);
     await expect.poll(async () => (await records(page)).filter(item => item.name === 'task-map-route-in').map(item => item.duration)).toEqual([180]);
-    await serveTaskFixture(page, taskFixture(growingQaSpec, { answer: { status: 'ready', answer: 'Yes.' } }, { deliveryOpen: true })); await page.goto('/');
+    const qaSpec = structuredClone(growingQaSpec);
+    qaSpec.elements.delivery.children = ['note'];
+    delete qaSpec.elements.child;
+    const qaHost = await serveTaskFixture(page, taskFixture(qaSpec, { answer: { status: 'ready', answer: 'Yes.' } }, { deliveryOpen: true })); await page.goto('/');
     const parent = page.getByRole('button', { name: 'Can delivery be split?', exact: true });
     await expect(parent).toBeVisible();
     if (await parent.getAttribute('aria-expanded') !== 'true') await parent.click();
     const child = page.locator('.disclosure-children>.disclosure-node').first();
+    await expect(child).toHaveCount(0);
+    qaHost.snapshot.artifacts[0].spec = growingQaSpec;
+    qaHost.snapshot.artifacts[0].revision++;
+    await qaHost.publish();
     await expect(child).toBeVisible();
-    await expect(child).toHaveCSS('animation-duration', '0.18s');
-    await expect(child).toHaveCSS('animation-timing-function', enter);
+    const inserts = async () => (await records(page)).filter(item => item.name === 'disclosure-insert');
+    await expect.poll(async () => (await inserts()).length).toBe(1);
+    expect((await inserts()).map(({ duration, easing }) => ({ duration, easing }))).toEqual([{ duration: 180, easing: enter }]);
+    await qaHost.publish();
+    expect(await inserts()).toHaveLength(1);
   });
 
   test(`side chat and document windows enter in 180ms without overshoot at ${width}`, async ({ page }) => {

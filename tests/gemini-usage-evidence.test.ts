@@ -1,5 +1,4 @@
 import type { ChildProcess, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +9,7 @@ import { officialRuntimeHome } from '../packages/runtime-official/environment.ts
 import { openGemini } from '../packages/runtime-official/gemini.ts';
 import type { DriverContext, OfficialDriver } from '../packages/runtime-official/internal.ts';
 import { openManifest, saveManifest } from '../packages/runtime-official/manifest.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const directories: string[] = [];
 const closes: (() => Promise<void>)[] = [];
@@ -84,7 +84,7 @@ async function fixture(resume = false, rejectObserver = false) {
     await mkdir(join(project, 'chats'), { recursive: true });
     await writeFile(join(home, 'projects.json'), JSON.stringify({ projects: { [projectKey]: 'fixture' } }));
     await writeFile(join(project, '.project_root'), projectKey);
-    await writeFile(join(project, 'chats', 'session-fixture-12345678.jsonl'), JSON.stringify({ sessionId, projectHash: createHash('sha256').update(taskDir).digest('hex') }) + '\n');
+    await writeFile(join(project, 'chats', 'session-fixture-12345678.jsonl'), JSON.stringify({ sessionId, projectHash: sha256Hex(taskDir) }) + '\n');
   }
   const native = transport();
   const events: { type: string; data?: Record<string, unknown> }[] = [];

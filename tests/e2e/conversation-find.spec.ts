@@ -116,6 +116,63 @@ test('finds inline surface rows by default and messages-only excludes them',asyn
  await page.getByRole('combobox',{name:'Find scope'}).click();await page.getByRole('option',{name:'Messages + surfaces',exact:true}).click();await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
 });
 
+test('artifact jumps open nested disclosures, cancel prompt movement, and follow motion policy',async({page})=>{
+ await setup(page,10,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=index%2===0?`Prompt ${index/2+1} workspace.`:`Assistant response with enough filler to create distance between prompts. ${'Additional response text. '.repeat(12)}`;
+  });
+  const surface=taskFixture({root:'records',elements:{records:{type:'Table',props:{rowsBinding:'rows',caption:'Review records',columns:[{key:'name',label:'Name'}]}}}},{rows:[{id:'row-1',name:'Merge into main'}]});
+  snapshot.artifacts=[{...surface.artifacts[0],threadId:snapshot.threads[0].id,messageId:'m0',stateId:'find-state'}];
+  snapshot.userStates=[{...surface.userStates[0],id:'find-state',threadId:snapshot.threads[0].id}];
+  snapshot.data=surface.data.map(row=>({...row,threadId:snapshot.threads[0].id}));
+ });
+ await expect(page.getByText('Merge into main',{exact:true})).toBeVisible();
+ await page.evaluate(()=>{
+  Object.assign(window,{findScrollBehaviors:[] as (string|undefined)[]});
+  const original=Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView=function(options?:boolean|ScrollIntoViewOptions){
+   if(typeof options==='object'&&options?.block==='nearest'&&options?.inline==='nearest')(window as unknown as {findScrollBehaviors:(string|undefined)[]}).findScrollBehaviors.push(options.behavior);
+   return original.call(this,options);
+  };
+ });
+ const artifactText=page.locator('[data-conversation-text^="artifact:"]').first();
+ await artifactText.evaluate(node=>{
+  const parent=node.parentElement!;
+  const outer=document.createElement('details'),inner=document.createElement('details');
+  outer.dataset.findOuter='';inner.dataset.findInner='';
+  parent.insertBefore(outer,node);outer.append(inner);inner.append(node);
+ });
+ await expect(page.locator('[data-find-outer]')).not.toHaveAttribute('open');
+ await expect(page.locator('[data-find-inner]')).not.toHaveAttribute('open');
+ await page.locator('.conversation-scroll').focus();
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-target]')).toHaveCount(1);
+ await open(page);
+ await phrase(page).fill('merge');
+ await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
+ await expect(page.locator('[data-prompt-target]')).toHaveCount(0);
+ await expect(page.locator('[data-find-outer]')).toHaveAttribute('open','');
+ await expect(page.locator('[data-find-inner]')).toHaveAttribute('open','');
+ const behaviors=()=>page.evaluate(()=>(window as unknown as {findScrollBehaviors:(string|undefined)[]}).findScrollBehaviors);
+ expect((await behaviors()).at(-1)).toBe('smooth');
+ const jumpWith=async(motion:string|undefined)=>{
+  await page.evaluate(value=>{
+   if(value===undefined)delete document.documentElement.dataset.motion;
+   else document.documentElement.dataset.motion=value;
+  },motion);
+  await phrase(page).fill('');
+  await phrase(page).fill('merge');
+  await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
+  return (await behaviors()).at(-1);
+ };
+ expect(await jumpWith(undefined)).toBe('smooth');
+ expect(await jumpWith('reduced')).toBe('auto');
+ expect(await jumpWith('off')).toBe('auto');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ expect(await jumpWith('system')).toBe('auto');
+});
+
 test('wraps both directions; Escape restores opener and draft caret',async({page})=>{
  await setup(page);const draft=page.locator('.composer textarea');await draft.fill('Retained draft workspace');await draft.evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(3,3));await open(page);await phrase(page).fill('workspace');await page.keyboard.press('Enter');await expect(page.getByRole('status').filter({hasText:'2 of 3'})).toBeVisible();await page.keyboard.press('Shift+Enter');await page.keyboard.press('Shift+Enter');await expect(page.getByRole('status').filter({hasText:'3 of 3'})).toBeVisible();await page.keyboard.press('Escape');await expect(draft).toBeFocused();await expect(draft).toHaveValue('Retained draft workspace');expect(await draft.evaluate((el:HTMLTextAreaElement)=>el.selectionStart)).toBe(3);
 });
@@ -415,4 +472,297 @@ test('collapses long user prompts and Find reveals only the clipped prompt',asyn
  await disclosure.getByRole('button',{name:'Show less'}).click();
  await expect(clip).toHaveAttribute('data-collapsed',/.*/);
  await page.screenshot({path:`${out}/6-collapsed-dark.png`});
+});
+
+
+test('reading anchor keeps the actual main transcript within one pixel when earlier content grows',async({page})=>{
+ await setup(page,40,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=(`Transcript row ${index} content. `).repeat(8);
+  });
+ });
+ // Exactly one reading root marker exists and it belongs to the active main wrapper.
+ await expect(page.locator('[data-conversation-owner]')).toHaveCount(1);
+ const scroller=page.locator('.conversation-scroll');
+ // Detach to a genuine reading position with real wheel input.
+ await scroller.hover();
+ await page.mouse.wheel(0,-2400);
+ await expect.poll(async()=>page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  return el.scrollTop>100&&el.scrollTop<el.scrollHeight-el.clientHeight-100;
+ })).toBe(true);
+ const probe=await page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const rows=[...el.querySelectorAll<HTMLElement>('[data-message-id]')];
+  const base=el.getBoundingClientRect().top;
+  const visible=rows.find(row=>{const rect=row.getBoundingClientRect();return rect.bottom-base>0&&rect.top-base<el.clientHeight;})!;
+  return {id:visible.dataset.messageId,offset:visible.getBoundingClientRect().top-base,scrollTop:el.scrollTop};
+ });
+ // Grow an earlier row well above the viewport.
+ await page.evaluate(()=>{
+  const row=document.querySelector<HTMLElement>('[data-message-id="m2"]')!;
+  row.style.minHeight='260px';
+ });
+ await expect.poll(async()=>page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop),{timeout:4000}).toBeGreaterThan(probe.scrollTop+100);
+ await page.waitForTimeout(150);
+ const after=await page.evaluate(id=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const row=el.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!;
+  return {offset:row.getBoundingClientRect().top-el.getBoundingClientRect().top,scrollTop:el.scrollTop};
+ },probe.id);
+ // The same reading row keeps its exact viewport offset within one pixel.
+ expect(Math.abs(after.offset-probe.offset)).toBeLessThanOrEqual(1);
+ expect(after.scrollTop).toBeGreaterThan(probe.scrollTop+150);
+});
+
+test('growth below the reader never moves the actual-app position',async({page})=>{
+ await setup(page,40,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=(`Transcript row ${index} content. `).repeat(8);
+  });
+ });
+ const scroller=page.locator('.conversation-scroll');
+ await scroller.hover();
+ await page.mouse.wheel(0,-2400);
+ // Chromium smooth-scrolls large wheel deltas over several frames; wait for the
+ // gesture to fully settle before measuring the reading position.
+ await expect.poll(async()=>{
+  return page.evaluate(()=>new Promise(resolve=>{
+   const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+   const first=el.scrollTop;
+   requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(el.scrollTop===first&&first>100)));
+  }));
+ },{timeout:5000}).toBe(true);
+ const position=await page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop);
+ expect(position).toBeGreaterThan(100);
+ await page.evaluate(()=>{
+  const rows=document.querySelectorAll<HTMLElement>('.conversation-scroll [data-message-id]');
+  const last=rows[rows.length-1];
+  last.style.minHeight=(last.getBoundingClientRect().height+400)+'px';
+ });
+ await page.waitForTimeout(400);
+ expect(await page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop)).toBe(position);
+});
+
+test('find navigation lands a captured reading position that later compensation honors',async({page})=>{
+ await setup(page,40,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=index===30?`Findable unique phrase in row thirty. `+(`Transcript row ${index} content. `).repeat(6):(`Transcript row ${index} content. `).repeat(8);
+  });
+ });
+ await open(page);
+ await phrase(page).fill('unique phrase');
+ await expect(page.getByRole('status').filter({hasText:'1 of 1'})).toBeVisible();
+ await page.keyboard.press('Enter');
+ // The match has been scrolled into view and the position recorded as detached reading.
+ await expect.poll(async()=>page.evaluate(()=>{
+  const row=document.querySelector<HTMLElement>('[data-message-id="m30"]')!;
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const rect=row.getBoundingClientRect(),base=el.getBoundingClientRect();
+  return rect.bottom>base.top&&rect.top<base.bottom;
+ })).toBe(true);
+ await page.keyboard.press('Escape');
+ const before=await page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const row=document.querySelector<HTMLElement>('[data-message-id="m30"]')!;
+  return {offset:row.getBoundingClientRect().top-el.getBoundingClientRect().top,scrollTop:el.scrollTop};
+ });
+ await page.evaluate(()=>{
+  document.querySelector<HTMLElement>('[data-message-id="m2"]')!.style.minHeight='300px';
+ });
+ await expect.poll(async()=>page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop),{timeout:4000}).toBeGreaterThan(before.scrollTop+100);
+ await page.waitForTimeout(150);
+ const after=await page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const row=document.querySelector<HTMLElement>('[data-message-id="m30"]')!;
+  return {offset:row.getBoundingClientRect().top-el.getBoundingClientRect().top};
+ });
+ expect(Math.abs(after.offset-before.offset)).toBeLessThanOrEqual(1);
+});
+
+test('compensation preserves text selection and composer draft state',async({page})=>{
+ await setup(page,40,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=(`Transcript row ${index} content. `).repeat(8);
+  });
+ });
+ await page.locator('.composer textarea').fill('draft that must survive compensation');
+ const scroller=page.locator('.conversation-scroll');
+ await scroller.hover();
+ await page.mouse.wheel(0,-2400);
+ await expect.poll(async()=>page.evaluate(()=>document.querySelector<HTMLElement>('.conversation-scroll')!.scrollTop)).toBeGreaterThan(100);
+ // Select transcript text spanning a few words.
+ await page.evaluate(()=>{
+  const row=document.querySelector<HTMLElement>('[data-message-id="m20"] .message-content')!;
+  const range=document.createRange();
+  range.selectNodeContents(row);
+  const selection=getSelection()!;
+  selection.removeAllRanges();selection.addRange(range);
+ });
+ const selectedBefore=await page.evaluate(()=>getSelection()?.toString()??'');
+ expect(selectedBefore.length).toBeGreaterThan(20);
+ await page.evaluate(()=>{
+  document.querySelector<HTMLElement>('[data-message-id="m2"]')!.style.minHeight='280px';
+ });
+ await page.waitForTimeout(500);
+ expect(await page.evaluate(()=>getSelection()?.toString()??'')).toBe(selectedBefore);
+ await expect(page.locator('.composer textarea')).toHaveValue('draft that must survive compensation');
+});
+
+
+test('keyboard activation of the final history page moves focus once to the scrollport without scrolling',async({page})=>{
+ await setup(page,125);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await expect(button).toBeVisible();
+ await button.focus();
+ // The focus(preventScroll) contract means the focus action adds no scrolling of
+ // its own; the reading compensation's row-alignment invariant is the exact evidence.
+ const before=await page.evaluate(()=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const rows=[...el.querySelectorAll<HTMLElement>('[data-message-id]')];
+  const base=el.getBoundingClientRect().top;
+  const visible=rows.find(row=>{const rect=row.getBoundingClientRect();return rect.bottom-base>0&&rect.top-base<el.clientHeight;})!;
+  return {id:visible.dataset.messageId,offset:visible.getBoundingClientRect().top-base};
+ });
+ await page.keyboard.press('Enter');
+ await expect(page.locator('.message')).toHaveCount(125);
+ // The button is gone and focus recovered exactly once to the existing scrollport.
+ await expect(button).toHaveCount(0);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+ // The same reading row keeps its viewport offset within one pixel; the exact
+ // first-visible row may legitimately shift by one when a prepended row's edge
+ // lands inside the viewport, so compare the tracked row itself.
+ const tracked=await page.evaluate(id=>{
+  const el=document.querySelector<HTMLElement>('.conversation-scroll')!;
+  const row=el.querySelector<HTMLElement>(`[data-message-id="${id}"]`)!;
+  return row.getBoundingClientRect().top-el.getBoundingClientRect().top;
+ },before.id);
+ expect(Math.abs(tracked-before.offset)).toBeLessThanOrEqual(1);
+ // Focus is stable: no repeated stealing on later frames.
+ await page.waitForTimeout(300);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+});
+
+test('a nonfinal keyboard-paged history button keeps its own focus',async({page})=>{
+ await setup(page,225);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await expect(button).toBeVisible();
+ await button.focus();
+ await page.keyboard.press('Enter');
+ // One page revealed, more remain: the button is still connected and keeps focus.
+ await expect(button).toBeVisible();
+ await expect(button).toBeFocused();
+ expect(await page.evaluate(()=>document.activeElement?.className??'')).toContain('load-history');
+});
+
+test('pointer activation of the final history page never recovers focus',async({page})=>{
+ await setup(page,125);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await button.click();
+ await expect(page.locator('.message')).toHaveCount(125);
+ await expect(button).toHaveCount(0);
+ await page.waitForTimeout(300);
+ await expect(page.locator('.conversation-scroll')).not.toBeFocused();
+});
+
+test('programmatic Find paging never recovers focus to the scrollport',async({page})=>{
+ await setup(page,125);
+ await open(page);
+ await phrase(page).fill('workspace');
+ // Find paging clicks the history button programmatically while the input owns focus.
+ await expect(page.getByRole('status').filter({hasText:'1 of 100'})).toBeVisible();
+ await page.evaluate(()=>{
+  const button=[...document.querySelectorAll<HTMLButtonElement>('button')].find(value=>value.className.includes('load-history'));
+  button?.click();
+ });
+ await expect(page.locator('.message')).toHaveCount(125);
+ await page.waitForTimeout(300);
+ // Focus must stay with the Find input, never jump to the scrollport.
+ await expect(phrase(page)).toBeFocused();
+ await expect(page.locator('.conversation-scroll')).not.toBeFocused();
+});
+
+test('focus departure before commit never steals focus back',async({page})=>{
+ await setup(page,125);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await button.focus();
+ // Depart to the composer BEFORE activating: the activation itself requires the
+ // button to still own focus, so departure happens after keydown but before commit
+ // is not reproducible in the sync path; instead verify a post-reveal frame does
+ // not re-steal once the user moves on.
+ await page.keyboard.press('Enter');
+ await expect(page.locator('.message')).toHaveCount(125);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+ await page.locator('.composer textarea').focus();
+ await page.waitForTimeout(300);
+ await expect(page.locator('.composer textarea')).toBeFocused();
+});
+
+
+// Async history paging: the cached window is exhausted (historyStart 0) while the
+// server still truncates older messages, so activation goes through getThreadMessages.
+function serveAsyncHistory(page:Page,snapshot:ReturnType<typeof shellSnapshot>,options:{delay?:Promise<void>,fail?:boolean}={}){
+ const older=Array.from({length:50},(_,i)=>({...snapshot.messages[0],id:'older-'+i,content:(`Older row ${i} content. `).repeat(6),createdAt:'2026-11-06T10:00:00.000Z'}));
+ return page.route('**/api/threads/*/messages*',async route=>{
+  if(options.delay)await options.delay;
+  if(options.fail)return route.fulfill({status:503,json:{error:{code:'UNAVAILABLE',message:'synthetic outage'}}});
+  return route.fulfill({json:{messages:older,truncated:0}});
+ });
+}
+
+test('held async final-page success recovers focus once to the scrollport',async({page})=>{
+ const snapshot=await setup(page,100,snap=>{
+  (snap as {messagesTruncated?:Record<string,number>}).messagesTruncated={[snap.threads[0].id]:50};
+ });
+ await serveAsyncHistory(page,snapshot);
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await expect(button).toBeVisible();
+ await button.focus();
+ await page.keyboard.press('Enter');
+ // All 50 older messages mount; the button disappears because nothing remains truncated.
+ await expect(page.locator('[data-message-id^="older-"]')).toHaveCount(50);
+ await expect(button).toHaveCount(0);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+ await page.waitForTimeout(300);
+ await expect(page.locator('.conversation-scroll')).toBeFocused();
+});
+
+test('held async success after composer departure never steals focus',async({page})=>{
+ const snapshot=await setup(page,100,snap=>{
+  (snap as {messagesTruncated?:Record<string,number>}).messagesTruncated={[snap.threads[0].id]:50};
+ });
+ let release:()=>void=()=>{};
+ const gate=new Promise<void>(resolve=>{release=resolve;});
+ await serveAsyncHistory(page,snapshot,{delay:gate});
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await button.focus();
+ await page.keyboard.press('Enter');
+ // Depart to the composer while the fetch is still in flight.
+ await page.locator('.composer textarea').click();
+ await expect(page.locator('.composer textarea')).toBeFocused();
+ release();
+ await expect(page.locator('[data-message-id^="older-"]')).toHaveCount(50);
+ await expect(button).toHaveCount(0);
+ await page.waitForTimeout(400);
+ // The genuine departure invalidated the record: focus stays in the composer.
+ await expect(page.locator('.composer textarea')).toBeFocused();
+ await expect(page.locator('.conversation-scroll')).not.toBeFocused();
+});
+
+test('async failure never recovers focus and reports the error',async({page})=>{
+ const snapshot=await setup(page,100,snap=>{
+  (snap as {messagesTruncated?:Record<string,number>}).messagesTruncated={[snap.threads[0].id]:50};
+ });
+ await serveAsyncHistory(page,snapshot,{fail:true});
+ const button=page.getByRole('button',{name:'Load earlier messages',exact:true});
+ await button.focus();
+ await page.keyboard.press('Enter');
+ await page.waitForTimeout(600);
+ // Failure keeps the button connected and never moves focus.
+ await expect(button).toBeVisible();
+ await expect(button).toBeFocused();
 });

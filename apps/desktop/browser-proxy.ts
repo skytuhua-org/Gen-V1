@@ -26,7 +26,13 @@ export async function pinnedBrowserTarget(raw:string,resolveHost:NonNullable<Bro
  }finally{clearTimeout(timer);}
 }
 export async function createBrowserProxy(options:BrowserProxyOptions={}):Promise<BrowserProxy> {
- const sockets=new Set<Duplex>(),connect=options.connect??netConnect,request=options.request??httpRequest;
+ const sockets=new Set<Duplex>(),tracked=new WeakSet<Duplex>(),connect=options.connect??netConnect,request=options.request??httpRequest;
+ let closing=false;
+ const track=(socket:Duplex)=>{
+  if(tracked.has(socket))return;
+  tracked.add(socket);sockets.add(socket);socket.once('close',()=>sockets.delete(socket));
+  if(closing)socket.destroy();
+ };
  const server=createServer({maxHeaderSize:16*1024,requestTimeout:30000,headersTimeout:15000},(incoming,outgoing)=>{
   void (async()=>{
    if(!incoming.url||incoming.method==='CONNECT'||incoming.headers.upgrade)throw Error('Unsupported proxy request');
@@ -36,6 +42,7 @@ export async function createBrowserProxy(options:BrowserProxyOptions={}):Promise
    const upstream=request({hostname:target.host,family:target.family,port:target.port,path:target.url.pathname+target.url.search,method:incoming.method,headers,agent:false,timeout:30000},response=>{
     outgoing.writeHead(response.statusCode??502,cleanHeaders(response.headers));response.pipe(outgoing);response.on('error',()=>outgoing.destroy());
    });
+   upstream.once('socket',socket=>track(socket));if(upstream.socket)track(upstream.socket);
    upstream.on('timeout',()=>upstream.destroy(Error('Browser request timed out')));
    upstream.on('error',()=>{if(!outgoing.headersSent)outgoing.writeHead(502);outgoing.end('The public page could not be loaded.');});
    let bytes=0;incoming.on('data',chunk=>{bytes+=chunk.length;if(bytes>8*1024*1024){upstream.destroy();incoming.destroy();outgoing.destroy();}});
@@ -43,13 +50,14 @@ export async function createBrowserProxy(options:BrowserProxyOptions={}):Promise
   })().catch(()=>{if(!outgoing.headersSent)outgoing.writeHead(403,{'content-type':'text/plain','cache-control':'no-store'});outgoing.end('Only public HTTP and HTTPS pages are allowed.');});
  });
  server.maxConnections=128;server.maxRequestsPerSocket=128;server.keepAliveTimeout=5000;
- server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});
- server.on('upgrade',(_request,socket)=>{socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');});
+ server.on('connection',track);
+ server.on('upgrade',(_request,socket)=>{track(socket);socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');});
  server.on('connect',(incoming,client,head)=>{
+  track(client);
   void (async()=>{
    const authority=incoming.url;if(!authority||!authority.includes(':')||/[/?#@\\\s]/.test(authority))throw Error('Invalid tunnel authority');
    const target=await pinnedBrowserTarget('https://'+authority,options.resolve);if(target.port!==443)throw Error('Unsupported tunnel port');
-   const upstream=connect({host:target.host,port:443,family:target.family});sockets.add(upstream);upstream.once('close',()=>sockets.delete(upstream));
+   const upstream=connect({host:target.host,port:443,family:target.family});track(upstream);
    upstream.setTimeout(30000,()=>{upstream.destroy();client.destroy();});
    upstream.once('connect',()=>{client.write('HTTP/1.1 200 Connection Established\r\n\r\n');if(head.length)upstream.write(head);client.pipe(upstream);upstream.pipe(client);});
    upstream.on('error',()=>{client.destroy();upstream.destroy();});client.on('error',()=>upstream.destroy());client.once('close',()=>upstream.destroy());
@@ -57,5 +65,9 @@ export async function createBrowserProxy(options:BrowserProxyOptions={}):Promise
  });
  await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',()=>{server.removeListener('error',reject);resolve();});});
  const address=server.address();if(!address||typeof address==='string')throw Error('Browser proxy did not bind');
- return {port:address.port,close:()=>new Promise<void>(resolve=>{for(const socket of sockets)socket.destroy();server.close(()=>resolve());})};
+ let closePromise:Promise<void>|undefined;
+ return {port:address.port,close:()=>closePromise??=new Promise<void>((resolve,reject)=>{
+  closing=true;for(const socket of sockets)socket.destroy();
+  server.close(error=>error?reject(error):resolve());
+ })};
 }

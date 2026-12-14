@@ -242,11 +242,12 @@ describe('AgentWorkV1 admission and role gates', () => {
     expect(admitted.state).toBe('RUNNING');
   });
   it('strips write rights on grants outside the proven worktree path', async () => {
-    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}]});
+    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}, {path: 'C:/work/../outside'}]});
     const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
     const dispatched = f.coordinator.dispatchedGrants(work.workId)!;
     expect(dispatched.find(grant => grant.id === f.grants[0].id)).toMatchObject({writable: true});
     expect(dispatched.find(grant => grant.id === f.grants[1].id)).toMatchObject({writable: false});
+    expect(dispatched.find(grant => grant.id === f.grants[2].id)).toMatchObject({writable: false});
   });
 });
 
@@ -459,6 +460,9 @@ describe('output schema, repair and verification', () => {
     const dispose = vi.spyOn(rejecting, 'dispose').mockRejectedValueOnce(new Error('unconfirmed broker close'));
     const {f, work} = await admittedFixture({runtimeFactory: () => rejecting});
     f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'upstream failed'});
+    // One macrotask drain is the exact causal settle for the failure-transition
+    // chain; waiting on the FAILED observation alone would race the still-running
+    // teardown half of the chain (verified: doing so breaks the cleanup counts).
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
     await f.coordinator.dispose();
@@ -582,6 +586,56 @@ describe('escalation, budget and authority', () => {
     expect(resolver).toHaveBeenCalledWith(expect.objectContaining({id: f.grants[0].id, writable: false}), false, {name: 'repository_read', args: {grantId: f.grants[0].id, path: 'a.txt', resourceId: f.grants[0].id}});
     await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'repository_read', args: {grantId: f.grants[0].id, path: 'a.txt', write: true}})).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
     expect(resolver).toHaveBeenCalledTimes(1);
+  });
+  it('permits valid worktree read and write calls through the handler with live authority', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'worktree.read', args: {grantId: f.grants[0].id, path: 'a.txt'}})).resolves.toEqual({ok: true});
+    await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'worktree_write', args: {resourceId: f.grants[0].id, path: 'a.txt', text: 'next'}})).resolves.toEqual({ok: true});
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenNthCalledWith(1, {name: 'worktree.read', args: {grantId: f.grants[0].id, path: 'a.txt'}}, expect.objectContaining({workId: work.workId}));
+    expect(handler).toHaveBeenNthCalledWith(2, {name: 'worktree_write', args: {resourceId: f.grants[0].id, path: 'a.txt', text: 'next'}}, expect.objectContaining({workId: work.workId}));
+  });
+  it('denies worktree read and Git calls without an admission grant before any effect', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    for (const call of [
+      {name: 'worktree.read', args: {grantId: 'missing', path: 'a.txt'}},
+      {name: 'worktree.git', args: {grantId: 'missing', operation: 'status'}},
+      {name: 'worktree.read', args: {path: 'a.txt'}},
+    ]) await expect(f.coordinator.invokeTool(work.workId, childRun, call)).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
+    expect(handler).not.toHaveBeenCalled();
+  });
+  it('denies write and Git with read-only admission or revoked live parent authority', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere'}], roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    expect(f.coordinator.dispatchedGrants(work.workId)!.find(grant => grant.id === f.grants[1].id)).toMatchObject({writable: false});
+    for (const name of ['worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[1].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
+    }
+    const current = f.store.get<ResourceGrant>('resource', f.grants[0].id)!;
+    f.store.internal('fixture.readonly-live', f.parentThread.id, () => f.store.put('resource', current.id, f.parentThread.id, {...current, writable: false}));
+    for (const name of ['worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[0].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'PERMISSION_REVOKED'});
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+  it('denies every worktree call when the parent resource is missing or revoked', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    f.store.internal('fixture.remove-grant', f.parentThread.id, () => f.store.remove('resource', f.grants[0].id));
+    for (const name of ['worktree.read', 'worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[0].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'PERMISSION_REVOKED'});
+    }
+    expect(handler).not.toHaveBeenCalled();
   });
   it('rejects admission beyond the global reserved budget and counts failed and cancelled work', async () => {
     const {f, work, childRun} = await admittedFixture({globalBudget: {tokens: 150, ms: null}}, {budget: {tokens: 100, ms: null}});
@@ -755,16 +809,24 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     const {f, work} = await admittedFixture({steer: false});
     const record = await f.coordinator.sendInput(f.ctx, {inputId: 'in-steer', workId: work.workId, kind: 'STEER', text: 'go left', dedupeKey: 'k-steer'});
     expect(record.delivery).toBe('ACCEPTED');
-    await new Promise(resolve => setTimeout(resolve, 25));
+    // Negative assertions need causal settlement, not a fixed delay: the
+    // serialized delivery chain is microtask-only in-process work with no
+    // external input before the skip decision, so draining past macrotask
+    // boundaries is the exact settle point — any delivery that could ever
+    // happen would already be causally visible (teeth probe verified:
+    // in-chain deliveries are observable after the double flush).
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
     expect(f.children[0].sent.filter(input => input.kind === 'STEER')).toHaveLength(0);
     expect(f.coordinator.inbox.inspect('in-steer')).toMatchObject({delivery: 'ACCEPTED'});
   });
   it('live-steer adapter delivers steering into the active run and marks it ENTERED_RUNTIME', async () => {
     const {f, work} = await admittedFixture({steer: true});
     await f.coordinator.sendInput(f.ctx, {inputId: 'in-steer2', workId: work.workId, kind: 'STEER', text: 'go left', dedupeKey: 'k-steer2'});
-    await new Promise(resolve => setTimeout(resolve, 25));
+    // The terminal causal signal is the inbox transition: send() resolving is
+    // strictly ordered before receipt validation and markEntered.
+    await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-steer2')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
     expect(f.children[0].sent.filter(input => input.kind === 'STEER')).toHaveLength(1);
-    expect(f.coordinator.inbox.inspect('in-steer2')).toMatchObject({delivery: 'ENTERED_RUNTIME'});
   });
   it('rejects a follow-up whose work is already terminal instead of returning a stale ACCEPTED snapshot', async () => {
     const {f, work} = await admittedFixture();

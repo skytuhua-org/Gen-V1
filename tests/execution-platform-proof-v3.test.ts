@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -57,11 +57,12 @@ async function evaluate(candidate: ExecutionBackend) {
     executableAllowlist: [{ executableSha256: await digestFileSha256(executable), argv: [] }],
     platformProofRef: 'fixture-proof',
   };
-  return evaluateExecution({
+  const decision = await evaluateExecution({
     profile, request: { kind: 'executable', executable, argv: [], cwd: root },
     trust, trustRootPath: root, approvedBackendId: 'fixture-backend',
     backends: [candidate], env: flags,
   });
+  return { decision, executable, root };
 }
 
 const mismatches = [
@@ -73,8 +74,8 @@ const mismatches = [
 describe('M03 platform proof binding at execution boundaries', () => {
   for (const mismatch of mismatches) {
     it(`blocks an execution decision when the ${mismatch.name}`, async () => {
-      const result = await evaluate(backend(mismatch.backendPlatform, mismatch.proofPlatform));
-      expect(result).toMatchObject({ status: 'BLOCKED', code: 'PLATFORM_PROOF_REQUIRED' });
+      const { decision } = await evaluate(backend(mismatch.backendPlatform, mismatch.proofPlatform));
+      expect(decision).toMatchObject({ status: 'BLOCKED', code: 'PLATFORM_PROOF_REQUIRED' });
     });
 
     it(`blocks debugger launch when the ${mismatch.name}`, async () => {
@@ -88,8 +89,16 @@ describe('M03 platform proof binding at execution boundaries', () => {
     });
   }
 
-  it('preserves matching host platform admission without claiming native isolation', async () => {
-    expect((await evaluate(backend(process.platform, process.platform))).status).toBe('ALLOW');
+  it('preserves matching host platform admission with canonical roots and identities exposed', async () => {
+    const { decision, executable, root } = await evaluate(backend(process.platform, process.platform));
+    expect(decision.status).toBe('ALLOW');
+    if (decision.status !== 'ALLOW') return;
+    const canonicalRoot = await realpath(root);
+    expect(decision.launch.executable).toBe(await realpath(executable));
+    expect(decision.launch.cwd).toBe(canonicalRoot);
+    expect(decision.launch.readRoots).toEqual([canonicalRoot]);
+    expect(decision.launch.executableIdentity).toEqual({ dev: expect.any(String), ino: expect.any(String) });
+    expect(decision.launch.rootIdentities).toEqual([expect.objectContaining({ canonicalPath: canonicalRoot, dev: expect.any(String), ino: expect.any(String) })]);
   });
 
   it('preserves matching debugger admission without claiming a real native launch', async () => {

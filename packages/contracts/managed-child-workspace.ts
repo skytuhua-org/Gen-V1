@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { digest } from '../storage/store.ts';
+import { digest } from './digest.ts';
 import { toolOwnerSchema, type ToolOwner } from './tool-effects.ts';
 import { provisionManifestV1Schema, repositoryGroupV1Schema, type ProvisionManifestV1, type RepositoryGroupV1 } from './workspace-checkpoints.ts';
 

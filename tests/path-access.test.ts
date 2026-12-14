@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, writeFile, readFile, rename, symlink, unlink, rm, link } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from '../packages/core/hash.ts';
 import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { buildServer } from "../apps/server/server.ts";
@@ -145,7 +146,7 @@ it("allows ordinary child replacement while its parent directory is guarded", as
   const f = await fixture(), a = join(f.root, "a.txt"), b = join(f.root, "b.txt");
   await writeFile(a, "after"); await writeFile(b, "before");
   const identity = await stat(a, { bigint: true });
-  await withPathGuard([{ path: f.root, leaf: false }], new AbortController().signal, async () => { await replaceOwnedFile(a, b, identity, createHash("sha256").update("after").digest("hex"), new AbortController().signal); });
+  await withPathGuard([{ path: f.root, leaf: false }], new AbortController().signal, async () => { await replaceOwnedFile(a, b, identity, sha256Hex("after"), new AbortController().signal); });
   expect(await readFile(b, "utf8")).toBe("after");
 });
 
@@ -153,7 +154,7 @@ it("rejects a substituted replacement source and preserves a nonowned cleanup in
   const f = await fixture(), a = join(f.root, "a.txt"), b = join(f.root, "b.txt");
   await writeFile(a, "after"); await writeFile(b, "before"); const identity = await stat(a, { bigint: true });
   await rename(a, a + ".original"); await writeFile(a, "concurrent bytes");
-  await expect(replaceOwnedFile(a, b, identity, createHash("sha256").update("after").digest("hex"), new AbortController().signal)).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
+  await expect(replaceOwnedFile(a, b, identity, sha256Hex("after"), new AbortController().signal)).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
   await removeOwnedFile(a, identity, new AbortController().signal);
   expect(await readFile(a, "utf8")).toBe("concurrent bytes"); expect(await readFile(b, "utf8")).toBe("before");
 });
@@ -162,7 +163,7 @@ it("denies an approved replacement after the resolved parent is swapped to prote
   const f = await fixture(), folder = join(f.root, "selected"), pi = join(f.store.dataDir, "pi"); await mkdir(folder); await mkdir(pi);
   const path = join(folder, "note.txt"), sentinel = join(pi, "note.txt"); await writeFile(path, "before"); await writeFile(sentinel, "TEMPORARY PRIVATE SENTINEL");
   const grant = await f.grant(path, "file", true), ctx = context(f, grant);
-  const op = await handleDomainTool("file_replace_prepare", { resourceId: grant.id, content: "after", expectedSha256: createHash("sha256").update("before").digest("hex") }, ctx) as Operation;
+  const op = await handleDomainTool("file_replace_prepare", { resourceId: grant.id, content: "after", expectedSha256: sha256Hex("before") }, ctx) as Operation;
   ctx.withResource = undefined;
   ctx.resolveResource = async () => { const resolved = await f.service.resolveResource(f.thread.id, grant.id, undefined, true); await rename(folder, folder + ".original"); await symlink(pi, folder, "junction"); cleanups.push(() => unlink(folder)); return resolved; };
   await expect(executeDomainOperation(approve(op), ctx)).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
@@ -215,7 +216,7 @@ it("denies preexisting SQLite journal aliases without changing their temporary s
 it("performs approved ordinary replacement and PDF export under native guards", async () => {
   const f = await fixture(), file = join(f.root, "note.txt"); await writeFile(file, "before");
   const grant = await f.grant(file, "file", true), ctx = context(f, grant);
-  const operation = await handleDomainTool("file_replace_prepare", { resourceId: grant.id, content: "after", expectedSha256: createHash("sha256").update("before").digest("hex") }, ctx) as Operation;
+  const operation = await handleDomainTool("file_replace_prepare", { resourceId: grant.id, content: "after", expectedSha256: sha256Hex("before") }, ctx) as Operation;
   await executeDomainOperation(approve(operation), ctx); expect(await readFile(file, "utf8")).toBe("after");
   const pdf = await PDFDocument.create(); pdf.addPage(); const input = join(f.root, "source.pdf"); await writeFile(input, await pdf.save());
   const source = await f.grant(input), outputFolder = join(f.root, "exports"); await mkdir(outputFolder);
@@ -228,13 +229,13 @@ it("performs approved ordinary replacement and PDF export under native guards", 
 });
 
 it('retains a user save made after the final capability read but before replacement',async()=>{
- const f=await fixture(),filename=join(f.root,'conditional.txt');await writeFile(filename,'before');const grant=await f.grant(filename,'file',true),ctx=context(f,grant),expected=createHash('sha256').update('before').digest('hex');const operation=await handleDomainTool('file_replace_prepare',{resourceId:grant.id,content:'approved replacement',expectedSha256:expected},ctx) as Operation;
+ const f=await fixture(),filename=join(f.root,'conditional.txt');await writeFile(filename,'before');const grant=await f.grant(filename,'file',true),ctx=context(f,grant),expected=sha256Hex('before');const operation=await handleDomainTool('file_replace_prepare',{resourceId:grant.id,content:'approved replacement',expectedSha256:expected},ctx) as Operation;
  const access=ctx.withResource!;let reads=0;ctx.withResource=async(id,path,write,action)=>{const value=await access(id,path,write,action);if(!write&&++reads===2)await writeFile(filename,'concurrent user edit');return value;};
  await expect(executeDomainOperation(approve(operation),ctx)).rejects.toMatchObject({code:'PRECONDITION_FAILED'});expect(reads).toBe(2);expect(await readFile(filename,'utf8')).toBe('concurrent user edit');
 });
 
 it('does not bypass another read-only destination lease during conditional replacement',async()=>{
- const f=await fixture(),source=join(f.root,'replace.tmp'),destination=join(f.root,'note.txt'),other=join(f.root,'other.tmp');await writeFile(source,'approved');await writeFile(destination,'before');await writeFile(other,'other');const identity=await stat(source,{bigint:true}),hash=(text:string)=>createHash('sha256').update(text).digest('hex'),signal=new AbortController().signal;
+ const f=await fixture(),source=join(f.root,'replace.tmp'),destination=join(f.root,'note.txt'),other=join(f.root,'other.tmp');await writeFile(source,'approved');await writeFile(destination,'before');await writeFile(other,'other');const identity=await stat(source,{bigint:true}),hash=(text:string)=>sha256Hex(text),signal=new AbortController().signal;
  await expect(withPathGuard([{path:destination,leaf:true,readOnly:true}],signal,async()=>{
   await expect(writeFile(destination,'late edit')).rejects.toBeDefined();await expect(rename(other,destination)).rejects.toBeDefined();
   await expect(replaceOwnedFile(source,destination,identity,hash('approved'),signal,hash('before'))).rejects.toMatchObject({code:'CAPABILITY_DENIED'});

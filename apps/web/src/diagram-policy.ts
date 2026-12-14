@@ -7,7 +7,7 @@ export interface DiagramInput {
   streaming:boolean;
 }
 
-export interface FlowCertificate {
+interface FlowCertificate {
   direction:'TD'|'TB'|'LR'|'RL'|'BT';
   nodes:readonly {id:string;label:string}[];
   edges:readonly {from:string;to:string;label:string}[];

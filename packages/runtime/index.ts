@@ -6,10 +6,10 @@ import {createOfficialRuntime} from '../runtime-official/index.ts';
 import {isConnectionProviderId,isOfficialRuntimeProviderId,SUBSCRIPTION_PROVIDER_IDS,OFFICIAL_RUNTIME_PROVIDER_IDS,type ConnectionProviderId,type OfficialRuntimeProviderId} from '../contracts/connections.ts';
 import type {AccountUseLease,ConnectionAccount,RuntimeAccountResolver} from '../contracts/accounts.ts';
 import {accountProfileRoot,withAccountProfile} from './account-profile.ts';
-import {assertModelOnlyInput,ENHANCE_MAX_OUTPUT_BYTES,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from './model-only.ts';
+import {assertModelOnlyInput,CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES,ENHANCE_MAX_OUTPUT_BYTES,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from './model-only.ts';
 
 type Provider='pi'|OfficialRuntimeProviderId;
-type Factories={pi:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose;retryDisabled?:boolean})=>RuntimeAdapter;official:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose})=>RuntimeAdapter};
+type Factories={pi:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean;progressiveSchemaCandidate?:boolean})=>RuntimeAdapter;official:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose})=>RuntimeAdapter};
 type Pair={root:string;pi?:RuntimeAdapter;official?:RuntimeAdapter};
 type Selection={provider:Provider;adapter:RuntimeAdapter;modelId:string;accountId:string|null};
 type Owner=Selection&{ctx:RunContext;closed:boolean;closing?:Promise<void>;lease?:AccountUseLease;outputBytes?:number;memoryCheckpoint?:StartRun['memoryCheckpoint']};
@@ -17,9 +17,9 @@ const key=(ctx:RunContext)=>JSON.stringify([ctx.threadId,ctx.runId,ctx.epoch]);
 const providerForModel=(modelId:string):Provider=>{const provider=modelId.split('/')[0];return isOfficialRuntimeProviderId(provider)?provider:'pi';};
 
 /** Routes execution; each adapter retains its own protocol, auth and session validation. */
-export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountResolver;modelOnly?:boolean;purpose?:ModelPurpose;retryDisabled?:boolean},factories:Factories={pi:createPiRuntime,official:createOfficialRuntime}):RuntimeAdapter{
+export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountResolver;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean;progressiveSchemaCandidate?:boolean},factories:Factories={pi:createPiRuntime,official:createOfficialRuntime}):RuntimeAdapter{
  const modelOnly=options.modelOnly||options.purpose==='prediction'||options.purpose==='memory-extraction'||options.purpose==='context-auxiliary'||options.purpose==='composer-enhance';
- const root=resolve(options.dataDir),pairs=new Map<string|null,Pair>(),owners=new Map<string,Owner>(),adapters=new Set<RuntimeAdapter>(),probes=new Map<string,{adapter:RuntimeAdapter;lease:AccountUseLease}>();
+ const root=resolve(options.dataDir),pairs=new Map<string|null,Pair>(),owners=new Map<string,Owner>(),adapters=new Set<RuntimeAdapter>(),probes=new Map<string,{adapter:RuntimeAdapter;lease:AccountUseLease}>(),retirements=new Map<RuntimeAdapter,Promise<boolean>>();
  let callbacks:RuntimeCallbacks|undefined,disposed=false,disposing:Promise<void>|undefined;
  const active=()=>{if(disposed)throw new HarnessError('RUNTIME_DISPOSED','The runtime has closed.');};
  const owner=(ctx:RunContext,adapter:RuntimeAdapter)=>{const current=owners.get(key(ctx));if(disposed||current?.adapter!==adapter||current.closed)throw new HarnessError('STALE_RUN','This runtime run no longer has authority.');return current;};
@@ -36,7 +36,7 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
  }
  function createAdapter(kind:'pi'|'official',dataDir:string):RuntimeAdapter {
   const adapterOptions=modelOnly?{dataDir,modelOnly:true,...(options.purpose&&(kind==='pi'||options.purpose!=='context-auxiliary')?{purpose:options.purpose}:{})}:{dataDir};
-  const adapter=kind==='pi'&&options.retryDisabled===true?factories.pi({...adapterOptions,retryDisabled:true}):factories[kind](adapterOptions);
+  const adapter=kind==='pi'?factories.pi({...adapterOptions,...(options.projectSemanticInput===true?{projectSemanticInput:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{})}):factories.official(adapterOptions);
   const reportNativeUsage=(ctx:RunContext,receipt:NativeAttemptUsageV1)=>{
    try{
     const {threadId,runId,epoch}=owner(ctx,adapter).ctx;
@@ -46,11 +46,15 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
   adapter.configure({
    onEvent(event){
     let current:Owner;try{current=owner(event,adapter);}catch{return;}
-    if((options.purpose==='prediction'||options.purpose==='composer-enhance')&&(event.type==='assistant.delta'||event.type==='assistant.message')){
-     const outputLimit=options.purpose==='prediction'?PREDICTION_MAX_OUTPUT_BYTES:ENHANCE_MAX_OUTPUT_BYTES;
+    if((options.purpose==='prediction'||options.purpose==='composer-enhance'||options.purpose==='context-auxiliary')&&(event.type==='assistant.delta'||event.type==='assistant.message')){
+     const outputLimit=options.purpose==='prediction'?PREDICTION_MAX_OUTPUT_BYTES:options.purpose==='composer-enhance'?ENHANCE_MAX_OUTPUT_BYTES:CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES;
      const bytes=Buffer.byteLength(String(event.type==='assistant.delta'?event.delta??'':event.content??''));
      if(event.type==='assistant.delta')current.outputBytes=(current.outputBytes??0)+bytes;
-     if(bytes>outputLimit||(current.outputBytes??0)>outputLimit){void close(current).catch(()=>{});callbacks?.onEvent(options.purpose==='prediction'?{...current.ctx,type:'error',code:'PREDICTION_OUTPUT_LIMIT',message:'The prediction exceeded its output limit.'}:{...current.ctx,type:'error',code:'ENHANCE_OUTPUT_LIMIT',message:'The enhancement exceeded its output limit.'});return;}
+     if(bytes>outputLimit||(current.outputBytes??0)>outputLimit){
+      void close(current).catch(()=>{});
+      callbacks?.onEvent(options.purpose==='prediction'?{...current.ctx,type:'error',code:'PREDICTION_OUTPUT_LIMIT',message:'The prediction exceeded its output limit.'}:options.purpose==='composer-enhance'?{...current.ctx,type:'error',code:'ENHANCE_OUTPUT_LIMIT',message:'The enhancement exceeded its output limit.'}:{...current.ctx,type:'error',code:'CONTEXT_AUXILIARY_OUTPUT_LIMIT',message:'The context auxiliary output exceeded its output limit.'});
+      return;
+     }
     }
     if(event.type==='settled'){
      void close(current).then(()=>{if(!disposed)callbacks?.onEvent(event);},()=>{if(!disposed)callbacks?.onEvent({...current.ctx,type:'error',message:'The native runtime could not close. Account sign-in remains blocked.'});});return;
@@ -96,17 +100,28 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
  }
  function reserve(ctx:RunContext,selected:Selection,memoryCheckpoint?:StartRun['memoryCheckpoint']):Owner {
   if(requiresMemoryCheckpoint(memoryCheckpoint)&&((selected.provider!=='pi'&&selected.provider!=='local-openai')||modelOnly||!callbacks?.onMemoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This native adapter cannot enforce required memory checkpoints.');
-  active();if(!callbacks)throw new HarnessError('RUNTIME_NOT_CONFIGURED','The runtime is not configured.');const providerId=selected.modelId.split('/')[0];available(providerId,selected.accountId);if(owners.size)throw new HarnessError('RUNTIME_BUSY','Another run still owns the runtime.');
+  active();if(!callbacks)throw new HarnessError('RUNTIME_NOT_CONFIGURED','The runtime is not configured.');const providerId=selected.modelId.split('/')[0];available(providerId,selected.accountId);if(retirements.has(selected.adapter))throw new HarnessError('RUNTIME_BUSY','The selected native runtime is closing.');if(owners.size)throw new HarnessError('RUNTIME_BUSY','Another run still owns the runtime.');
   const lease=isConnectionProviderId(providerId)?options.accounts?.claimUse?.(providerId,selected.accountId):undefined;
   const current:Owner={...selected,ctx:{...ctx},closed:false,lease,memoryCheckpoint};owners.set(key(ctx),current);return current;
  }
- async function retire(adapter:RuntimeAdapter):Promise<void> {
-  const affected=[...owners.values()].filter(current=>current.adapter===adapter);for(const current of affected)current.closed=true;
-  await adapter.dispose();
-  // A completed retirement invalidates only the slot it owned.
-  adapters.delete(adapter);
-  for(const value of pairs.values()){if(value.pi===adapter)value.pi=undefined;if(value.official===adapter)value.official=undefined;}
-  for(const current of affected){releaseOwner(current);if(!disposed)callbacks?.onEvent({...current.ctx,type:'error',message:'The subscription runtime closed after discovery failed. Resume the task to continue.'});}
+ async function retire(adapter:RuntimeAdapter,provenCorruption=false):Promise<boolean> {
+  const existing=retirements.get(adapter);if(existing)return existing;
+  if(disposed)return true;
+  const affected=[...owners.values()].filter(current=>current.adapter===adapter);
+  if(!provenCorruption&&affected.length)return false;
+  const retirement=(async()=>{
+   for(const current of affected)current.closed=true;
+   await adapter.dispose();
+   // A completed retirement invalidates only the slot it owned.
+   adapters.delete(adapter);
+   for(const value of pairs.values()){if(value.pi===adapter)value.pi=undefined;if(value.official===adapter)value.official=undefined;}
+   for(const current of affected){releaseOwner(current);if(!disposed)callbacks?.onEvent({...current.ctx,type:'error',message:'The subscription runtime closed after discovery failed. Resume the task to continue.'});}
+   return true;
+  })();
+  retirements.set(adapter,retirement);
+  const complete=()=>{if(retirements.get(adapter)===retirement)retirements.delete(adapter);};
+  void retirement.then(complete,complete);
+  return retirement;
  }
  async function probe<T>(adapter:RuntimeAdapter,providerIds:readonly ConnectionProviderId[],accountId:string|null,action:(providers:readonly ConnectionProviderId[])=>Promise<T>,shouldRetire:()=>boolean=()=>false):Promise<T> {
   const leases:AccountUseLease[]=[],scoped=accountId!==null||providerIds.length===1;
@@ -116,12 +131,18 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
   // skips it instead, so one sign-in never blocks a healthy sibling's models.
   const effective:ConnectionProviderId[]=[];
   try{for(const providerId of providerIds){if(!scoped&&isConnectionProviderId(providerId)&&options.accounts?.isSigningIn?.(providerId,null))continue;available(providerId,accountId);effective.push(providerId);const lease=options.accounts?.claimUse?.(providerId,accountId);if(lease){leases.push(lease);probes.set(lease.id,{adapter,lease});}}}catch(error){release();throw error;}
-  try{const result=await action(effective);release();return result;}
-  catch(error){
-   const code=(error as {code?:unknown})?.code;
-   if(code==='PI_DISPOSED'||code==='OFFICIAL_DISPOSED'||shouldRetire()){await retire(adapter);release();throw error;}
-   release();throw error;
-  }
+  let teardownConfirmed=true;
+  try{
+   try{return await action(effective);}
+   catch(error){
+    const code=(error as {code?:unknown})?.code,provenCorruption=code==='PI_DISPOSED'||code==='OFFICIAL_DISPOSED';
+    if(provenCorruption||shouldRetire()){
+     try{await retire(adapter,provenCorruption);}
+     catch(retirementError){teardownConfirmed=false;throw retirementError;}
+    }
+    throw error;
+   }
+  }finally{if(teardownConfirmed)release();}
  }
  function probeProviders(account:ConnectionAccount|null,official:boolean):ConnectionProviderId[] {return account?[account.providerId]:(official?OFFICIAL_RUNTIME_PROVIDER_IDS:SUBSCRIPTION_PROVIDER_IDS).filter(isConnectionProviderId);}
  return {
@@ -179,7 +200,7 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
   dispose(){
    if(disposing)return disposing;disposed=true;for(const current of owners.values())current.closed=true;
    return disposing=Promise.resolve().then(async()=>{
-    const values=[...adapters],results=await Promise.allSettled(values.map(adapter=>adapter.dispose()));
+    const values=[...adapters],results=await Promise.allSettled(values.map(adapter=>retirements.get(adapter)??adapter.dispose()));
     results.forEach((result,index)=>{if(result.status==='fulfilled'){for(const current of owners.values())if(current.adapter===values[index])releaseOwner(current);for(const [id,probe]of probes)if(probe.adapter===values[index]){options.accounts?.releaseUse?.(probe.lease);probes.delete(id);}}});
     const failures=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Could not close every runtime.');
    }).catch(error=>{disposing=undefined;throw error;});

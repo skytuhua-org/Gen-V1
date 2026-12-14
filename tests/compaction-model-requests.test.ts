@@ -14,7 +14,7 @@ async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'compaction-usage-read-'));
   let store = new Store(directory);
   const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: vi.fn(), followUp: vi.fn(), cancel: vi.fn(), compact: vi.fn(), history: async () => [], dispose: async () => {}};
-  let service = new Service(store, runtime), app = await buildServer(service, {port: 4317, dev: false});
+  let service = new Service(store, runtime), app = await buildServer(service, {port: 4317, dev: true});
   const thread: Thread = {id: 'owner', title: 'Owned history', status: 'ready', modelId: 'test/model', thinkingLevel: null, accountId: null,
     projectId: 'project', projectName: 'Project', workspaceId: 'workspace', epoch: 7, runId: null, sessionPath: '/private/owned-session', error: null, createdAt: '2026-11-18T00:00:00Z', updatedAt: '2026-11-18T00:00:00Z'};
   const bind = {generation: 18, modelId: 'test/model', accountId: null, workspaceId: 'workspace', instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: 'c'.repeat(64)};
@@ -44,7 +44,7 @@ async function fixture() {
   return {get store() {return store;}, runtime, thread, ctx, attempt, observation, write, url,
     get: (suffix = '') => app.inject({url: url + suffix, headers}),
     raw: (path: string, requestHeaders = headers) => app.inject({url: path, headers: requestHeaders}),
-    async restart() {await app.close(); await service.dispose(); store.close(); store = new Store(directory); service = new Service(store, runtime); app = await buildServer(service, {port: 4317, dev: false}); headers = await authenticate();},
+    async restart() {await app.close(); await service.dispose(); store.close(); store = new Store(directory); service = new Service(store, runtime); app = await buildServer(service, {port: 4317, dev: true}); headers = await authenticate();},
   };
 }
 

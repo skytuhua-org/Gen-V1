@@ -10,6 +10,7 @@ import {LoadingState} from './LoadingState';
 import {SettingsSkeleton} from './ViewSkeletons';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {withTimeout} from './with-timeout';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
 
@@ -36,7 +37,7 @@ function ScopedSettings({headingRef, ...actions}: Omit<CompactSettingsProps, 'sc
       controller.signal.throwIfAborted();
       if (generation.current === request) setData(next);
     } catch (cause) {
-      if (generation.current === request) setError(cause instanceof Error ? cause.message : 'Settings could not load.');
+      if (generation.current === request) setError(errorMessage(cause, 'Settings could not load.'));
       throw cause;
     } finally {
       if (generation.current === request) setLoading(false);

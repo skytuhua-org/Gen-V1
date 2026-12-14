@@ -1,0 +1,30 @@
+{
+  "directory": "C:\\Users\\ADMINI~1\\AppData\\Local\\Temp\\gen-power-settings-zYwhA5",
+  "results": [
+    {
+      "step": "setup: armed work holds power before opening Settings",
+      "pass": true,
+      "detail": "power={\"state\":\"holding\",\"reason\":\"tasks\"} in 839ms"
+    },
+    {
+      "step": "ui: awake rows and live holding status are visible",
+      "pass": true,
+      "detail": "tasks=true; schedules=true; status=\"A task run is keeping this PC awake.\""
+    },
+    {
+      "step": "ui: schedules switch is locked while task run holds",
+      "pass": true,
+      "detail": "disabled=true; helper=\"Task runs already hold this PC awake; the schedule setting can change once they finish.\""
+    },
+    {
+      "step": "ui: reduced motion disables holding pulse",
+      "pass": true,
+      "detail": "animationName=none"
+    },
+    {
+      "step": "ui: tasks preference off releases to idle status",
+      "pass": true,
+      "detail": "power={\"state\":\"idle\"} in 729ms"
+    }
+  ]
+}

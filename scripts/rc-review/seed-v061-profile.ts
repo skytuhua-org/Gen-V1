@@ -1,4 +1,6 @@
 import {expect} from '@playwright/test';
+import {homedir} from 'node:os';
+import {defaultDataDir,defaultDesktopProfileDir} from '../../packages/host-environment/index.ts';
 import {randomUUID} from 'node:crypto';
 import {mkdir,readdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
@@ -8,7 +10,7 @@ import {installedSession,nativeBounds} from './installed-session.ts';
 
 export type Seed={version:1;synthetic:true;threads:{id:string;title:string;message:string;artifactValue:string;draft:string;memory:string;artifactId:string;stateId:string}[];account:{id:string;directory:string};settings:unknown;layout?:unknown;passed:boolean};
 main(import.meta.url,async()=>{
- windows();const {options}=args(),tree=resolve(required(options,'v061-worktree')),executable=resolve(required(options,'exe')),out=output(options),host=join(process.env.LOCALAPPDATA!,'GenerativeHarness'),profile=join(process.env.APPDATA!,'GenerativeHarnessDesktop');
+ windows();const {options}=args(),tree=resolve(required(options,'v061-worktree')),executable=resolve(required(options,'exe')),out=output(options),host=defaultDataDir(process.env,homedir()),profile=defaultDesktopProfileDir(process.env,homedir());
  if(await run('git',['rev-parse','HEAD'],{cwd:tree,capture:true})!==await run('git',['rev-parse','v0.6.1^{commit}'],{cwd:tree,capture:true})||await run('git',['status','--porcelain'],{cwd:tree,capture:true}))throw Error('Historical worktree must be clean at v0.6.1.');
  for(const path of [host,profile])if((await readdir(path).catch(error=>{if(error.code==='ENOENT')return [];throw error;})).length)throw Error('Seed requires empty default host and desktop profiles. Back up and relocate existing profiles manually.');
  const metadata=JSON.parse(await readFile(join(executable,'../resources/host/package.json'),'utf8'));if(metadata.version!=='0.6.1')throw Error('Seed requires installed 0.6.1.');

@@ -231,7 +231,10 @@ describe('M12 checked QuickJS worker boundary', () => {
     const rejected = expect(result).rejects.toMatchObject({ code: 'PROGRAM_CANCELLED' });
     await started; controller.abort(); await rejected;
     complete({ value: {}, resultRef: 'late-result', clock: 1_700_000_000_100 });
-    await new Promise(resolve => setTimeout(resolve, 10));
+    // Negative causal settlement: the cancellation is already awaited and the late completion is
+    // test-controlled, so any wrongly admitted queued call would be in-process microtask work and
+    // draining past a macrotask boundary is the exact settle point.
+    await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
     expect(keys).toEqual(['call:0']);
   });
 

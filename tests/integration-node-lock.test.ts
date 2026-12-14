@@ -1,13 +1,13 @@
-import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {expect,it} from 'vitest';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 type LockedFile={path:string;bytes:number;sha256:string};
 type IntegrationManifest={integrations:{id:string;runtime?:{kind?:string;entry:string;package?:string;version?:string}}[]};
 
 const readJson=(path:string)=>JSON.parse(readFileSync(join(process.cwd(),path),'utf8'));
-const sha256=(data:Buffer)=>createHash('sha256').update(data).digest('hex');
+const sha256=(data:Buffer)=>sha256Hex(data);
 
 it('matches every pinned Node integration runtime to the installed locked bytes',()=>{
  const manifest=readJson('third-party/integrations/manifest.json') as IntegrationManifest;

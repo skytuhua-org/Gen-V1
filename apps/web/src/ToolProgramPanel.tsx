@@ -6,7 +6,7 @@ import {
 } from '../../../packages/contracts/tool-program';
 import { Sha256Hex } from '../../../packages/contracts/hashing';
 import { sameToolOwner } from '../../../packages/contracts/tool-results';
-import { ApiError, authenticated, command, read } from './api';
+import {ApiError, authenticated, command, read, getJson} from './api';
 import './tool-programs.css';
 
 const PAGE_BYTES = 16 * 1024;
@@ -87,7 +87,7 @@ function ResultInspector({ threadId, programId, resultRef, close }: { threadId: 
     setState({ page: null, history, offset, loading: true, error: '' });
     try {
       const path = `/api/threads/${encodeURIComponent(threadId)}/tool-programs/${encodeURIComponent(programId)}/results/${encodeURIComponent(resultRef)}?offset=${offset}&limit=${PAGE_BYTES}`;
-      const body = await authenticated(() => fetch(path, { credentials: 'same-origin', cache: 'no-store', signal: abort.signal })).then(read<unknown>);
+      const body = await getJson<unknown>(path, abort.signal);
       const parsed = rangeSchema.safeParse(body);
       if (!parsed.success) throw invalidResponse();
       const page = parsed.data;

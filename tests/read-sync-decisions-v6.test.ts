@@ -1,17 +1,17 @@
 import { expect, it, vi } from 'vitest';
 import { codeOf } from './fixtures/harness-error.ts';
 import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
-import { createHash } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { ReadSyncHost, ReadSyncClient, type ReadSyncTransport } from '../packages/core/read-sync.ts';
 import { buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
 import { deviceGrantV1Schema, type DeviceGrantV1, type SyncCursorV1 } from '../packages/contracts/paired-device.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 /** M17 fixed decision cases (D01–D06). Each case binds the exact stated
  * outcome — no placeholder passes. */
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+const sha256 = (value: string) => sha256Hex(value);
 const ISO = new Date(1_700_000_000_000).toISOString();
 const cleanup: (() => Promise<void> | void)[] = [];
 registerM17RemoteCleanup(cleanup);

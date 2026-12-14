@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
 import { chmod, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   QUALIFICATION_PROFILE_ID, QUALIFICATION_ROOT, profileFromManifest, pythonQualificationProfile, verifyQualificationRoot,
 } from './fixtures/python-qualification-profile.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Test-only runtime profile selection. These cases need no native runtime:
 // they prove the default skips native qualification and that the opt-in
@@ -28,7 +28,7 @@ const manifest = (over: (value: any) => void = () => {}) => {
   } };
   over(value);
   const bytes = Buffer.from(JSON.stringify(value));
-  return { bytes, sha: createHash('sha256').update(bytes).digest('hex') };
+  return { bytes, sha: sha256Hex(bytes) };
 };
 const ENV = ['M12_PYTHON_QUALIFICATION_MANIFEST', 'M12_PYTHON_QUALIFICATION_MANIFEST_SHA256', 'M12_PYTHON_QUALIFICATION_PROFILE'] as const;
 const dirs: string[] = [];

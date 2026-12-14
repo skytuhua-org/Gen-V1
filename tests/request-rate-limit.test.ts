@@ -46,9 +46,9 @@ vi.mock('node:fs/promises', async (load) => {
 afterEach(async()=>{vi.restoreAllMocks();vi.unstubAllEnvs();readFixtureAsset.mockClear();});
 
 async function fixture() {
-  const result = await serverTestApp('request-rate-limit-', { removeRoot: true });
+  const launchToken = 'f'.repeat(64), result = await serverTestApp('request-rate-limit-', { removeRoot: true, serverOptions: { dev: false, launchToken } });
   const session = async () => {
-    const response=await result.app.inject({url:'/api/bootstrap',headers:result.host});
+    const response=await result.app.inject({url:'/api/bootstrap',headers:{...result.host,'x-harness-launch':launchToken}});
     return {...result.host,cookie:String(response.headers['set-cookie']).split(';')[0],'x-harness-csrf':String(response.json().csrfToken)};
   };
   return {...result,dir:result.root,session};
@@ -137,12 +137,13 @@ it('charges invalid CSRF separately and leaves the valid sign-out handler reacha
   expect((await inject(headers['x-harness-csrf']!)).statusCode).toBe(400);
 });
 
-it('allows normal widget, plug-in runtime and production navigation requests', async()=>{
-  const {app,headers}=await fixture();
-  const publicHeaders={host:headers.host};
-  for(const url of ['/widget-runtime/worker.js','/plugin-runtime/runtime.js','/fixture-navigation']){
+it('allows normal widget, authenticated plug-in runtime and production navigation requests', async()=>{
+  const {app,headers,session}=await fixture();
+  const publicHeaders={host:headers.host},pluginHeaders=await session();
+  for(const url of ['/widget-runtime/worker.js','/fixture-navigation']){
     expect((await app.inject({url,headers:publicHeaders})).statusCode,url).toBe(200);
   }
+  expect((await app.inject({url:'/plugin-runtime/runtime.js',headers:pluginHeaders})).statusCode).toBe(200);
 });
 
 
@@ -180,7 +181,8 @@ it('bounds account status and sign-out independently before reaching their opera
 
 it('bounds widget, plug-in runtime, and static reads independently before reading assets', async () => {
   vi.spyOn(performance, 'now').mockReturnValue(1_000);
-  const { app, headers: { host } } = await fixture();
+  const { app, headers: { host }, session } = await fixture();
+  const pluginHeaders = await session();
   readFixtureAsset.mockClear();
   const routes = [
     { group: 'widget', url: '/widget-runtime/worker.js' },
@@ -188,7 +190,8 @@ it('bounds widget, plug-in runtime, and static reads independently before readin
     { group: 'static', url: '/fixture-navigation' },
   ];
   for (const { group, url } of routes) {
-    await expectBudget(() => app.inject({ url, headers: { host } }), 600, group);
+    const routeHeaders = group === 'plugin' ? pluginHeaders : { host };
+    await expectBudget(() => app.inject({ url, headers: routeHeaders }), 600, group);
     expect(readFixtureAsset.mock.calls.filter(([read]) => read === group)).toHaveLength(600);
   }
 });

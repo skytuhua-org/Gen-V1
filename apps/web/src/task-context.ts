@@ -1,4 +1,5 @@
 import { createContext, createElement, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 export const ArtifactTitle = createContext('');
 export const ArtifactInline = createContext(false);
@@ -93,7 +94,7 @@ export function useTaskAction(ownerIdentity?: string | null) {
     pending.current = true; setBusy(true); setError('');
     if (!guarded) {
       try { await action(actionId, payload); return true; }
-      catch (error) { setError(error instanceof Error ? error.message : 'The request failed. Try again.'); return false; }
+      catch (error) { setError(errorMessage(error, 'The request failed. Try again.')); return false; }
       finally { pending.current = false; setBusy(false); }
     }
     const token = {}, generationAtStart = generation.current;
@@ -103,11 +104,24 @@ export function useTaskAction(ownerIdentity?: string | null) {
       await action(actionId, payload);
       return current();
     } catch (error) {
-      if (current()) setError(error instanceof Error ? error.message : 'The request failed. Try again.');
+      // A rejection stays relevant when the generation advanced only because the
+      // same action context reached a newer revision (for example the submit's
+      // own draft flush releasing the held artifact): the interface identity is
+      // unchanged, only its revision moved. Foreign owners stay fenced.
+      if (current() || (mounted.current && sameActionContext(owner.current, ownerIdentity))) setError(errorMessage(error, 'The request failed. Try again.'));
       return false;
     } finally {
       if (current()) { pending.current = false; setBusy(false); }
     }
   };
   return { run, busy, error };
+}
+
+function sameActionContext(current: unknown, initiating: unknown) {
+  if (typeof current !== 'string' || typeof initiating !== 'string') return false;
+  try {
+    const now = JSON.parse(current), then = JSON.parse(initiating);
+    return Array.isArray(now) && Array.isArray(then) && now.length === 4 && then.length === 4
+      && now[0] === then[0] && now[1] === then[1] && now[3] === then[3];
+  } catch { return false; }
 }

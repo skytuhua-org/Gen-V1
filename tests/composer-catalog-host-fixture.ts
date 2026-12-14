@@ -8,7 +8,9 @@ import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/con
 import { Service } from '../packages/core/service.ts';
 import type { Store } from '../packages/storage/store.ts';
 
-export const CATALOG_HOST_URL = 'http://127.0.0.1:5561';
+const CATALOG_LAUNCH_TOKEN = 'b'.repeat(64);
+const CATALOG_HOST_URL = 'http://127.0.0.1:5561';
+export const CATALOG_HOST_PAGE_URL = CATALOG_HOST_URL + '/#launch=' + CATALOG_LAUNCH_TOKEN;
 export const CATALOG_FIXTURE_LABEL = 'Catalog host contract fixture (no model inference)';
 
 // Only the runtime is scripted. App, HTTP/CSRF, session budgeting, events and
@@ -35,7 +37,7 @@ export class CatalogHostFixture {
   async start() {
     this.closing = undefined;
     this.host = await launchHost({ dataDir: join(this.folder, 'profile'), port: 5561, widgetPort: 5562, dev: false,
-      pluginDir: join(this.folder, 'plugins'), capabilityFlags: {} }, {
+      launchToken: CATALOG_LAUNCH_TOKEN, pluginDir: join(this.folder, 'plugins'), capabilityFlags: {} }, {
       createRuntime: () => new CatalogRuntime(),
       createService: (store, runtime) => {
         this.store = store;

@@ -236,3 +236,18 @@ describe('discardUnboundWorktree', () => {
     expect(() => execFileSync('git', ['-C', dataDir, 'rev-parse', '--verify', 'wt-branch'], { stdio: 'pipe' })).toThrow();
   });
 });
+
+describe('project context integer evidence boundaries', () => {
+  it('rejects imprecise lineage and script truncation counters', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1;
+    const project = {id:'project-1',name:'Project',authority:{kind:'local' as const},createdAt:'2026-12-08T00:00:00Z'};
+    const context = {
+      project,machineName:'machine',editor:{available:false,label:'editor'},branch:'main',head:null,
+      changes:{added:0,removed:0,files:0},lineage:[],scripts:[],lineageTruncated:0,scriptsTruncated:0,
+      capabilities:{git:true,terminal:true,pullRequests:true},
+    };
+    expect(projectContextSchema.safeParse({...context,lineageTruncated:safe,scriptsTruncated:safe}).success).toBe(true);
+    expect(projectContextSchema.safeParse({...context,lineageTruncated:unsafe}).success).toBe(false);
+    expect(projectContextSchema.safeParse({...context,scriptsTruncated:unsafe}).success).toBe(false);
+  });
+});

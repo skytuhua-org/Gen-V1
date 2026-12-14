@@ -1,6 +1,6 @@
 import { HarnessError, type ModelInfo } from "../contracts/index.ts";
 import { loadSdk, type PiSdk } from "./sdk.ts";
-import type {CreateAgentSessionOptions} from '@earendil-works/pi-coding-agent';
+import type {AgentSession,CreateAgentSessionOptions} from '@earendil-works/pi-coding-agent';
 import { SUBSCRIPTION_PROVIDER_IDS, SUBSCRIPTION_OAUTH_PROVIDER_IDS, SUBSCRIPTION_PLAN_PROVIDER_IDS, isSubscriptionProviderId, type SubscriptionProviderId } from '../contracts/connections.ts';
 import { isPlanCredential, isPlanProvider, registerPlanKeyProvider } from './plan-keys.ts';
 import { createLiteralCredentialStore, isOpenAiEvaluationCredential } from './credentials.ts';
@@ -9,6 +9,23 @@ export function thinkingForModel(model:{thinkingLevelMap?:Record<string,unknown>
   if(level===null)return 'medium'; // Explicit Default resets a resumed session; SDK clamps to model capabilities.
   if(!model.thinkingLevelMap||!Object.hasOwn(model.thinkingLevelMap,level)||model.thinkingLevelMap[level]==null)throw new HarnessError('PI_MODEL_UNAVAILABLE','The selected reasoning level is not supported by this model.');
   return level as CreateAgentSessionOptions['thinkingLevel'];
+}
+
+type PiStreamFunction=AgentSession['agent']['streamFunction'];
+
+/** Enforce the host output cap at the final provider payload boundary.
+ * ChatGPT sign-in intentionally strips max_output_tokens inside the Pi adapter;
+ * that shape must fail before any network request rather than stream unbounded. */
+export function enforceResponsesMaxOutputTokenCap(stream:PiStreamFunction,maxTokens:number):PiStreamFunction{
+  return (model,context,options)=>stream(model,context,{...options,maxTokens,onPayload:async(payload,payloadModel)=>{
+    const next=await options?.onPayload?.(payload,payloadModel);
+    if(payloadModel.api==='openai-responses'){
+      const effective=(next===undefined?payload:next) as {max_output_tokens?:unknown}|undefined;
+      const cap=effective?.max_output_tokens;
+      if(typeof cap!=='number'||!Number.isFinite(cap)||cap>maxTokens)throw new HarnessError('PI_OUTPUT_CAP_UNSUPPORTED',`The selected provider transport cannot enforce the bounded output cap of ${maxTokens} tokens.`);
+    }
+    return next;
+  }});
 }
 
 const SUBSCRIPTION_PROVIDERS = SUBSCRIPTION_PROVIDER_IDS;

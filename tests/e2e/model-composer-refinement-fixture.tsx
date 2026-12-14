@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {ComposerToolbar} from '../../apps/web/src/ComposerToolbar';
 import {ModelPicker} from '../../apps/web/src/ModelPicker';
 import type {ModelInfo} from '../../packages/contracts';
@@ -12,4 +12,4 @@ function Fixture(){
  if(new URLSearchParams(location.search).has('standalone'))return <main style={{height:'100dvh',display:'flex',alignItems:'flex-end',justifyContent:'center',padding:24}}><ModelPicker models={models} modelId={model} onChange={id=>{calls.push(['model',id]);setModel(id);}}/></main>;
  return <main style={{height:'100dvh',display:'flex',alignItems:'flex-end',justifyContent:'center',padding:'20px 12px'}}><button style={{position:'absolute',top:20}} onClick={()=>setLocked(value=>!value)}>Toggle working</button><section className="composer" style={{width:'min(100%,760px)',padding:12}}><textarea aria-label="Fixture draft" defaultValue="Retain my draft" style={{width:'100%'}}/><ComposerToolbar threadProjectId="project" models={models} modelId={model} thinkingLevel={effort} onModelChange={id=>{calls.push(['model',id]);setModel(id);}} onThinkingChange={level=>{calls.push(['effort',level]);setEffort(level);}} onProject={()=>{calls.push(['project']);}} onChanges={()=>{}} onCreatePR={()=>{}} onTranscript={()=>{}} working={locked} separateActions leading={<button type="button" aria-label="Attach files">+</button>} runtime={<span>Local</span>}/></section></main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

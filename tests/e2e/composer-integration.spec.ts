@@ -296,7 +296,7 @@ test('project-dependent composer task actions appear only with project context',
  await expect(page.getByRole('button',{name:'Create PR',exact:true})).toHaveCount(0);
  await expect(page.locator('.composer-secondary-actions')).toHaveCount(0);
  await page.getByRole('button',{name:'Attach files',exact:true}).focus();await page.keyboard.press('Tab');
- await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ await expect(page.getByRole('button',{name:/Select project$/})).toBeFocused();
  await page.setViewportSize({width:390,height:760});
  await page.getByRole('button',{name:'More composer actions',exact:true}).click();
  const compactMenu=page.getByRole('menu',{name:'More composer actions',exact:true});
@@ -321,6 +321,6 @@ test('project-dependent composer task actions appear only with project context',
  await createPR.focus();await expect(createPR).toBeFocused();
  delete projectless.threads[0].projectId;projectless.threads[0].projectName=null;await host.publish();
  await expect(changes).toHaveCount(0);await expect(createPR).toHaveCount(0);await expect(connectedPage.locator('.composer-secondary-actions')).toHaveCount(0);
- await expect(connectedPage.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ await expect(connectedPage.getByRole('button',{name:/Select project$/})).toBeFocused();
  await expect(draft).toHaveValue('draft must stay');
 });

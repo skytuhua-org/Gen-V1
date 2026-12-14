@@ -39,7 +39,7 @@ export async function readPersonalInstructions(dataDir: string): Promise<Persona
 }
 function decodeSafe(bytes: Buffer) { try { return decode(bytes); } catch { return ''; } }
 
-export function normalizePersonalInstructions(text: string): string {
+function normalizePersonalInstructions(text: string): string {
   const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
   if (normalized.includes('\0')) throw new HarnessError('SOURCE_NOT_TEXT', UTF8_ERROR);
   if (Buffer.byteLength(normalized, 'utf8') > PERSONAL_INSTRUCTIONS_MAX_BYTES) throw new HarnessError('SOURCE_TOO_LARGE', SIZE_ERROR(Buffer.byteLength(normalized, 'utf8')));

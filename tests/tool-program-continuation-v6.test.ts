@@ -154,7 +154,9 @@ describe('M12-D05 noncooperative host cancellation keeps ownership until settlem
     while (!f.store.get<NestedCallV1>('nestedCall', `${program.programId}:call:0`) || f.store.get<NestedCallV1>('nestedCall', `${program.programId}:call:0`)!.state !== 'DISPATCHED') await new Promise(resolve => setImmediate(resolve));
     let runSettled = false; void run.then(() => { runSettled = true; }, () => { runSettled = true; });
     let cancelSettled = false; const cancel = f.programs.cancel(program.programId, owner).then(() => { cancelSettled = true; }, () => { cancelSettled = true; });
-    await new Promise(resolve => setTimeout(resolve, 25));
+    // Negative causal settlement: the nested read is test-controlled and both continuations are
+    // in-process microtask work, so draining past a macrotask boundary is the exact settle point.
+    await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
     expect(runSettled).toBe(false);
     expect(cancelSettled).toBe(false);
     expect(f.store.get<NestedCallV1>('nestedCall', `${program.programId}:call:0`)).toMatchObject({ state: 'UNKNOWN' });

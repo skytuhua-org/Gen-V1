@@ -75,7 +75,7 @@ The recordings show the user workflows and do not test backend recovery, native 
 | Tool | What its documentation shows |
 | --- | --- |
 | [Claude Artifacts](https://support.claude.com/en/articles/17153992-what-are-artifacts-and-how-do-i-use-them) | Interactive apps and documents that can stand on their own. Apps described in the guide run on Anthropic's infrastructure. |
-| [Open WebUI Artifacts](https://docs.openwebui.com/features/chat-conversations/chat-features/code-execution/artifacts/) | HTML, CSS and JavaScript previews in a dedicated Artifacts pane. Open WebUI also supports [multi-model chats](https://docs.openwebui.com/features/chat-conversations/chat-features/multi-model-chats/). |
+| Open WebUI Artifacts | HTML, CSS and JavaScript previews in a dedicated Artifacts pane. Open WebUI also supports multi-model chats. |
 | [Notion Agent](https://www.notion.com/help/notion-agent) | Builds and edits pages and database views in the Notion workspace. |
 | Gen V1 | Typed controls inside the conversation, plus saved task state and receipts on a local Windows host, with the particular provider account retained for the thread. |
 
@@ -93,7 +93,9 @@ This compares documented workflows, not every capability, edition, or integratio
 
 The silent recordings show clicks, sorting, selections, and message composition in the Gen browser renderer. The fixture host supplies the replies and sample data, including the PR results. The recordings cover the source browser preview. Live inference, native desktop behavior, and the published installer have separate verification records.
 
-The README media was captured from [source commit `e1910b89`](https://github.com/skytuhua-org/Gen-V1/commit/e1910b89ad1e41bf7626ba1ea07dc54b0900cd87) in headless Chromium at 1320 × 800. The refresh used the existing PR, CI, and checklist scenarios with fixed zoom and a hover over the conflicting commit. Capture assertions confirmed the simulated merge, the selected typecheck failure and its visible diagnostic, and two checked checklist rows. The edited clips use tighter crops and a chapter heading above the recorded interface.
+The thread publish flow (behind `workspace.publishV1`, off by default) is not covered by these demos. Its real-user verification record lives on [issue #1235](https://github.com/skytuhua-org/Gen-V1/issues/1235): a Windows x64 desktop run against a throwaway GitHub repository in December 2026 produced a real draft pull request whose head exactly matched the reviewed commit, linked back to the thread without manual entry. That verification also surfaced open defects in the commit identity provisioning and the interrupted-operation recovery path; consult the issue before relying on the flow. Until a real capture exists, no scripted demo in this library represents the publish flow.
+
+The workflow demos were captured from [source commit `cae82217`](https://github.com/skytuhua-org/Gen-V1/commit/cae82217e06e746f28ac1e43a5301ced372d98a8) in headless Chromium at 1440 × 900. The workspace screenshots (1440 × 1200 desktop, 390 × 844 narrow) show the trace and comparison refinements from [source commit `b1bd89f21`](https://github.com/skytuhua-org/Gen-V1/commit/b1bd89f21f2d7f6ec9c8d578d444d9108801bee1). The README embeds animated WebP demos (`readme-pr-review-anim.webp`, `readme-ci-diagnostic-anim.webp`, `readme-migration-checklist-anim.webp`) so every featured workflow plays without downloads. Capture assertions confirmed the simulated merge, the selected typecheck failure and its visible diagnostic, and two checked checklist rows.
 
 The [earlier launch cut](gen-v1-launch.mp4) framed and zoomed the PR workflow. Its recordings are documented in the [everyday workflow capture](https://github.com/skytuhua-org/Gen-V1/actions/runs/43585601617) and [developer workflow capture](https://github.com/skytuhua-org/Gen-V1/actions/runs/43586852755).
 

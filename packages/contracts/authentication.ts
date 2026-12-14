@@ -34,4 +34,8 @@ export const accountLoginFlowSchema = accountAuthTargetSchema.extend({
   startedAt: z.string().max(64),
   updatedAt: z.string().max(64),
   message: boundedMessage,
+  // Present only on a flow re-published from durable hold metadata after a
+  // restart: the owning process is gone, so cancellation must confirm native
+  // teardown through the recovery path rather than live handle custody.
+  recovered: z.boolean().optional(),
 }).strict();

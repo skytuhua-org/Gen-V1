@@ -29,7 +29,8 @@ export function cursorCredentialStore(dataDir: string, browserLogin = false, cod
   const secrets = codec ?? windowsSecretCodec(), secretStorageAvailable = Boolean(codec) || process.platform === 'win32';
   const valid = (value: unknown): value is StoredSdkCredentials => {
     const c = value as StoredSdkCredentials | undefined;
-    return !!c && c.version === 1 && c.backendUrl === CURSOR_LOGIN_BACKEND && typeof c.apiKey === 'string' && c.apiKey.length > 0 && c.apiKey.length < 16_384 && !/[\r\n\u0000]/.test(c.apiKey) && Number.isFinite(c.createdAtMs) && (c.apiKeyExpiresAtMs === undefined || (Number.isFinite(c.apiKeyExpiresAtMs) && c.apiKeyExpiresAtMs > Date.now()));
+    const timestamp = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+    return !!c && c.version === 1 && c.backendUrl === CURSOR_LOGIN_BACKEND && typeof c.apiKey === 'string' && c.apiKey.length > 0 && c.apiKey.length < 16_384 && !/[\r\n\u0000]/.test(c.apiKey) && timestamp(c.createdAtMs) && (c.apiKeyExpiresAtMs === undefined || (timestamp(c.apiKeyExpiresAtMs) && c.apiKeyExpiresAtMs! > Date.now()));
   };
   const persist = async (credentials: StoredSdkCredentials, previous?: string) => {
     if (!secretStorageAvailable) throw new HarnessError('SECRET_STORAGE_UNAVAILABLE', 'Protected secret storage is unavailable on this host.');

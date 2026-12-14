@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HarnessError, type Operation, type ResourceGrant, type TaskMemory, type Thread } from '../contracts/index.ts';
 import { projectTrustV1Schema } from '../contracts/execution-profile.ts';
 import type { Store } from '../storage/store.ts';
+import { parseDurableStateJson, checkedDurableState, durableStateRow } from '../storage/durable-rows.ts';
 
 /** Durable execution/context rows are authority for owner, grant and compaction
  * evidence decisions. Validate interpreted fields and exact storage custody
@@ -9,18 +10,9 @@ import type { Store } from '../storage/store.ts';
 function invalidExecutionContextState(): never {
   throw new HarnessError('EXECUTION_CONTEXT_STORE_INVALID', 'Durable execution context state is invalid.');
 }
-function executionJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidExecutionContextState(); }
-}
-function executionRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: executionJson(row.body) };
-}
-function checkedExecutionState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidExecutionContextState();
-  return parsed.data;
-}
+const executionJson = (body: string) => parseDurableStateJson(body, invalidExecutionContextState);
+const executionRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidExecutionContextState);
+const checkedExecutionState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidExecutionContextState);
 
 const executionThreadSchema = z.looseObject({
   id: z.string().min(1), epoch: z.number().int().nonnegative().optional(), runId: z.string().nullable().optional(), modelId: z.string().nullable().optional(),

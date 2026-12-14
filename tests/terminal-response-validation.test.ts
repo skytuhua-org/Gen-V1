@@ -14,6 +14,10 @@ describe('terminal response validation', () => {
     expect(terminalReadResponseSchema.safeParse({ ...result, start: -1 }).success).toBe(false);
     expect(terminalReadResponseSchema.safeParse({ ...result, output: 'x'.repeat(512 * 1024 + 1), cursor: 4 + 512 * 1024 + 1 }).success).toBe(false);
     expect(terminalReadResponseSchema.safeParse({ ...result, exitCode: 1.5 }).success).toBe(false);
+    expect(terminalReadResponseSchema.safeParse({ ...result, exitCode: -1 }).success).toBe(true);
+    expect(terminalReadResponseSchema.safeParse({ ...result, exitCode: 4294967295 }).success).toBe(true);
+    expect(terminalReadResponseSchema.safeParse({ ...result, exitCode: -2147483649 }).success).toBe(false);
+    expect(terminalReadResponseSchema.safeParse({ ...result, exitCode: 4294967296 }).success).toBe(false);
     expect(terminalReadResponseSchema.safeParse({ ...result, name: 'bad\nname' }).success).toBe(false);
   });
 

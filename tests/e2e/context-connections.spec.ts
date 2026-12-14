@@ -21,8 +21,8 @@ test('thread note drafts survive reload and accepted notes can be forgotten', as
   await page.goto('/'); await openNotes(page);
   await page.getByRole('button', { name: 'Add memory note' }).click(); await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('date-format'); await page.getByRole('textbox', { name: 'Note content: new thread note' }).fill('Use UTC for exported dates.');
   await page.reload(); await expect(page.getByRole('textbox', { name: 'Note content: new thread note' })).toHaveValue('Use UTC for exported dates.');
-  await page.getByRole('button', { name: 'Add note', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note date-format' })).toHaveValue('Use UTC for exported dates.');
-  await page.reload(); await expect(page.getByRole('textbox', { name: 'Note date-format' })).toHaveValue('Use UTC for exported dates.'); await page.getByRole('button', { name: 'Forget date-format' }).click(); await page.getByRole('button', { name: 'Confirm forget date-format', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note date-format' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add note', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note content: date-format' })).toHaveValue('Use UTC for exported dates.');
+  await page.reload(); await expect(page.getByRole('textbox', { name: 'Note content: date-format' })).toHaveValue('Use UTC for exported dates.'); await page.getByRole('button', { name: 'Forget date-format' }).click(); await page.getByRole('button', { name: 'Confirm forget date-format', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note content: date-format' })).toHaveCount(0);
 });
 test('subscription inventory exposes OAuth, plan keys and official runtimes with explicit connection commands', async ({ page }) => {
   await serveTaskFixture(page, taskFixture(simple));

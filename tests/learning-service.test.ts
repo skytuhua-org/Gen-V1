@@ -1,15 +1,16 @@
 import {afterEach,expect,it,vi} from 'vitest';
+import {recordingRuntimeAdapter} from './runtime-adapter-stub.ts';
 import {mkdtemp,realpath,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Service} from '../packages/core/service.ts';
 import {Store} from '../packages/storage/store.ts';
-import type {Operation,RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
+import type {Operation,StartRun,Thread} from '../packages/contracts/index.ts';
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanups.splice(0).reverse())await close();});
 const operation={action:'create',name:'verify-release',description:'Verify a local release using its actual receipts.',content:'Inspect the current build receipt. Run the focused checks and preserve any unverified gates.',baseRevision:0};
-function adapter(){let callbacks!:RuntimeCallbacks;const starts:StartRun[]=[];const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[{id:'openai/learning-test',provider:'openai',name:'Synthetic learning model'}],start:async value=>{starts.push(value);},followUp:async value=>{starts.push(value);},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>{})};return{runtime,starts,get callbacks(){return callbacks;}};}
+function adapter(){return recordingRuntimeAdapter('openai/learning-test','Synthetic learning model');}
 async function fixture(){
  const directory=await mkdtemp(join(await realpath(tmpdir()),'harness-learning-service-')),primary=adapter(),reviews:ReturnType<typeof adapter>[]=[];
  let store=new Store(directory),service!:Service,expectedCleanupFailure=false;
@@ -111,7 +112,7 @@ it('curates managed skills weekly after idle time without starting inference',as
  }finally{await x?.service.dispose();vi.useRealTimers();}
 });
 it('reports blocked ownership when review cleanup cannot be confirmed',async()=>{
- const x=await fixture(),run=await x.start();for(let i=0;i<10;i++)await x.service.tool({name:'ui_discover',args:{}},run);x.settle(run);await vi.waitFor(()=>expect(x.reviews[0]?.starts).toHaveLength(1));const reviewer=x.reviews[0];x.expectCleanupFailure();vi.mocked(reviewer.runtime.dispose).mockRejectedValueOnce(new Error('Synthetic unconfirmed cleanup'));
+ const x=await fixture(),run=await x.start();for(let i=0;i<10;i++)await x.service.tool({name:'ui_discover',args:{}},run);x.settle(run);await vi.waitFor(()=>expect(x.reviews[0]?.starts).toHaveLength(1));const reviewer=x.reviews[0];x.expectCleanupFailure();vi.mocked(reviewer.runtime.dispose).mockRejectedValue(new Error('Synthetic unconfirmed cleanup'));
  reviewer.callbacks.onEvent({...reviewer.starts[0],type:'settled'});await vi.waitFor(()=>expect(x.store.snapshot().learning?.lastReview?.status).toBe('failed'));
  expect(x.service.learning.busy).toBe(true);expect(x.store.snapshot().learning).toMatchObject({status:'blocked',lastReview:{cleanupConfirmed:false}});
  await expect(x.send('message.send',{content:'Continue',modelId:run.modelId},run.threadId)).rejects.toMatchObject({code:'LEARNING_CLEANUP_FAILED'});

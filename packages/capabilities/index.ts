@@ -14,7 +14,7 @@ import { validateCanonicalPng } from './signature-png.ts';
 import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
 import { CodeIntelligence } from '../core/code-intelligence.ts';
 import { renamePlanV1Schema } from '../contracts/code-intelligence.ts';
-import { capabilityEnabled } from "../core/capability-flags.ts";
+import { capabilityEnabled, type CapabilityFlagKey } from "../core/capability-flags.ts";
 export interface DomainContext {
   threadId: string;
   signal: AbortSignal;
@@ -38,7 +38,15 @@ export interface DomainContext {
 }
 export const DOMAIN_TOOLS = Object.entries(toolSchemas).map(([name, schema]) => ({ name, description: descriptions[name as ToolName], parameters: z.toJSONSchema(schema) as Record<string, unknown> }));
 /** Domain tools hidden from discovery and denied at execution while their flag is off. */
-export const FLAGGED_DOMAIN_TOOLS: Readonly<Record<string, string>> = Object.freeze({ dependency_check_read: 'workspace.dependencyCheckV1' });
+export const FLAGGED_DOMAIN_TOOLS: Readonly<Partial<Record<ToolName, CapabilityFlagKey>>> = Object.freeze({ dependency_check_read: 'workspace.dependencyCheckV1' });
+
+/** Domain tools currently enabled under the active host capability flags. */
+export function enabledDomainTools() {
+  return DOMAIN_TOOLS.filter(tool => {
+    const flag = FLAGGED_DOMAIN_TOOLS[tool.name as ToolName];
+    return !flag || capabilityEnabled(flag);
+  });
+}
 
 function active(ctx: DomainContext) { if (ctx.signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled"); }
 function parse<N extends ToolName>(name: N, args: unknown): z.infer<(typeof toolSchemas)[N]> {
@@ -79,6 +87,31 @@ async function signatureImages(ctx: DomainContext, args: PdfArgs, expected?: Rec
   return { images, hashes };
 }
 function utf8(bytes: Uint8Array): string { try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { throw new HarnessError("UNSUPPORTED_ENCODING", "Select a UTF-8 text file"); } }
+type FileReplaceWriteArgs = z.infer<typeof toolSchemas.file_replace_prepare> | z.infer<typeof toolSchemas.file_patch_prepare>;
+function parseFileReplaceWriteArgs(args: unknown): FileReplaceWriteArgs {
+  return args && typeof args === 'object' && Array.isArray((args as { edits?: unknown }).edits)
+    ? parse('file_patch_prepare', args)
+    : parse('file_replace_prepare', args);
+}
+function applyExactEdits(text: string, edits: z.infer<typeof toolSchemas.file_patch_prepare>['edits']): string {
+  if (edits.reduce((sum, edit) => sum + Buffer.byteLength(edit.find) + Buffer.byteLength(edit.replace), 0) > 512_000)
+    throw new HarnessError('RESOURCE_LIMIT', 'Exact edit payload exceeds 512 KiB');
+  let result = text;
+  for (const edit of edits) {
+    if (edit.find === edit.replace) throw new HarnessError('INVALID_TOOL_ARGUMENTS', 'An exact edit must change its anchor text');
+    const first = result.indexOf(edit.find);
+    if (first < 0) throw new HarnessError('PRECONDITION_FAILED', 'Exact edit anchor is absent from the verified file');
+    if (first !== result.lastIndexOf(edit.find)) throw new HarnessError('INVALID_TOOL_ARGUMENTS', 'Exact edit anchor must occur exactly once');
+    result = result.slice(0, first) + edit.replace + result.slice(first + edit.find.length);
+  }
+  if (result === text) throw new HarnessError('INVALID_TOOL_ARGUMENTS', 'Exact edits must change the file');
+  return result;
+}
+function fileReplaceContent(args: FileReplaceWriteArgs, sourceText: string): string {
+  const content = 'content' in args ? args.content : applyExactEdits(sourceText, args.edits);
+  if (Buffer.byteLength(content) > 2 * 1024 * 1024) throw new HarnessError('RESOURCE_LIMIT', 'Replacement content exceeds 2 MiB');
+  return content;
+}
 function provenance(resourceId: string, path: string | undefined, hash: string) { return `resource:${resourceId}${path ? `/${path}` : ""}; sha256:${hash}`; }
 function publish(ctx: DomainContext, value: unknown, source: string) {
   // SQLite values may include bytes or bigint; publish JSON-compatible data for every category.
@@ -120,25 +153,109 @@ function unquoteGitPath(raw: string): string {
   }
   return Buffer.from(bytes).toString("utf8");
 }
+function stripDiffPrefix(raw: string): string | null {
+  const unquoted = unquoteGitPath(raw);
+  if (!unquoted || unquoted === "/dev/null") return null;
+  if (unquoted.startsWith("a/") || unquoted.startsWith("b/")) return unquoted.slice(2);
+  return unquoted;
+}
 function diffPath(line: string): string | null {
   const raw = unquoteGitPath(line.slice(4).split(String.fromCharCode(9))[0]!);
   if (raw === "/dev/null") return null;
   const prefix = raw.startsWith("a/") ? "a/" : raw.startsWith("b/") ? "b/" : null;
   return prefix ? raw.slice(2) : null;
 }
-function assertDiffPatchAllowed(ctx: DomainContext, patch: string): void {
+function readGitToken(text: string, start: number): { token: string; next: number } | null {
+  let index = start;
+  while (index < text.length && text[index] === " ") index += 1;
+  if (index >= text.length) return null;
+  if (text[index] === '"') {
+    let end = index + 1;
+    while (end < text.length) {
+      if (text[end] === "\\") { end += 2; continue; }
+      if (text[end] === '"') { end += 1; break; }
+      end += 1;
+    }
+    return { token: text.slice(index, end), next: end };
+  }
+  const space = text.indexOf(" ", index);
+  const end = space < 0 ? text.length : space;
+  return { token: text.slice(index, end), next: end };
+}
+function diffHeaderPaths(line: string): string[] {
+  if (line.startsWith("--- ") || line.startsWith("+++ ")) {
+    const path = diffPath(line);
+    return path ? [path] : [];
+  }
+  for (const prefix of ["rename from ", "rename to ", "copy from ", "copy to "]) {
+    if (line.startsWith(prefix)) {
+      const path = unquoteGitPath(line.slice(prefix.length).trim());
+      return path ? [path] : [];
+    }
+  }
+  if (line.startsWith("Binary files ") && line.endsWith(" differ")) {
+    const inner = line.slice("Binary files ".length, -" differ".length);
+    const split = inner.indexOf(" and ");
+    if (split > 0) {
+      return [stripDiffPrefix(inner.slice(0, split)), stripDiffPrefix(inner.slice(split + 5))].filter((p): p is string => Boolean(p));
+    }
+    return [];
+  }
+  if (line.startsWith("diff --git ")) {
+    const rest = line.slice("diff --git ".length);
+    if (rest.startsWith('"')) {
+      const first = readGitToken(rest, 0);
+      const second = first ? readGitToken(rest, first.next) : null;
+      return [first?.token, second?.token].map(t => (t ? stripDiffPrefix(t) : null)).filter((p): p is string => Boolean(p));
+    }
+    const split = rest.indexOf(" b/");
+    if (split > 0) {
+      return [stripDiffPrefix(rest.slice(0, split)), stripDiffPrefix(rest.slice(split + 1))].filter((p): p is string => Boolean(p));
+    }
+  }
+  return [];
+}
+export function assertDiffPatchAllowed(ctx: Pick<DomainContext, 'denyFilePath'>, patch: string): void {
   let inHunk = false;
-  for (const line of patch.split(String.fromCharCode(10))) {
+  for (const rawLine of patch.split(String.fromCharCode(10))) {
+    const line = rawLine.endsWith(String.fromCharCode(13)) ? rawLine.slice(0, -1) : rawLine;
     if (line.startsWith("diff --git ")) inHunk = false;
     else if (line.startsWith("@@ ")) { inHunk = true; continue; }
-    if (inHunk || (!line.startsWith("--- ") && !line.startsWith("+++ "))) continue;
-    const path = diffPath(line);
-    if (path && ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+    if (inHunk) continue;
+    for (const path of diffHeaderPaths(line)) {
+      if (ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+    }
   }
 }
+export function filterPorcelainStatus(stdout: string, denyFilePath: (grantRelativePath: string) => boolean): string {
+  const isDenied = (raw: string): boolean => {
+    const unquoted = unquoteGitPath(raw.trim());
+    if (!unquoted) return false;
+    const trimmed = unquoted.endsWith("/") ? unquoted.slice(0, -1) : unquoted;
+    return denyFilePath(unquoted) || (trimmed !== unquoted && denyFilePath(trimmed));
+  };
+  const lines = stdout.split(String.fromCharCode(10));
+  const kept: string[] = [];
+  for (const rawLine of lines) {
+    const cr = rawLine.endsWith(String.fromCharCode(13));
+    const line = cr ? rawLine.slice(0, -1) : rawLine;
+    if (line.length < 4) { kept.push(rawLine); continue; }
+    const status = line.slice(0, 2);
+    const payload = line.slice(3);
+    let denied = false;
+    if ((status[0] === "R" || status[0] === "C" || status[1] === "R" || status[1] === "C") && payload.includes(" -> ")) {
+      const arrow = payload.indexOf(" -> ");
+      denied = isDenied(payload.slice(0, arrow)) || isDenied(payload.slice(arrow + 4));
+    } else {
+      denied = isDenied(payload);
+    }
+    if (!denied) kept.push(rawLine);
+  }
+  return kept.join(String.fromCharCode(10));
+}
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
-  const flag = FLAGGED_DOMAIN_TOOLS[name];
-  if (flag && !capabilityEnabled(flag as never)) throw new HarnessError("CAPABILITY_DENIED", "This domain tool is disabled");
+  const flag = FLAGGED_DOMAIN_TOOLS[name as ToolName];
+  if (flag && !capabilityEnabled(flag)) throw new HarnessError("CAPABILITY_DENIED", "This domain tool is disabled");
   active(ctx);
   if (!Object.hasOwn(toolSchemas, name)) throw new HarnessError("UNKNOWN_TOOL", `Unknown domain tool ${name}`);
   // Dispatch parses each schema explicitly, preserving type narrowing and rejecting unknown props.
@@ -239,21 +356,39 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       for (const source of a.sources) { const file = await readResource(ctx, source.resourceId, source.path); utf8(file.bytes); sources.push({ ...source, sha256: file.sha256 }); }
       return publish(ctx, { title: a.title, value: a.value, sources }, `Derived synthesis; ${sources.map(s => provenance(s.resourceId, s.path, s.sha256)).join("; ")}`);
     }
-    case "repository_status": { const a = parse("repository_status", rawArgs); return git(ctx, a.resourceId, ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=all"]); }
+    case "repository_status": {
+      const a = parse("repository_status", rawArgs);
+      const result = await gitExec(ctx, a.resourceId, ["status", "--porcelain=v1", "--untracked-files=normal", "--ignore-submodules=all"]);
+      const filtered = ctx.denyFilePath && result.exitCode === 0 && !result.cancelled && !result.timedOut
+        ? { ...result, stdout: filterPorcelainStatus(result.stdout, ctx.denyFilePath) }
+        : result;
+      return publish(ctx, filtered, `resource:${a.resourceId}; git status; actual exit:${filtered.exitCode}`);
+    }
     case "repository_diff": {
       const a = parse("repository_diff", rawArgs), base = ["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", ...(a.staged ? ["--cached"] : [])];
       const selectors = ["--", ...(a.path ? [a.path] : [])];
       if (a.path) await ctx.resolveResource(a.resourceId, a.path, false);
+      if (ctx.denyFilePath) {
+        const names = await gitExec(ctx, a.resourceId, [...base, "--name-only", "-z", ...selectors]);
+        if (names.exitCode === 0 && !names.cancelled && !names.timedOut) {
+          for (const path of names.stdout.split("\0")) {
+            if (path && ctx.denyFilePath(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository diff includes a file denied by agent file policy");
+          }
+        }
+      }
       const result = await gitExec(ctx, a.resourceId, [...base, ...selectors]);
       if (ctx.denyFilePath && result.exitCode === 0 && !result.cancelled && !result.timedOut) assertDiffPatchAllowed(ctx, result.stdout);
       return publish(ctx, result, `resource:${a.resourceId}; git diff; actual exit:${result.exitCode}`);
     }
     case "repository_log": { const a = parse("repository_log", rawArgs); return git(ctx, a.resourceId, ["log", `-n${a.limit ?? 10}`, "--format=%H%x09%aI%x09%s", "--no-decorate"]); }
-    case "file_replace_prepare": {
-      const a = parse("file_replace_prepare", rawArgs), source = await readResource(ctx, a.resourceId, a.path); utf8(source.bytes);
+    case "file_replace_prepare":
+    case "file_patch_prepare": {
+      const a: FileReplaceWriteArgs = name === 'file_patch_prepare' ? parse('file_patch_prepare', rawArgs) : parse('file_replace_prepare', rawArgs);
+      const source = await readResource(ctx, a.resourceId, a.path), sourceText = utf8(source.bytes);
       if (source.sha256 !== a.expectedSha256) throw new HarnessError("PRECONDITION_FAILED", "File hash changed before preparation");
+      const outputSha256 = sha256Hex(fileReplaceContent(a, sourceText));
       await ctx.resolveResource(a.resourceId, a.path, true);
-      return ctx.prepareOperation("file.replace", a, [a.resourceId], { sha256: source.sha256 }, `Replace ${a.path ?? a.resourceId} if SHA-256 ${source.sha256} still matches`);
+      return ctx.prepareOperation("file.replace", a, [a.resourceId], { sha256: source.sha256, outputSha256 }, `Replace ${a.path ?? a.resourceId} if SHA-256 ${source.sha256} still matches`);
     }
     case "repository_test_prepare": {
       const a = parse("repository_test_prepare", rawArgs);
@@ -300,24 +435,26 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
   ctx.progress(`Executing ${operation.kind}`);
   switch (operation.kind) {
     case "file.replace": {
-      const a = parse("file_replace_prepare", operation.args); operationResources(operation, [a.resourceId]);
+      const a = parseFileReplaceWriteArgs(operation.args); operationResources(operation, [a.resourceId]);
       if (operation.preconditions.sha256 !== a.expectedSha256) throw new HarnessError("PRECONDITION_FAILED", "Prepared file hash differs from arguments");
       return access(ctx, a.resourceId, a.path, true, async filename => {
       const source = await readResource(ctx, a.resourceId, a.path);
       if (source.sha256 !== operation.preconditions.sha256) throw new HarnessError("PRECONDITION_FAILED", "File hash changed since preparation");
+      const content = fileReplaceContent(a, utf8(source.bytes)), outputSha256 = sha256Hex(content);
+      if (typeof operation.preconditions.outputSha256 === 'string' && operation.preconditions.outputSha256 !== outputSha256) throw new HarnessError("PRECONDITION_FAILED", "Prepared file output hash differs from arguments");
       const info = await lstat(filename); if (!info.isFile() || info.isSymbolicLink()) throw new HarnessError("INVALID_RESOURCE", "Replacement requires a regular file");
       const temp = join(dirname(filename), `.${basename(filename)}.harness-${randomUUID()}.tmp`);
       const file = await open(temp, "wx", info.mode); let moved = false;
       const identity = await file.stat({ bigint: true });
       try {
-        await file.writeFile(a.content, "utf8"); await file.sync(); await file.close();
+        await file.writeFile(content, "utf8"); await file.sync(); await file.close();
         active(ctx); await ctx.resolveResource(a.resourceId, a.path, true);
         const preimage = await readResource(ctx, a.resourceId, a.path);
         if (preimage.sha256 !== operation.preconditions.sha256) throw new HarnessError("PRECONDITION_FAILED", "File changed immediately before replacement");
         await ctx.preWrite?.({path:source.filename,bytes:preimage.bytes,sha256:preimage.sha256});
-        await replaceOwnedFile(temp, filename, identity, sha256Hex(a.content), ctx.signal, operation.preconditions.sha256); moved = true;
+        await replaceOwnedFile(temp, filename, identity, outputSha256, ctx.signal, operation.preconditions.sha256); moved = true;
       } finally { await file.close().catch(() => {}); if (!moved) await removeOwnedFile(temp, identity, new AbortController().signal).catch(() => {}); }
-      const result = { resourceId: a.resourceId, path: a.path ?? null, sha256: sha256Hex(a.content), bytes: Buffer.byteLength(a.content) };
+      const result = { resourceId: a.resourceId, path: a.path ?? null, sha256: outputSha256, bytes: Buffer.byteLength(content) };
       ctx.completedWrite?.({path:filename,sha256:result.sha256,bytes:result.bytes});
       publish(ctx, result, `operation:${operation.id}; ${provenance(a.resourceId, a.path, result.sha256)}`); ctx.progress("File replacement complete", { completed: 1, total: 1 }); return result;
       });
@@ -394,9 +531,10 @@ export async function reconcileDomainOperation(operation: Operation, ctx: Domain
   const unknown = (message: string, result?: unknown): Reconciliation => ({ status: "unknown", basis: "unresolved", message, ...(result === undefined ? {} : { result }) });
   try { switch (operation.kind) {
     case "file.replace": {
-      const a = parse("file_replace_prepare", operation.args); operationResources(operation, [a.resourceId]);
+      const a = parseFileReplaceWriteArgs(operation.args); operationResources(operation, [a.resourceId]);
       const current = await readResource(ctx, a.resourceId, a.path);
-      if (current.sha256 === sha256Hex(a.content)) return { status: "succeeded", basis: "postcondition", result: { sha256: current.sha256, bytes: current.bytes.length }, message: "Current file matches the prepared replacement. This establishes the current postcondition, not which actor wrote it." };
+      const outputSha256 = typeof operation.preconditions.outputSha256 === 'string' ? operation.preconditions.outputSha256 : 'content' in a ? sha256Hex(a.content) : null;
+      if (outputSha256 && current.sha256 === outputSha256) return { status: "succeeded", basis: "postcondition", result: { sha256: current.sha256, bytes: current.bytes.length }, message: "Current file matches the prepared replacement. This establishes the current postcondition, not which actor wrote it." };
       return unknown(current.sha256 === operation.preconditions.sha256 ? "File matches its before hash; execution history remains unknown. No automatic retry." : "File matches neither before nor after hash; preserve concurrent edits. No automatic retry.", { sha256: current.sha256 });
     }
     case "pdf.export": {

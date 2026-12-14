@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { EventNormalizer } from '../packages/runtime-pi/events.ts';
 import { openTaskSession, taskPaths } from '../packages/runtime-pi/session.ts';
 import type { ArtifactRecord, InputRequest, Operation, RunContext, RuntimeAdapter, StartRun, TaskMemory, Thread, UserStateRecord } from '../packages/contracts/index.ts';
 import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -116,7 +117,7 @@ it('keeps artifacts, saved edits, accepted inputs and a completed effect authori
   await x.command('message.send', { content: 'Prepare the durable task.', modelId: 'test/model' }, owner.id, 'original-input');
   await vi.waitFor(() => expect(x.runtime.starts).toHaveLength(1));
   const ctx = context(x.runtime.starts[0]);
-  const op = await x.service.tool({ name: 'file_replace_prepare', args: { resourceId: grant.id, expectedSha256: createHash('sha256').update('before').digest('hex'), content: 'after' } }, ctx) as Operation;
+  const op = await x.service.tool({ name: 'file_replace_prepare', args: { resourceId: grant.id, expectedSha256: sha256Hex('before'), content: 'after' } }, ctx) as Operation;
   await expect(x.service.tool({ name: 'operation_execute', args: { operationId: op.id } }, ctx)).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
   await expect(x.service.resolveResource(owner.id, 'fake-resource')).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
   expect(x.store.get<Operation>('operation', op.id)).toMatchObject({ status: 'prepared', approved: false });
@@ -129,11 +130,17 @@ it('keeps artifacts, saved edits, accepted inputs and a completed effect authori
   await x.command('state.save', { stateId: shown.stateId, baseRevision: 0, values: { note: 'The saved user edit.' }, clientId: 'recovery-test', clientSequence: 1 }, owner.id);
   const asked = await x.service.tool({ name: 'ui_request_input', args: { artifactId: shown.artifactId, title: 'Choose', prompt: 'Choose the next step.', responseSchema: { type: 'string', enum: ['keep'] } } }, ctx) as { requestId: string; revision: number };
   await x.command('request.respond', { requestId: asked.requestId, revision: asked.revision, response: 'keep' }, owner.id, 'accepted-decision');
+  const receiptInputId = 'operation-result:' + op.id;
+  // Without approved-write hooks the executor receipt is ordinary host evidence:
+  // it joins the still-active source run instead of starting a receipt continuation.
+  await vi.waitFor(() => expect(x.store.get<{ runId: string | null }>('outbox', receiptInputId)?.runId).toBe(ctx.runId));
   const delivered = x.store.all<{ id: string; runId: string; status: string }>('outbox', owner.id).filter(input => input.runId === ctx.runId).map(input => input.id);
+  expect(delivered).toContain(receiptInputId);
   x.runtime.emit(ctx, 'input.processing', { inputIds: delivered });
   x.runtime.emit(ctx, 'assistant.message', { messageId: 'completed-response', content: 'Handled the accepted decision and execution receipt.', inputIds: delivered });
   x.runtime.emit(ctx, 'settled', { aborted: false });
-  expect(x.store.all<{ status: string }>('outbox', owner.id).every(input => input.status === 'handled')).toBe(true);
+  await vi.waitFor(() => expect(x.store.all<{ status: string }>('outbox', owner.id).every(input => input.status === 'handled')).toBe(true));
+  expect(x.runtime.starts).toHaveLength(1);
   await x.command('run.stop', {}, owner.id);
   const artifact = x.store.get<ArtifactRecord>('artifact', shown.artifactId)!;
   const state = x.store.get<UserStateRecord>('userState', shown.stateId)!;

@@ -135,6 +135,12 @@ export const controlActionV1Schema = z.strictObject({
 });
 export type ControlActionV1 = z.infer<typeof controlActionV1Schema>;
 
+/** Typed input is exact bounded text. The host never coerces malformed or
+ * object-shaped TYPE parameters into driver input. */
+export const controlTypeParametersV1Schema = z.strictObject({
+  text: z.string().min(1).max(2000),
+});
+
 /** C03: a user-scoped capture artifact. No automatic password detection or
  * complete redaction is guaranteed in this version; visible content may
  * include private data (S05). */
@@ -212,12 +218,14 @@ export type StoredCaptureV1 = z.infer<typeof storedCaptureV1Schema>;
  * effect risk is never inferred harmless from page or model text (D05). */
 export type ControlActionClassification = 'CONSENTED' | 'REQUIRE_APPROVAL' | 'DENY';
 
-const CREDENTIAL_PARAMETER = /pass|secret|credential|token|pin|otp|2fa|cvv|card/i;
+export const CREDENTIAL_PARAMETER = /pass|secret|credential|token|pin|otp|2fa|cvv|card/i;
 export function classifyControlAction(action: ControlActionKind, redactedParameters: Record<string, unknown>): ControlActionClassification {
   if (action === 'CAPTURE' || action === 'CLICK' || action === 'KEYPRESS') return 'CONSENTED';
   if (action === 'TYPE') {
     for (const key of Object.keys(redactedParameters)) if (CREDENTIAL_PARAMETER.test(key)) return 'DENY';
-    if (typeof redactedParameters.text === 'string' && /pass|secret|credential/i.test(redactedParameters.text.slice(0, 40))) return 'DENY';
+    if (!controlTypeParametersV1Schema.safeParse(redactedParameters).success) return 'DENY';
+    const text = redactedParameters.text;
+    if (typeof text !== 'string' || CREDENTIAL_PARAMETER.test(text)) return 'DENY';
     return 'CONSENTED';
   }
   if (action === 'UPLOAD' || action === 'DOWNLOAD' || action === 'NAVIGATE') return 'REQUIRE_APPROVAL';
@@ -246,7 +254,7 @@ export type ConsentRequestV1 = z.infer<typeof consentRequestV1Schema>;
 /** G: the capability surface the UI binds to. `state` keeps disabled,
  * consent-pending and active presentations distinct; 'unavailable' means no
  * live control is active and names the current capability reason. */
-export const controlSurfaceModelV1Schema = z.strictObject({
+const controlSurfaceModelV1Schema = z.strictObject({
   state: z.enum(['unavailable', 'consent', 'active']),
   liveControlActive: z.boolean(),
   modes: z.array(z.strictObject({ mode: controlModeSchema, available: z.boolean(), reason: displayText.nullable() })).max(controlModeSchema.options.length),

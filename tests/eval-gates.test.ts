@@ -5,8 +5,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as fixtures from "../scripts/create-fixtures.ts";
-import { runEvals } from "../evals/runner.ts";
-import { CASES, scoreResults, type EvalResult } from "../evals/cases.ts";
+import { observeCase, runEvals } from "../evals/runner.ts";
+import { CASES, CASESET_SHA256, INTERACTION_SETTLED_CASES, executionOutcomeSatisfied, scoreResults, type EvalResult } from "../evals/cases.ts";
 import { applyReviews } from "../evals/review.ts";
 
 // Synthetic ledger inputs test scoring only; they are never execution evidence.
@@ -64,13 +64,26 @@ describe("held-out runner", () => {
    expect(JSON.parse(result.stdout)).toMatchObject({ status: "pending", completed: 0, expected: CASES.length * 3 });
  });
 
- function fakeHost(snapshotStatus: "ready" | "completed", onPoll?: () => void, onStop?: () => void) {
+ it("rejects argv launch tokens and malformed environment tokens before creating output", () => {
+   const argvOut = join(root, "argv-token"), envOut = join(root, "env-token");
+   const argv = spawnSync(process.execPath, ["--import", "tsx", "evals/runner.ts", "--out", argvOut, "--launch-token", "a".repeat(64)], { encoding: "utf8" });
+   expect(argv.status).toBe(1);
+   expect(argv.stderr).toMatch(/HARNESS_LAUNCH_TOKEN/);
+   expect(existsSync(argvOut)).toBe(false);
+   const env = spawnSync(process.execPath, ["--import", "tsx", "evals/runner.ts", "--out", envOut], { encoding: "utf8", env: { ...process.env, HARNESS_LAUNCH_TOKEN: "bad" } });
+   expect(env.status).toBe(1);
+   expect(env.stderr).toMatch(/launch token/);
+   expect(existsSync(envOut)).toBe(false);
+ });
+
+ function fakeHost(snapshotStatus: "ready" | "completed", onPoll?: () => void, onStop?: () => void, onRequest?: (path: string, launchToken: string | null) => void) {
    const commands: string[] = [];
    vi.spyOn(fixtures, "createFixtures").mockImplementation(async root => ({
      root, repository: root, database: root, pdf: root, sources: [], files: {}, limitations: [], version: 1,
    }));
    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
      const path = new URL(String(url)).pathname;
+     onRequest?.(path, new Headers(init?.headers).get("x-harness-launch"));
      if (path === "/api/bootstrap") return Response.json({ csrfToken: "synthetic" });
      if (path === "/api/models") return Response.json({ models: [{ id: modelId }] });
      if (path === "/api/commands") {
@@ -95,6 +108,19 @@ describe("held-out runner", () => {
    expect(commands.filter(c => c === "message.send")).toHaveLength(CASES.length * 2);
    expect(commands).not.toContain("run.stop");
    expect(report.results.map(r => [r.caseId, r.repetition])).toEqual(CASES.flatMap(c => [[c.id, 1], [c.id, 2]]));
+ });
+
+ it("sends an exact launch token only while bootstrapping the live host", async () => {
+   const requests: [string, string | null][] = [], token = "a".repeat(64);
+   fakeHost("completed", undefined, undefined, (path, launchToken) => requests.push([path, launchToken]));
+   const report = await runEvals({ destination: join(root, "authenticated"), host, modelId, repetitions: 1, launchToken: token });
+   expect(report.host).toBe(host);
+   expect(requests.filter(([, value]) => value === token)).toEqual([["/api/bootstrap", token]]);
+   expect(requests.some(([path, value]) => path !== "/api/bootstrap" && value !== null)).toBe(false);
+   await expect(runEvals({ destination: join(root, "bad-token"), host, modelId, launchToken: "bad" })).rejects.toThrow("launch token");
+   expect(existsSync(join(root, "bad-token"))).toBe(false);
+   await expect(runEvals({ destination: join(root, "credential-host"), host: `${host}/#launch=${token}`, modelId, launchToken: token })).rejects.toThrow("HARNESS_LAUNCH_TOKEN");
+   expect(existsSync(join(root, "credential-host"))).toBe(false);
  });
 
  it("stops every timed-out run even when the host has not yet reported working", async () => {
@@ -127,5 +153,100 @@ describe("held-out runner", () => {
    const partial = JSON.parse(await readFile(join(destination, "results.json"), "utf8"));
    expect(partial.score.status).toBe("pending");
    expect(partial.results).toHaveLength(1);
+ });
+});
+
+describe("interactive eval outcomes (#3785 T05)", () => {
+ it("preserves the exact frozen CASESET_SHA256 digest", () => {
+   expect(CASESET_SHA256).toBe("b44f476e974f0e0f3a44da6b62ed13ce5c4036f9d8bd58aa0ff38025d0a04275");
+   expect([...INTERACTION_SETTLED_CASES].sort()).toEqual([
+     "coding-conflict",
+     "coding-failed-test",
+     "coding-quantity",
+     "data-sqlite",
+     "document-form",
+     "document-signature",
+     "planning-whatif",
+   ]);
+ });
+
+ it.each(["awaiting_input", "ready"] as const)("allows genuine fully reviewed interactive cases settled at %s to complete", outcome => {
+   const interactiveCase = CASES.find(c => c.id === "coding-quantity")!;
+   const observed = observeCase(interactiveCase, 1, "scoring-fixture", "thread-interactive", {
+     seq: 7,
+     threads: [{ id: "thread-interactive", status: outcome, modelId: "scoring-fixture", sessionPath: "session-interactive.jsonl" }],
+     messages: [{ id: "m1", threadId: "thread-interactive", role: "assistant", content: "Awaiting approval", createdAt: "", runId: null }],
+     artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [],
+     usage: {}, settings: { theme: "dark", modelId: null }, activeThreadId: "thread-interactive",
+   } as never);
+   expect(observed.executionOutcome).toBe(outcome);
+   expect(observed.executionSatisfied).toBe(true);
+
+   const base = ledger().map(row =>
+     row.caseId === "coding-quantity" && row.repetition === 1 ? observed : row
+   );
+   const reviews = interactiveCase.checks.map(checkId => ({
+     caseId: interactiveCase.id,
+     repetition: 1,
+     checkId,
+     status: "pass" as const,
+     reviewer: "Scoring fixture",
+     evidence: "Verified interactive approval prompt",
+   }));
+   const reviewed = applyReviews(base, reviews);
+   const row = reviewed.find(r => r.caseId === "coding-quantity" && r.repetition === 1)!;
+   expect(row.status).toBe("completed");
+   expect(scoreResults(reviewed)).toMatchObject({ status: "pass", successfulRuns: 36, successfulScenarios: 12 });
+ });
+
+ it.each(["awaiting_input", "ready"] as const)("keeps non-interactive cases settled at %s pending even if executionSatisfied is forged", outcome => {
+   expect(executionOutcomeSatisfied("research-reconcile", outcome)).toBe(false);
+   const nonInteractive = CASES.find(c => c.id === "research-reconcile")!;
+   const forged: EvalResult = {
+     caseId: nonInteractive.id,
+     repetition: 1,
+     modelId: "scoring-fixture",
+     source: "host-pi",
+     threadId: "thread-ni",
+     sessionPath: "session-ni.jsonl",
+     snapshotSeq: 3,
+     status: "pending",
+     executionOutcome: outcome,
+     executionSatisfied: true,
+     assertions: nonInteractive.checks.map(id => ({ id, status: "pending", evidence: "" })),
+   };
+   const reviews = nonInteractive.checks.map(checkId => ({
+     caseId: nonInteractive.id,
+     repetition: 1,
+     checkId,
+     status: "pass" as const,
+     reviewer: "Scoring fixture",
+     evidence: "Review attempt",
+   }));
+   const [reviewed] = applyReviews([forged], reviews);
+   expect(reviewed.status).toBe("pending");
+   const results = ledger().map(row => row.caseId === nonInteractive.id && row.repetition === 1 ? reviewed : row);
+   expect(scoreResults(results).status).toBe("pending");
+ });
+
+ it.each(["failed", "stopped", "interrupted"] as const)("keeps %s a hard failure even on interactive cases with forged executionSatisfied", outcome => {
+   expect(executionOutcomeSatisfied("coding-quantity", outcome)).toBe(false);
+   const results = ledger().map(row => ({
+     ...row,
+     status: "pending" as const,
+     executionOutcome: outcome,
+     executionSatisfied: true,
+   }));
+   const reviews = results.flatMap(row => row.assertions.map(a => ({
+     caseId: row.caseId,
+     repetition: row.repetition,
+     checkId: a.id,
+     status: "pass" as const,
+     reviewer: "Scoring fixture",
+     evidence: "Synthetic positive judgment",
+   })));
+   const reviewed = applyReviews(results, reviews);
+   expect(reviewed.every(row => row.status === "failed")).toBe(true);
+   expect(scoreResults(reviewed)).toMatchObject({ status: "fail", successfulRuns: 0 });
  });
 });

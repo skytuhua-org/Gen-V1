@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -12,6 +11,7 @@ import { PluginScreeningExceptionAuthority } from '../packages/plugins/screening
 import { Store } from '../packages/storage/store.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import { initializeEffectKey } from '../packages/core/host-effect-authenticator.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const unavailable: AdvisoryDatabase = { database: 'offline-db', query: async () => ({ status: 'UNAVAILABLE' }) };
 const knownBad: AdvisoryDatabase = { database: 'offline-db', query: async () => ({ status: 'MATCH', advisoryIds: ['GHSA-test'], asOf: '2026-12-02T03:00:00.000Z' }) };
@@ -41,7 +41,7 @@ async function fixture(root: string) {
     'frontend/index.html': '<p>Exception fixture</p>',
     'host/main.mjs': 'export default { activate() { throw Error("must not execute"); } };',
   };
-  const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
+  const sha = (bytes: string) => sha256Hex(bytes);
   const inventory = JSON.stringify({ version: 1, files: Object.entries(files).map(([path, bytes]) => ({ path, bytes: Buffer.byteLength(bytes), sha256: sha(bytes) })) });
   for (const [path, bytes] of Object.entries(files)) await writeFile(join(source, path), bytes);
   await writeFile(join(source, 'plugin-files.json'), inventory);

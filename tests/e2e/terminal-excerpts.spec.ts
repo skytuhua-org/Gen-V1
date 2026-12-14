@@ -4,9 +4,13 @@ import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell
 
 async function setup(page:Page,query=''){
  const snapshot=shellSnapshot(),sends:{content:string;id:string}[]=[],payloads:Record<string,unknown>[]=[],terminalCommands:unknown[]=[];let fail=false,rejected=false,release:(()=>void)|undefined;
+ const output='\x1b[31mFAIL workspace.test.ts\x1b[0m\r\nExpected: 3 panels\r\nReceived: 2 panels\r\n at workspace.test.ts:91\r\n',start=query.includes('expired')?512:0,running=query.includes('running');
+ let terminalName:string|null=null,nameRevision=0;
+ const terminalPayload=(id:string,projectId:string,threadId:string|undefined)=>({id,projectId,...(threadId?{threadId}:{}),output,start,cursor:output.length+start,exited:!running,exitCode:running?null:1,...(terminalName?{name:terminalName,nameRevision}:{})});
  await page.addInitScript(shellInit);await page.route('**/api/**',async r=>{
-  const url=new URL(r.request().url());if(url.pathname==='/api/terminals'){const body=r.request().postDataJSON();const output='\x1b[31mFAIL workspace.test.ts\x1b[0m\r\nExpected: 3 panels\r\nReceived: 2 panels\r\n at workspace.test.ts:91\r\n';return r.fulfill({json:{id:body.terminalId,projectId:body.projectId,threadId:body.threadId,output,start:query.includes('expired')?512:0,cursor:output.length+(query.includes('expired')?512:0),exited:true,exitCode:1}});}
-  if(url.pathname.includes('/terminals/')&&url.pathname.endsWith('/commands')){terminalCommands.push(r.request().postDataJSON());return r.fulfill({json:{}});}
+  const url=new URL(r.request().url());if(url.pathname==='/api/terminals'){const body=r.request().postDataJSON();return r.fulfill({json:terminalPayload(body.terminalId,body.projectId,body.threadId)});}
+  if(url.pathname.includes('/terminals/')&&!url.pathname.endsWith('/commands'))return r.fulfill({json:terminalPayload(decodeURIComponent(url.pathname.split('/')[3]),url.searchParams.get('projectId')??'',url.searchParams.get('threadId')??undefined)});
+  if(url.pathname.includes('/terminals/')&&url.pathname.endsWith('/commands')){const body=r.request().postDataJSON();terminalCommands.push(body);if(body.type==='rename'){terminalName=typeof body.name==='string'&&body.name.trim()?body.name.trim():null;nameRevision++;}return r.fulfill({json:terminalPayload(decodeURIComponent(url.pathname.split('/')[3]),body.projectId,body.threadId)});}
   if(url.pathname==='/api/commands'&&r.request().postDataJSON().type==='message.send'){const body=r.request().postDataJSON();sends.push({content:body.payload.content,id:body.id});payloads.push(body.payload);if(release)await new Promise<void>(resolve=>{release=resolve;});if(rejected)return r.fulfill({status:409,json:{error:{code:'REJECTED',message:'Rejected before admission',details:{sendAccepted:false}}}});if(fail)return r.abort();}
   return shellRoute(r,snapshot,false);
  });await page.goto('/fixture'+query);await expect(page.locator('.xterm-screen')).toBeVisible();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
@@ -14,6 +18,16 @@ async function setup(page:Page,query=''){
 }
 async function select(page:Page){await page.locator('.xterm-helper-textarea').focus();await page.keyboard.press('Control+Shift+a');await expect(page.getByRole('button',{name:'Add selection to prompt'})).toBeEnabled();}
 async function add(page:Page){await select(page);await page.getByRole('button',{name:'Add selection to prompt'}).click();await expect(page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true})).toBeVisible();}
+test('capture after rename uses the current terminal name',async({page})=>{
+ const f=await setup(page,'?running=1');
+ await page.getByRole('button',{name:'Rename',exact:true}).click();
+ await page.getByLabel('Terminal name',{exact:true}).fill('Build server');
+ await page.getByRole('button',{name:'Save',exact:true}).click();
+ await expect(page.locator('.terminal-name-heading')).toHaveText('Build server');
+ await select(page);await page.getByRole('button',{name:'Add selection to prompt'}).click();
+ await expect(page.getByRole('button',{name:'Terminal selection · Build server',exact:true})).toBeVisible();
+ expect(f.terminalCommands).toEqual(expect.arrayContaining([expect.objectContaining({type:'rename',name:'Build server'})]));
+});
 for(const cancel of ['button','Escape'] as const)test(`scoped ${cancel} cancel aborts a stalled transport and retains the draft for retry`,async({page})=>{
  const f=await setup(page,'?scoped=1'),input=page.getByRole('textbox',{name:'Message',exact:true}),failures:string[]=[];
  page.on('requestfailed',request=>{if(request.url().endsWith('/api/commands'))failures.push(request.failure()?.errorText??'');});

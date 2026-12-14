@@ -1,6 +1,6 @@
 import { HarnessError } from '../contracts/index.ts';
 import * as catalog from '../ui-catalog/index.ts';
-import { DOMAIN_TOOLS } from '../capabilities/index.ts';
+import { enabledDomainTools } from '../capabilities/index.ts';
 import {COMPOSITION_EXAMPLES} from '../ui-catalog/composition-examples.ts';
 import {GENERATED_APPS_ENABLED} from './widgets.ts';
 
@@ -10,12 +10,13 @@ export async function discoverCapabilities(args: Record<string, unknown>) {
   const query = String(args.query ?? '').trim().toLowerCase(), details = args.details === true || args.includeSchemas === true;
   const offset = args.offset ?? 0, limit = args.limit ?? (details ? 4 : 100);
   if (!Number.isSafeInteger(offset) || Number(offset) < 0 || !Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > (details ? 8 : 100)) throw new HarnessError('INVALID_INPUT', details ? 'Detail pages contain 1–8 entries.' : 'Index pages contain 1–100 entries.');
-  const names = new Set([...catalog.CAPABILITIES, ...DOMAIN_TOOLS].map(item => item.name.toLowerCase()));
+  const domainTools = enabledDomainTools();
+  const names = new Set([...catalog.CAPABILITIES, ...domainTools].map(item => item.name.toLowerCase()));
   const terms = query.split(/[\s,]+/).filter(Boolean);
   const exact = terms.length && terms.every(term => names.has(term)) ? new Set(terms) : null;
   const matches = (name: string, description: string) => exact ? exact.has(name.toLowerCase()) : !query || `${name} ${description}`.toLowerCase().includes(query);
   const components = catalog.CAPABILITIES.filter(item => matches(item.name, item.description));
-  const domain = DOMAIN_TOOLS.filter(item => matches(item.name, item.description));
+  const domain = domainTools.filter(item => matches(item.name, item.description));
   const entries = [...components.map(item => ({ kind: 'component', item })), ...domain.map(item => ({ kind: 'domain', item }))];
   const page = entries.slice(Number(offset), Number(offset) + Number(limit));
   const componentPage = page.filter(item => item.kind === 'component').map(({ item }) => details ? item : { name: item.name, description: item.description.slice(0, 110) });

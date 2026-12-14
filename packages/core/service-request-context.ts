@@ -50,7 +50,7 @@ function storedAgentInputEvidence(store: Store, inputId: string): AgentInputV1 |
 }
 
 /** Minimal source integration the request-context domain reads. */
-export interface RequestContextSource {
+interface RequestContextSource {
 	runtime: { sourceRequest<T>(kind: string, input: unknown): Promise<T> };
 }
 

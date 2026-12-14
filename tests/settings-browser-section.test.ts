@@ -10,10 +10,10 @@ const render = (initialSection?: string) => renderToStaticMarkup(createElement(S
 
 describe('browser build hides the dead-end Browser section (#1731)', () => {
   it('renders exactly eleven nav sections in the browser build', () => {
-    expect(SETTINGS_SECTIONS.length).toBe(12);
+    expect(SETTINGS_SECTIONS.length).toBe(13);
     const html = render('general');
     const nav = html.split('aria-label="Settings sections"')[1]!.split('</nav>')[0]!;
-    expect((nav.match(/<button /g) ?? []).length).toBe(11);
+    expect((nav.match(/<button /g) ?? []).length).toBe(12);
     expect(nav).not.toContain('>Browser<');
   });
   it('stored browser section falls back to general in the browser build', () => {

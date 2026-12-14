@@ -59,8 +59,9 @@ html[data-native-titlebar="true"] .ui-modal.project-picker-with-overview { heigh
 .project-picker-colors input { width: 100%; min-width: 0; box-sizing: border-box; }
 .project-picker button:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset: -2px; }
 @media (max-height: 360px) {
-  .ui-modal.project-picker { gap: 8px; }
-  .project-picker-hint { display: none; }
+  .ui-modal.project-picker { gap: 8px; overflow-y: auto; }
+  .project-picker-switch { min-height: 0; overflow-y: auto; }
+  .project-picker-switch > h3, .project-picker-hint { display: none; }
 }
 @media (forced-colors: active) {
   .project-picker-option[aria-selected="true"] { border: 1px solid Highlight; }

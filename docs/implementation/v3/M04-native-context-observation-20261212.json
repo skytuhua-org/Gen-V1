@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "M04",
+  "kind": "native-context-observation-evidence",
+  "generatedAt": "2026-12-12T19:29:00Z",
+  "scope": "Q02 current-source native opaque-context observation evidence (positive + negative stale/changed-owner/cross-owner) on Windows x64 with Python 3.14.11 and hash-pinned Hermes dependencies. Exercises the real Service, real createHermesEngine/worker/ACP/broker/context capture, and real local-openai wire adapter against a controlled unauthenticated loopback endpoint. Installed-desktop verification remains explicitly BLOCKED/NOT_RUN on this host because local desktop packaging requires Visual Studio C++ Build Tools.",
+  "source": {
+    "repository": "skytuhua-org/Gen-V1",
+    "baseMain": "463bd4485e60a0c8bb1a3d7dbe37fb9a7edc100f",
+    "platform": "Windows Server 2022 x64",
+    "node": "v24.22.2",
+    "python": "3.14.11"
+  },
+  "flags": {
+    "context.compilerV1": "enabled only in the test process via __setCapabilityFlagForTests and restored in finally",
+    "productionDefault": "unchanged/off"
+  },
+  "artifacts": [
+    {
+      "path": "tests/hermes-native-context-observation.test.ts",
+      "sha256": "77661ec0921a7d96f08f1c589e62957cf9486b8e9d6c251193ade508a2865c8c",
+      "role": "executable native observation proof (positive + stale/changed-owner negative)"
+    }
+  ],
+  "cases": [
+    {
+      "id": "hermes-native-opaque-context-observation",
+      "command": "pnpm exec vitest run tests/hermes-native-context-observation.test.ts --maxWorkers=1",
+      "result": "PASS: 1 file, 1 test",
+      "observations": [
+        "Turn 1 (RESET) and Turn 2 (APPEND) persisted Service usage.lastRequest with visibility OPAQUE_NATIVE_CONTEXT, source hermes, knownInputs 1, nativeSources source ORIGINAL_ACP_MESSAGES, measurement BYTE_ONLY, and exact promptBytes equal to Buffer.byteLength of the captured loopback HTTP request user prompt",
+        "nativeSources.sourceBytes equaled the exact sum of nativeSources.sources[*].utf8Bytes, every source entry carried only category/sha256/sourceId/sourceRevision/utf8Bytes with 64-char sha256 and positive utf8Bytes, and observations acquired no messages or roles fields",
+        "Turn 2 proved prefix reuse (change APPEND, reusedSources equal to Turn 1 sourceCount, positive compiledSources strictly below sourceCount, and greater promptBytes)",
+        "Negative stale-observation cases on the real Service-to-Hermes callback boundary confirmed that replaying the captured sequence 1 event, a lower-sequence event at second.epoch/second.runId, or a prior-epoch/prior-run stale event cannot overwrite the current usage.lastRequest",
+        "Negative changed-owner isolation confirmed that running a real native request for a second thread (other) produced other's own isolated OPAQUE_NATIVE_CONTEXT observation (change RESET, exact wire byte match, sequence > second.sequence) without altering thread's usage.lastRequest, and cross-owner replay targeting thread was rejected",
+        "Serialized usage snapshots for both threads contained none of the private marker input strings"
+      ]
+    },
+    {
+      "id": "hermes-native-service-composition-and-inventory-regression",
+      "command": "pnpm exec vitest run tests/hermes-native-context-observation.test.ts tests/hermes-original-integration.test.ts tests/context-request-observation.test.ts tests/m04-m06-qualification-inventory.test.ts --maxWorkers=1",
+      "result": "PASS: 4 files, 96 tests (71.05s)",
+      "observations": [
+        "Real Hermes Python 3.14.11 ACP integration tests and scripted-adapter regression coverage passed alongside the native observation proof; scripted-adapter tests are not counted as native proof"
+      ]
+    },
+    {
+      "id": "installed-desktop-native-observation",
+      "command": "pnpm desktop:package --output-root .harness-installed-package",
+      "result": "BLOCKED",
+      "observations": [
+        "pnpm build and pnpm desktop:build succeeded, then packaging stopped in scripts/build-windows-credential-lease.ts with: Windows credential lease build requires Visual Studio C++ Build Tools",
+        "No current-source Windows installer could be packaged on this host, so installed-desktop verification was NOT_RUN and no stale or synthetic installed evidence was produced",
+        "Code inspection confirmed packages/runtime-hermes/task-pool.ts routes non-local-openai models (such as opencode-go/*) through the real Hermes worker observation path, and scripts/owned-opencode-fixture.ts + scripts/verify-installed-desktop.ts provide an owned loopback TLS harness without external provider calls or real credentials once executed on a Windows packaging host with Visual Studio C++ Build Tools"
+      ]
+    },
+    {
+      "id": "typecheck",
+      "command": "pnpm typecheck",
+      "result": "PASS: no type errors in 2,568 files"
+    }
+  ],
+  "boundaries": [
+    "The production Hermes task pool routes local-openai/* directly via catalog, so the unit-level loopback proof uses the exported real createHermesEngine composition to exercise the Service-to-native-worker observation path without modifying host networking",
+    "The controlled endpoint is loopback fixture output; no external provider or credential was contacted",
+    "The installed desktop lane remains explicitly BLOCKED/NOT_RUN in #3385 pending a Windows packaging host with Visual Studio C++ Build Tools to package a current-source installer and execute installed-desktop observation against an owned loopback provider fixture"
+  ]
+}

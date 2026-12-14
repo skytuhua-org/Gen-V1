@@ -1,4 +1,4 @@
-import { test, expect, CATALOG_HOST_URL, CATALOG_FIXTURE_LABEL } from '../composer-catalog-host-fixture.ts';
+import { test, expect, CATALOG_HOST_PAGE_URL, CATALOG_FIXTURE_LABEL } from '../composer-catalog-host-fixture.ts';
 
 // Regression for issue #2808: a transient /api/models 429 previously left the
 // composer permanently disabled ("Connect an available model in Settings to
@@ -7,7 +7,7 @@ import { test, expect, CATALOG_HOST_URL, CATALOG_FIXTURE_LABEL } from '../compos
 // 60 seconds) and the real composer — no interception, no weakened limiter.
 test('composer recovers model availability after a transient catalog rate limit without reload', async ({ page, catalogHost }) => {
   test.setTimeout(220_000);
-  await page.goto(CATALOG_HOST_URL);
+  await page.goto(CATALOG_HOST_PAGE_URL);
   const send = page.getByRole('button', { name: 'Send message', exact: true });
   const model = page.getByRole('combobox', { name: 'Model', exact: true });
   await expect(model).toHaveText(CATALOG_FIXTURE_LABEL);

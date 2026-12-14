@@ -182,7 +182,7 @@ export const screens: Screen[] = [
     error:{query:'state=error',ready:'.file-checkpoints',waitFor:'.file-checkpoints [role="alert"]'},
     loading:{query:'state=loading',ready:'.file-checkpoints',waitFor:'.file-checkpoints [role="status"]'},
   })},
-  {id:'redundant-ui',fixture:'redundant-ui-fixture.tsx',ready:'.wo5-redundant-fixture',states:surfaceStates({steps:[{selector:'[aria-label="Inspect live usage"]',action:'click'}],waitFor:'.project-context-card'},'button:has-text("Open Usage")',{selector:'button:has-text("Open Usage")',action:'click',waitFor:'dialog[open]'}, {
+  {id:'redundant-ui',fixture:'redundant-ui-fixture.tsx',ready:'.wo5-redundant-fixture',states:surfaceStates({waitFor:'.project-context-card'},'[aria-label="Open Usage details"]',{selector:'[aria-label="Open Usage details"]',action:'click',waitFor:'dialog[open]'}, {
     empty:{query:'state=empty',waitFor:'.project-context-card'},
     error:{query:'state=error',waitFor:'.project-context-card [role="alert"]'},
     loading:{query:'state=loading',waitFor:'.project-context-card [role="status"]'},

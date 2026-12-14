@@ -1,4 +1,4 @@
-import {authenticated, read, readSchema} from '../api';
+import {authenticated, getSchema, read} from '../api';
 import {historyPageSchema,inventoryPageSchema,inventoryUpdatesSchema,messageSliceSchema,type ContentQuery,type HistoryPage,type HistoryQuery,type InventoryPage,type InventoryQuery,type InventoryUpdates,type MessageSlice,type UpdatesQuery} from '../../../../packages/contracts/agent-inventory';
 
 export interface AgentTransport {
@@ -22,10 +22,10 @@ async function request(path: string, query: object, signal: AbortSignal) {
 
 /** Fetch streams share the host's session renewal; no legacy snapshot/event channel. */
 export const personalAgentTransport: AgentTransport = {
- inventory: (query, signal) => request('', query, signal).then(readSchema(inventoryPageSchema)),
- history: (query, signal) => request('/history', query, signal).then(readSchema(historyPageSchema)),
- content: (query, signal) => request('/content', query, signal).then(readSchema(messageSliceSchema)),
- updates: (query, signal) => request('/updates', query, signal).then(readSchema(inventoryUpdatesSchema)),
+ inventory: (query, signal) => getSchema(inventoryPageSchema, `/api/agents?${agentQuery(query)}`, signal),
+ history: (query, signal) => getSchema(historyPageSchema, `/api/agents/history?${agentQuery(query)}`, signal),
+ content: (query, signal) => getSchema(messageSliceSchema, `/api/agents/content?${agentQuery(query)}`, signal),
+ updates: (query, signal) => getSchema(inventoryUpdatesSchema, `/api/agents/updates?${agentQuery(query)}`, signal),
  async events(query, accept, signal) {
   const response = await request('/events', query, signal);
   if (!response.ok) {await read(response); return;}

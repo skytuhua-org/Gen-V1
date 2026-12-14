@@ -27,6 +27,15 @@ describe('toast()',()=>{
   toast('same');
   expect(markup().match(/>same</g)).toHaveLength(1);
  });
+ it('dedupes a caller-owned key and renders its title inline',()=>{
+  drain();
+  toast('first outcome',{key:'compaction:t:r',title:'Context inspector'});
+  toast('replacement outcome',{key:'compaction:t:r',title:'Context inspector'});
+  const html=markup();
+  expect(html.match(/replacement outcome/g)).toHaveLength(1);
+  expect(html).not.toContain('first outcome');
+  expect(html).toContain('<strong class="ui-toast-title">Context inspector</strong>');
+ });
  it('caps the stack at three entries and evicts the oldest',()=>{
   drain();
   toast('keep-1');toast('keep-2');toast('keep-3');toast('keep-4');

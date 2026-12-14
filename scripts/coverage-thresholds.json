@@ -1,0 +1,20 @@
+{
+  "baseline": {
+    "source": "active merge-group run 48479464932 shard artifacts, measured before threshold rollout",
+    "serverCore": {
+      "statements": 86.13,
+      "functions": 89.32,
+      "branches": 81.35
+    }
+  },
+  "scopes": {
+    "server-core": {
+      "include": ["apps/server/", "packages/core/"],
+      "thresholds": {
+        "statements": 85,
+        "functions": 88,
+        "branches": 80
+      }
+    }
+  }
+}

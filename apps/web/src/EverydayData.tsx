@@ -34,7 +34,7 @@ function Trend({metric}:{metric:StatsData['metrics'][number]}){
     <div className="everyday-trend-labels" aria-hidden="true"><span>{series[0].label}</span><span>{series.at(-1)?.label}</span></div>
     {sourceValues}</>;
 }
-export function Stats({element:{props}}:ComponentRenderProps){
+function Stats({element:{props}}:ComponentRenderProps){
   const p=EVERYDAY_SCHEMAS.Stats.parse(props),store=useStateStore(),outer=useContext(ArtifactTitle),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>boundedEverydayData('Stats',raw)?EVERYDAY_DATA_SCHEMAS.Stats.safeParse(raw):null,[raw]);
   const metrics=parsed?.success?parsed.data.metrics:[],saved=store.get(statePath(p.stateKey)),selected=metrics.find(metric=>metric.id===saved)??metrics[0],id=useId();

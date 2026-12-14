@@ -189,10 +189,10 @@ it('isolates malformed metadata JSON without changing valid shell projections', 
 
 it('withholds unknown nested learning and usage fields while keeping reported review metadata', async () => {
   const f = await fixture();
-  f.store.internal('learning.fixture', null, () => f.store.put('learningStatus', 'global', null, {supported: true, status: 'idle', lastReview: {sourceThreadId: 'empty', sourceRunId: 'run', modelId: 'test/model', accountId: null, status: 'completed', startedAt: '2026-11-06T00:00:00Z', toolCalls: 1, inputBytes: 4, appliedChanges: 0, rawPrompt: 'NESTED_LEARNING_PRIVATE', usage: {inputTokens: 12, rawPrompt: 'NESTED_USAGE_PRIVATE'}}}));
+  f.store.internal('learning.fixture', null, () => f.store.put('learningStatus', 'global', null, {supported: true, status: 'idle', lastReview: {sourceThreadId: 'empty', sourceRunId: 'run', modelId: 'test/model', accountId: null, status: 'completed', startedAt: '2026-11-06T00:00:00Z', toolCalls: 1, inputBytes: 4, appliedChanges: 0, rawPrompt: 'NESTED_LEARNING_PRIVATE', usage: {inputTokens: 12, cacheReadTokens: 7, cacheWriteTokens: 2, rawPrompt: 'NESTED_USAGE_PRIVATE'}}}));
   const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
   expect(response.statusCode).toBe(200);
-  expect(response.json().learning.lastReview).toMatchObject({status: 'completed', toolCalls: 1, usage: {inputTokens: 12}});
+  expect(response.json().learning.lastReview).toMatchObject({status: 'completed', toolCalls: 1, usage: {inputTokens: 12, cacheReadTokens: 7, cacheWriteTokens: 2}});
   expect(response.body).not.toMatch(/NESTED_LEARNING_PRIVATE|NESTED_USAGE_PRIVATE/);
   expect(f.store.get<{lastReview: {rawPrompt: string}}>('learningStatus', 'global')!.lastReview.rawPrompt).toBe('NESTED_LEARNING_PRIVATE');
 });

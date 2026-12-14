@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import type {SkillActor,SkillChangeResult,SkillDetail,SkillOperation,SkillPage,SkillPolicy,SkillProposal,SkillProposalSummary,SkillSummary,SkillVersionSummary} from '../contracts/skills.ts';
 import {digest,type Store} from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows, parseDurableStateJson } from '../storage/durable-rows.ts';
 
 const SKILL_LIMITS={records:128,bodyBytes:64*1024,fileBytes:64*1024,packageBytes:128*1024,files:32,operations:32,pending:20,page:20,responseBytes:8192} as const;
 interface SkillRecord extends SkillSummary {content:string;files:Record<string,string>}
@@ -31,10 +32,10 @@ const skillUsageSchema=z.strictObject({count:z.number().int().nonnegative(),last
 const skillUseSchema=z.strictObject({name:storedName,useId:identity});
 const skillProposalSchema=z.strictObject({id:identity,createdAt:z.string().min(1),status:z.enum(['pending','approved','rejected']),actor:actorSchema,targets:z.array(storedName).max(SKILL_LIMITS.operations),operations:z.array(operationSchema).min(1).max(SKILL_LIMITS.operations),decidedAt:z.string().min(1).optional()});
 function invalidSkillState():never{throw new HarnessError('SKILL_STORE_INVALID','Durable skill state is invalid.');}
-function checkedSkillState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidSkillState();return parsed.data;}
-function parseSkillJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidSkillState();}}
-function skillRows(store:Store,kind:string):{id:string;value:unknown}[]{return (store.db.prepare('SELECT id,thread_id AS threadId,body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id:string;threadId:string|null;body:string}[]).map(row=>{if(row.threadId!==null)invalidSkillState();return{id:row.id,value:parseSkillJson(row.body)};});}
-function skillValue(store:Store,kind:string,id:string):unknown|null{const row=store.db.prepare('SELECT thread_id AS threadId,body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;if(row===undefined)return null;if(row.threadId!==null)invalidSkillState();return parseSkillJson(row.body);}
+const checkedSkillState=<T>(schema:z.ZodType<T>,value:unknown):T=>checkedDurableState(schema,value,invalidSkillState);
+const parseSkillJson=(body:string):unknown=>parseDurableStateJson(body,invalidSkillState);
+function skillRows(store:Store,kind:string):{id:string;value:unknown}[]{return durableStateRows(store,kind,invalidSkillState).map(row=>{if(row.threadId!==null)invalidSkillState();return{id:row.id,value:row.value};});}
+function skillValue(store:Store,kind:string,id:string):unknown|null{const row=durableStateRow(store,kind,id,invalidSkillState);if(row===null)return null;if(row.threadId!==null)invalidSkillState();return row.value;}
 function checkedSkillRecord(value:unknown):SkillRecord{return checkedSkillState(skillRecordSchema,value) as SkillRecord;}
 function checkedSkillSummary(value:unknown,name:string):SkillSummary{const summary=checkedSkillState(skillSummarySchema,value);if(summary.name!==name)invalidSkillState();return summary;}
 function checkedSkillVersion(value:unknown,key:string):SkillVersion{const version=checkedSkillState(skillVersionSchema,value) as SkillVersion,at=key.lastIndexOf('@'),name=key.slice(0,at),revision=Number(key.slice(at+1));if(at<1||version.revision!==revision||version.skill.name!==name)invalidSkillState();checkedSkillRecord(version.skill);return version;}

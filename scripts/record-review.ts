@@ -29,7 +29,7 @@ try {
     const thread = host.threads.get(scenario); if (!thread) throw new Error('Unknown review scenario: ' + scenario);
     await host.service.command({ id: randomUUID(), type: 'settings.update', payload: { theme, modelId: 'review/local-fixture', preferences: { archiveConfirmation: false } } });
     themeAudit.reset();
-    await browser.page.goto('http://127.0.0.1:4347');
+    await browser.page.goto('http://127.0.0.1:4347/#launch='+host.launchToken);
     await browser.page.evaluate(id => { localStorage.setItem('harness:selected-thread', id); localStorage.removeItem('harness:shell-layout:v1'); }, thread.id); await browser.page.reload();
     await expect(browser.page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
     await expect(browser.page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('Local UI demo · no model inference');

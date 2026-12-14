@@ -11,15 +11,25 @@ export interface WidgetRuntimeOptions {
 }
 export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   const { iframe, identity, html, stateSchemaVersion } = options;
-  let disposed = false, frameReady = false, workerReady = false, lastRender: unknown, published: unknown, pendingPing = '', lastPong = performance.now(), windowStart = performance.now(), messages = 0;
+  let disposed = false, frameReady = false, workerReady = false, lastRender: unknown, published: unknown, pendingPing = '', pendingPingTicks = 0, pendingPingStartedAt = 0, pendingPingRenewedAfterSuspension = false, startupTicks = 0, startupStartedAt = performance.now(), startupRenewedAfterSuspension = false, lastWatchdogTick = performance.now(), windowStart = performance.now(), messages = 0;
   let workerSource: string | undefined, workerStarted = false;
   const pendingMessages: Record<string, unknown>[] = [];
   const abort = new AbortController();
   const frame = (type: string, payload: unknown) => iframe.contentWindow?.postMessage({ channel: 'harness-widget', ...identity, type, payload }, '*');
-  const postWorker = (message: Record<string, unknown>) => frame('worker.post', message);
+  // The untrusted worker receives protocol data only. Envelope credentials and
+  // mount identity remain confined to the trusted receiver frame.
+  const workerMessage = (message: Record<string, unknown>): Record<string, unknown> => {
+    if (message.type === 'init') return { type: 'init', inputs: message.inputs, state: message.state, theme: message.theme, stateRevision: message.stateRevision };
+    if (message.type === 'start') return { type: 'start', html: message.html, stateSchemaVersion: message.stateSchemaVersion };
+    if (message.type === 'ping') return { type: 'ping', nonce: message.nonce };
+    const forwarded: Record<string, unknown> = { type: message.type };
+    if (Object.hasOwn(message, 'payload')) forwarded.payload = message.payload;
+    return forwarded;
+  };
+  const postWorker = (message: Record<string, unknown>) => frame('worker.post', workerMessage(message));
   function startWorker() {
     if (disposed || !frameReady || !workerSource || workerStarted) return;
-    workerStarted = true; lastPong = performance.now();
+    workerStarted = true; startupTicks = 0; startupStartedAt = performance.now();
     frame('worker.start', { source: workerSource }); workerSource = undefined;
   }
   // Only this fixed trusted host asset is fetched, never a model-provided URL.
@@ -50,15 +60,29 @@ export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   // more than twenty foreground DOM applications per second.
   const renderer = setInterval(() => { if (frameReady && lastRender && lastRender !== published) { published = lastRender; frame('render', lastRender); } }, 50);
   const watchdog = setInterval(() => {
-    if (performance.now() - lastPong > 2000) { fail('Generated app exceeded its execution limit. Its worker was terminated.'); return; }
-    if (workerReady && !pendingPing) { pendingPing = crypto.randomUUID(); postWorker({ type: 'ping', nonce: pendingPing }); }
+    const now = performance.now(), suspended = now - lastWatchdogTick > 1000;
+    lastWatchdogTick = now;
+    if (suspended) {
+      if (pendingPing && !pendingPingRenewedAfterSuspension) { pendingPing = ''; pendingPingTicks = 0; pendingPingStartedAt = 0; }
+      if (!workerReady && !startupRenewedAfterSuspension) { startupTicks = 0; startupStartedAt = now; startupRenewedAfterSuspension = true; }
+    }
+    if (!workerReady) {
+      if (++startupTicks > 8 || now - startupStartedAt > 2000) fail('Generated app exceeded its execution limit. Its worker was terminated.');
+      return;
+    }
+    if (!pendingPing) {
+      pendingPing = crypto.randomUUID(); pendingPingTicks = 0; pendingPingStartedAt = now; pendingPingRenewedAfterSuspension = suspended;
+      postWorker({ type: 'ping', nonce: pendingPing });
+      return;
+    }
+    if (++pendingPingTicks > 8 || now - pendingPingStartedAt > 2000) fail('Generated app exceeded its execution limit. Its worker was terminated.');
   }, 250);
   function receiveWorker(data: { type?: string; nonce?: string; event?: string; payload?: unknown }) {
     if (disposed) return;
     const now = performance.now(); if (now - windowStart >= 1000) { windowStart = now; messages = 0; }
     if (++messages > 80) { fail('Generated app exceeded its update limit.'); return; }
     if (!data || typeof data !== 'object') { fail('Generated app sent an invalid message.'); return; }
-    if (data.type === 'pong') { if (data.nonce === pendingPing) { lastPong = now; pendingPing = ''; } return; }
+    if (data.type === 'pong') { if (data.nonce === pendingPing) { pendingPing = ''; pendingPingTicks = 0; pendingPingStartedAt = 0; pendingPingRenewedAfterSuspension = false; } return; }
     if (data.type === 'ready') { if (workerReady) { fail('Generated app sent a duplicate startup message.'); return; } workerReady = true; postWorker({ type: 'start', html, stateSchemaVersion }); for (const message of pendingMessages.splice(0)) postWorker(message); return; }
     if (data.type === 'fatal') { fail('Generated app exceeded a runtime limit or used an unsupported capability.'); return; }
     if (data.type === 'render') { if (!validateRender(data.payload)) { fail('Generated app sent an invalid DOM update.'); return; } lastRender = data.payload; return; }

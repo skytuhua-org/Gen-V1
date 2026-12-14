@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,8 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow, type QualityEvidenceSlot } from '../evals/token-efficiency/quality-evidence.ts';
 import { runQualityScorerDriver } from '../evals/token-efficiency/quality-scorer-driver.ts';
 import type { BlindQualityScore } from '../evals/token-efficiency/quality.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const hex = (value: string) => createHash('sha256').update(value).digest('hex');
 const controls = { security: true, ownership: true, approval: true, provenance: true, recovery: true, artifactIntegrity: true, requiredUserConstraints: true };
 
 function fixture() {
@@ -18,7 +17,7 @@ function fixture() {
   }));
   const slots: QualityEvidenceSlot[] = cases.flatMap(task => ['baseline', 'candidate'].map(arm => ({
     id: `${task.id}-r1-${arm}`, pairId: `${task.id}-r1`, caseId: task.id, repetition: 1,
-    arm: arm as 'baseline' | 'candidate', cache: 'cold' as const, fixtureDigest: hex(task.id),
+    arm: arm as 'baseline' | 'candidate', cache: 'cold' as const, fixtureDigest: sha256Hex(task.id),
   })));
   const rows: QualityEvidenceRow[] = slots.map(slot => ({
     slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: slot.arm === 'candidate' ? 'b'.repeat(40) : 'a'.repeat(40), execution: 'COMPLETED',
@@ -27,7 +26,7 @@ function fixture() {
     usageCoverage: 'complete', elapsedMs: 100,
   }));
   const packaged = packageQualityEvidence({
-    manifestDigest: hex('manifest'), rowsManifestDigest: hex('manifest'), armCommits: { baseline: 'a'.repeat(40), candidate: 'b'.repeat(40) },
+    manifestDigest: sha256Hex('manifest'), rowsManifestDigest: sha256Hex('manifest'), armCommits: { baseline: 'a'.repeat(40), candidate: 'b'.repeat(40) },
     cases, slots, rows, blindingKey: 'test-key', largerTaskCategories: ['long-running'], taskRetries: 0,
   });
   const root = mkdtempSync(join(tmpdir(), 'quality-scorer-'));
@@ -60,7 +59,7 @@ function writeGrading(fixtureResult: ReturnType<typeof fixture>, overrides: Reco
   const scores = scoresFor(fixtureResult.packaged);
   writeFileSync(join(fixtureResult.gradingDir, 'scores.json'), JSON.stringify(scores));
   writeFileSync(join(fixtureResult.gradingDir, 'summary.json'), JSON.stringify({
-    evidenceDigest: createHash('sha256').update(evidenceBytes).digest('hex'), incompleteChunks: [], failures: 0,
+    evidenceDigest: sha256Hex(evidenceBytes), incompleteChunks: [], failures: 0,
     scores: scores.length, graderIdentity: 'test-grader', dryRun: true, usage: { unknown: false }, ...overrides,
   }));
   return scores;

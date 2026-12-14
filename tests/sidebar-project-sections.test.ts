@@ -1,16 +1,10 @@
 import {expect,it} from 'vitest';
 import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
+import {sidebarFixtureSource} from './fixtures/sidebar-fixture-source.ts';
 
 // #2203: project groups render as collapsible sections with monogram, count,
 // aria-expanded semantics and per-project fold persistence keys.
-const browserFixture=useBundledBrowserServer(`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+const browserFixture=useBundledBrowserServer(sidebarFixtureSource(`
   const rows=[
    {id:'a1',title:'Alpha one',projectId:'pa',projectName:'Alpha',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{order:1}},
    {id:'a2',title:'Alpha two',projectId:'pa',projectName:'Alpha',status:'ready',runId:null,createdAt:'2026-11-04T10:01:00Z',updatedAt:'2026-11-04T10:01:00Z',presentation:{order:2}},
@@ -18,16 +12,13 @@ const browserFixture=useBundledBrowserServer(`
    {id:'p1',title:'Personal one',projectId:null,projectName:null,status:'ready',runId:null,createdAt:'2026-11-04T10:03:00Z',updatedAt:'2026-11-04T10:03:00Z',presentation:{order:4}},
   ];
   window.__foldWrites=[];
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[search,setSearch]=useState('');
-   const [folded,setFoldedState]=useState({});
-   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded};
-   const matching=rows.filter(row=>row.title.toLowerCase().includes(search.trim().toLowerCase()));
-   const setFolded=(key,value)=>{window.__foldWrites.push([key,value]);setFoldedState(current=>({...current,[key]:value}));};
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:false,projectGrouping:true,projectOrder:'manual',panelAnimations:false}} matching={matching} selectedId="a1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={setFolded} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `);
+ `,`
+  const [search,setSearch]=useState('');
+  const [folded,setFoldedState]=useState({});
+  const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded};
+  const matching=rows.filter(row=>row.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const setFolded=(key,value)=>{window.__foldWrites.push([key,value]);setFoldedState(current=>({...current,[key]:value}));};
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:false,projectGrouping:true,projectOrder:'manual',panelAnimations:false}} matching={matching} selectedId="a1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={setFolded} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`));
 
 const header=(page:import('@playwright/test').Page,name:string)=>page.locator('.thread-group h2 button',{hasText:name});
 // Rows in a folded section stay mounted but inert and aria-hidden (MotionRegion).

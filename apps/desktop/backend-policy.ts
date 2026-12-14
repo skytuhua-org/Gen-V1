@@ -2,7 +2,7 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
 import {StringDecoder} from 'node:string_decoder';
-import type {ChildProcess} from 'node:child_process';
+import {spawn,type ChildProcess} from 'node:child_process';
 const STARTUP_CODES=['ENOENT','EACCES','EPERM','EADDRINUSE','EADDRNOTAVAIL','EPIPE','ECONNRESET','ECONNREFUSED','ETIMEDOUT','ENOSPC','EMFILE','ENFILE','EIO','EINVAL','EBUSY','ERR_MODULE_NOT_FOUND','MODULE_NOT_FOUND','ERR_DLOPEN_FAILED','ERR_INVALID_ARG_TYPE','ERR_INVALID_ARG_VALUE','ERR_SQLITE_ERROR','SQLITE_BUSY','SQLITE_LOCKED','SQLITE_CANTOPEN','SQLITE_CORRUPT','ERR_CONNECTION_REFUSED','ERR_ABORTED','ERR_FAILED','ERR_FILE_NOT_FOUND','ERR_TIMED_OUT'] as const;
 const STARTUP_CATEGORIES=['error','type-error','range-error','syntax-error','aggregate-error','unknown'] as const;
 const STARTUP_STAGES=['app-ready','layout-ready','shell-ready','backend-starting','backend-ready','backend-error','backend-stream-error','backend-spawn-error','backend-exit','backend-disconnect','backend-deadline','backend-relay-error','backend-activation-stopped','backend-activation-error','backend-active','backend-output','main-opening','main-document-loaded','main-ready','main-load-failed','main-renderer-gone','main-deadline','hidden-start','startup-failed'] as const;
@@ -95,6 +95,28 @@ export function requestBackendShutdown(child:Pick<ChildProcess,'connected'|'send
  // IPC errors arrive asynchronously; a try/catch alone lets EPIPE escape cleanup.
  try{child.send({type:'harness.shutdown',token},error=>{if(error)failed();});}catch{failed();}
 }
+export async function terminateBackendProcess(child:ChildProcess,token:string,forceKill?:()=>void|Promise<void>):Promise<boolean>{
+ if(child.exitCode!==null||child.signalCode||!child.pid)return false;
+ let clean=true,acknowledged=false;
+ const message=(value:unknown)=>{if(value&&typeof value==='object'&&(value as Record<string,unknown>).type==='harness.stopped'&&(value as Record<string,unknown>).token===token)acknowledged=true;};
+ child.on('message',message);
+ let timer:ReturnType<typeof setTimeout>|undefined,forceTimer:ReturnType<typeof setTimeout>|undefined,resolveStopped:(value:boolean)=>void=()=>{};
+ const stopped=new Promise<boolean>(resolve=>{resolveStopped=resolve;});
+ const exited=(code:number|null)=>resolveStopped(code===0);
+ child.once('exit',exited);
+ try{
+  requestBackendShutdown(child,token,()=>{clean=false;});
+  const graceful=await Promise.race([stopped,new Promise<false>(resolve=>{timer=setTimeout(()=>resolve(false),11000);})]);
+  if(!graceful&&child.exitCode===null&&!child.signalCode&&child.pid){
+   if(forceKill)await forceKill();
+   else if(process.platform==='win32'){await new Promise<void>(resolve=>{const kill=spawn(join(process.env.SystemRoot??'C:/Windows','System32/taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});kill.once('error',()=>resolve());kill.once('exit',()=>resolve());});}
+   else child.kill('SIGKILL');
+   await Promise.race([stopped,new Promise<void>(resolve=>{forceTimer=setTimeout(()=>resolve(),1000);})]);
+  }
+  return clean&&graceful&&acknowledged;
+ }finally{clearTimeout(timer);clearTimeout(forceTimer);child.removeListener('message',message);child.removeListener('exit',exited);}
+}
+
 export function waitForBackendReady(child:ChildProcess,token:string,port:number,stderr:()=>string,observe?:(value:StartupObservation)=>void):Promise<Record<string,unknown>>{
  return new Promise((resolveReady,reject)=>{
   // Cold original Hermes/Python initialization can exceed the former 25-second bound.
@@ -115,4 +137,57 @@ export async function finishBackendStartup(child:Pick<ChildProcess,'exitCode'|'s
  // Publish readiness and install the normal exit listener in the same turn.
  try{activate();}catch(error){observeStartup(observe,{stage:'backend-activation-error',error:startupErrorDiagnostic(error)});throw error;}
  observeStartup(observe,{stage:'backend-active',error:null});
+}
+
+export interface BackendRestartSupervisorOptions{
+ launch:()=>Promise<void>;
+ report:(message:string|undefined)=>void;
+ isShuttingDown:()=>boolean;
+ maxAttempts?:number;
+ baseDelayMs?:number;
+ maxDelayMs?:number;
+}
+
+/** Bounded single-flight restart backoff; the attempt count resets only after the launcher confirms a healthy startup. */
+export function createBackendRestartSupervisor(options:BackendRestartSupervisorOptions){
+ const maxAttempts=options.maxAttempts??5,baseDelayMs=options.baseDelayMs??700,maxDelayMs=options.maxDelayMs??30000;
+ let timer:ReturnType<typeof setTimeout>|undefined,generation=0,launching=false,failedAttempts=0,exhausted=false;
+ const clearPending=()=>{if(timer!==undefined)clearTimeout(timer);timer=undefined;};
+ const emit=(message:string|undefined)=>{try{options.report(message);}catch{/* Status reporting must not turn into another backend failure. */}};
+ const delayFor=(failure:number)=>Math.min(maxDelayMs,baseDelayMs*2**failure);
+ const start=(ticket:number)=>{
+  if(launching||options.isShuttingDown()||ticket!==generation)return;
+  launching=true;
+  void (async()=>{
+   try{
+    if(options.isShuttingDown()||ticket!==generation)return;
+    emit('The local backend stopped. Reconnecting…');
+    await options.launch();
+    if(options.isShuttingDown()||ticket!==generation)return;
+    failedAttempts=0;exhausted=false;emit(undefined);
+   }catch(error){
+    if(options.isShuttingDown()||ticket!==generation)return;
+    if((error as {retryable?:unknown}|null)?.retryable===false){exhausted=true;emit('The local backend could not be stopped safely after a startup failure. Restart Gen V1 to try again.');return;}
+    failedAttempts++;
+    if(failedAttempts>=maxAttempts){exhausted=true;emit('The local backend is unavailable after '+maxAttempts+' restart attempts. Restart Gen V1 to try again.');return;}
+    const delay=delayFor(failedAttempts);
+    emit('Backend restart failed. Retrying in '+Math.max(1,Math.ceil(delay/1000))+'s…');
+    timer=setTimeout(()=>{timer=undefined;start(ticket);},delay);
+   }finally{
+    if(ticket===generation)launching=false;
+   }
+  })();
+ };
+ return {
+  childStopped(){
+   if(options.isShuttingDown()||exhausted||timer!==undefined||launching)return;
+   generation++;failedAttempts=0;
+   emit('The local backend stopped. Reconnecting…');
+   const ticket=generation;
+   timer=setTimeout(()=>{timer=undefined;start(ticket);},baseDelayMs);
+  },
+  shutdown(){
+   generation++;clearPending();failedAttempts=0;launching=false;
+  },
+ };
 }

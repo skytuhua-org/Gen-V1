@@ -16,9 +16,9 @@ import {detachedSurface, pendingSurface, useDesktop, useDesktopCloseGuard, useDe
 import {prepareEditorHandoff} from './editor-handoff';
 import {useModalRegion} from './focus';
 import {journalFlush} from './journal';
-import {withTimeout} from './with-timeout';
+import {useSettingsModule, SettingsModuleFallback} from './settings-module-loader';
 import {LoadingState, PendingStatus} from './LoadingState';
-import {SettingsSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
+import {WorkspaceSkeleton} from './ViewSkeletons';
 import {ShellSidebar} from './ShellSidebar';
 import {getShellNavigationItem} from './shell-read-api';
 import {focusSidebarSearch, matchesShortcut, editableShortcutTarget, readShellLayout, useShellLayout} from './shell-layout';
@@ -35,6 +35,8 @@ import type {ThreadHoverScope} from './thread-hover/facts';
 import type {LeaveGuardChannel} from './Settings';
 import './workspace-host.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
+import {SurfaceBoundary} from './SurfaceBoundary';
 
 export type ConversationIntent = 'model' | 'settings' | 'usage' | 'new-thread' | 'connect-project' | 'resources' | 'linked-pull-requests' | 'plugin-workspace';
 export interface ConversationHost {
@@ -48,29 +50,16 @@ export interface ConversationHost {
   pluginCatalog: ReturnType<typeof usePluginCatalog>;
   openReview?(target:ThreadHoverPRTarget,scope:ThreadHoverScope):Promise<void>;
 }
-const message = (cause: unknown) => cause instanceof Error ? cause.message : 'The workspace could not open. Retry.';
+const message = (cause: unknown) => errorMessage(cause, 'The workspace could not open. Retry.');
 const prepare = async () => {await journalFlush(); await prepareEditorHandoff();};
 
 type CompactSettingsComponent = typeof import('./CompactSettings').CompactSettings;
-let loadedCompactSettings: CompactSettingsComponent | undefined;
-const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
+const compactSettingsCache: { current: CompactSettingsComponent | undefined } = { current: undefined };
+const importCompactSettings = () => import('./CompactSettings').then(module => module.CompactSettings);
 function CompactSettingsContent({headingRef, ...props}: ComponentProps<CompactSettingsComponent> & {headingRef?: RefObject<HTMLHeadingElement | null>}) {
-  const [Settings, setSettings] = useState(() => loadedCompactSettings), [error, setError] = useState(''), [reloading, setReloading] = useState(false);
-  const read = useRef<AbortController | null>(null);
-  const load = useCallback(() => {
-    const controller = new AbortController();
-    read.current = controller;
-    setReloading(true);
-    void withTimeout(import('./CompactSettings'), 8_000, controller.signal).then(module => {loadedCompactSettings = module.CompactSettings; if (!controller.signal.aborted) setSettings(() => module.CompactSettings);}).catch(cause => {if (!controller.signal.aborted) {setError(SETTINGS_LOAD_ERROR); setReloading(false); if (cause instanceof Error && cause.message === 'settings-load-timeout') controller.abort();}}).finally(() => {if (!controller.signal.aborted) setReloading(false);});
-  }, []);
-  useEffect(() => {
-    if (Settings) return;
-    load();
-    return () => {read.current?.abort();};
-  }, [Settings, load]);
-  const retry = () => {setError(''); load();};
+  const {Module: Settings, error, reloading, retry} = useSettingsModule(importCompactSettings, compactSettingsCache);
   useEffect(() => {if (error) headingRef?.current?.focus({preventScroll: true});}, [error, headingRef]);
-  return Settings ? <Settings {...props} headingRef={headingRef}/> : error ? <ErrorState message={error} retryLabel="Reload settings" busy={reloading} onRetry={retry}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>;
+  return Settings ? <Settings {...props} headingRef={headingRef}/> : <SettingsModuleFallback error={error} reloading={reloading} retry={retry}/>;
 }
 
 /** Resolve the main window's canonical workspace before mounting a conversation owner. */
@@ -221,6 +210,10 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   const latestAttention = useRef(openConversation); latestAttention.current = openConversation;
   const latestFailure = useRef(fail); latestFailure.current = fail;
   useEffect(() => desktop?.bridge.onAttentionOpen?.(id => latestFailure.current(() => latestAttention.current(id))), [desktop?.bridge]);
+  useEffect(() => {
+    if (!desktop || desktop.context.surface.kind === 'plugin') return;
+    void desktop.bridge.setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage }).catch(() => {});
+  }, [desktop?.bridge, desktop?.context.surface.kind, preferences.composerSpellcheck, preferences.spellcheckLanguage]);
   const workspaceRef = useRef(workspace); workspaceRef.current = workspace;
   const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
   if (!explorerHandlerRef.current) explorerHandlerRef.current = createExplorerOpenHandler(() => ({
@@ -357,9 +350,9 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     await navigation.refresh();
   });
   return <div className="app-shell workspace-host" data-sidebar-collapsed={layout.sidebarCollapsed} data-panel-animations={preferences.panelAnimations} style={{'--sidebar-width': layout.sidebarWidth + 'px'} as CSSProperties} inert={desktop?.closing}>
-    <a href="#workspace-host-main-workarea" className="skip-link">Skip to main content</a>
+    <a href="#workspace-host-main-workarea" className="skip-link" onClick={event=>{event.preventDefault();const target=document.getElementById('workspace-host-main-workarea');target?.scrollIntoView();target?.focus({preventScroll:true});}}>Skip to main content</a>
     {open && <button ref={scrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setOpen(false)}/>}
-    <ShellSidebar hoverBlocked={settingsOpen||Boolean(rename||archive||unpin)} onOpenThreadPR={(target,scope)=>fail(()=>openReview(target,scope))} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={open} layout={layout} preferences={preferences}
+    <SurfaceBoundary resetKey="shell-sidebar" label="navigation sidebar"><ShellSidebar hoverBlocked={settingsOpen||Boolean(rename||archive||unpin)} onOpenThreadPR={(target,scope)=>fail(()=>openReview(target,scope))} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={open} layout={layout} preferences={preferences}
       matching={navigation.page?.items ?? []} loaded={Boolean(navigation.page)} creating={false} search={search} setSearch={setSearch}
       close={() => setOpen(false)} toggleCollapsed={event => {prepareSidebarToggle(event); setLayout(value => ({...value, sidebarCollapsed: !value.sidebarCollapsed}));}}
       setFolded={(key, folded) => setLayout(value => ({...value, folded: {...value.folded, [key]: folded}}))}
@@ -371,16 +364,16 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         {navigation.error && <ErrorState message={navigation.error} retryLabel="Retry threads" onRetry={() => fail(navigation.refresh)}/>}
         <PendingStatus pending={navigation.pending} label="Loading threads…"/>
         {navigation.page?.nextCursor && <button disabled={navigation.pending} onClick={() => fail(navigation.more)}>Load more threads ({navigation.page.items.length} of {navigation.page.total})</button>}
-      </div>}/>
+      </div>}/></SurfaceBoundary>
     {!mobile && !layout.sidebarCollapsed && <ResizeHandle label="Resize sidebar" value={layout.sidebarWidth} minimum={232} maximum={380} side="left" change={sidebarWidth => setLayout(value => ({...value, sidebarWidth}))}/>}
     <div className="workspace-layout-workarea workspace-host-main" role="main" id="workspace-host-main-workarea" tabIndex={-1} aria-label="Workspace home">
       {(layout.sidebarCollapsed || mobile) && <button className="icon-button sidebar-recovery" aria-label={mobile ? 'Open navigation' : 'Expand sidebar'} title={mobile ? 'Open navigation' : `Expand sidebar (${shortcutKeys(preferences.keybindings.toggleSidebar)})`} aria-keyshortcuts={ariaKeyShortcuts(['toggle-sidebar'],preferences.keybindings)} aria-expanded={mobile ? open : false} aria-controls="threads-nav" onClick={event => {prepareSidebarToggle(event); setLayout(value => ({...value, sidebarCollapsed: false})); if (mobile) setOpen(true); requestAnimationFrame(() => searchRef.current?.focus());}}>{mobile ? <Menu size={18}/> : <PanelLeftOpen size={17}/>}</button>}
       <WorkspaceControls envelope={workspace.envelope} send={workspace.send} prepare={prepare} panels={[]} title={panel => panel.kind}
         onChoosePreset={choosePreset} toolsVisible={false} pluginWorkspaces={pluginWorkspaces} onSelectPluginWorkspace={(pluginId,workspaceId)=>fail(()=>openConversation(undefined,'plugin-workspace',{pluginId,workspaceId}))} pluginCatalogError={pluginCatalogError} onRetryPluginCatalog={pluginCatalog.retry} addPanel={async () => {throw Error('Choose Workspace to open tools.');}} updatePanel={async () => {throw Error('Choose Workspace to arrange tools.');}}/>
       {error && <div className="workspace-error" role="status">{error}<button className="icon-button" aria-label="Dismiss error" onClick={dismissError}><X size={15}/></button></div>}
-      <div className="workspace-host-content" inert={settingsOpen}><AgentsWorkspace controller={controller} composers={composers} hasConversations={Boolean(navigation.page?.items.length)} projects={workspace.envelope?.projects.filter(project => project.authority.kind === 'local')}
-        preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors}}
-        onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))} onNewConversation={() => action('new-thread')} newThreadShortcut={preferences.keybindings.newThread}/></div>
+      <div className="workspace-host-content" inert={settingsOpen}><SurfaceBoundary resetKey="agents-workspace" label="agents workspace"><AgentsWorkspace controller={controller} composers={composers} hasConversations={Boolean(navigation.page?.items.length)} projects={workspace.envelope?.projects.filter(project => project.authority.kind === 'local')}
+        preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors, composerSpellcheck: preferences.composerSpellcheck}}
+        onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))} onNewConversation={() => action('new-thread')} newThreadShortcut={preferences.keybindings.newThread}/></SurfaceBoundary></div>
     </div>
     <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettingsGuarded} titleRef={settingsHeading}>
       {settingsOpen && <CompactSettingsContent headingRef={settingsHeading} scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser} leaveGuard={settingsLeaveGuard}/>}

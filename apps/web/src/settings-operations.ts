@@ -48,10 +48,28 @@ export function restoreSettingsFocus(root: HTMLElement, token: SettingsFocusToke
   return false;
 }
 
+const trackSettingsFocusLoss = (root: HTMLElement, token: SettingsFocusToken | null) => {
+  if (!token) return { automaticFocusLoss: () => false, stopTracking: () => {} };
+  let automatic = false, deliberate = false, listening = true;
+  const focusout = (event: FocusEvent) => {
+    if (event.target === token.active && !event.relatedTarget) automatic = true;
+    else if (automatic && event.relatedTarget) deliberate = true;
+  };
+  const stopTracking = () => {
+    if (!listening) return;
+    listening = false;
+    root.ownerDocument.removeEventListener('focusout', focusout, true);
+  };
+  root.ownerDocument.addEventListener('focusout', focusout, true);
+  return { automaticFocusLoss: () => automatic && !deliberate, stopTracking };
+};
+
 const activeSettingsFocus = () => {
   if (typeof document === 'undefined' || !settingsElement(document.activeElement)) return null;
   const root = document.activeElement.closest<HTMLElement>('.settings-layout');
-  return root ? { root, token: captureSettingsFocus(root) } : null;
+  if (!root) return null;
+  const token = captureSettingsFocus(root);
+  return { root, token, ...trackSettingsFocusLoss(root, token) };
 };
 
 const restoreSettingsFocusWhenReady = (root: HTMLElement, token: SettingsFocusToken | null, frames = 12) => {
@@ -69,14 +87,19 @@ const restoreSettingsFocusWhenReady = (root: HTMLElement, token: SettingsFocusTo
   attempt(frames);
 };
 
-const restoreWhenSettled = (promise: Promise<unknown>, focus: {root: HTMLElement; token: SettingsFocusToken | null} | null) => {
+type ActiveSettingsFocus = NonNullable<ReturnType<typeof activeSettingsFocus>>;
+
+const restoreWhenSettled = (promise: Promise<unknown>, focus: ActiveSettingsFocus | null) => {
   if (!focus) return;
   const restore = () => {
+    const automaticLoss = focus.automaticFocusLoss();
+    focus.stopTracking();
     const current = focus.root.ownerDocument.activeElement;
     // The user may move to another settings control while the refresh is in
-    // flight. That newer focus is authoritative; only recover focus lost by
-    // the metadata swap itself.
-    if (settingsElement(current) && focus.root.contains(current) && usableSettingsControl(current)) return;
+    // flight. That newer focus is authoritative. A focusout without a target is
+    // the browser/modal recovery from this control disabling, so that automatic
+    // landing spot does not count as a deliberate move.
+    if (!automaticLoss && settingsElement(current) && focus.root.contains(current) && usableSettingsControl(current)) return;
     if (restoreSettingsFocus(focus.root, focus.token)) return;
     restoreSettingsFocusWhenReady(focus.root, focus.token);
   };
@@ -125,6 +148,7 @@ export async function persistSettingsChange(write: () => Promise<unknown>, refre
    catch (cause) { throw new SettingsRefreshError(cause); }
   }
  } finally {
+  focus?.stopTracking();
   if (focus && !restoreSettingsFocus(focus.root, focus.token)) restoreSettingsFocusWhenReady(focus.root, focus.token);
  }
 }

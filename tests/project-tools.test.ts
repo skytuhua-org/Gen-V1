@@ -46,6 +46,35 @@ it('reports live managed untracked/staged changes and refuses an action against 
  await expect(tools.gitAction(projectId,thread.id,{type:'stage',paths:['new.txt'],revision:before.revision})).rejects.toThrow(/changed|revision/i);
  await tools.gitAction(projectId,thread.id,{type:'stage',paths:['new.txt'],revision:after.revision});expect((await tools.gitStatus(projectId,thread.id)).files.find(item=>item.path==='new.txt')?.staged).toBe(true);
 },60000);
+it('commits in a managed copy without configured identity using the product fallback and honors configured identity',async()=>{
+ // A standard user machine: no repo-local identity anywhere. The host nulls
+ // global/system git config for every managed spawn, so before the fix this
+ // commit failed with "Author identity unknown" — exactly what the publish
+ // verification hit end-to-end. The initial fixture commit carries identity
+ // on the command line only so no identity config is ever written.
+ const root=await mkdtemp(join(tmpdir(),'gen-project-')),path=join(root,'repo');await mkdir(path);
+ const store=new Store(join(root,'data'));const tools=new ProjectTools(store,{git:'C:/Program Files/Git/cmd/git.exe'});
+ cleanup.push(async()=>{await tools.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
+ const git=(...args:string[])=>execFileSync('git',['-C',path,...args],{windowsHide:true,encoding:'utf8'}).trim();
+ git('init');await writeFile(join(path,'one.txt'),'first\n');git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-m','Initial');
+ const receipt=await tools.connect({id:'project',type:'workspace.project.connect',payload:{name:'Fixture',path}}),projectId=(receipt.result as {projects:{id:string}[]}).projects[0]!.id;
+ const thread={id:'main',title:'Main',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'ready' as const,epoch:0,runId:null,modelId:null,sessionPath:null,kind:'main' as const};store.internal('fixture',null,()=>store.put('thread',thread.id,thread.id,thread));await tools.prepareWorkspace(thread);const managed=await tools.binding(projectId,thread.id);
+ const mgit=(...args:string[])=>execFileSync('git',['-C',managed.path,...args],{windowsHide:true,encoding:'utf8'}).trim();
+ await writeFile(join(managed.path,'two.txt'),'second\n');
+ let status=await tools.gitStatus(projectId,thread.id);
+ await tools.gitAction(projectId,thread.id,{type:'stage',paths:['two.txt'],revision:status.revision});
+ status=await tools.gitStatus(projectId,thread.id);
+ await tools.gitAction(projectId,thread.id,{type:'commit',message:'Second',revision:status.revision});
+ expect(mgit('log','-1','--format=%an <%ae>%n%cn <%ce>')).toBe('Gen V1 <gen-v1@localhost>\nGen V1 <gen-v1@localhost>');
+ // A configured family identity wins over the fallback.
+ mgit('config','user.name','Custom User');mgit('config','user.email','custom@example.invalid');
+ await writeFile(join(managed.path,'three.txt'),'third\n');
+ status=await tools.gitStatus(projectId,thread.id);
+ await tools.gitAction(projectId,thread.id,{type:'stage',paths:['three.txt'],revision:status.revision});
+ status=await tools.gitStatus(projectId,thread.id);
+ await tools.gitAction(projectId,thread.id,{type:'commit',message:'Third',revision:status.revision});
+ expect(mgit('log','-1','--format=%an <%ae>%n%cn <%ce>')).toBe('Custom User <custom@example.invalid>\nCustom User <custom@example.invalid>');
+},60000);
 async function managedFixture(){const f=await fixture(),receipt=await f.tools.connect({id:'project',type:'workspace.project.connect',payload:{name:'Fixture',path:f.path}}),projectId=(receipt.result as {projects:{id:string}[]}).projects[0]!.id;
  const thread={id:'main',title:'Main',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'ready' as const,epoch:0,runId:null,modelId:null,sessionPath:null,kind:'main' as const};f.store.internal('fixture',null,()=>f.store.put('thread',thread.id,thread.id,thread));await f.tools.prepareWorkspace(thread);const managed=await f.tools.binding(projectId,thread.id);
  const mgit=(...args:string[])=>execFileSync('git',['-C',managed.path,...args],{windowsHide:true,encoding:'utf8'}).trim();mgit('config','user.name','Fixture');mgit('config','user.email','fixture@example.invalid');

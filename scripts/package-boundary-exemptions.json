@@ -1,0 +1,140 @@
+[
+  {
+    "from": "packages/agent-projection",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core primitives; to be resolved by extracting shared platform/contract types.",
+    "task": "#3784 T05"
+  },
+  {
+    "from": "packages/capabilities",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core security/file primitives; to be broken by packages/platform extraction.",
+    "task": "#3784 T03"
+  },
+  {
+    "from": "packages/capabilities",
+    "to": "packages/workspace",
+    "reason": "Legacy capabilities/git-access.ts import of private git custody from workspace/git-storage.ts.",
+    "task": "#3784 T05"
+  },
+  {
+    "from": "packages/contracts",
+    "to": "packages/desktop-contract",
+    "reason": "Legacy contracts/workspace.ts import of parseDesktopLayout; eliminated in T01 PR #4510.",
+    "task": "#3784 T01"
+  },
+  {
+    "from": "packages/contracts",
+    "to": "packages/plugins",
+    "reason": "Legacy contracts/workspace.ts import of pluginIdSchema/pluginSurfaceSchema; eliminated in T01 PR #4510.",
+    "task": "#3784 T01"
+  },
+  {
+    "from": "packages/desktop-contract",
+    "to": "packages/plugins",
+    "reason": "Legacy desktop-contract/index.ts import of pluginSurfaceSchema; eliminated in T01 PR #4510.",
+    "task": "#3784 T01"
+  },
+  {
+    "from": "packages/integrations",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core platform/error primitives; to be broken by platform extraction and residual cycle cleanup.",
+    "task": "#3784 T05"
+  },
+  {
+    "from": "packages/plugins",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core file-access/security primitives; to be broken by packages/platform extraction.",
+    "task": "#3784 T03"
+  },
+  {
+    "from": "packages/research",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core primitives; to be broken by platform extraction and residual cycle cleanup.",
+    "task": "#3784 T05"
+  },
+  {
+    "from": "packages/runtime",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core execution-backend types and platform primitives.",
+    "task": "#3784 T04"
+  },
+  {
+    "from": "packages/runtime-hermes",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core platform primitives from runtime-hermes.",
+    "task": "#3784 T03"
+  },
+  {
+    "from": "packages/runtime-hermes",
+    "to": "packages/runtime",
+    "reason": "Legacy import of shared runtime transport helpers from packages/runtime instead of runtime-shared.",
+    "task": "#3784 T04"
+  },
+  {
+    "from": "packages/runtime-login",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core platform/auth primitives from runtime-login.",
+    "task": "#3784 T03"
+  },
+  {
+    "from": "packages/runtime-official",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core platform primitives from runtime-official.",
+    "task": "#3784 T03"
+  },
+  {
+    "from": "packages/runtime-official",
+    "to": "packages/runtime",
+    "reason": "Legacy import of shared runtime transport helpers from packages/runtime instead of runtime-shared.",
+    "task": "#3784 T04"
+  },
+  {
+    "from": "packages/runtime-pi",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core platform primitives from runtime-pi.",
+    "task": "#3784 T03"
+  },
+  {
+    "from": "packages/runtime-pi",
+    "to": "packages/runtime",
+    "reason": "Legacy import of shared runtime transport helpers from packages/runtime instead of runtime-shared.",
+    "task": "#3784 T04"
+  },
+  {
+    "from": "packages/skill-catalog",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core platform primitives from skill-catalog.",
+    "task": "#3784 T03"
+  },
+  {
+    "from": "packages/skill-catalog",
+    "to": "packages/workspace",
+    "reason": "Legacy upward import of workspace helpers from skill-catalog; to be resolved in residual cycle cleanup.",
+    "task": "#3784 T05"
+  },
+  {
+    "from": "packages/skill-invocation",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core primitives from skill-invocation.",
+    "task": "#3784 T05"
+  },
+  {
+    "from": "packages/storage",
+    "to": "packages/capabilities",
+    "reason": "Legacy upward import of capabilities helper from storage; to be replaced by platform/contracts seam.",
+    "task": "#3784 T05"
+  },
+  {
+    "from": "packages/widgets",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core helper from widgets; to be resolved by extracting pure primitive.",
+    "task": "#3784 T05"
+  },
+  {
+    "from": "packages/workspace",
+    "to": "packages/core",
+    "reason": "Legacy upward import of core file-access/security primitives; to be broken by packages/platform extraction.",
+    "task": "#3784 T03"
+  }
+]

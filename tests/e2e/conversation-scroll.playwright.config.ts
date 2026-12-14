@@ -1,8 +1,7 @@
-import {defineConfig} from '@playwright/test';
-import {resolve} from 'node:path';
-export default defineConfig({
- testDir:'.',testMatch:'conversation-scroll.spec.ts',fullyParallel:false,workers:1,
- timeout:20000,use:{baseURL:'http://127.0.0.1:5481',headless:true,viewport:{width:1000,height:800}},
-  expect: {timeout: 15_000},
- webServer:{command:'pnpm exec vite --host 127.0.0.1 --port 5481 --strictPort',cwd:resolve(import.meta.dirname,'../..'),url:'http://127.0.0.1:5481',reuseExistingServer:false,timeout:30000},
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:'conversation-scroll.spec.ts',timeout:20000,expectTimeout:15000,
+  output:{dir:'../../test-results'},
+  use:{baseURL:'http://127.0.0.1:5481',headless:true,viewport:{width:1000,height:800}},
+  webServer:{port:5481,serverTimeout:30000},
 });

@@ -1,6 +1,6 @@
 import { Agent, ProxyAgent, type Dispatcher } from 'undici';
 import { bypassesHost, type NetworkProxySettings } from './network-proxy-settings.ts';
-import { networkProxyChildEnvFor, type NetworkProxySnapshot } from './network-proxy-env.ts';
+import { networkProxyChildEnvFor, networkProxyEndpointFor, type NetworkProxySnapshot } from './network-proxy-env.ts';
 
 /**
  * #1531 T03 — scoped proxy transport for host fetch lanes and spawned workers.
@@ -17,6 +17,7 @@ let snapshot: NetworkProxySnapshot | null = null;
 let direct: Agent | null = null;
 let upstream: ProxyAgent | null = null;
 let upstreamRevision = -1;
+let refreshGeneration = 0;
 
 /** Bind a profile's policy store and load the initial snapshot. */
 export async function initNetworkProxyTransport(settings: NetworkProxySettings) {
@@ -27,21 +28,35 @@ export async function initNetworkProxyTransport(settings: NetworkProxySettings) 
  *  An unreadable/corrupt policy keeps the last good snapshot (or unset) — the
  *  settings route surfaces NETWORK_PROXY_UNAVAILABLE to the caller; transport
  *  never downgrades a working proxy and never crashes the host. */
-export async function refreshNetworkProxyTransport() {
-  if (!settingsRef) return;
-  try { snapshot = await settingsRef.policy(); } catch { /* keep last good snapshot */ }
+export async function refreshNetworkProxyTransport(): Promise<void> {
+  const generation = ++refreshGeneration;
+  const bound = settingsRef;
+  if (!bound) return;
+  try {
+    const next = await bound.policy();
+    if (generation !== refreshGeneration || settingsRef !== bound) return;
+    snapshot = next;
+    if (!snapshot.url) retireUpstream();
+  } catch { /* keep last good snapshot */ }
+}
+
+const closeRetired = (agent: Agent | ProxyAgent | null) => {
+  if (!agent) return;
+  try { void agent.close().catch(() => {}); } catch { /* retired-agent cleanup must not fault new policy work */ }
+};
+function retireUpstream() {
+  const retired = upstream;
+  upstream = null; upstreamRevision = -1;
+  closeRetired(retired);
 }
 
 const ensureAgents = () => {
   if (!snapshot || !snapshot.url || upstreamRevision === snapshot.revision) return;
-  upstreamRevision = snapshot.revision;
-  const url = new URL(snapshot.url);
-  if (snapshot.credentials) {
-    const [user, pass] = snapshot.credentials.split(/:(.*)/s);
-    url.username = user; url.password = pass;
-  }
-  upstream = new ProxyAgent({ uri: url.toString() });
+  const replacement = new ProxyAgent({ uri: networkProxyEndpointFor(snapshot)! });
+  const retired = upstream;
+  upstream = replacement; upstreamRevision = snapshot.revision;
   direct ??= new Agent();
+  closeRetired(retired);
 };
 
 /** Dispatcher for a single request init; undefined = default/global (no policy). */
@@ -74,5 +89,7 @@ export function networkProxyChildEnv(): NodeJS.ProcessEnv {
 
 /** Test seam: reset cached snapshot/agents. */
 export function resetNetworkProxyTransport() {
-  settingsRef = null; snapshot = null; upstream = null; direct = null; upstreamRevision = -1;
+  const retiredUpstream = upstream, retiredDirect = direct;
+  settingsRef = null; snapshot = null; upstream = null; direct = null; upstreamRevision = -1; refreshGeneration += 1;
+  closeRetired(retiredUpstream); closeRetired(retiredDirect);
 }

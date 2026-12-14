@@ -15,8 +15,11 @@ async function mount(page:Page,split=false){
  if(split)await page.route('**/api/snapshot',route=>route.fulfill({status:503,json:{error:{message:'Split startup unavailable'}}}));
  await page.evaluate(async({reactPath,domPath,split})=>{
   const react=await import(reactPath),React=react.default??react,dom=await import(domPath),DOM=dom.default??dom;
-  const controllerPath='/src/workspace-notifications.ts',viewPath='/src/WorkspaceNotifications.tsx';
-  const {createWorkspaceNotifications}=await import(controllerPath),{WorkspaceNotifications,WorkspaceNotificationContext}=await import(viewPath),store=createWorkspaceNotifications(),calls:number[]=[];
+  const controllerPath='/src/workspace-notifications.ts',viewPath='/src/WorkspaceNotifications.tsx',snapshotEventsPath='/src/snapshot-events.ts';
+  const {createWorkspaceNotifications}=await import(controllerPath),{WorkspaceNotifications,WorkspaceNotificationContext}=await import(viewPath),{defaultSharedSnapshotRegistry}=await import(snapshotEventsPath),store=createWorkspaceNotifications(),calls:number[]=[];
+  // The already-loaded host owns the shared transport generation; split startup
+  // must begin from a fresh generation or its failing startup is never exercised.
+  if(split)defaultSharedSnapshotRegistry.clear();
   let resolve=()=>{};
   if(!split)for(let i=1;i<=5;i++)store.report(`Synthetic failure ${i}`,{title:`Operation ${i}`,retry:async()=>{calls.push(i);if(i===5)await new Promise<void>(done=>{resolve=done;});}});
   const appPath='/src/App.tsx',App=split?(await import(appPath)).App:null;
@@ -32,9 +35,9 @@ async function mount(page:Page,split=false){
 test('split conversations retain independent startup retries in their shared stack',async({page})=>{
  await mount(page,true);const retries=page.getByRole('button',{name:'Retry Couldn’t open workspace',exact:true});
  await expect(retries).toHaveCount(2);await page.unroute('**/api/snapshot');
- await retries.first().click();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(1);
+ await retries.first().click();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(2);
  await expect(retries).toHaveCount(1);await retries.click();
- await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(2);
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(2);await expect(retries).toHaveCount(0);
 });
 
 test('closing a conversation releases only its startup and sync retries before reopening',async({page})=>{
@@ -44,7 +47,7 @@ test('closing a conversation releases only its startup and sync retries before r
  await expect(retries).toHaveCount(1);
  await page.evaluate(()=>(window as unknown as {notificationFixture:Fixture}).notificationFixture.setSecondConversation(true));
  await expect(retries).toHaveCount(2);await page.unroute('**/api/snapshot');
- await retries.first().click();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(1);
+ await retries.first().click();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(2);
  await expect(retries).toHaveCount(1);await retries.click();
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(2);await expect(retries).toHaveCount(0);
  await page.route('**/api/snapshot',route=>route.fulfill({status:503,json:{error:{message:'Split sync unavailable'}}}));await fixture.publish();

@@ -36,7 +36,7 @@ async function mount(page: Page) {
   return route.fulfill({status: 500, json: {error: {code: 'UNEXPECTED', message: url.pathname}}});
  });
  await page.route('**/agents-workspace-check*', route => route.fulfill({contentType: 'text/html', body: `<html data-theme="dark"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${encodeURI(fixture)}');</script></body></html>`}));
- await page.goto('/agents-workspace-check?app=1');
+ await page.goto('/agents-workspace-check?app=1', {waitUntil: 'domcontentloaded'});
  await expect(page.locator('.workspace-host')).toBeVisible();
  await expect(page.locator('.agents-grid-slot > .agents-agent').first()).toBeVisible({timeout: 15000});
 }

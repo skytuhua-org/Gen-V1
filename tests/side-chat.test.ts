@@ -25,7 +25,8 @@ class ScriptedRuntime implements RuntimeAdapter {
 const cleanups:(()=>Promise<void>)[]=[];
 it('awaits adapter cleanup already started by normal side settlement',async()=>{
  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),adapter=new ScriptedRuntime();adapter.dispose=async()=>{adapter.disposed++;await gate;};const x=await setup(()=>adapter),side=await x.createSide();await x.ask(side.id);await vi.waitFor(()=>expect(adapter.starts).toHaveLength(1));adapter.finish();await vi.waitFor(()=>expect(adapter.disposed).toBe(1));let done=false;const closing=x.service.dispose().then(()=>{done=true;});
- try{await new Promise(resolve=>setTimeout(resolve,20));expect(done).toBe(false);}finally{release();await closing;}
+ try{// Negative causal settlement: the service disposal continuation is in-process microtask work gated on the test-controlled adapter dispose, so draining past a macrotask boundary is the exact settle point.
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));expect(done).toBe(false);}finally{release();await closing;}
  expect(done).toBe(true);expect(adapter.disposed).toBe(1);
 });
 afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup();});
@@ -67,7 +68,7 @@ it('runs a bounded independent side session without stealing main authority or g
  x.store.internal('fixture',x.parent.id,()=>x.store.put('resource','private',x.parent.id,{id:'private',threadId:x.parent.id,path:'C:/private',kind:'project',writable:true}));
  const side=await x.createSide();expect(side).toMatchObject({sideParentId:x.parent.id,mode:'plan'});await x.ask(side.id);
  await vi.waitFor(()=>expect(x.sides[0]?.starts).toHaveLength(1));const input=x.sides[0].starts[0];
- expect(input.resources).toEqual([]);expect(input.prompt).toContain('Investigate the build.');expect(input.prompt).toContain(x.parent.id);expect(input.prompt).toContain('quoted');
+ expect(input.resources).toEqual([]);expect(input.toolProfile).toBe('side');expect(input.prompt).toContain('Investigate the build.');expect(input.prompt).toContain(x.parent.id);expect(input.prompt).toContain('quoted');
  expect(x.store.snapshot().activeThreadId).toBe(x.parent.id);expect(x.service.thread(x.parent.id).runId).toBe(main.runId);
  const other=(await x.send('thread.create',{title:'Another main'})).result as Thread;await x.ask(other.id);await vi.waitFor(()=>expect(x.main.starts).toHaveLength(2));expect(x.main.starts[1].threadId).toBe(other.id);expect(x.sides[0].starts).toHaveLength(1);
  await x.send('run.stop',{},side.id);await vi.waitFor(()=>expect(x.sides[0].cancels).toHaveLength(1));expect(x.main.cancels).toHaveLength(0);

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { mkdir, lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { memoryPreparedRequestSchema, type MemoryPreparedRequest, type MemoryTombstoneV1 } from '../../packages/contracts/project-memory.ts';
@@ -6,12 +6,19 @@ import { WorkspaceRepository } from '../../packages/core/workspace-layout.ts';
 import type { Thread } from '../../packages/contracts/index.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../../packages/contracts/model-request.ts';
 import { MEMORY_STUDY_POLICY, runMemoryStudy } from '../../evals/project-memory-study.ts';
-import { COMPACTION_COST_FAILURE, COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT, MEMORY_CLAIM, MEMORY_FIXTURE_LABEL, MEMORY_HOST_URL, MEMORY_SOURCE, MEMORY_SOURCE_PROMPT, type MemoryHostFixture, test, expect } from '../project-memory-host-fixture.ts';
+import { COMPACTION_COST_FAILURE, COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT, MEMORY_CLAIM, MEMORY_FIXTURE_LABEL, MEMORY_HOST_PAGE_URL, MEMORY_HOST_URL, MEMORY_LAUNCH_TOKEN, MEMORY_SOURCE, MEMORY_SOURCE_PROMPT, type MemoryHostFixture, test, expect } from '../project-memory-host-fixture.ts';
 
 const review = (page: Page) => page.getByRole('dialog', { name: 'Project memory', exact: true });
 const inspector = (page: Page) => page.getByRole('dialog', { name: 'Context inspector', exact: true });
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const memoryResponseTimeout = process.env.CI ? 60_000 : 10_000;
+const memoryName = (text = MEMORY_CLAIM) => {
+  const normalized = text.replace(/\s+/g, ' ').trim();
+  return normalized.length > 48 ? `${normalized.slice(0, 48).trimEnd()}…` : normalized;
+};
+const memoryAction = (action: string, text = MEMORY_CLAIM) => `${action} memory “${memoryName(text)}”`;
+const memorySource = (index = 1, text = MEMORY_CLAIM) => `View pinned source ${index} for memory “${memoryName(text)}”`;
+const memoryRow = (root: Page | Locator, itemId: string) => root.locator(`[data-memory-item-id="${itemId}"]`);
 async function writeDraft(page: Page, prompt: string) {
   // Use the normal pointer gesture after modal focus restoration. A bare fill
   // can race the launcher's queued focus without delivering an input event.
@@ -45,7 +52,7 @@ async function preview(page: Page, memoryHost: MemoryHostFixture, threadId: stri
 }
 
 async function connectMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
-  await page.goto(MEMORY_HOST_URL);
+  await page.goto(MEMORY_HOST_PAGE_URL);
   await expect(composer(page)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText(MEMORY_FIXTURE_LABEL);
   expect((await page.context().cookies()).find(cookie => cookie.name === 'harness_session')).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
@@ -59,7 +66,7 @@ async function connectMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await connection.getByRole('textbox', { name: 'Local folder', exact: true }).fill(memoryHost.projectPath);
   await connection.getByRole('button', { name: 'Connect project', exact: true }).click();
   await expect(connection).toHaveCount(0);
-  await expect(page.locator('.composer').getByRole('button', { name: 'Select project', exact: true })).toHaveText(projectName);
+  await expect(page.locator('.composer').getByRole('button', { name: /Select project$/})).toHaveText(projectName);
   await expect(page.getByRole('dialog', { name: 'Select project', exact: true })).toHaveCount(0);
   await expect.poll(() => memoryHost.store.snapshot().threads.length).toBe(1);
   const thread = memoryHost.store.snapshot().threads[0]!;
@@ -100,7 +107,7 @@ test('memory launcher follows the real project-root connection transition', asyn
   const setup = created.result as Thread;
   const migrated = memoryHost.store.get<Thread>('thread', setup.id)!;
   expect(migrated.projectId).toBeTruthy();
-  await page.goto(MEMORY_HOST_URL);
+  await page.goto(MEMORY_HOST_PAGE_URL);
   await expect(composer(page)).toBeVisible();
   await page.locator(`[data-thread-id="${setup.id}"] .thread-item`).click();
   const expand = page.getByRole('button', {name: 'Expand Project overview', exact: true});
@@ -195,7 +202,8 @@ test('R10-M05 denied mutation preserves a dirty source-selection draft without m
   }, {projectId: thread.projectId, scope, itemId: proposed.id, revision: proposed.revision});
   expect(status).toBe(403);
   const authorizedRejection = async (body: Record<string, unknown>) => await page.evaluate(async body => {
-    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin', headers: launchToken ? {'x-harness-launch': launchToken} : undefined})).json() as {csrfToken: string};
     const response = await fetch(`/api/projects/${(body.scope as {projectId: string}).projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify(body)});
     return response.status;
   }, body);
@@ -207,7 +215,7 @@ test('R10-M05 denied mutation preserves a dirty source-selection draft without m
   expect((await memoryHost.memory(thread.id)).items[0]!.item.state).toBe('PROPOSED');
   await expect(source).not.toBeChecked();
   await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
-  await expect(review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true})).toContainText('Proposed · revision 1');
+  await expect(memoryRow(review(page), proposed.id)).toContainText('Proposed · revision 1');
   await expect(source).not.toBeChecked();
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200 && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept')).toHaveLength(0);
   await info.attach('memory-r10-denied-source-draft-receipt', {body: Buffer.from(JSON.stringify({cases:['R10-M05-03 partial'],itemId:proposed.id,observed:['real unauthenticated mutation rejected with 403','foreign-scope mutation rejected with 403','stale revision retry rejected twice with HTTP 400 without silent approval','zero unauthorized Store mutation','same-owner dirty source-selection draft retained through denial and refresh'],unexecuted:['installed Windows row'],scope:'Actual browser App and real host HTTP/CSRF boundary with scripted runtime. No installed claim.'},null,2)),contentType:'application/json'});
@@ -217,14 +225,14 @@ test('R10-M05 loading refresh keeps controls honest and invalidates the earlier 
   const {proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
+  const row = memoryRow(review(page), proposed.id);
   await expect(row).toContainText('Proposed · revision 1');
   const release = memoryHost.holdMemoryReads();
   try {
     await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
     await expect(review(page)).toContainText('Refreshing project memory…');
     await expect(review(page).getByRole('button', {name: 'Export redacted JSON', exact: true})).toBeDisabled();
-    await expect(row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true})).toBeDisabled();
+    await expect(row.getByRole('button', {name: memoryAction('Accept'), exact: true})).toBeDisabled();
     await expect(review(page).getByRole('button', {name: 'Disable for this project', exact: true})).toBeDisabled();
     await review(page).getByRole('tab', {name: 'Proposals', exact: true}).focus();
     await page.keyboard.press('End');
@@ -250,11 +258,11 @@ test('R10-M05 closing during a held source detail cannot publish the late respon
   const {proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
+  const row = memoryRow(review(page), proposed.id);
   const writeCount = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
   const release = memoryHost.holdMemoryReads();
   try {
-    await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+    await row.getByRole('button', {name: memorySource(), exact: true}).click();
     await expect(review(page)).toContainText('Loading the pinned revision…');
     await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
     await expect(review(page)).toHaveCount(0);
@@ -272,8 +280,8 @@ test('R10-M05 IME editor input and same-owner draft survive review navigation', 
   const {proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const row = memoryRow(review(page), proposed.id);
+  await row.getByRole('button', {name: memoryAction('Edit and accept'), exact: true}).click();
   const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
   const text = 'プロジェクト記憶ドラフト';
   await editor.fill(text);
@@ -294,14 +302,14 @@ test('R10-M05 IME editor input and same-owner draft survive review navigation', 
   await review(page).getByRole('tab', {name: 'Conflicts', exact: true}).click();
   await expect(editor).toHaveValue(text);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+  await row.getByRole('button', {name: memorySource(), exact: true}).click();
   await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toContainText(MEMORY_SOURCE);
   await expect(editor).toHaveValue(text);
   await review(page).getByRole('button', {name: 'Close source', exact: true}).click();
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Edit and accept'), exact: true}).click();
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(text);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writesBefore);
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
@@ -325,11 +333,11 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   const {thread, proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
-  await row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  const row = memoryRow(review(page), proposed.id);
+  await row.getByRole('button', {name: memoryAction('Accept'), exact: true}).click();
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
   await expect(row).toContainText('Accepted · revision 2');
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Edit'), exact: true}).click();
   const unsent = 'Offline retry must preserve this unsent correction.';
   await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(unsent);
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(unsent);
@@ -358,7 +366,8 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   expect(accepted).toBeDefined();
   const replay = await page.evaluate(async bodyParameter => {
     const body = bodyParameter as {scope: {projectId: string}};
-    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin', headers: launchToken ? {'x-harness-launch': launchToken} : undefined})).json() as {csrfToken: string};
     const send = async () => {
       const response = await fetch((body.scope as {projectId: string}).projectId ? `/api/projects/${(body.scope as {projectId: string}).projectId}/memory/actions` : '', {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify(body)});
       return {status: response.status, body: await response.json()};
@@ -378,20 +387,20 @@ test('R10-M05 cancel controls do not mutate memory or discard the composer draft
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
   const initialWriteCount = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
-  const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
-  await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+  const row = memoryRow(review(page), proposed.id);
+  await row.getByRole('button', {name: memorySource(), exact: true}).click();
   await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toContainText(MEMORY_SOURCE);
   await review(page).getByRole('button', {name: 'Close source', exact: true}).click();
   await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
 
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Edit and accept'), exact: true}).click();
   const cancelledEdit = 'This cancelled edit must never be saved.';
   await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(cancelledEdit);
   await review(page).getByRole('button', {name: 'Cancel edit', exact: true}).click();
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveCount(0);
   expect((await memoryHost.memory(thread.id)).items[0]!.item.text).toBe(MEMORY_CLAIM);
 
-  await row.getByRole('button', {name: `Forget ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Forget'), exact: true}).click();
   await expect(review(page).getByRole('region', {name: 'Forget preview', exact: true})).toBeVisible();
   await review(page).getByRole('button', {name: 'Cancel', exact: true}).click();
   await expect(review(page).getByRole('region', {name: 'Forget preview', exact: true})).toHaveCount(0);
@@ -587,7 +596,7 @@ test.describe('compaction cancellation through the real App and host', () => {
     await compact.click();
     const pending = inspector(page).getByRole('button', {name: 'Compacting…', exact: true});
     await expect(pending).toBeDisabled();
-    await expect(inspector(page).getByRole('status')).toContainText('Compacting context');
+    await expect(inspector(page).getByRole('status')).toContainText('Compacting');
     await expect.poll(() => memoryHost.runtime.compactionApplyStarts.length).toBe(1);
     await pending.dispatchEvent('click');
     expect(compactCommands).toHaveLength(1);
@@ -732,8 +741,8 @@ test('enabled project memory uses real HTTP through proposal, recall, request ex
 
   await openReview(page);
   await review(page).getByRole('tab', { name: 'Proposals', exact: true }).click();
-  const row = review(page).getByRole('article', { name: `Memory ${proposed.id}`, exact: true });
-  await row.getByRole('button', { name: `View source ${proposed.id} 1`, exact: true }).click();
+  const row = memoryRow(review(page), proposed.id);
+  await row.getByRole('button', { name: memorySource(), exact: true }).click();
   await expect(review(page).getByRole('region', { name: 'Supporting source', exact: true })).toContainText(MEMORY_SOURCE);
   await review(page).getByRole('button', { name: 'Close source', exact: true }).click();
   const noCsrf = await page.evaluate(async ({ projectId, scope, itemId, revision }) => {
@@ -743,10 +752,10 @@ test('enabled project memory uses real HTTP through proposal, recall, request ex
   }, { projectId: thread.projectId, scope: (await memoryHost.memory(thread.id)).scope, itemId: proposed.id, revision: proposed.revision });
   expect(noCsrf).toBe(403);
   expect((await memoryHost.memory(thread.id)).items[0]!.item.state).toBe('PROPOSED');
-  await row.getByRole('button', { name: `Accept ${proposed.id}`, exact: true }).click();
+  await row.getByRole('button', { name: memoryAction('Accept'), exact: true }).click();
   await review(page).getByRole('tab', { name: 'Accepted', exact: true }).click();
   await expect(row).toContainText('Accepted · revision 2');
-  await row.getByRole('button', { name: `View source ${proposed.id} 1`, exact: true }).click();
+  await row.getByRole('button', { name: memorySource(), exact: true }).click();
   await expect(review(page).getByRole('region', { name: 'Supporting source', exact: true })).toContainText(MEMORY_SOURCE);
   await review(page).getByRole('button', { name: 'Close dialog', exact: true }).click();
 
@@ -791,7 +800,7 @@ test('enabled project memory uses real HTTP through proposal, recall, request ex
   expect(memoryHost.service.thread(thread.id).status).toBe('ready');
 
   await openReview(page);
-  await row.getByRole('button', { name: `Forget ${proposed.id}`, exact: true }).click();
+  await row.getByRole('button', { name: memoryAction('Forget'), exact: true }).click();
   const forget = review(page).getByRole('region', { name: 'Forget preview', exact: true });
   await expect(forget).toContainText('immediately excludes');
   await expect(forget).toContainText('Physical purge is pending');
@@ -825,17 +834,17 @@ test('enabled project memory uses real HTTP through proposal, recall, request ex
 
 test('real concurrent user corrections stay out of recall until explicitly resolved and expire immediately', async ({ page, memoryHost }, info) => {
   const { thread, proposed } = await createMemoryProject(page, memoryHost);
-  const row = (target: Page) => review(target).getByRole('article', { name: `Memory ${proposed.id}`, exact: true });
+  const row = (target: Page) => memoryRow(review(target), proposed.id);
   await openReview(page); await review(page).getByRole('tab', { name: 'Proposals', exact: true }).click();
-  await row(page).getByRole('button', { name: `Accept ${proposed.id}`, exact: true }).click();
+  await row(page).getByRole('button', { name: memoryAction('Accept'), exact: true }).click();
   await review(page).getByRole('tab', { name: 'Accepted', exact: true }).click();
   await expect(row(page)).toContainText('Accepted · revision 2');
   const concurrent = await page.context().newPage();
   try {
-    await concurrent.goto(MEMORY_HOST_URL); await expect(composer(concurrent)).toBeVisible(); await openReview(concurrent);
+    await concurrent.goto(MEMORY_HOST_PAGE_URL); await expect(composer(concurrent)).toBeVisible(); await openReview(concurrent);
     // Both actual editors capture revision 2. Neither tab has an intercepted API.
-    await row(page).getByRole('button', { name: `Edit ${proposed.id}`, exact: true }).click();
-    await row(concurrent).getByRole('button', { name: `Edit ${proposed.id}`, exact: true }).click();
+    await row(page).getByRole('button', { name: memoryAction('Edit'), exact: true }).click();
+    await row(concurrent).getByRole('button', { name: memoryAction('Edit'), exact: true }).click();
     const corrected = 'Use PostgreSQL for project persistence.', competing = 'Use MySQL for project persistence.';
     await review(page).getByRole('textbox', { name: 'Memory text', exact: true }).fill(corrected);
     await review(page).getByRole('button', { name: 'Save correction', exact: true }).click();
@@ -881,12 +890,12 @@ test('real concurrent user corrections stay out of recall until explicitly resol
     await expect.poll(() => memoryHost.service.thread(thread.id).runId).toBeNull();
 
     await review(concurrent).getByRole('button', { name: 'Refresh', exact: true }).click();
-    await expect(row(concurrent).getByRole('button', { name: `Expire ${proposed.id}`, exact: true })).toBeEnabled();
-    await row(concurrent).getByRole('button', { name: `Expire ${proposed.id}`, exact: true }).click();
+    await expect(row(concurrent).getByRole('button', { name: memoryAction('Expire', corrected), exact: true })).toBeEnabled();
+    await row(concurrent).getByRole('button', { name: memoryAction('Expire', corrected), exact: true }).click();
     await expect(row(concurrent)).toContainText('Expired · revision 6');
     expect((await preview(page, memoryHost, thread.id, 'Recall PostgreSQL project persistence after expiry.')).items).toEqual([]);
     await page.keyboard.press('Escape');
-    await row(concurrent).getByRole('button', { name: `View source ${proposed.id} 1`, exact: true }).click();
+    await row(concurrent).getByRole('button', { name: memorySource(1, corrected), exact: true }).click();
     await expect(review(concurrent).getByRole('region', { name: 'Supporting source', exact: true })).toContainText(MEMORY_SOURCE);
     const expiryImage = info.outputPath('memory-host-expired-source.png'); await concurrent.screenshot({ path: expiryImage, fullPage: true });
     await info.attach('memory-host-expired-source', { path: expiryImage, contentType: 'image/png' });
@@ -896,10 +905,10 @@ test('real concurrent user corrections stay out of recall until explicitly resol
 
 test('rejected proposals remain excluded from real submissions and survive host restart with their source intact', async ({ page, memoryHost }, info) => {
   const { thread, proposed } = await createMemoryProject(page, memoryHost);
-  const row = () => review(page).getByRole('article', { name: `Memory ${proposed.id}`, exact: true });
+  const row = () => memoryRow(review(page), proposed.id);
   await openReview(page);
   await review(page).getByRole('tab', { name: 'Proposals', exact: true }).click();
-  await row().getByRole('button', { name: `View source ${proposed.id} 1`, exact: true }).click();
+  await row().getByRole('button', { name: memorySource(), exact: true }).click();
   await expect(review(page).getByRole('region', { name: 'Supporting source', exact: true }).locator('pre')).toHaveJSProperty('textContent', MEMORY_SOURCE);
   await review(page).getByRole('button', { name: 'Close source', exact: true }).click();
 
@@ -908,11 +917,11 @@ test('rejected proposals remain excluded from real submissions and survive host 
     const body = response.request().postDataJSON() as { operation?: { action?: string; itemId?: string; baseRevision?: number } };
     return body.operation?.action === 'reject' && body.operation.itemId === proposed.id && body.operation.baseRevision === proposed.revision;
   });
-  const reject = row().getByRole('button', { name: `Reject ${proposed.id}`, exact: true });
+  const reject = row().getByRole('button', { name: memoryAction('Reject'), exact: true });
   await reject.focus(); await expect(reject).toBeFocused(); await reject.press('Enter');
   expect((await rejectedResponse).status()).toBe(200);
   await expect(row()).toContainText('Rejected · revision 2');
-  await expect(row().getByRole('button', { name: `Accept ${proposed.id}`, exact: true })).toHaveCount(0);
+  await expect(row().getByRole('button', { name: memoryAction('Accept'), exact: true })).toHaveCount(0);
   const rejected = (await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item;
   expect(rejected).toMatchObject({ id: proposed.id, revision: 2, state: 'EXPIRED', text: MEMORY_CLAIM,
     sourceRefs: proposed.sourceRefs, supersedes: [{ itemId: proposed.id, revision: 1 }], reviewDecision: { action: 'REJECT' } });
@@ -945,7 +954,7 @@ test('rejected proposals remain excluded from real submissions and survive host 
   await review(page).getByRole('tab', { name: 'Proposals', exact: true }).click();
   await expect(row()).toContainText('Rejected · revision 2');
   expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)?.item).toEqual(rejected);
-  await row().getByRole('button', { name: `View source ${proposed.id} 1`, exact: true }).click();
+  await row().getByRole('button', { name: memorySource(), exact: true }).click();
   await expect(review(page).getByRole('region', { name: 'Supporting source', exact: true }).locator('pre')).toHaveJSProperty('textContent', MEMORY_SOURCE);
   await page.screenshot({ path: info.outputPath('memory-host-rejected-restart.png'), fullPage: true });
   await review(page).getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -962,14 +971,14 @@ test('the repeated-task runner preserves control custody and unknown spend throu
   // scripted runtime deliberately returns non-JSON text and reports no spend.
   const { thread, proposed } = await createMemoryProject(page, memoryHost);
   await openReview(page); await review(page).getByRole('tab', { name: 'Proposals', exact: true }).click();
-  const row = review(page).getByRole('article', { name: `Memory ${proposed.id}`, exact: true });
-  await row.getByRole('button', { name: `Edit ${proposed.id}`, exact: true }).click();
+  const row = memoryRow(review(page), proposed.id);
+  await row.getByRole('button', { name: memoryAction('Edit and accept'), exact: true }).click();
   await review(page).getByRole('textbox', { name: 'Memory text', exact: true }).fill(MEMORY_STUDY_POLICY);
   await review(page).getByRole('button', { name: 'Accept edited memory', exact: true }).click();
   await review(page).getByRole('tab', { name: 'Accepted', exact: true }).click();
   await expect(row).toContainText('Accepted · revision 2');
   const directory = info.outputPath('scripted-study-protocol');
-  const report = await runMemoryStudy({ destination: directory, host: MEMORY_HOST_URL, modelId: 'fixture/project-memory', projectId: thread.projectId!, sourceThreadId: thread.id, timeoutMs: 15_000 });
+  const report = await runMemoryStudy({ destination: directory, host: MEMORY_HOST_URL, launchToken: MEMORY_LAUNCH_TOKEN, modelId: 'fixture/project-memory', projectId: thread.projectId!, sourceThreadId: thread.id, timeoutMs: 15_000 });
   await info.attach('scripted-study-protocol', { path: join(directory, 'results.json'), contentType: 'application/json' });
   await info.attach('scripted-study-scope', { body: Buffer.from('Production host HTTP/CSRF, Service, Store and study protocol with scripted foreground/extraction adapters. No model inference, native provider, live quality or measured provider charge.'), contentType: 'text/plain' });
   expect(report.status).toBe('INCOMPLETE_COST');
@@ -995,10 +1004,10 @@ test('R10-M05 focus identity survives list updates and deleted actions use an ow
   const {thread, proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  const row = memoryRow(review(page), proposed.id);
   const proposalsTab = review(page).getByRole('tab', {name: 'Proposals', exact: true});
   const acceptedTab = review(page).getByRole('tab', {name: 'Accepted', exact: true});
-  const accept = row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true});
+  const accept = row.getByRole('button', {name: memoryAction('Accept'), exact: true});
   await expect(accept).toBeEnabled();
   await accept.focus();
   await expect(accept).toBeFocused();
@@ -1010,7 +1019,7 @@ test('R10-M05 focus identity survives list updates and deleted actions use an ow
   await expect(row).toContainText('Accepted · revision 2');
   await expect(acceptedTab).toHaveAttribute('aria-selected', 'true');
 
-  const edit = row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true});
+  const edit = row.getByRole('button', {name: memoryAction('Edit'), exact: true});
   await edit.focus();
   await expect(edit).toBeFocused();
   const refreshed = page.waitForResponse(response => response.request().method() === 'GET' && response.url().includes(`/api/projects/${thread.projectId}/memory?`));
@@ -1025,9 +1034,9 @@ test('R10-M05 focus identity survives list updates and deleted actions use an ow
   await review(page).getByRole('button', {name: 'Save correction', exact: true}).press('Enter');
   await expect(row).toContainText('Accepted · revision 3');
   await expect(row).toContainText(correction);
-  await expect(row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true})).toBeFocused();
+  await expect(row.getByRole('button', {name: memoryAction('Edit', correction), exact: true})).toBeFocused();
 
-  const forget = row.getByRole('button', {name: `Forget ${proposed.id}`, exact: true});
+  const forget = row.getByRole('button', {name: memoryAction('Forget', correction), exact: true});
   await forget.focus();
   await forget.press('Enter');
   const confirm = review(page).getByRole('button', {name: 'Confirm forget', exact: true});
@@ -1055,18 +1064,19 @@ test('R10-M05 stale revision refresh preserves the draft and admits a conflict w
   const {thread, proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await review(page).getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await review(page).getByRole('button', {name: memoryAction('Accept'), exact: true}).click();
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
-  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  const row = memoryRow(review(page), proposed.id);
   await expect(row).toContainText('Accepted · revision 2');
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Edit'), exact: true}).click();
   const unsent = 'Same-owner correction typed while another revision landed.';
   const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
   await editor.fill(unsent);
 
   const view = await memoryHost.memory(thread.id), externalText = 'External same-owner host correction.';
   const external = await page.evaluate(async ({scope, itemId, text}) => {
-    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin', headers: launchToken ? {'x-harness-launch': launchToken} : undefined})).json() as {csrfToken: string};
     const response = await fetch(`/api/projects/${scope.projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify({commandId: crypto.randomUUID(), scope, operation: {action: 'edit', itemId, baseRevision: 2, text, expiresAt: null}})});
     return {status: response.status, body: await response.json()};
   }, {scope: view.scope, itemId: proposed.id, text: externalText});
@@ -1095,9 +1105,9 @@ test('R10-M05 missing pinned source blocks mutation but preserves review, draft 
   const {thread, proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await review(page).getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await review(page).getByRole('button', {name: memoryAction('Accept'), exact: true}).click();
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
-  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  const row = memoryRow(review(page), proposed.id);
   await expect(row).toContainText('Accepted · revision 2');
 
   memoryHost.store.internal('test.m05.missing-pinned-source', thread.id, () => {
@@ -1107,12 +1117,12 @@ test('R10-M05 missing pinned source blocks mutation but preserves review, draft 
   });
   await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
   await expect(row).toContainText('Accepted · revision 2');
-  await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+  await row.getByRole('button', {name: memorySource(), exact: true}).click();
   await expect(review(page)).toContainText('The exact supporting source revision is unavailable.');
   await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
 
   const unsent = 'Correction attempted after the pinned source disappeared.';
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Edit'), exact: true}).click();
   const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
   await editor.fill(unsent);
   const writesBefore = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
@@ -1123,7 +1133,7 @@ test('R10-M05 missing pinned source blocks mutation but preserves review, draft 
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200)).toHaveLength(2);
 
   await review(page).getByRole('button', {name: 'Cancel edit', exact: true}).click();
-  await row.getByRole('button', {name: `Forget ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Forget'), exact: true}).click();
   await expect(review(page).getByRole('region', {name: 'Forget preview', exact: true})).toBeVisible();
   await review(page).getByRole('button', {name: 'Cancel', exact: true}).click();
   expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(2);
@@ -1136,11 +1146,11 @@ test('R10-M05 uncertain admitted mutation retries the exact command receipt once
   const {thread, proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  const row = memoryRow(review(page), proposed.id);
   const revisionWrites = () => memoryHost.store.all<{item: {id: string; revision: number}}>('projectMemoryRevision').filter(value => value.item.id === proposed.id).map(value => value.item.revision);
   const before = revisionWrites();
   memoryHost.dropNextMemoryActionResponse = true;
-  await row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Accept'), exact: true}).click();
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
   await expect(row).toContainText('Accepted · revision 2');
   expect(memoryHost.droppedMemoryActionResponses).toBe(1);
@@ -1167,11 +1177,11 @@ test.describe('R10-M05 read-only workbench memory review', () => {
     const memory = review(page);
     await expect(memory).toContainText('Read-only review. Manage memory from the project overview.');
     await memory.getByRole('tab', {name: 'Proposals', exact: true}).click();
-    const row = memory.locator(`[aria-label="Memory ${proposed.id}"]`);
-    await expect(row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true})).toBeDisabled();
-    await expect(row.getByRole('button', {name: `Reject ${proposed.id}`, exact: true})).toBeDisabled();
-    await expect(row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true})).toBeDisabled();
-    await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
+    const row = memoryRow(memory, proposed.id);
+    await expect(row.getByRole('button', {name: memoryAction('Accept'), exact: true})).toBeDisabled();
+    await expect(row.getByRole('button', {name: memoryAction('Reject'), exact: true})).toBeDisabled();
+    await expect(row.getByRole('button', {name: memoryAction('Edit and accept'), exact: true})).toBeDisabled();
+    await row.getByRole('button', {name: memorySource(), exact: true}).click();
     await expect(memory.getByRole('region', {name: 'Supporting source', exact: true})).toContainText(MEMORY_SOURCE);
     const writes = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
     expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item.revision).toBe(1);
@@ -1188,10 +1198,10 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
   await memoryHost.service.command({id: `rename-${thread.id}`, type: 'thread.rename', threadId: thread.id, payload: {title: 'Memory owner one'}});
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await review(page).getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await review(page).getByRole('button', {name: memoryAction('Accept'), exact: true}).click();
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
-  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  const row = memoryRow(review(page), proposed.id);
+  await row.getByRole('button', {name: memoryAction('Edit'), exact: true}).click();
   const ownerOneDraft = 'Owner one unsent correction draft.';
   await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(ownerOneDraft);
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
@@ -1205,7 +1215,7 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
 
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Edit'), exact: true}).click();
   const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
   await expect(editor).toHaveValue(MEMORY_CLAIM);
   await expect(editor).not.toHaveValue(ownerOneDraft);
@@ -1216,7 +1226,7 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
   await page.locator(`[data-thread-id="${thread.id}"] .thread-item`).click();
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Edit'), exact: true}).click();
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(ownerOneDraft);
   await review(page).getByRole('button', {name: 'Cancel edit', exact: true}).click();
   expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item).toMatchObject({revision: 2, text: MEMORY_CLAIM});
@@ -1248,7 +1258,7 @@ test('R10-M05 a late owner response cannot populate a foreign owner review', asy
 
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  const row = memoryRow(review(page), proposed.id);
   await expect(row).toContainText(MEMORY_CLAIM);
   const ownerResponsesBefore = memoryHost.requests.filter(request => request.method === 'GET' && request.url.includes(`threadId=${encodeURIComponent(thread.id)}`)).length;
   const actionsBefore = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
@@ -1325,7 +1335,7 @@ test('R10-M05 a host-owned binding change during a held refresh cannot admit a s
   const {thread, proposed} = await createMemoryProject(page, memoryHost);
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
+  const row = memoryRow(review(page), proposed.id);
   await expect(row).toContainText('Proposed · revision 1');
   const release = memoryHost.holdMemoryResponses();
   try {
@@ -1343,7 +1353,7 @@ test('R10-M05 a host-owned binding change during a held refresh cannot admit a s
   }
   await expect(row).toContainText('Proposed · revision 1');
   const mutationCount = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200 && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept').length;
-  await row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: memoryAction('Accept'), exact: true}).click();
   await expect(review(page)).toContainText('The reviewed project, account or conversation changed.');
   expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item).toMatchObject({revision: 1, state: 'PROPOSED'});
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions') && request.status === 200 && (request.body as {operation?: {action?: string}})?.operation?.action === 'accept')).toHaveLength(mutationCount);

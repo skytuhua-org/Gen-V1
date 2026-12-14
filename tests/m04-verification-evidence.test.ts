@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { bundleStatus, implementationEvidenceV3Schema, validateImplementationEvidence } from '../packages/contracts/implementation-evidence.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const bundlePath = 'docs/implementation/v3/M04-verification.json';
 const bundle = implementationEvidenceV3Schema.parse(JSON.parse(readFileSync(bundlePath, 'utf8')));
@@ -21,7 +21,7 @@ it('binds every committed bounded log to its recorded digest', () => {
   expect(commands.length).toBeGreaterThan(0);
   for (const command of commands) {
     expect(existsSync(command.boundedLogRef), command.boundedLogRef).toBe(true);
-    expect(createHash('sha256').update(readFileSync(command.boundedLogRef)).digest('hex'), command.boundedLogRef).toBe(command.logDigest);
+    expect(sha256Hex(readFileSync(command.boundedLogRef)), command.boundedLogRef).toBe(command.logDigest);
   }
 });
 

@@ -28,6 +28,23 @@ vi.mock('../apps/web/src/api.ts', () => {
       const body = await response.json() as { error?: { code?: string; message?: string } };
       throw new ApiError(body.error?.code ?? 'HTTP_ERROR', body.error?.message ?? `Request failed (${response.status})`);
     },
+    // Canonical helper implementations mirroring api.ts so converted modules
+    // exercise the identical pipeline under test.
+    getJson: (url: string, signal?: AbortSignal) => fetch(url, { credentials: 'same-origin', cache: 'no-store', ...(signal ? { signal } : {}) }).then(async response => {
+      if (response.ok) return response.json();
+      const body = await response.json() as { error?: { code?: string; message?: string } };
+      throw new ApiError(body.error?.code ?? 'HTTP_ERROR', body.error?.message ?? `Request failed (${response.status})`);
+    }),
+    postJson: (url: string, body: unknown = {}, signal?: AbortSignal) => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': 'csrf' }, body: JSON.stringify(body), ...(signal ? { signal } : {}) }).then(async response => {
+      if (response.ok) return response.json();
+      const errBody = await response.json() as { error?: { code?: string; message?: string } };
+      throw new ApiError(errBody.error?.code ?? 'HTTP_ERROR', errBody.error?.message ?? `Request failed (${response.status})`);
+    }),
+    mutateJson: (method: string, url: string, body: unknown = {}, signal?: AbortSignal) => fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': 'csrf' }, body: JSON.stringify(body), ...(signal ? { signal } : {}) }).then(async response => {
+      if (response.ok) return response.json();
+      const errBody = await response.json() as { error?: { code?: string; message?: string } };
+      throw new ApiError(errBody.error?.code ?? 'HTTP_ERROR', errBody.error?.message ?? `Request failed (${response.status})`);
+    }),
   };
 });
 

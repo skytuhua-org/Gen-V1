@@ -47,6 +47,13 @@ function chunkFor(event: WorkspaceEvent): string {
   return chunk;
 }
 
+/** Named bounds for SSE live buffering, durable replay paging, and heartbeats. */
+export const SSE_PENDING_EVENT_CAP = 1024;
+export const SSE_PENDING_BYTE_CAP = 4 * 1024 * 1024;
+export const SSE_REPLAY_PAGE_SIZE = 64;
+export const SSE_YIELD_BATCH_SIZE = 32;
+export const SSE_HEARTBEAT_MS = 15_000;
+
 /** The durable ledger backs bounded live and replay buffers while a reader drains. */
 export function streamEvents(response: ServerResponse, store: Pick<Store, 'eventsAfter' | 'subscribe' | 'sequence' | 'retentionFloor'>, after: number, onClose: () => void): () => void {
   if (response.destroyed || response.writableEnded) { onClose(); return () => {}; }
@@ -60,16 +67,27 @@ export function streamEvents(response: ServerResponse, store: Pick<Store, 'event
   // subscribe() already delivers each parsed commit once, in order, to every
   // listener. Buffer live pushes and reuse them once the backlog is drained so
   // a caught-up reader costs no store read or re-parse per event. The ledger
-  // stays the durable queue: a stalled reader drops the buffer past the cap
-  // and serves everything from the store instead of retaining every commit.
-  const pending: WorkspaceEvent[] = [];
-  // Fetched ledger pages: one store read serves up to 64 replayed events.
+  // stays the durable queue: a stalled reader drops the buffer past the count
+  // or byte cap and serves everything from the store instead of retaining every commit.
+  const pending: { event: WorkspaceEvent; bytes: number }[] = [];
+  let pendingBytes = 0;
+  // Fetched ledger pages: one store read serves up to SSE_REPLAY_PAGE_SIZE replayed events.
   const backlog: WorkspaceEvent[] = [];
   let liveCut = 0, dropped = false;
   const unsubscribe = store.subscribe((event) => {
-    if (dropped) void pump(); // ledger-only mode: pushes are not buffered
-    else if (pending.length >= 1024) { pending.length = 0; dropped = true; liveCut = Number.MAX_SAFE_INTEGER; }
-    else { pending.push(event); void pump(); }
+    if (dropped) { void pump(); return; } // ledger-only mode: pushes are not buffered
+    const bytes = Buffer.byteLength(chunkFor(event));
+    if (pending.length >= SSE_PENDING_EVENT_CAP || pendingBytes + bytes > SSE_PENDING_BYTE_CAP) {
+      pending.length = 0;
+      pendingBytes = 0;
+      dropped = true;
+      liveCut = Number.MAX_SAFE_INTEGER;
+      void pump();
+      return;
+    }
+    pending.push({ event, bytes });
+    pendingBytes += bytes;
+    void pump();
   });
   try { liveCut = store.sequence; } catch { unsubscribe(); return abandonStartup(); }
   async function pump() {
@@ -82,7 +100,7 @@ export function streamEvents(response: ServerResponse, store: Pick<Store, 'event
         // backlog, seq <= liveCut, can precede it), so pending is the ordered
         // suffix once the store has been drained up to liveCut.
         if (!gap && cursor < liveCut && !backlog.length) {
-          const page = store.eventsAfter(cursor, 64);
+          const page = store.eventsAfter(cursor, SSE_REPLAY_PAGE_SIZE);
           // Retention can advance while a reader drains an already-cached page.
           // Check the floor only on a discontinuity, not every replay or live push.
           if (page.length && page[0].seq > cursor + 1) {
@@ -92,7 +110,15 @@ export function streamEvents(response: ServerResponse, store: Pick<Store, 'event
           backlog.push(...page);
         }
         // The gap marker does not consume the first event of a replay page.
-        const event = gap ? undefined : cursor >= liveCut ? pending.shift() : backlog.shift();
+        let event: WorkspaceEvent | undefined;
+        if (!gap) {
+          if (cursor >= liveCut) {
+            const next = pending.shift();
+            if (next) { pendingBytes = Math.max(0, pendingBytes - next.bytes); event = next.event; }
+          } else {
+            event = backlog.shift();
+          }
+        }
         if (!event && !comment && !gap) break;
         if (event && event.seq <= cursor) continue; // already written via store replay
         const chunk = gap ?? (event ? chunkFor(event) : comment);
@@ -100,7 +126,7 @@ export function streamEvents(response: ServerResponse, store: Pick<Store, 'event
         if (!response.write(chunk)) {
           await once(response, 'drain', { signal: controller.signal });
           written = 0;
-        } else if (++written === 32) {
+        } else if (++written === SSE_YIELD_BATCH_SIZE) {
           // A fast reader might not exert backpressure during a long replay.
           // Give other requests and disconnects a turn without queuing events.
           await yieldToHost();
@@ -110,11 +136,12 @@ export function streamEvents(response: ServerResponse, store: Pick<Store, 'event
     } catch { if (!closed) shutdown(); }
     finally { pumping = false; }
   }
-  const heartbeat = setInterval(() => { comment = ': heartbeat\n\n'; void pump(); }, 15000);
+  const heartbeat = setInterval(() => { comment = ': heartbeat\n\n'; void pump(); }, SSE_HEARTBEAT_MS);
   heartbeat.unref();
   const close = () => {
     if (closed) return;
     closed = true; controller.abort(); clearInterval(heartbeat); unsubscribe();
+    pending.length = 0; pendingBytes = 0; backlog.length = 0;
     response.off('close', close); response.off('error', fail); onClose();
   };
   // Close the subscription and abort any pending drain before socket teardown.

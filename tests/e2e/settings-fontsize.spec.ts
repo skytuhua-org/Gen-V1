@@ -46,7 +46,7 @@ test.describe('font-size input validation (#1729)', () => {
     const hint = host.settings.getByRole('alert');
     await expect(hint).toHaveText('Enter a whole number from 13 to 16.');
     await expect(input).toHaveAttribute('aria-describedby', /appearance-uiFontSize-error/);
-    await expect(host.settings.getByRole('button', {name: 'Apply', exact: true})).toBeEnabled();
+    await expect(host.settings.getByRole('button', {name: 'Apply', exact: true})).toBeDisabled();
   });
   test('typing a valid value clears invalid and commits; Escape reverts', async ({page}) => {
     const host = await setup(page);
@@ -66,8 +66,7 @@ test.describe('font-size input validation (#1729)', () => {
     const host = await setup(page);
     const input = host.settings.getByRole('spinbutton', {name: 'Code size', exact: true});
     await input.fill('7'); await input.blur();
-    await host.settings.getByRole('button', {name: 'Apply', exact: true}).click();
-    await page.waitForTimeout(400);
+    await expect(host.settings.getByRole('button', {name: 'Apply', exact: true})).toBeDisabled();
     for (const command of host.commands.filter(c => c.type === 'settings.update')) {
       expect((command.payload as {preferences?: Record<string, unknown>}).preferences?.codeFontSize).toBeUndefined();
     }

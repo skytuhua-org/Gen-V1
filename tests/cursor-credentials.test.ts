@@ -27,6 +27,7 @@ it('ignores oversized or hard-linked credential storage',async()=>{
 });
 it('returns no credentials for missing storage and refuses invalid or unauthorized writes',async()=>{
  const{root,codec,credentials}=await fixture();expect(await cursorCredentialStore(root,false,codec).load()).toBeUndefined();await expect(cursorCredentialStore(root,false,codec).save(credentials)).rejects.toThrow();await expect(cursorCredentialStore(root,true,codec).save({...credentials,backendUrl:'https://invalid.example'})).rejects.toThrow();
+ for(const invalid of [{createdAtMs:1.5},{createdAtMs:-1},{createdAtMs:Number.MAX_SAFE_INTEGER+1},{apiKeyExpiresAtMs:1.5},{apiKeyExpiresAtMs:-1}])await expect(cursorCredentialStore(root,true,codec).save({...credentials,...invalid})).rejects.toThrow();
 });
 it.each(['clear','save'] as const)('does not undo %s while a legacy migration temp write is in flight',async(action)=>{
  const{root,path,codec,credentials}=await fixture();await mkdir(dirname(path),{recursive:true});await writeFile(path,JSON.stringify({version:1,provenance:'cursor-sdk-official-browser',credentials}));

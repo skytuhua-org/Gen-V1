@@ -22,9 +22,6 @@ export function previewLineFromPointer(
 }
 
 // Additive /file preview metadata; absent on older hosts.
-export type FileLineAttribution =
-	| { kind: "eligible"; previewProof: string; lineCount: number }
-	| { kind: "unavailable"; reason: string };
 
 const REASON_COPY: Record<string, string> = {
 	stale: "This preview is out of date. Refresh it before looking up a line.",

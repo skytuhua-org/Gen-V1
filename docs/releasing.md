@@ -2,8 +2,8 @@
 
 The [draft release workflow](../.github/workflows/release.yml) builds the Windows
 x64 installer and stages a **draft** release in `skytuhua-org/Gen-V1`. Publishing
-remains a separate human action. Version 0.6.5 ships as an **unsigned preview**
-on the prerelease channel. Review the draft and its artifacts before publishing.
+remains a separate human action. Version 0.6.5 shipped as a published **unsigned prerelease**
+on the prerelease channel on 2026-12-05; later versions follow the same draft-then-publish path. Review the draft and its artifacts before publishing.
 
 ## Trigger and channel
 

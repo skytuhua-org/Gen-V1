@@ -16,6 +16,8 @@ import { terminateProcessTree } from "./process-tree.ts";
 import {assertModelOnlyInput,type ModelPurpose} from '../runtime/model-only.ts';
 import {MEMORY_CHECKPOINT_TIMEOUT_MS,requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
 import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from "../core/trusted-module-resolution.ts";
+import { hostFlagEnabled } from '../core/host-flags.ts';
+import { capabilityEnabled } from "../core/capability-flags.ts";
 
 interface Worker {
   process: ChildProcess; ctx?: RunContext; allowed: Set<string>; active: boolean; stopping: boolean; transportFailed?: boolean;
@@ -31,8 +33,8 @@ const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
   attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, pricing: true, measurementRef: true, measurementCoverage: true,
 }).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
-export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput,retryDisabled }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean }): RuntimeAdapter {
-  const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction'||purpose==='composer-enhance';
+export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput,retryDisabled,progressiveSchemaCandidate }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean;progressiveSchemaCandidate?:boolean }): RuntimeAdapter {
+  const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction'||purpose==='context-auxiliary'||purpose==='composer-enhance';
   const storage = resolve(dataDir);
   let callbacks: RuntimeCallbacks | undefined;
   let disposed = false;
@@ -196,7 +198,8 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       };
       try {
         const measureAttemptUsage = (command === 'start' || command === 'compact') && callbacks?.onNativeAttemptUsage;
-        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...(retryDisabled===true?{retryDisabled:true}:{}), ...args }, error => {
+        const deferredTools = capabilityEnabled('context.compilerV1') && capabilityEnabled('tools.deferredV1');
+        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...(retryDisabled===true?{retryDisabled:true}:{}), ...((command === 'start' || command === 'compact') && hostFlagEnabled('verification.workflowV1') ? { verificationWorkflow: true } : {}), ...(deferredTools?{deferredTools:true}:{}), ...(progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}), ...args }, error => {
           if (error) fail(error);
         });
       } catch (error) { fail(error); }
@@ -287,7 +290,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       modelCache = options?.providerId?modelCache?.filter(model=>model.provider!==options.providerId):undefined;
     },
     start(input) { return queueRun(input, "start"); },
-    followUp(input) { if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot continue a conversation.'));if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));if(purpose==='composer-enhance')return Promise.reject(new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot continue a conversation.'));return serial(input.threadId, async () => {
+    followUp(input) { if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot continue a conversation.'));if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));if(purpose==='composer-enhance')return Promise.reject(new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot continue a conversation.'));if(purpose==='context-auxiliary')return Promise.reject(new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work cannot continue a conversation.'));return serial(input.threadId, async () => {
       assertContext(input);
       const worker = runs.get(input.threadId);
       if (!worker || !sameContext(worker.ctx, input) || !current(worker) || !worker.active) throw new HarnessError("PI_STALE_RUN", "No matching active Pi run for this follow-up. Start or resume the task first.");
@@ -310,6 +313,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot compact conversations.'));
       if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot compact conversations.'));
       if(purpose==='composer-enhance')return Promise.reject(new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot compact conversations.'));
+      if(purpose==='context-auxiliary')return Promise.reject(new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work cannot compact conversations.'));
       const input: StartRun = { ...ctx, sessionPath, modelId,accountId,memoryCheckpoint, prompt: "", inputId: "", resources: [] };
       return queueRun(input, "compact", 180_000);
     },
@@ -317,6 +321,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       if(purpose==='memory-extraction')throw new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot read conversations.');
       if(purpose==='prediction')throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot read conversations.');
       if(purpose==='composer-enhance')throw new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot read conversations.');
+      if(purpose==='context-auxiliary')throw new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work cannot read conversations.');
       const file = await validateSessionPath(storage, sessionPath);
       const absent = (error: unknown): never => { if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new HarnessError("PI_SESSION_MISSING", "Pi session history is missing or moved. Restore the session file or start a new session."); throw error; };
       // Stream line by line: memory stays bounded, a torn final append is

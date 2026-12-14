@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "file": "tests/hermes_completed_writes_stale.py",
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "timeoutSeconds": 120,
+      "note": "Portable tempdir fixture; verified green on Windows (python 3.13)."
+    },
+    {
+      "file": "tests/hermes_integration_revocation.py",
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "timeoutSeconds": 120,
+      "note": "Verified green on Windows without harness deps."
+    },
+    {
+      "file": "tests/hermes_package_capture.py",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "timeoutSeconds": 180,
+      "note": "Windows-red by platform artifact, not product rot: the capture worker's Path.relative_to fails because Windows 8.3 short-name expansion (ADMINI~1 vs Administrator) desynchronizes the tempdir spelling across the process boundary, and the same-size-mtime guard depends on POSIX timestamp semantics. Impossible failure modes on POSIX; restricted until path normalization is repaired separately."
+    },
+    {
+      "file": "tests/hermes_shared_library.py",
+      "platforms": [
+        "linux",
+        "darwin"
+      ],
+      "timeoutSeconds": 120,
+      "note": "Windows-red by platform artifact: teardown rmtree hits WinError 32/5 because spawned children still hold the workspace directory; POSIX permits removing in-use directories. Restricted unless child-reaping is made Windows-correct separately."
+    },
+    {
+      "file": "tests/integration_hooks.py",
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "timeoutSeconds": 120,
+      "note": "Verified green on Windows once the integration dependency set (ruamel.yaml) is provisioned; requires the same pinned deps as the ci.yml-invoked Hermes tests."
+    },
+    {
+      "file": "tests/m16_evidence_generator.py",
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "timeoutSeconds": 120,
+      "note": "Verified green on Windows (python 3.13)."
+    },
+    {
+      "file": "tests/receipts_m16_substitution.py",
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "timeoutSeconds": 120,
+      "note": "Verified green on Windows (python 3.13)."
+    },
+    {
+      "file": "tests/run_m16_bounded.py",
+      "platforms": [
+        "win32",
+        "linux",
+        "darwin"
+      ],
+      "timeoutSeconds": 120,
+      "note": "Verified green on Windows (python 3.13)."
+    }
+  ]
+}

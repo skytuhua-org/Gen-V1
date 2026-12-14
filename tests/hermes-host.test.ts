@@ -11,6 +11,8 @@ import {applySkillOperations} from '../packages/core/skills.ts';
 async function freePort(){const server=createServer();await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));const address=server.address();if(!address||typeof address==='string')throw Error('No test port');await new Promise<void>((done,reject)=>server.close(error=>error?reject(error):done()));return address.port;}
 const addressInUse=(error:unknown)=>error instanceof Error&&((error as NodeJS.ErrnoException).code==='EADDRINUSE'||/EADDRINUSE|address already in use/i.test(error.message));
 const catalog=():RuntimeAdapter=>({configure:()=>{},models:async()=>[],start:async()=>{throw Error('No inference in host CRUD verification');},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}});
+// The real default-host CRUD/restart case measured 25s on the Windows shard; 45s keeps margin without the 90s mask.
+
 it('serves original source CRUD, approval-aware UI saves, archive/restore/history and restart through the default host',async()=>{
  const dataDir=await mkdtemp(join(tmpdir(),'hermes-default-host-'));let host:RunningHost|undefined,cookie='',csrf='';
  // freePort() closes its probe before the host binds the port, so a parallel worker can steal it in the gap; re-pick and retry on EADDRINUSE.
@@ -39,4 +41,4 @@ it('serves original source CRUD, approval-aware UI saves, archive/restore/histor
   await host.close();host=await start();await bootstrap();detail=await read();expect(detail.content).toContain('preserve verification receipts');
   const snapshot=await json('/api/snapshot') as Snapshot;expect(snapshot.skills?.find((skill:SkillSummary)=>skill.name==='http-source')?.revision).toBe(detail.skill.revision);expect(JSON.stringify(snapshot.skills)).not.toContain(detail.content);expect(snapshot.skillProposals).toEqual([]);
  }finally{await host?.close();await rm(dataDir,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
-},90000);
+},45000);

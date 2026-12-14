@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "bundleId": "M04",
+  "kind": "provider-tokenizer-measurement-provenance-evidence",
+  "generatedAt": "2026-12-13T00:06:00Z",
+  "scope": "Q08/Q10 current-source provider and tokenizer measurement provenance evidence for issue #3386 on Windows x64 with Python 3.14.11 and Node v24.22.2. Exercises the real Service, Store, HTTP /api/threads/:id/snapshot read model, App usage-presentation helpers, and real createHermesEngine + Python ACP + local-openai loopback transport, plus deterministic cross-platform budget/tokenizer/normalization/restart/prefix-fingerprint cases. External provider contact, live vendor credentials, cost measurement, and production flag activation remain explicitly HELD/NOT_RUN.",
+  "source": {
+    "repository": "skytuhua-org/Gen-V1",
+    "baseMain": "a69f0db15c9dfb6a16dd577414ba10ba90052594",
+    "platform": "Windows Server 2022 x64",
+    "node": "v24.22.2",
+    "python": "3.14.11"
+  },
+  "authorization": {
+    "provider": "local-openai loopback fixture (unauthenticated 127.0.0.1 HTTP only)",
+    "model": "local-openai/model.gguf",
+    "account": null,
+    "externalProviderContact": false,
+    "credentialsUsed": false
+  },
+  "flags": {
+    "context.compilerV1": "verified default false; enabled only in the test process via __setCapabilityFlagForTests and restored in afterEach",
+    "models.requestMetricsV1": "verified default false; enabled only in the test process via __setCapabilityFlagForTests and restored in afterEach",
+    "productionDefault": "unchanged/off"
+  },
+  "artifacts": [
+    {
+      "path": "tests/m04-provider-tokenizer-provenance.test.ts",
+      "sha256": "4cda78ad391d89a3d3c5fd88f038dafec00ce974a688a976d5ead226a7018a0d",
+      "role": "executable Q08/Q10 provider and tokenizer measurement provenance qualification tests (real loopback recorded path + cross-platform positive/negative cases)"
+    }
+  ],
+  "cases": [
+    {
+      "id": "m04-q08-q10-real-loopback-provider-provenance",
+      "command": "pnpm exec vitest run tests/m04-provider-tokenizer-provenance.test.ts --maxWorkers=1",
+      "result": "PASS: 1 file, 3 tests (26.71s)",
+      "observations": [
+        "Turn 1 (wire usage prompt_tokens=17, completion_tokens=5, total_tokens=22, prompt_tokens_details.cached_tokens=8): real local-openai -> Hermes broker -> Service -> HTTP /api/threads/:id/snapshot forwarded inputTokens=17, outputTokens=5, contextTokens=22 with usageConvention=provider-reported and measurementSource=hermes-broker; because local-openai does not forward cached_tokens, cacheReadTokens and cacheWriteTokens remained null and App usageCount rendered 'Not reported'",
+        "Turn 1 inferenceBudget remained measurement=BYTE_ONLY, tokenAdmission=UNAVAILABLE, normalizedInputTokens=null, reservedOutputTokens=null, requiredTokens=null, shouldConsiderCompaction=null with unknown containing NORMALIZED_INPUT, OUTPUT_RESERVE, TOKENIZER",
+        "Turn 2 (provider omitted usage completely): modelRequest retained inputTokens=null, outputTokens=null, cacheReadTokens=null, cacheWriteTokens=null (no fabricated zeros; local-openai reported cost=0 for local unbilled inference), and Turn 3 inferenceBudget.previousRequest recorded usageConvention=unreported with all four token counters null",
+        "Turn 3 (explicit zero prompt_tokens=0, completion_tokens=0, total_tokens=0): known zero persisted as 0 and rendered as '0', while unforwarded cacheReadTokens stayed null ('Not reported')",
+        "Closing and reopening Store, Service, and HTTP server preserved exact modelRequests and null-vs-zero distinctions across restart; completed turns emitted zero compaction.start/compaction.end events"
+      ]
+    },
+    {
+      "id": "m04-q08-q10-budget-tokenizer-restart-and-prefix-bounds",
+      "command": "pnpm exec vitest run tests/m04-provider-tokenizer-provenance.test.ts tests/context-compiler-v3.test.ts tests/inference-budget.test.ts tests/token-budget-estimator.test.ts tests/token-usage-normalization.test.ts tests/compaction-model-requests.test.ts tests/m04-m06-qualification-inventory.test.ts --maxWorkers=1",
+      "result": "PASS: 7 files, 94 tests (31.18s)",
+      "observations": [
+        "createContextCompiler without a tokenizer emits BYTE_ONLY and tokens=null; with an explicit tokenizer emits TOKENIZER and exact counts",
+        "calculateNextContextBudget counts cached input as part of observed input (never subtracted), adds newly unreported tool tokens, reserved output, and calibrated margin, refuses cached > observed (RangeError), keeps requiredTokens=null when any required component is missing, and returns shouldConsiderCompaction=false when turnNeedsAnotherRequest=false even above contextWindowTokens",
+        "evaluateNextContextBudget holds at BYTE_ONLY/UNAVAILABLE whenever output reserve, tokenizer, or complete provider framing is missing, and returns NOT_NEEDED when no follow-up request is needed",
+        "normalizeAttemptUsage and restarted Service/HTTP /api/threads/:id/snapshot preserve measured cache attribution (120/40), known zero (0/0), and unknown null (null/null) identically into App runtimeUsageReport/usageCount",
+        "Local prefix fingerprint mismatch in createInferenceBudgetLedger marks sourceContinuity=UNAVAILABLE and adds SOURCE_CONTINUITY to unknown without emitting or inventing any vendor cache-miss cause"
+      ]
+    },
+    {
+      "id": "live-external-provider-and-tokenizer-qualification",
+      "command": "NOT_RUN (no external provider contact, live vendor credentials, or production tokenizer calibration authorized by #3386)",
+      "result": "HELD",
+      "observations": [
+        "No production adapter currently forwards live vendor cache fields with complete provider framing and a verified calibrated tokenizer/output reserve on a real external provider request",
+        "External provider cache attribution (e.g. live Anthropic/OpenAI wire responses) and calibrated per-model tokenizer/output-reserve qualification remain explicitly held pending authorized provider/account credentials and adapter framing proof"
+      ]
+    }
+  ],
+  "boundaries": [
+    "All real-runtime loopback observations used an unauthenticated local 127.0.0.1 OpenAI-compatible fixture; no external provider, account, or credential was contacted",
+    "Production capability flags (context.compilerV1, models.requestMetricsV1) remain default false",
+    "External provider cache provenance and calibrated production tokenizer/output-reserve admission remain explicitly HELD rather than passed with fixture data"
+  ]
+}

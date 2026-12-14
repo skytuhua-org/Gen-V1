@@ -26,7 +26,7 @@ async function setup(page: Page, {installed = true, secretStorageAvailable = tru
     if (url.pathname === '/api/integrations') return route.fulfill({json: {integrations: [ponytail]}});
     if (url.pathname === '/api/integrations/ponytail/commands') {
       ponytail.mode = (request.postDataJSON().payload as {mode: IntegrationStatus['mode']}).mode;
-      return route.fulfill({json: {}});
+      return route.fulfill({json: ponytail});
     }
     unexpected.push(`${request.method()} ${url.pathname}`);
     return route.fulfill({status: 500, json: {error: {message: 'Unexpected synthetic fixture request'}}});
@@ -153,6 +153,9 @@ test('malformed integration inventory fails closed before rendering controls', a
   await setup(page);
   await page.route('**/api/integrations', route => route.fulfill({json: {integrations: [{id: 'ponytail', name: 'Ponytail', version: 'synthetic', installed: true, enabled: true, state: 'compromised', capabilities: {skills: [], commands: [], hooks: [], mcp: false}}]}}));
   await page.reload();
+  await expect(page.getByText('The integration inventory could not be loaded. The technical details below may help diagnose the problem.', {exact: true})).toBeVisible();
+  await expect(page.getByText('The integration inventory response is invalid.', {exact: true})).toBeHidden();
+  await page.getByText('Technical details', {exact: true}).click();
   await expect(page.getByText('The integration inventory response is invalid.', {exact: true})).toBeVisible();
   await expect(page.getByRole('switch', {name: 'Ponytail integration', exact: true})).toHaveCount(0);
 });

@@ -124,8 +124,8 @@ export function createSidecarControlDriver(channel: ControlSidecarChannel): Cont
       }
       return { data: Buffer.from(result.pngBase64, 'base64'), width: result.width, height: result.height, mimeType: 'image/png' };
     },
-    async dispatch(action: ControlActionV1): Promise<{ receipt: string }> {
-      const result = await call<{ receipt?: unknown }>('dispatch', { action });
+    async dispatch(action: ControlActionV1, executionParameters?: Record<string, unknown>): Promise<{ receipt: string }> {
+      const result = await call<{ receipt?: unknown }>('dispatch', { action, executionParameters });
       const receipt = result?.receipt;
       if (typeof receipt !== 'string' || receipt.trim().length === 0) {
         // Dispatch may already have reached the target. Let the dispatcher

@@ -168,13 +168,14 @@ def selection(messages):
     if not isinstance(messages, list) or len(messages) > 4096:
         raise ProtectionError("PROTECTION_LIMIT")
     selected, pending, calls, last_user = set(), set(), set(), -1
+    completed_results = []
     for index, message in enumerate(messages):
         if not isinstance(message, dict) or message.get("role") not in ("user", "system", "developer", "assistant", "tool"):
             raise ProtectionError("MALFORMED_TOOL_PAIRS")
         role = message["role"]
         if role != "tool" and pending:
             raise ProtectionError("MALFORMED_TOOL_PAIRS")
-        if role in ("user", "system", "developer"):
+        if role in ("system", "developer"):
             selected.add(index)
         if role == "user":
             last_user = index
@@ -195,12 +196,40 @@ def selection(messages):
             if not _text(identity, 256) or identity not in pending:
                 raise ProtectionError("MALFORMED_TOOL_PAIRS")
             pending.remove(identity)
-            selected.add(index)
+            completed_results.append((index, identity))
     if pending:
         raise ProtectionError("MALFORMED_TOOL_PAIRS")
+    # Completed string results become bounded evidence projections. Active-tail and structured results remain verbatim
+    # because JSON number serialization is not losslessly portable across host and native parser representations.
+    active_tail_start = last_user if last_user >= 0 else len(messages)
     if last_user >= 0:
         selected.update(range(last_user, len(messages)))
-    return sorted(selected), len(calls)
+    projected = []
+    for index, _identity in completed_results:
+        if index < active_tail_start and isinstance(messages[index].get("content"), str):
+            projected.append(index)
+        else:
+            selected.add(index)
+    return sorted(selected), projected, len(calls)
+
+
+def _tool_result_projection(message, record_ref):
+    identity = message["tool_call_id"]
+    serialized = message.get("content")
+    if not isinstance(serialized, str):
+        raise ProtectionError("MALFORMED_TOOL_PAIRS")
+    evidence = {
+        "status": "NATIVE_TOOL_RESULT_PROJECTION",
+        "role": "tool",
+        "tool_call_id": identity,
+        "recordRef": record_ref,
+        "originalBytes": len(serialized.encode("utf8")),
+        "contentDigest": hashlib.sha256(serialized.encode("utf8")).hexdigest(),
+        "contextHandle": None,
+        "summary": "Completed tool output is retained in the verified native archive. No current host-approved full-result handle is admitted by this projection.",
+    }
+    return {"role": "tool", "tool_call_id": identity,
+            "content": json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))}
 
 
 class ProtectedCompaction:
@@ -223,12 +252,13 @@ class ProtectedCompaction:
             raise ProtectionError("PROTECTION_LIMIT")
         if hashlib.sha256(self.source_bytes).hexdigest() != self.plan["sourceSha256"]:
             raise ProtectionError("SOURCE_MISMATCH")
-        indices, self.tool_pairs = selection(self.before)
-        if indices != self.plan["retainedIndices"]:
+        indices, projected_indices, self.tool_pairs = selection(self.before)
+        if indices != self.plan["retainedIndices"] or projected_indices != self.projected_indices:
             raise ProtectionError("SOURCE_MISMATCH")
         self.protected = [_public(self.before[index]) for index in indices]
+        self.projections = {index: _tool_result_projection(self.before[index], "native-record:" + self.plan["sourceSha256"] + ":" + str(index)) for index in projected_indices}
         self.reference_text = REFERENCE_HEADER + json.dumps(self.plan["references"], ensure_ascii=False, separators=(",", ":"))
-        self.retained_bytes = sum(len(_compact(value)) for value in self.protected) + len(self.reference_text.encode("utf8"))
+        self.retained_bytes = sum(len(_compact(value)) for value in self.protected) + sum(len(_compact(value)) for value in self.projections.values()) + len(self.reference_text.encode("utf8"))
         if self.retained_bytes > self.plan["maxRetainedBytes"]:
             raise ProtectionError("PROTECTION_LIMIT")
         self.before_bytes = len(_compact([_public(message) for message in self.before]))
@@ -236,7 +266,9 @@ class ProtectedCompaction:
 
     def _validate_plan(self, binding):
         plan = self.plan
-        if not isinstance(plan, dict) or set(plan) != {"version", "candidateId", "owner", "sourceSha256", "retainedIndices", "references", "maxRetainedBytes"} or plan.get("version") != 1 or plan.get("maxRetainedBytes") != 65536 or not _text(plan.get("candidateId")) or not _hash(plan.get("sourceSha256")):
+        required_keys = {"version", "candidateId", "owner", "sourceSha256", "retainedIndices", "references", "maxRetainedBytes"}
+        projection_keys = required_keys | {"projectedToolResultIndices"}
+        if not isinstance(plan, dict) or set(plan) not in (required_keys, projection_keys) or plan.get("version") != 1 or plan.get("maxRetainedBytes") != 65536 or not _text(plan.get("candidateId")) or not _hash(plan.get("sourceSha256")):
             raise ProtectionError("SOURCE_MISMATCH")
         if not _hash(self.plan_digest) or hashlib.sha256(json.dumps(plan, ensure_ascii=False, separators=(",", ":")).encode("utf8")).hexdigest() != self.plan_digest:
             raise ProtectionError("SOURCE_MISMATCH")
@@ -248,6 +280,10 @@ class ProtectedCompaction:
         indices = plan["retainedIndices"]
         if not isinstance(indices, list) or len(indices) > 4096 or any(type(index) is not int or not 0 <= index < 4096 for index in indices) or indices != sorted(set(indices)):
             raise ProtectionError("SOURCE_MISMATCH")
+        projected = plan.get("projectedToolResultIndices", [])
+        if not isinstance(projected, list) or len(projected) > 4096 or any(type(index) is not int or not 0 <= index < 4096 for index in projected) or projected != sorted(set(projected)) or set(projected) & set(indices):
+            raise ProtectionError("SOURCE_MISMATCH")
+        self.projected_indices = projected
         refs, identities = plan["references"], set()
         if not isinstance(refs, list) or len(refs) > 64:
             raise ProtectionError("PROTECTION_LIMIT")
@@ -268,17 +304,24 @@ class ProtectedCompaction:
     def archive(self):
         self.current()
         path, descriptor, created = self.archive_path, None, False
+        # Windows MAX_PATH is 260 characters; a session file deep in a host data
+        # directory already approaches that, and the .history-<sha256>.json suffix
+        # exceeds it. The extended-length prefix is the documented Windows form
+        # for exactly this case and is a no-op elsewhere.
+        fs_path = str(path)
+        if os.name == "nt" and os.path.isabs(fs_path) and not fs_path.startswith("\\\\?\\"):
+            fs_path = "\\\\?\\" + fs_path.replace("/", "\\")
         flags = getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         try:
             try:
-                descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | flags, 0o600)
+                descriptor = os.open(fs_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | flags, 0o600)
                 created = True
                 with os.fdopen(descriptor, "wb", closefd=False) as stream:
                     stream.write(self.source_bytes)
                     stream.flush()
                     os.fsync(descriptor)
             except FileExistsError:
-                descriptor = os.open(path, os.O_RDONLY | flags)
+                descriptor = os.open(fs_path, os.O_RDONLY | flags)
             info = os.fstat(descriptor)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size != len(self.source_bytes):
                 raise OSError("Archive identity differs")
@@ -286,13 +329,18 @@ class ProtectedCompaction:
                 with os.fdopen(descriptor, "rb", closefd=False) as stream:
                     if stream.read(MAX_SOURCE_BYTES + 1) != self.source_bytes:
                         raise OSError("Archive differs")
-            current = os.lstat(path)
+            current = os.lstat(fs_path)
             if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino) or stat.S_ISLNK(current.st_mode) or getattr(current, "st_file_attributes", 0) & 0x400:
                 raise OSError("Archive path changed")
             self.current()
             self.archived = True
-        except OSError:
+        except OSError as failure:
             self.archived = False
+            try:
+                import logging, traceback
+                logging.getLogger("compaction_protection").warning("archive failed: %r path=%r tb=%s", failure, fs_path, "".join(traceback.format_exception(failure))[-500:])
+            except Exception:
+                pass
             self.fail("ARCHIVE_FAILED")
         finally:
             if descriptor is not None:
@@ -301,8 +349,11 @@ class ProtectedCompaction:
     def validate_result(self, messages):
         selection(messages)
         public, position = [_public(message) for message in messages], 0
+        expected_records = []
+        for index in sorted(set(self.plan["retainedIndices"]) | set(self.projected_indices)):
+            expected_records.append(_public(self.before[index]) if index in self.plan["retainedIndices"] else self.projections[index])
         try:
-            for expected in self.protected:
+            for expected in expected_records:
                 position = public.index(expected, position) + 1
         except ValueError:
             self.fail("RETENTION_LOST")
@@ -317,10 +368,17 @@ class ProtectedCompaction:
         if not summaries:
             self.fail("NATIVE_REFUSED")
         self.summary = "\n\n".join(summaries) + self.reference_text
-        retained, result, inserted = set(self.plan["retainedIndices"]), [], False
+        retained, projected, result, inserted = set(self.plan["retainedIndices"]), set(self.projected_indices), [], False
+        last_projected = max(projected, default=-1)
+        has_omitted_records = any(index not in retained and index not in projected for index in range(len(self.before)))
         for index, message in enumerate(self.before):
             if index in retained:
                 result.append(_fresh_compaction_message_copy(message))
+            elif index in projected:
+                result.append(copy.deepcopy(self.projections[index]))
+                if not inserted and not has_omitted_records and index == last_projected:
+                    result.append({"role": "assistant", "content": self.summary})
+                    inserted = True
             elif not inserted:
                 result.append({"role": "assistant", "content": self.summary})
                 inserted = True

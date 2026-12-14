@@ -6,7 +6,7 @@ export const SEARCH_PATH_FILTER_MESSAGE =
   'Use one path glob, relative to this project: * and ? match inside a segment, and a whole ** segment matches any number of folders.';
 export const SEARCH_PATH_FILTER_LENGTH_MESSAGE = 'Use 200 characters or fewer and at most 32 segments per path filter.';
 
-export type SearchPathFilterFailure = 'characters' | 'length' | 'grammar';
+type SearchPathFilterFailure = 'characters' | 'length' | 'grammar';
 export type SearchPathFilterParse = { ok: true; filter?: SearchPathFilter } | { ok: false; failure: SearchPathFilterFailure };
 export type SearchPathFilter = { canonical: string; segments: ({ globstar: true } | { globstar: false; pattern: string[] })[] };
 

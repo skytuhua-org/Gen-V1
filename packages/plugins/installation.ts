@@ -82,13 +82,36 @@ async function verifyPayloadFile(path:string,file:{bytes:number;sha256:string},b
    digest.update(buffer.subarray(0,bytesRead));remaining-=bytesRead;
   }
   // Confirm EOF on the same handle in case the file grew during the read.
-  if((await handle.read(buffer,0,1,null)).bytesRead!==0||digest.digest('hex')!==file.sha256)throw denied();
+  if((await handle.read(buffer,0,1,null)).bytesRead!==0||(await handle.stat()).size!==info.size||digest.digest('hex')!==file.sha256)throw denied();
  }finally{await handle.close();}
 }
 
-async function verifyPackage(directory:string,expectedDigest:string,files?:Map<string,Buffer>):Promise<PluginManifest>{
+/** Verify one payload file byte-for-byte against trusted verified bytes. This is
+ * stronger evidence than comparing hashes and removes repeated digest work after
+ * activation without trusting mutable file metadata. */
+async function verifyPayloadFileBytes(path:string,expected:Buffer,buffer:Buffer):Promise<void>{
+ if(await boundedFileSize(path,MAX_FILE_BYTES)!==expected.length)throw denied();
+ const handle=await open(path,'r');
+ try{
+  const info=await handle.stat();if(!info.isFile()||info.size!==expected.length)throw denied();
+  let remaining=expected.length,offset=0;
+  while(remaining>0){
+   const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,remaining),null);
+   if(bytesRead===0||!buffer.subarray(0,bytesRead).equals(expected.subarray(offset,offset+bytesRead)))throw denied();
+   remaining-=bytesRead;offset+=bytesRead;
+  }
+  // Confirm EOF on the same handle in case the file grew during the read.
+  if((await handle.read(buffer,0,1,null)).bytesRead!==0||(await handle.stat()).size!==info.size)throw denied();
+ }finally{await handle.close();}
+}
+
+async function verifyPackage(directory:string,expectedDigest:string,files?:Map<string,Buffer>,verified?:VerifiedPackage):Promise<PluginManifest>{
  digestSchema.parse(expectedDigest);await safeDirectory(directory);
- const raw=await boundedFile(join(directory,'plugin-files.json'),1024*1024);if(hash(raw)!==expectedDigest)throw Error('The trusted plug-in inventory digest does not match.');
+ const raw=await boundedFile(join(directory,'plugin-files.json'),1024*1024);
+ if(verified){
+  const trustedRaw=verified.files.get('plugin-files.json');
+  if(verified.digest!==expectedDigest||resolve(verified.directory)!==resolve(directory)||!trustedRaw||!raw.equals(trustedRaw))throw Error('The trusted plug-in inventory digest does not match.');
+ }else if(hash(raw)!==expectedDigest)throw Error('The trusted plug-in inventory digest does not match.');
  const inventory=inventorySchema.parse(JSON.parse(raw.toString('utf8'))),names=new Set<string>(),folded=new Set<string>();let total=0,largestPayload=1;
  for(const file of inventory.files){
   if(file.path==='plugin-files.json'||names.has(file.path)||folded.has(file.path.toLowerCase()))throw denied();
@@ -107,7 +130,13 @@ async function verifyPackage(directory:string,expectedDigest:string,files?:Map<s
  const scratch=files?undefined:Buffer.allocUnsafe(Math.min(largestPayload,VERIFY_CHUNK_BYTES));
  let manifestBytes:Buffer|undefined;
  for(const file of inventory.files){
-  const path=join(directory,file.path);
+  const path=join(directory,file.path),trustedBytes=verified?.files.get(file.path);
+  if(trustedBytes){
+   if(!scratch)throw denied();
+   await verifyPayloadFileBytes(path,trustedBytes,scratch);
+   if(file.path==='plugin.json')manifestBytes=trustedBytes;
+   continue;
+  }
   if(scratch&&file.path!=='plugin.json'){await verifyPayloadFile(path,file,scratch);continue;}
   const bytes=await boundedFile(path,MAX_FILE_BYTES);if(bytes.length!==file.bytes||hash(bytes)!==file.sha256)throw denied();
   if(file.path==='plugin.json')manifestBytes=bytes;
@@ -134,6 +163,15 @@ export function validatePluginPackage(directory:string,expectedDigest:string):Pr
  return verifyPackage(directory,expectedDigest);
 }
 
+/** Reverify current disk bytes byte-for-byte against an already trusted package
+ * snapshot. This removes repeated whole-package SHA-256 work after activation
+ * without relying on mutable metadata or weakening tamper evidence: every payload
+ * is still opened, size/EOF checked, compared exactly, and the directory/index
+ * scan remains fail closed. The remaining I/O is deliberate revocation evidence. */
+export function validateVerifiedPluginPackage(verified:VerifiedPackage):Promise<PluginManifest>{
+ return verifyPackage(verified.directory,verified.digest,undefined,verified);
+}
+
 /** Read the `active.json` index: up to 100 unique plug-in rows, an empty list
  * when the file is absent, and an integrity error on any malformed or
  * duplicate content. */
@@ -141,14 +179,25 @@ export async function readPluginIndex(root:string):Promise<ActivePlugin[]>{
  try{await safeDirectory(root);const bytes=await boundedFile(join(root,'active.json'),128*1024),value=indexSchema.parse(JSON.parse(bytes.toString('utf8')));if(new Set(value.plugins.map(row=>row.id)).size!==value.plugins.length)throw denied();return value.plugins;}
  catch(error){if(missing(error))return [];throw error;}
 }
+const RETIRED_COMPANY_PLUGIN_IDS=new Set(['company','company-manager','gen-v1-company','gen-v1-company-manager']);
+/** True only for legacy retired Gen-V1 Company manager plug-in entries so stale
+ * installations never surface startup errors or block updates, while leaving
+ * generic third-party plug-ins (such as `example-company`) unaffected. */
+export function isRetiredCompanyPlugin(id:string,name?:string):boolean{
+ if(RETIRED_COMPANY_PLUGIN_IDS.has(id.trim().toLowerCase()))return true;
+ if(typeof name==='string'&&/^(?:gen[- ]?v1\s+)?company\s+manager$/i.test(name.trim()))return true;
+ return false;
+}
 /** Reverify the live inventory without activating another host or runtime. */
 export async function checkInstalledCompatibility(root:string,version:string):Promise<PluginCompatibility>{
  const blockers:PluginCompatibility['blockers']=[];
  if(!validGenVersion(version))return {compatible:false,blockers:[{pluginId:'gen',reason:'The offered Gen version is invalid.'}]};
  const before=await readPluginIndex(root);
  for(const record of before){
+  if(isRetiredCompanyPlugin(record.id))continue;
   const manifest=await validatePluginPackage(join(root,record.id,record.version),record.digest);
   if(manifest.id!==record.id||manifest.version!==record.version)throw denied();
+  if(isRetiredCompanyPlugin(manifest.id,manifest.name))continue;
   if(!versionCompatible(manifest,version))blockers.push({pluginId:record.id,reason:'Update this plug-in before installing that Gen version.'});
  }
  if(JSON.stringify(before)!==JSON.stringify(await readPluginIndex(root)))throw Error('The installed plug-in inventory changed. Retry the compatibility check.');

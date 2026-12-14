@@ -1,13 +1,12 @@
 import type { Operation, Thread } from '../../../packages/contracts';
 import { operationExecutionReviewSchema, operationExecutionTargetSchema } from '../../../packages/contracts/operation-execution-review';
-import { ApiError, authenticated, read } from './api';
+import {ApiError, getJson} from './api';
 
 const invalid = () => new ApiError('INVALID_EXECUTION_REVIEW_RESPONSE', 'Execution review is unavailable.');
 export async function getOperationExecutionReview(operation: Operation, owner?: Thread) {
   const target = operationExecutionTargetSchema.parse({ threadId: operation.threadId, operationId: operation.id, operationRevision: operation.revision });
   const query = new URLSearchParams({ ...target, operationRevision: String(target.operationRevision) });
-  const response = await authenticated(() => fetch('/api/operation-execution-review?' + query, { credentials: 'same-origin', cache: 'no-store' }));
-  const parsed = operationExecutionReviewSchema.safeParse(await read<unknown>(response));
+  const parsed = operationExecutionReviewSchema.safeParse(await getJson<unknown>('/api/operation-execution-review?' + query));
   if (!parsed.success) throw invalid();
   const value = parsed.data, current = value.current;
   if (value.threadId !== target.threadId || value.operationId !== target.operationId || value.operationRevision !== target.operationRevision

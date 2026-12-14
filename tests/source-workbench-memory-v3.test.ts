@@ -1,5 +1,4 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -11,11 +10,12 @@ import {SUPPLEMENTAL_EVIDENCE_HEADER} from '../packages/core/request-custody.ts'
 import type {ArtifactRecord, DataRecord, Thread} from '../packages/contracts/index.ts';
 import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
 import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Real Service, Store, source capture and ProjectMemory custody. The recording
 // adapter observes host dispatch only; it is not native Hermes/provider evidence.
 const cleanups: (() => Promise<void>)[] = [];
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha = (text: string) => sha256Hex(text);
 afterEach(async () => {
   vi.restoreAllMocks();
   try {for (const cleanup of cleanups.splice(0).reverse()) await cleanup();}
@@ -116,7 +116,7 @@ it('reports effective M04 custody after the same M05 preparation and retained M1
   const sourceStart = input.prompt.indexOf('\n\nSelected source evidence'), memoryStart = input.prompt.indexOf(SUPPLEMENTAL_EVIDENCE_HEADER);
   expect(sourceStart).toBeGreaterThan(0); expect(memoryStart).toBeGreaterThan(sourceStart);
   const selectedText = input.prompt.slice(sourceStart, memoryStart), memoryText = input.prompt.slice(memoryStart + SUPPLEMENTAL_EVIDENCE_HEADER.length);
-  expect(JSON.parse(memoryText)).toEqual({kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', projectIdentity: prepared!.scope.projectIdentity, items: [{id: accepted.id, revision: accepted.revision, kind: accepted.kind, text: accepted.text, sourceRefs: accepted.sourceRefs}]});
+  expect(JSON.parse(memoryText)).toEqual({kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', items: [{id: accepted.id, revision: accepted.revision, kind: accepted.kind, text: accepted.text, sourceRefs: accepted.sourceRefs.map(({sourceKind, sourceId, sourceRevision}) => ({kind: sourceKind, id: sourceId, revision: sourceRevision}))}]});
   expect(input.requestContext!.segments.filter(segment => segment.category === 'REFERENCE')).toEqual([expect.objectContaining({sourceId: 'selected-sources:' + command.id, sourceRevision: 1, utf8Bytes: Buffer.byteLength(selectedText), contentRef: 'sha256:' + sha(selectedText)})]);
   expect(input.requestContext!.segments.filter(segment => segment.category === 'MEMORY')).toEqual([expect.objectContaining({sourceId: 'project-memory:' + prepared!.requestId, sourceRevision: prepared!.contextGeneration, utf8Bytes: prepared!.injectedBytes, contentRef: 'sha256:' + sha(memoryText)})]);
   expect(prepared!.injectedBytes).toBe(Buffer.byteLength(SUPPLEMENTAL_EVIDENCE_HEADER + memoryText));

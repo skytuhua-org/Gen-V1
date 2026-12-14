@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { drainBoundedBody } from './bounded-stream';
 import { storageKeys, readString, writeString, writeJson, remove, keysWithPrefix } from './local-store';
 import { useStateStore } from '@json-render/react';
 import type { ResourceGrant } from '../../../packages/contracts';
 import { MAX_SIGNATURE_PNG_BYTES, validateSignaturePng } from '../../../packages/ui-catalog/signature-data';
 import { bootstrap, command, getResourceContent } from './api';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 type Pending = { id: string; stateKey: string; base64: string; resourceId?: string; error?: string };
 const prefix = 'harness:signature-assets:v1:';
@@ -56,10 +58,7 @@ export async function fetchSignaturePng(resourceId: string, signal?: AbortSignal
   const response = await getResourceContent(resourceId, '', boundedSignal);
   if (!response.ok || !response.body) throw new Error('The signature PNG is no longer available. Upload it again.');
   if (Number(response.headers.get('content-length')) > MAX_SIGNATURE_PNG_BYTES) { await response.body.cancel(); throw new Error('The signature PNG exceeds 512 KiB.'); }
-  const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0;
-  try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > MAX_SIGNATURE_PNG_BYTES) throw new Error('The signature PNG exceeds 512 KiB.'); chunks.push(part.value); } }
-  catch (error) { await reader.cancel().catch(() => {}); throw error; } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  const bytes = await drainBoundedBody(response.body, MAX_SIGNATURE_PNG_BYTES, () => new Error('The signature PNG exceeds 512 KiB.'));
   validateSignaturePng(bytes); return bytes;
   } finally { clearTimeout(timer); }
 }
@@ -69,17 +68,18 @@ const Context = createContext<Assets | null>(null);
 export const useDocumentAssets = () => useContext(Context);
 
 /** Write-ahead PNG journal survives refresh; replay uses the same host command ID. */
-export function DocumentAssetProvider({ threadId, stateId = '', active = true, children }: { threadId: string; stateId?: string; active?: boolean; children: ReactNode }) {
+export function DocumentAssetProvider({ threadId, stateId = '', artifactId, artifactTitle, active = true, children }: { threadId: string; stateId?: string; artifactId?: string; artifactTitle?: string; active?: boolean; children: ReactNode }) {
   const store = useStateStore(), key = keyFor(threadId, stateId);
   const revision = useSyncExternalStore(subscribe, () => version);
   useEffect(() => {
     if (!active) return;
     let alive = true;
+    const provenance = artifactId && artifactTitle ? { kind: 'artifact' as const, artifactId, artifactTitle } : undefined;
     for (const record of recover(key)) {
       if (record.resourceId) { store.set(pathFor(record.stateKey), { kind: 'image', resourceId: record.resourceId }); write(key, read(key).filter(item => item.id !== record.id)); continue; }
       if (record.error || inFlight.has(record.id)) continue;
       inFlight.add(record.id);
-      void Promise.resolve().then(() => { validateSignaturePng(base64Bytes(record.base64)); return command('resource.upload', { name: 'signature.png', mimeType: 'image/png', base64: record.base64 }, threadId, record.id); }).then(receipt => {
+      void Promise.resolve().then(() => { validateSignaturePng(base64Bytes(record.base64)); return command('resource.upload', { name: 'signature.png', mimeType: 'image/png', base64: record.base64, ...(provenance ? { provenance } : {}) }, threadId, record.id); }).then(receipt => {
         const grant = receipt.result as ResourceGrant;
         if (!grant || grant.threadId !== threadId || grant.kind !== 'attachment' || typeof grant.id !== 'string') throw new Error('The host did not return a signature resource for this thread.');
         const current = read(key); if (!current.some(item => item.id === record.id)) return;
@@ -87,7 +87,7 @@ export function DocumentAssetProvider({ threadId, stateId = '', active = true, c
         cache.set(`${threadId}:${grant.id}`, base64Bytes(record.base64));
         if (alive) { store.set(pathFor(record.stateKey), { kind: 'image', resourceId: grant.id }); write(key, current.filter(item => item.id !== record.id)); }
         else write(key, current.map(item => item.id === record.id ? { ...item, resourceId: grant.id } : item));
-      }).catch(error => { write(key, read(key).map(item => item.id === record.id ? { ...item, error: error instanceof Error ? error.message : 'Signature upload failed. Retry to continue.' } : item)); }).finally(() => { inFlight.delete(record.id); emit(); });
+      }).catch(error => { write(key, read(key).map(item => item.id === record.id ? { ...item, error: errorMessage(error, 'Signature upload failed. Retry to continue.') } : item)); }).finally(() => { inFlight.delete(record.id); emit(); });
     }
     return () => { alive = false; };
   }, [key, threadId, revision, store, active]);

@@ -186,7 +186,7 @@ jobs:
               continue
             }
             if ($signature.Status -ne 'Valid') { throw "Unsigned or invalid release artifact: $name" }
-            if (-not $signature.SignerCertificate.Subject.Contains('CN=' + $env:HARNESS_WINDOWS_PUBLISHER_NAME)) { throw "Unsigned or invalid release artifact: $name" }
+            & (Join-Path $PWD 'scripts/verify-authenticode-publisher.ps1') -Subject $signature.SignerCertificate.Subject -ExpectedPublisher $env:HARNESS_WINDOWS_PUBLISHER_NAME -ArtifactName $name
             if ($null -eq $signature.TimeStamperCertificate) { throw "Unsigned or invalid release artifact: $name" }
             Write-Output ($name + ': ' + $signature.Status + ' ' + $signature.SignerCertificate.Thumbprint)
           }
@@ -210,7 +210,7 @@ jobs:
         if: ${{ !cancelled() && (steps.preview-clean.outcome == 'success' || steps.preview-clean.outcome == 'failure') }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: unsigned-preview-clean
+          name: unsigned-preview-clean-${{ github.run_id }}-${{ github.run_attempt }}
           path: .harness-e-*/verification.json
           if-no-files-found: error
           include-hidden-files: true
@@ -234,7 +234,7 @@ jobs:
       - name: Preserve release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-release
+          name: desktop-release-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-assets/*
           if-no-files-found: error
           retention-days: 7
@@ -252,7 +252,7 @@ jobs:
       - name: Download release assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: desktop-release
+          name: desktop-release-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-assets
 
       - name: Upload only to an empty draft by release ID

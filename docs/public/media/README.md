@@ -41,7 +41,7 @@ If GitHub opens a file page rather than playing the clip, choose **View raw** or
 | [Light workspace](workspace-light.png) | The same task in the light theme |
 | [Model picker](models.png) | Searchable illustrative model catalog and reasoning controls |
 | [Skills](skills.png) | Skills & Integrations settings with instructions, supporting files and revision history for a sample skill |
-| [Plan and context](plan-context.png) | A validated sample task plan beside the conversation, with the project overview open |
+| [Plan and context](plan-context.png) | A validated sample task plan beside the conversation and its trace |
 | [Project selection](projects.png) | Local sample project choices from the composer |
 | [Narrow window](narrow.png) | A 390 × 844 browser window with navigation closed and the project overview collapsed |
 

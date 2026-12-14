@@ -1,5 +1,6 @@
-import {expect,it,describe} from 'vitest';
+import {expect,it,describe,vi} from 'vitest';
 import {validateRender,validateBridgePayload,safeDeclarations,sanitizeStylesheet} from '../packages/widgets/policy';
+import {createWidgetRuntime} from '../packages/widgets/controller';
 import {WIDGET_BASE_CSS} from '../packages/widgets/theme';
 import {WIDGET_WORKER_PATH,WIDGET_WORKER_CSP} from '../packages/widgets/protocol';
 import {WIDGET_SHELL_CSP,widgetShellDocument} from '../packages/widgets/document';
@@ -94,5 +95,147 @@ describe('widget shell and worker assets',()=>{
   expect(html).toContain('data-artifact-id="art&quot;&gt;&lt;img&gt;"');
   expect(html).toContain('id="harness-root"');
   expect(html).not.toContain('</style><img>');
+ });
+});
+
+type PostedWidgetMessage={type:string;payload?:{type?:string;nonce?:string}};
+function widgetControllerFixture(){
+ let now=0,messageListener:((event:MessageEvent)=>void)|undefined,failure:string|undefined;
+ const intervals:(()=>void)[]=[],posts:PostedWidgetMessage[]=[];
+ const frameWindow={postMessage(message:PostedWidgetMessage){posts.push(message);}};
+ const iframe={contentWindow:frameWindow} as unknown as HTMLIFrameElement;
+ const identity={token:'t',mountId:'m',artifactId:'a'};
+ const originalPerformanceNow=performance.now;
+ vi.stubGlobal('window',{addEventListener(type:string,listener:(event:MessageEvent)=>void){if(type==='message')messageListener=listener;},removeEventListener(){}});
+ vi.stubGlobal('fetch',async()=>({ok:true,text:async()=> '/* trusted worker fixture */'}));
+ vi.stubGlobal('setInterval',((callback:()=>void)=>{intervals.push(callback);return intervals.length;}) as unknown as typeof setInterval);
+ vi.stubGlobal('clearInterval',(()=>{}) as unknown as typeof clearInterval);
+ Object.defineProperty(performance,'now',{value:()=>now,configurable:true});
+ const runtime=createWidgetRuntime({iframe,identity,html:'<p>fixture</p>',stateSchemaVersion:1,onBridge(){},onFailure(message){failure=message;}});
+ const send=(type:string,payload?:unknown)=>messageListener?.({source:frameWindow,data:{channel:'harness-widget',...identity,type,payload}} as MessageEvent);
+ const worker=(payload:unknown)=>send('worker.message',payload);
+ return {
+  async start(options:{workerReady?:boolean}={}){
+   await new Promise(resolve=>setImmediate(resolve));
+   send('ready');if(options.workerReady!==false)worker({type:'ready'});
+  },
+  tick(){intervals[1]?.();},
+  advance(ms:number){now+=ms;},
+  pings(){return posts.filter(post=>post.type==='worker.post'&&post.payload?.type==='ping').map(post=>post.payload!.nonce!);},
+  pong(nonce:string){worker({type:'pong',nonce});},
+  failure(){return failure;},
+  cleanup(){runtime.dispose();vi.unstubAllGlobals();Object.defineProperty(performance,'now',{value:originalPerformanceNow,configurable:true});},
+ };
+}
+describe('widget watchdog timer suspension',()=>{
+ it('challenges fresh after a hidden-window timer suspension instead of failing a responsive worker',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start();fixture.tick();
+   const first=fixture.pings().at(-1);expect(first).toBeTruthy();
+   fixture.advance(3000);
+   fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+   const second=fixture.pings().at(-1);
+   expect(second).toBeTruthy();expect(second).not.toBe(first);
+   fixture.pong(second!);fixture.advance(250);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+  }finally{fixture.cleanup();}
+ });
+ it('keeps a responsive foreground worker healthy across repeated challenges',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start();
+   for(let round=0;round<4;round++){
+    fixture.tick();const nonce=fixture.pings().at(-1)!;
+    fixture.pong(nonce);fixture.advance(250);
+    expect(fixture.failure()).toBeUndefined();
+   }
+   expect(fixture.pings().length).toBeGreaterThan(1);
+  }finally{fixture.cleanup();}
+ });
+ it('still fails an unresponsive foreground worker after the bounded outstanding challenge expires',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start();fixture.tick();
+   for(let round=0;round<9;round++){fixture.advance(250);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
+
+ it('still fails a worker that never becomes ready after the bounded startup deadline',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start({workerReady:false});
+   for(let round=0;round<9;round++){fixture.advance(250);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
+ it('renews the never-ready startup deadline after host timer suspension',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start({workerReady:false});
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+   for(let round=0;round<9;round++){fixture.advance(250);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
+ it('ignores a stale pong from before suspension and retains the fresh-challenge deadline',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start();fixture.tick();
+   const stale=fixture.pings().at(-1)!;
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.pings().at(-1)).not.toBe(stale);
+   fixture.pong(stale);
+   for(let round=0;round<9;round++){fixture.advance(250);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
+ it('does not repeatedly forgive an unresponsive worker through continuous background throttling',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start();fixture.tick();
+   expect(fixture.pings()).toHaveLength(1);
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.pings()).toHaveLength(2);
+   for(let round=0;round<9;round++){fixture.advance(1000);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+   expect(fixture.pings()).toHaveLength(2);
+  }finally{fixture.cleanup();}
+ });
+ it('fails a fresh unanswered challenge at its wall-clock deadline even when host ticks are severely throttled',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start();fixture.tick();
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.pings()).toHaveLength(2);
+   fixture.advance(1999);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+   fixture.advance(2);fixture.tick();
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+   expect(fixture.pings()).toHaveLength(2);
+  }finally{fixture.cleanup();}
+ });
+ it('does not repeatedly renew the startup deadline through continuous background throttling',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start({workerReady:false});
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+   for(let round=0;round<9;round++){fixture.advance(1000);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
+ it('fails never-ready startup at its post-suspension wall-clock deadline even when host ticks are severely throttled',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start({workerReady:false});
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+   fixture.advance(2001);fixture.tick();
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
  });
 });

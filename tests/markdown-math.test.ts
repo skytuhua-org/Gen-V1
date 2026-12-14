@@ -54,6 +54,8 @@ describe('markdown math recognition',()=>{
     expect(findInlineMath('`\\(x\\)`')).toEqual([]);
     expect(findInlineMath('[\\(x\\)](https://example.com)')).toEqual([]);
     expect(findInlineMath('[\\(x\\)](#local)')).toEqual([]);
+    expect(findInlineMath('[\\(x\\)](local:target)')).toEqual([]);
+    expect(findInlineMath('![\\(x\\)](resource-id)')).toEqual([]);
     expect(findInlineMath('**\\(x\\)**')).toHaveLength(1);
     expect(findInlineMath('\\(x\\) `[y]`')).toHaveLength(1);
   });

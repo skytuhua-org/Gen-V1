@@ -18,3 +18,17 @@ it('cleans up the other owned browser even if one native disposer throws', () =>
   expect([first.owner, second.owner]).toEqual([undefined, undefined]);
   expect([owner.browser, owner.dockedBrowser]).toEqual([undefined, undefined]);
 });
+
+it('disposes a view once when both custody slots reference it', () => {
+  type View = { id: string; owner?: unknown };
+  const owner: { browser?: View; dockedBrowser?: View } = {};
+  const shared = { id: 'shared', owner };
+  owner.browser = shared; owner.dockedBrowser = shared;
+  const records = new Map<string, View>([[shared.id, shared]]);
+  const attempts: string[] = [];
+  const failures = releaseOwnedBrowsers(owner, records, browser => attempts.push(browser.id));
+  expect(failures).toBe(0);
+  expect(attempts).toEqual(['shared']);
+  expect(records.size).toBe(0);
+  expect(shared.owner).toBeUndefined();
+});

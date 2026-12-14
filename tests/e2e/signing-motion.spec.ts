@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 import { createSigningPdfFixture } from './document-preview-fixture';
 import { serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
 const animationsSettled = (page: Page) => page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.playState === 'running').map(a => a.finished.catch(() => {}))));
 const flushFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -30,7 +30,7 @@ const spec: TaskSpec = { root: 'pair', elements: {
 } };
 async function fixture(page: Page) {
   const source = await createSigningPdfFixture({ pages: 1 }), pdf = await PDFDocument.load(source); pdf.getForm().getTextField('Name').setText('Saved export'); const output = await pdf.save();
-  const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+  const sha = (bytes: Uint8Array) => sha256Hex(bytes);
   const snapshot = taskFixture(structuredClone(spec), {}, { name: 'Alex Morgan', field: 'Name' });
   snapshot.resources = ['input', 'output'].map(id => ({ id, threadId: snapshot.threads[0].id, kind: id === 'input' ? 'file' as const : 'export' as const, path: 'C:/fixture/' + id, label: id, writable: id === 'output', createdAt: '2026-10-30' }));
   snapshot.operations = [{ id: 'export', threadId: snapshot.threads[0].id, revision: 1, kind: 'pdf.export', description: 'Export saved', args: { resourceId: 'input', exportResourceId: 'output', outputPath: 'signed.pdf' }, resourceIds: ['input', 'output'], preconditions: { sha256: sha(source), outputSha256: sha(output) }, status: 'succeeded', approved: true, result: { resourceId: 'output', path: 'signed.pdf', sha256: sha(output) }, createdAt: '2026-10-30' }];

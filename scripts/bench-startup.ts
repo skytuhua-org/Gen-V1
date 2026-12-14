@@ -4,6 +4,7 @@
  * `--bundle` (host_boot_ms boots dist/host/main.mjs when it exists — the T03 hook),
  * `--check` (exit 1 when a metric exceeds the committed BUDGETS below). */
 import {spawn,execFileSync,type ChildProcess} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
 import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {createServer} from 'node:net';
@@ -74,8 +75,8 @@ interface Booted{origin:string;child:ChildProcess;dataDir:string;cookie:string;s
 async function bootSpawned(options:{seed:boolean;launch:ReturnType<typeof startupHostLaunch>}):Promise<{origin:string;child:ChildProcess;dataDir:string;bootMs:number;cookie:string;stderr:string}>{
  const dataDir=await mkdtemp(join(tmpdir(),'bench-harness-'));
  if(options.seed)await seedDir(dataDir);
- const port=await freePort(),widgetPort=await freePort(),stderr:string[]=[];
- const child=spawn(process.execPath,options.launch.args,{cwd:root,env:{...process.env,HARNESS_DATA_DIR:dataDir,HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},stdio:['ignore','pipe','pipe']});
+ const port=await freePort(),widgetPort=await freePort(),launchToken=randomUUID().replaceAll('-',''),stderr:string[]=[];
+ const child=spawn(process.execPath,options.launch.args,{cwd:root,env:{...process.env,HARNESS_DATA_DIR:dataDir,HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort),HARNESS_DESKTOP_LAUNCH_TOKEN:launchToken},stdio:['ignore','pipe','pipe']});
  child.stderr.on('data',(chunk:Buffer)=>{stderr.push(String(chunk));if(stderr.join('').length>8192)stderr.splice(0,stderr.length-8);});
  child.stdout.resume();
  const started=performance.now(),origin=`http://127.0.0.1:${port}`;
@@ -84,7 +85,7 @@ async function bootSpawned(options:{seed:boolean;launch:ReturnType<typeof startu
    for(;;){
     if(child.exitCode!==null||child.signalCode!==null)throw Error(`Harness exited during boot: ${stderr.join('').slice(-500)}`);
     try{
-     const response=await fetch(origin+'/api/bootstrap');
+     const response=await fetch(origin+'/api/bootstrap',{headers:{'x-harness-launch':launchToken}});
      if(response.status===200){
       const cookie=/harness_session=[a-f0-9]+/.exec(response.headers.get('set-cookie')??'')?.[0];
       if(!cookie)throw Error('Bootstrap returned no session cookie.');
@@ -110,13 +111,13 @@ async function snapshotTiming(origin:string,cookie:string){
  for(let i=0;i<20;i++){const started=performance.now();const response=await fetch(origin+'/api/snapshot',{headers:{cookie}});const body=await response.arrayBuffer();if(response.status!==200)throw Error(`/api/snapshot returned ${response.status}`);bytes=body.byteLength;samples.push(performance.now()-started);}
  return{samples,bytes};
 }
-async function sessionCookie(origin:string){
- const response=await fetch(origin+'/api/bootstrap'),setCookie=response.headers.get('set-cookie')??'';
+async function sessionCookie(origin:string,launchToken:string){
+ const response=await fetch(origin+'/api/bootstrap',{headers:{'x-harness-launch':launchToken}}),setCookie=response.headers.get('set-cookie')??'';
  const cookie=/harness_session=[a-f0-9]+/.exec(setCookie)?.[0];
  if(response.status!==200||!cookie)throw Error(`/api/bootstrap returned ${response.status} without a session cookie`);
  return cookie;
 }
-async function browserMetrics(origin:string,runs:number,selectedThread:string){
+async function browserMetrics(origin:string,runs:number,selectedThread:string,launchToken:string){
  const first:number[]=[],split:number[]=[],fcp:number[]=[];
  const browser=await chromium.launch({headless:true});
  try{
@@ -124,7 +125,7 @@ async function browserMetrics(origin:string,runs:number,selectedThread:string){
    const context=await browser.newContext();
    try{
     const page=await context.newPage(),started=performance.now();
-    await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+    await page.goto(origin+'/#launch='+launchToken,{waitUntil:'domcontentloaded'});
     await page.waitForSelector('[data-thread-id]',{timeout:BOOT_TIMEOUT});
     first.push(performance.now()-started);
     const paint=await page.evaluate(()=>performance.getEntriesByType('paint').find(entry=>entry.name==='first-contentful-paint')?.startTime);
@@ -135,14 +136,14 @@ async function browserMetrics(origin:string,runs:number,selectedThread:string){
   try{
    await context.addInitScript(`try{localStorage.setItem('harness:workspace-mode:v3','split');localStorage.setItem('harness:selected-thread',${JSON.stringify(selectedThread)});}catch{}`);
    const page=await context.newPage();
-   await page.goto(origin+'/',{waitUntil:'domcontentloaded'});
+   await page.goto(origin+'/#launch='+launchToken,{waitUntil:'domcontentloaded'});
    await page.waitForSelector('.split-root-workarea',{timeout:BOOT_TIMEOUT});
    // Commands run in-page against the app's own session so CSRF/cookie match the real client;
    // each sample is command response + two painted frames.
    // String source, not a function: tsx/esbuild wraps function expressions with a
    // __name helper that does not exist inside the browser context.
    const samples=await page.evaluate(`(async()=>{
-    const bootstrap=await (await fetch('/api/bootstrap',{credentials:'same-origin'})).json();
+    const bootstrap=await (await fetch('/api/bootstrap',{credentials:'same-origin',headers:{'x-harness-launch':${JSON.stringify(launchToken)}}})).json();
     const layout=await (await fetch('/api/split-workspace?workspaceId=workspace',{credentials:'same-origin'})).json();
     if(layout.root.kind!=='pane'||!layout.root.paneId)throw Error('Expected a fresh single-pane split layout.');
     const out=[],post=async(type,payload)=>{
@@ -186,13 +187,13 @@ async function main(){
   const host=await openReviewHost(hostDir,await freePort());
   try{
    seedStore(host.store);
-   const origin=`http://127.0.0.1:${(host.app.addresses()[0] as {port:number}).port}`,cookie=await sessionCookie(origin);
+   const origin=`http://127.0.0.1:${(host.app.addresses()[0] as {port:number}).port}`,cookie=await sessionCookie(origin,host.launchToken);
    const timing=await snapshotTiming(origin,cookie);
    results.push(summarize('snapshot_serialize_ms',timing.samples,{bytes:timing.bytes,note:`review host + ${SEED_THREADS} threads x ${SEED_MESSAGES} messages; includes per-seq JSON cache warm reads`}));
    if(!skipBrowser){
     if(!existsSync(join(root,'dist/web/index.html')))results.push(summarize('first_render_ms',[],{note:'SKIPPED: dist/web is not built; run pnpm build first'}));
     else{
-     const metrics=await browserMetrics(origin,3,'bench-thread-0');
+     const metrics=await browserMetrics(origin,3,'bench-thread-0',host.launchToken);
      results.push(summarize('first_render_ms',metrics.first,{note:'goto -> [data-thread-id] visible; FCP '+JSON.stringify(metrics.fcp)}),summarize('split_interaction_ms',metrics.split,{note:'pane.split + pane.resize command -> two painted frames'}));
     }
    }

@@ -1,11 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { commandEvidenceSchema } from '../packages/contracts/implementation-evidence.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 it('retains a blocked receipt when an explicit executable cannot be found', () => {
   const fixture = mkdtempSync(join(tmpdir(), 'm15-receipt-'));
@@ -26,7 +26,7 @@ it('retains a blocked receipt when an explicit executable cannot be found', () =
     });
     const log = readFileSync(join(cwd, receipt.boundedLogRef));
     expect(log.toString()).toContain('termination: SPAWN_ERROR');
-    expect(receipt.logDigest).toBe(createHash('sha256').update(log).digest('hex'));
+    expect(receipt.logDigest).toBe(sha256Hex(log));
   } finally {
     rmSync(fixture, { recursive: true, force: true });
   }

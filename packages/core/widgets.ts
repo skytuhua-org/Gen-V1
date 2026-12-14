@@ -3,7 +3,7 @@ import { HarnessError, type WidgetDefinition } from "../contracts/index.ts";
 import { serializedJsonBytes } from "../contracts/json-evidence.ts";
 import { sha256Hex } from "./hash.ts";
 const ajv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
-// Enable only after storage, startup, and browser responsiveness gates pass.
+// Preview enablement follows the recorded storage, startup, and browser responsiveness gates; broader quality acceptance remains separate.
 export const GENERATED_APPS_ENABLED = true;
 function compileSchema(schema: Record<string, unknown>, enforceSerializedByteLimit = true) {
   const schemaBytes = serializedJsonBytes(schema);

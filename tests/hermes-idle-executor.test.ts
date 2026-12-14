@@ -93,6 +93,37 @@ it('does not preserve an interrupted native reply as a completed advisory',async
  expect(result).toMatchObject({outcome:'CANCELLED',teardownConfirmed:true,advisory:null});
 });
 
+it('accepts exactly the 4 MiB accumulated output byte bound',async()=>{
+ const f=await fixture();
+ let callbacks!:RuntimeCallbacks;
+ const child:RuntimeAdapter={
+  configure(value){callbacks=value;},
+  models:async()=>[],
+  start:async input=>{callbacks.onEvent({...input,type:'assistant.message',content:'é'.repeat(2*1024*1024)});callbacks.onEvent({...input,type:'settled'});},
+  followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{},
+ };
+ let confirmed=false;const fork={forkId:'fork-test',deadlineMs:Date.now()+1000,runtime:child,get teardownConfirmed(){return confirmed;},cancel:vi.fn(async()=>{}),dispose:vi.fn(async()=>{confirmed=true;})};
+ const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,service:()=>({backgroundWork:{admitReviewFork:()=>({status:'ADMITTED',forkId:fork.forkId,fork})}})});
+ const result=await executor(work(f.thread),new AbortController().signal);
+ expect(result.outcome).toBe('SUCCEEDED');
+ expect(Buffer.byteLength((result.advisory as {content:string}).content)).toBe(4*1024*1024);
+});
+
+it('fails honestly when accumulated output exceeds the 4 MiB byte bound',async()=>{
+ const f=await fixture();
+ let callbacks!:RuntimeCallbacks;
+ const child:RuntimeAdapter={
+  configure(value){callbacks=value;},
+  models:async()=>[],
+  start:async input=>{callbacks.onEvent({...input,type:'assistant.message',content:'x'.repeat(4*1024*1024)});callbacks.onEvent({...input,type:'assistant.message',content:'x'});callbacks.onEvent({...input,type:'settled'});},
+  followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{},
+ };
+ let confirmed=false;const fork={forkId:'fork-test',deadlineMs:Date.now()+1000,runtime:child,get teardownConfirmed(){return confirmed;},cancel:vi.fn(async()=>{}),dispose:vi.fn(async()=>{confirmed=true;})};
+ const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,service:()=>({backgroundWork:{admitReviewFork:()=>({status:'ADMITTED',forkId:fork.forkId,fork})}})});
+ await expect(executor(work(f.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:'The idle review output exceeds its bound.'});
+ expect(fork.dispose).toHaveBeenCalledOnce();
+});
+
 it('fails honestly without allocating a fork when exact parent source custody is unavailable',async()=>{
  const f=await fixture();
  (f.runtime as {nativeHistoryDigest:ReturnType<typeof vi.fn>}).nativeHistoryDigest.mockResolvedValueOnce(null);
@@ -140,6 +171,21 @@ it('fails closed before fork allocation when resource evidence exceeds the compl
  await expect(executor(work(f.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:true,advisory:null,error:expect.stringContaining('Durable idle-review evidence is invalid')});
  expect(admission).not.toHaveBeenCalled();
  expect((f.runtime as {nativeHistoryDigest:ReturnType<typeof vi.fn>}).nativeHistoryDigest).not.toHaveBeenCalled();
+});
+
+it('never reports confirmed teardown when fork disposal rejects',async()=>{
+ const f=await fixture();
+ let callbacks!:RuntimeCallbacks;
+ const child:RuntimeAdapter={
+  configure(value){callbacks=value;},
+  models:async()=>[],
+  start:async input=>{callbacks.onEvent({...input,type:'assistant.message',content:'completed before disposal'});callbacks.onEvent({...input,type:'settled'});},
+  followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{},
+ };
+ const fork={forkId:'fork-test',deadlineMs:Date.now()+1000,runtime:child,teardownConfirmed:true,cancel:vi.fn(async()=>{}),dispose:vi.fn(async()=>{throw Error('synthetic dispose failure');})};
+ const executor=createHermesIdleExecutor({store:f.store,runtime:f.runtime,service:()=>({backgroundWork:{admitReviewFork:()=>({status:'ADMITTED',forkId:fork.forkId,fork})}})});
+ await expect(executor(work(f.thread),new AbortController().signal)).resolves.toMatchObject({outcome:'FAILED',teardownConfirmed:false,advisory:null,error:'synthetic dispose failure'});
+ expect(fork.dispose).toHaveBeenCalledOnce();
 });
 
 it('retains unconfirmed custody when the admitted fork has no runtime and disposal fails',async()=>{

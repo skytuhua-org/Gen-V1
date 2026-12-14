@@ -27,7 +27,7 @@ export const agentFileRuleSchema = z.string()
 
 /** One normalized rule: trimmed, NFC. Slash-containing rules match full root-relative paths; others match any basename. */
 export const agentFilePolicySchema = z.strictObject({
-  revision: z.number().int().min(0),
+  revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   rules: z.array(agentFileRuleSchema).max(AGENT_FILE_POLICY_LIMITS.rules),
 });
 

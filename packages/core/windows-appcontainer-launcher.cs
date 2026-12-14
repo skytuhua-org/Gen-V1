@@ -346,19 +346,25 @@ static class Program {
       string profile = Path.GetFileNameWithoutExtension(path);
       if (ProfileName.IsMatch(profile) && LedgerCustody(profile, o.Ledger) == CustodyEvidence.Dead && !File.Exists(Path.Combine(o.Ledger, profile + ".ledger"))) File.Delete(path);
     }
-    if (Directory.Exists(o.Ledger)) foreach (var path in Directory.GetFiles(o.Ledger, "gen-m03-*.live")) {
-      string profile = Path.GetFileNameWithoutExtension(path);
-      if (ProfileName.IsMatch(profile) && FileCustody(profile, o.Ledger) == CustodyEvidence.Dead) try { File.Delete(path); } catch (IOException) { }
-    }
-    // A profile with no ledger anywhere was created before any grant was written.
+    // A same-ledger dead .live without a ledger is custody evidence for a
+    // profile orphaned before its first ledger write.
     using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings")) {
       if (key != null) foreach (var sidName in key.GetSubKeyNames()) using (var sub = key.OpenSubKey(sidName)) {
         var moniker = sub == null ? null : sub.GetValue("Moniker") as string;
         if (moniker == null || !ProfileName.IsMatch(moniker) || File.Exists(Path.Combine(o.Ledger, moniker + ".ledger"))) continue;
+        // AppContainer profile names are per-user global, while ledgers are
+        // per staging root. A profile with no ledger here may still be live in
+        // another ledger. Only same-ledger liveness evidence proves ownership
+        // of the pre-ledger orphan; never delete foreign custody by absence.
+        if (!File.Exists(LivenessPath(o.Ledger, moniker))) continue;
         if (FileCustody(moniker, o.Ledger) != CustodyEvidence.Dead) continue;
         int hr = Native.DeleteAppContainerProfile(moniker);
         if (hr == 0) swept++; else failures.Add(moniker + " 0x" + hr.ToString("x8"));
       }
+    }
+    if (Directory.Exists(o.Ledger)) foreach (var path in Directory.GetFiles(o.Ledger, "gen-m03-*.live")) {
+      string profile = Path.GetFileNameWithoutExtension(path);
+      if (ProfileName.IsMatch(profile) && FileCustody(profile, o.Ledger) == CustodyEvidence.Dead) try { File.Delete(path); } catch (IOException) { }
     }
     if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_SWEEP_FAILURE " + f); return 4; }
     Console.Error.WriteLine("GEN_APPC_SWEEP_OK " + swept);
@@ -508,6 +514,7 @@ static class Program {
 
   static int RunConfined(Options o) {
     var live = Liveness(o.Profile, o.Ledger);
+    bool cleanupOk = false;
     try {
       IntPtr raw; var sid = ContainerSid(o.Profile, true, out raw);
       var roots = new List<string>(o.Rw); roots.AddRange(o.Ro);
@@ -528,11 +535,15 @@ static class Program {
         } finally { Release(gate); }
         return Launch(o, sid, raw);
       } finally {
-        if (Cleanup(o) != 0) Console.Error.WriteLine("GEN_APPC_ERROR cleanup incomplete");
+        cleanupOk = Cleanup(o) == 0;
+        if (!cleanupOk) Console.Error.WriteLine("GEN_APPC_ERROR cleanup incomplete");
       }
     } finally {
       Release(live);
-      try { if (File.Exists(LivenessPath(o.Ledger, o.Profile))) File.Delete(LivenessPath(o.Ledger, o.Profile)); } catch (IOException) { }
+      // A failed cleanup must leave same-ledger dead custody evidence behind:
+      // without it a later sweep cannot distinguish this profile from a live
+      // launch owned by a different staging ledger.
+      if (cleanupOk) try { if (File.Exists(LivenessPath(o.Ledger, o.Profile))) File.Delete(LivenessPath(o.Ledger, o.Profile)); } catch (IOException) { }
     }
   }
 

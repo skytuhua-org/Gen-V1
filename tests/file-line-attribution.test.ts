@@ -195,7 +195,7 @@ it('serves line attribution over the strict POST route with host session + CSRF'
   const f = await fixture();
   const runtime: import('../packages/contracts/index.ts').RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
   const { buildServer } = await import('../apps/server/server.ts'), { Service } = await import('../packages/core/service.ts');
-  const service = new Service(f.store, runtime), app = await buildServer(service, { port: 4319, dev: false });
+  const service = new Service(f.store, runtime), app = await buildServer(service, { port: 4319, dev: true });
   cleanup.push(async () => { await app.close(); await service.dispose(); });
   const host = { host: '127.0.0.1:4319' }, boot = await app.inject({ url: '/api/bootstrap', headers: host });
   const headers = { ...host, cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken };

@@ -31,7 +31,8 @@ it.each(['run.stop','Stop All'])('%s drains the abort-started delegated cancella
  const delegated=f.service.tool({name:'task_delegate',args:{commandId:'delegate-stop-'+mode.replace(/\W/g,'-'),tasks:[delegatedTask]}},f.starts[0]);await vi.waitFor(()=>expect(child.starts).toHaveLength(1));
  let acknowledged=false;const stopping=(mode==='run.stop'?f.send('run.stop',{},thread.id):f.service.stopAll()).then(value=>{acknowledged=true;return value;});
  try{
-  await vi.waitFor(()=>expect(cancel).toHaveBeenCalledOnce());await new Promise(resolve=>setTimeout(resolve,10));expect(acknowledged).toBe(false);expect(f.store.get<Thread>('thread',thread.id)).toMatchObject({status:'stopped',runId:null});
+  await vi.waitFor(()=>expect(cancel).toHaveBeenCalledOnce());// Negative causal settlement: the cancellation is suspended on the test-controlled gate and the acknowledgement continuation is in-process microtask work, so draining past a macrotask boundary is the exact settle point.
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));expect(acknowledged).toBe(false);expect(f.store.get<Thread>('thread',thread.id)).toMatchObject({status:'stopped',runId:null});
   await expect(f.send('run.resume',{},thread.id)).rejects.toMatchObject({code:'RUN_BUSY'});
   releaseCancel();await vi.waitFor(()=>expect(dispose).toHaveBeenCalledOnce());expect(acknowledged).toBe(false);
   releaseDispose();await stopping;await delegated;expect(cancel).toHaveBeenCalledWith({threadId:child.starts[0].threadId,runId:child.starts[0].runId,epoch:child.starts[0].epoch});
@@ -45,7 +46,8 @@ it.each(['run.stop','Stop All'])('%s reports a delegated cancellation failure on
  const delegated=f.service.tool({name:'task_delegate',args:{commandId:'delegate-failed-stop-'+mode.replace(/\W/g,'-'),tasks:[delegatedTask]}},f.starts[0]);await vi.waitFor(()=>expect(child.starts).toHaveLength(1));
  let acknowledged=false;const stopping=(mode==='run.stop'?f.send('run.stop',{},thread.id):f.service.stopAll()).then(value=>{acknowledged=true;return{value};},error=>{acknowledged=true;return{error};});
  try{
-  await vi.waitFor(()=>expect(cancel).toHaveBeenCalledOnce());await vi.waitFor(()=>expect(f.runtime.cancel).toHaveBeenCalledOnce());await new Promise(resolve=>setTimeout(resolve,10));expect(acknowledged).toBe(false);
+  await vi.waitFor(()=>expect(cancel).toHaveBeenCalledOnce());await vi.waitFor(()=>expect(f.runtime.cancel).toHaveBeenCalledOnce());// Negative causal settlement: both cancellations are suspended on test-controlled gates and the acknowledgement continuation is in-process microtask work, so draining past a macrotask boundary is the exact settle point.
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));expect(acknowledged).toBe(false);
   releaseParent();const result=await stopping;
   if(mode==='run.stop')expect(result).toMatchObject({error:expect.objectContaining({message:expect.stringContaining('Reader cancellation was not confirmed')})});
   else expect(result).toMatchObject({value:{stopped:1,errors:[expect.stringContaining('Reader cancellation was not confirmed')]}});

@@ -7,6 +7,7 @@ workspace presets and settings are application state, not separate URL routes.
 | --- | --- | --- |
 | Conversation and composer | `App.tsx` (composer state), `ComposerView.tsx` (view) | `shell`, `composer-commands` suites |
 | Composer image paste | `App.tsx` (textarea `onPaste`), `pasted-images.ts` (clipboard image filter; pasting an image attaches it like **Attach files**) | `micro-motion` suite (`composer-image-paste.spec.ts`) |
+| Composer pasted-text chips | `App.tsx` (paste handling), `pasted-text.ts` (model), `PastedText.tsx`, `ComposerAttachments.tsx` (band) | `pasted-text` suite |
 | Workspace presets | `WorkspaceHost.tsx`, `WorkspaceCanvas.tsx` | `workspace-host` suite |
 | Split workspace and named layouts | `WorkspaceSplitLayout.tsx`, `split-workspace-api.ts`, `split-workspace-profiles.ts` | `tests/split-app-browser.test.ts` (opt-in: `GEN_SPLIT_APP_BROWSER=1`), `tests/split-workspace-renderer.test.ts` (not named browser suites) |
 | Inbox | `AgentInbox.tsx`, `InboxView.tsx`, `useAttention.ts` | `inbox-controls` suite |
@@ -18,6 +19,7 @@ workspace presets and settings are application state, not separate URL routes.
 | Local table controls | `TaskTable.tsx`, `TaskTableControls.tsx`, `task-table-model.ts` | `table-controls` suite |
 | Failing-CI evidence (PR checks log, fix sheet, thread chip) | `CiFailurePanel.tsx`, `WorkspaceSurfaceBody.tsx`, `App.tsx` | `m08-restore` suite (`ci-failure-panel.spec.ts`, `ci-fix.spec.ts`) |
 | Files and review surfaces | `files/FilesView.tsx`, `WorkspaceSurfaceBody.tsx`, `WorkspacePanelBodies.tsx` | `files-reading`, `workspace-host` suites |
+| Changes patch export (copy/save whole view or one file) | `WorkspaceSurfaceBody.tsx` (toolbar and row actions), `patch-export.ts` (client), `apps/server/workspace-routes.ts` (route), `packages/workspace/patch-export.ts` (byte-exact synthesis) | `patch-export` suite |
 
 UI owning files above are under `apps/web/src/` unless a package path is given.
 Test paths are repository-relative. The built-in choices are Workspace and All Agents;

@@ -1,16 +1,16 @@
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {checkInstallCustody,defaultInstallCustodyIo,installCustodyPlan,recheckInstallCustody,type InstallCustodyPlan} from '../packages/core/windows-appcontainer-install-custody.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Opt-in (GEN_M03_NATIVE_CUSTODY=1, elevated Windows runner): real owner/DACL/reparse
 // mutations on a throwaway administrator-owned layout under %ProgramFiles%.
 const enabled=process.platform==='win32'&&process.env.GEN_M03_NATIVE_CUSTODY==='1';
-const sha256=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex');
+const sha256=(path:string)=>sha256Hex(readFileSync(path));
 describe.skipIf(!enabled)('windows-appcontainer install custody on real ACLs',()=>{
   const system32=join(process.env.SystemRoot??'C:/Windows','System32'),icacls=join(system32,'icacls.exe'),cmd=join(system32,'cmd.exe');
   let install='',plan:InstallCustodyPlan,digests:Map<string,string>;

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { chmod, link, mkdir, open, unlink } from "node:fs/promises";
 import { homedir } from "node:os";
+import { resolveDataDir } from "../host-environment/index.ts";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -108,7 +109,7 @@ export async function loginMain(args = process.argv.slice(2)) {
   }
   if (args.includes("--help")) { process.stderr.write("pnpm agent:login [--data-dir PATH] [--provider openai|openai-codex|github-copilot|xai|kimi-coding|opencode-go] [--no-open]\nStores subscription OAuth or a dedicated plan key in dataDir/pi/auth.json. Default: openai. GitHub.com only. Kimi Code membership is for personal interactive coding only. Go key storage does not prove entitlement. No app-side API billing fallback; provider Extra Usage still applies.\n"); return; }
   const option = (name: string) => { const position = args.indexOf(name); if (position < 0) return undefined; const value = args[position + 1]; if (!value || value.startsWith("--")) throw new Error(`Missing value for ${name}.`); return value; };
-  const dataDir = resolve(option("--data-dir") ?? process.env.HARNESS_DATA_DIR ?? join(process.env.LOCALAPPDATA ?? homedir(), "GenerativeHarness"));
+  const dataDir = resolve(option("--data-dir") ?? resolveDataDir(process.env, homedir()));
   const provider = requireSubscriptionProvider(option("--provider") ?? "openai");
   const label = subscriptionProviderLabel(provider);
   const control = new AbortController();

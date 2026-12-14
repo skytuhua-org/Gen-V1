@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { GitHubTools } from "../packages/workspace/github.ts";
 import type { TerminalHost } from "../packages/workspace/terminal.ts";
 import { gitProjectFixture } from "./fixtures/git-project.ts";
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // #2039 T03 (M08-S12/U04/T06): source-bound check observations and bounded
 // retry/backoff for pull-request status. `github.details` persists a
@@ -156,7 +156,7 @@ it("keeps renamed-repository URLs outside the exact repository trust boundary", 
 
 it("ignores malformed durable observations rather than trusting them as stale evidence", async () => {
   const { github, projectId, provider, store } = await fixture();
-  const observationId = createHash("sha256").update("example/fixture#12").digest("hex");
+  const observationId = sha256Hex("example/fixture#12");
   store.internal("fixture.bad-observation", null, () => store.put("prCheckObservation", observationId, null, {
     version: 1, repo: "example/fixture", number: 12, headOid: headA, observedAt: new Date().toISOString(),
     state: "passed", checks: [{ name: "unit", status: "green" }], attempt: 0,

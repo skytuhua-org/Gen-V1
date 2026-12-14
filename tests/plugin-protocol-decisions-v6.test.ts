@@ -33,7 +33,7 @@ class FakeTransport implements WorkerTransport{
 }
 
 const connect=async(transport:FakeTransport,generation=1)=>IsolatedWorkerSession.connect(transport,{pluginId:'sample-ext',packageDigest:hash('package'),dataNamespace:'sample-ext',generation},300);
-const fixture=(transports:FakeTransport[])=>new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend],drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:300,launcher:{async launch(){const transport=new FakeTransport();transports.push(transport);return transport;}}});
+const fixture=(transports:FakeTransport[])=>new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend],drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:300,allowUnconfinedLauncher:true,launcher:{async launch(){const transport=new FakeTransport();transports.push(transport);return transport;}}});
 
 it('M13-D01 framing bounds: 1 MiB is schema-checked; 1 MiB+1 announced is rejected before allocation',()=>{
  const decoder=new WorkerFrameDecoder();
@@ -95,7 +95,7 @@ it('M13-D03 stale reply: an old-generation response after update causes no host 
 
 it('M13-D04 drain failure: unconfirmed process termination yields UNKNOWN and no new writable worker starts',async()=>{
  const transports:FakeTransport[]=[];
- const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend],drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:300,launcher:{async launch(){const transport=new FakeTransport();transport.autoSettle=false;transports.push(transport);return transport;}}});
+ const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend],drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:300,allowUnconfinedLauncher:true,launcher:{async launch(){const transport=new FakeTransport();transport.autoSettle=false;transports.push(transport);return transport;}}});
  host.register(manifest(),{packageDir:'/pkg/a',dataDir:'/data/a'});
  await host.activate('sample-ext');
  // Termination of the old process tree can never be confirmed.

@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import { z } from 'zod';
 import { HarnessError, type StartRun } from '../contracts/index.ts';
 import type { ContextCategory, RequestContextV1, RequestPreparationV1 } from '../contracts/request-context.ts';
@@ -56,7 +57,7 @@ interface Entry {
   inputId?: string;
   assertSupplementalCurrent?: () => void;
 }
-export const requestPromptDigest = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+export const requestPromptDigest = (text: string): string => sha256Hex(text);
 function freezeRequestValue<T>(input: T): T {
   const value = structuredClone(input);
   const freeze = (part: unknown): void => {
@@ -196,7 +197,15 @@ export class RequestContextCustody {
   }
   async finalize(requestId: string, input: StartRun, sources: readonly RequestTextSource[], current: () => RequestContextBasis): Promise<Readonly<StartRun>> {
     const entry = this.entry(requestId); this.assertEntry(entry, current());
-    if (entry.phase !== 'claimed' || entry.inputId !== input.inputId || input.inputIds?.length !== 1) fail('A prepared request must own exactly one admitted input.');
+    const inputIds = input.inputIds ?? [];
+    if (entry.phase !== 'claimed' || entry.inputId !== input.inputId || !inputIds.length || inputIds[0] !== input.inputId || inputIds.length > 32 || new Set(inputIds).size !== inputIds.length) fail('A prepared request must own its admitted input.');
+    if (inputIds.length > 1) {
+      const userSources = sources.filter(source => source.category === 'USER');
+      if (inputIds.some(id => !id.startsWith('operation-result:')) || userSources.length !== 1
+        || requestPromptDigest(userSources[0].text) !== entry.preparation.promptDigest
+        || inputIds.some(id => !userSources[0].text.includes('Input ' + id + ':\n')))
+        fail('A prepared batch must contain exactly its admitted operation receipts.', 'INVALID_REQUEST_CONTEXT');
+    }
     entry.phase = 'finalizing';
     try {
       const hookInput = freezeRequestValue(input), extra = await this.hooks.finalize?.(entry.preparation, hookInput);

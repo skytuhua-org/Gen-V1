@@ -29,11 +29,12 @@ export interface SecretRefMetadata {
 }
 
 interface Entry { ref: SecretRefV1; resolver: SecretResolver; revoked: boolean }
-interface IssuedApproval extends SecretApproval { consumed: boolean }
+interface IssuedApproval extends SecretApproval { consumed: boolean; monotonicExpiresAt: number }
 
 const MAX_SECRET_BYTES = 8192;
 const DEFAULT_APPROVAL_TTL_MS = 60_000;
 const MAX_APPROVAL_TTL_MS = 300_000;
+const MAX_PENDING_APPROVALS = 1024;
 
 function sameDestination(a: SecretDestinationV1, b: SecretDestinationV1): boolean {
   if (a.kind !== b.kind) return false;
@@ -46,7 +47,13 @@ const denied = (code: string, message: string) => new HarnessError(code, message
 export class SecretReferenceLedger {
   private readonly entries = new Map<string, Entry>();
   private readonly approvals = new Map<string, IssuedApproval>();
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(private readonly now: () => number = Date.now, private readonly monotonicNow: () => number = () => performance.now()) {}
+  private expired(approval: IssuedApproval): boolean {
+    return approval.expiresAt <= this.now() || approval.monotonicExpiresAt <= this.monotonicNow();
+  }
+  private pruneApprovals(): void {
+    for (const [nonce, approval] of this.approvals) if (this.expired(approval)) this.approvals.delete(nonce);
+  }
 
   /** Register metadata plus a host-side resolver. The resolver is invoked only
    * inside resolve(), after approval, and its value is never stored here. */
@@ -76,13 +83,15 @@ export class SecretReferenceLedger {
     }
     const requestedTtl = options?.ttlMs ?? DEFAULT_APPROVAL_TTL_MS;
     if (!Number.isSafeInteger(requestedTtl)) throw denied('INVALID_INPUT', 'Secret approval TTL must be a finite safe integer.');
+    this.pruneApprovals();
+    if (this.approvals.size >= MAX_PENDING_APPROVALS) throw denied('RESOURCE_LIMIT', 'Too many secret approvals are pending. Resolve or retire existing approvals before issuing more.');
     const ttl = Math.min(Math.max(requestedTtl, 1), MAX_APPROVAL_TTL_MS);
     const approval: IssuedApproval = {
       nonce: randomUUID(), refId, destination: structuredClone(entry.ref.destination),
-      expiresAt: this.now() + ttl, actor: options?.actor ?? null, consumed: false,
+      expiresAt: this.now() + ttl, monotonicExpiresAt: this.monotonicNow() + ttl, actor: options?.actor ?? null, consumed: false,
     };
     this.approvals.set(approval.nonce, approval);
-    const { consumed: _consumed, ...publicApproval } = approval;
+    const { consumed: _consumed, monotonicExpiresAt: _monotonicExpiresAt, ...publicApproval } = approval;
     return publicApproval;
   }
 
@@ -95,24 +104,28 @@ export class SecretReferenceLedger {
     const requested = secretRefV1Schema.shape.destination.parse(destination);
     const issued = approval ? this.approvals.get(approval.nonce) : undefined;
     if (!approval || !issued || issued.consumed) throw denied('SECRET_REF_APPROVAL', 'Secret resolution requires a current approval.');
-    if (issued.expiresAt <= this.now()) throw denied('SECRET_REF_APPROVAL', 'The secret approval expired.');
+    if (this.expired(issued)) { this.approvals.delete(issued.nonce); throw denied('SECRET_REF_APPROVAL', 'The secret approval expired.'); }
     if (issued.refId !== refId || !sameDestination(issued.destination, entry.ref.destination) || !sameDestination(requested, entry.ref.destination)) {
       throw denied('SECRET_REF_DESTINATION', 'Secret resolution requires the exact permitted destination.');
     }
     issued.consumed = true;
-    const value = await entry.resolver();
-    // The host can revoke the reference, or the approval can expire, while
-    // asynchronous credential lookup is pending. No value has been delivered
-    // yet, so recheck before releasing it to the authorized destination.
-    if (entry.revoked) throw denied('SECRET_REF_REVOKED', 'The secret reference was revoked.');
-    if (issued.expiresAt <= this.now()) throw denied('SECRET_REF_APPROVAL', 'The secret approval expired.');
-    if (typeof value !== 'string' || !value || Buffer.byteLength(value, 'utf8') > MAX_SECRET_BYTES || value.includes('\0')) {
-      throw denied('SECRET_REF_INVALID', 'The secret resolver returned an invalid value.');
+    try {
+      const value = await entry.resolver();
+      // The host can revoke the reference, or the approval can expire, while
+      // asynchronous credential lookup is pending. No value has been delivered
+      // yet, so recheck before releasing it to the authorized destination.
+      if (entry.revoked) throw denied('SECRET_REF_REVOKED', 'The secret reference was revoked.');
+      if (this.expired(issued)) throw denied('SECRET_REF_APPROVAL', 'The secret approval expired.');
+      if (typeof value !== 'string' || !value || Buffer.byteLength(value, 'utf8') > MAX_SECRET_BYTES || value.includes('\0')) {
+        throw denied('SECRET_REF_INVALID', 'The secret resolver returned an invalid value.');
+      }
+      if (entry.ref.destination.kind === 'process-env') {
+        return Object.freeze({ env: Object.freeze({ [entry.ref.destination.envName]: value }) });
+      }
+      return Object.freeze({ headers: Object.freeze({ [entry.ref.destination.header]: value }) });
+    } finally {
+      this.approvals.delete(issued.nonce);
     }
-    if (entry.ref.destination.kind === 'process-env') {
-      return Object.freeze({ env: Object.freeze({ [entry.ref.destination.envName]: value }) });
-    }
-    return Object.freeze({ headers: Object.freeze({ [entry.ref.destination.header]: value }) });
   }
 
   /** Revocation prevents subsequent use. Values already delivered to an
@@ -121,7 +134,7 @@ export class SecretReferenceLedger {
     const entry = this.entries.get(refId);
     if (!entry || entry.revoked) return false;
     entry.revoked = true;
-    for (const approval of this.approvals.values()) if (approval.refId === refId) approval.consumed = true;
+    for (const [nonce, approval] of this.approvals) if (approval.refId === refId) { approval.consumed = true; this.approvals.delete(nonce); }
     return true;
   }
 }
@@ -133,7 +146,7 @@ export function buildChildEnvironment(
   allowlist: readonly string[],
   injections: readonly { name: string; value: string }[] = [],
 ): Record<string, string> {
-  const env: Record<string, string> = {};
+  const env: Record<string, string> = Object.create(null);
   for (const name of allowlist) {
     const value = base[name];
     if (typeof value === 'string') env[name] = value;
@@ -161,14 +174,59 @@ export interface SecretRedactor {
 }
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const wrapBase64 = (value: string, width: number) => value.replace(new RegExp(`(.{${width}})`, 'g'), '$1\n');
+const wrappedBase64Variants = (value: string, width: number) => {
+  if (value.length <= width) return [];
+  const lines: string[] = [];
+  for (let index = 0; index < value.length; index += width) lines.push(value.slice(index, index + width));
+  const lf = lines.join('\n'), crlf = lines.join('\r\n');
+  return [lf, lf + '\n', crlf, crlf + '\r\n'];
+};
+const flexibleHex = (digit: string) => /[a-f]/i.test(digit) ? `[${digit.toLowerCase()}${digit.toUpperCase()}]` : digit;
+const jsonUnicodeEscape = (codePoint: number) => '\\\\u' + [...codePoint.toString(16).padStart(4, '0')].map(flexibleHex).join('');
 const jsonKeyPattern = (field: string) => [...field].map(ch => {
-  const hex = ch.codePointAt(0)!.toString(16).padStart(4, '0');
-  return `(?:${escapeRegExp(ch)}|\\u${hex})`;
+  const codePoint = ch.codePointAt(0)!;
+  if (codePoint <= 0xffff) return `(?:${escapeRegExp(ch)}|${jsonUnicodeEscape(codePoint)})`;
+  const offset = codePoint - 0x10000, high = 0xd800 + (offset >> 10), low = 0xdc00 + (offset & 0x3ff);
+  return `(?:${escapeRegExp(ch)}|${jsonUnicodeEscape(high)}${jsonUnicodeEscape(low)})`;
 }).join('');
+const jsonSimpleEscapes: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+/** Decode valid JSON string escape sequences once, retaining a UTF-16 index
+ * map back to the input. This recognizes arbitrary literal/\uXXXX mixtures in
+ * linear input order without compiling a large backtracking alternation. */
+const jsonEscapeView = (text: string): { decoded: string; origin: number[] } => {
+  let decoded = '';
+  const origin: number[] = [];
+  for (let index = 0; index < text.length;) {
+    const simple = text[index] === '\\' ? jsonSimpleEscapes[text[index + 1] ?? ''] : undefined;
+    if (simple !== undefined) {
+      decoded += simple;
+      origin.push(index);
+      index += 2;
+      continue;
+    }
+    const hex = text[index] === '\\' && text[index + 1] === 'u' && /^[0-9a-fA-F]{4}$/.test(text.slice(index + 2, index + 6)) ? text.slice(index + 2, index + 6) : '';
+    if (hex) {
+      decoded += String.fromCharCode(parseInt(hex, 16));
+      origin.push(index);
+      index += 6;
+      continue;
+    }
+    decoded += text[index];
+    origin.push(index);
+    index++;
+  }
+  origin.push(text.length);
+  return { decoded, origin };
+};
 const percentInsensitiveMatcher = (variant: string) => {
   let source = '';
   for (let index = 0; index < variant.length; index++) {
+    const unicodeHex = variant[index] === '\\' && variant[index + 1] === 'u' && /^[0-9a-fA-F]{4}$/.test(variant.slice(index + 2, index + 6)) ? variant.slice(index + 2, index + 6) : null;
+    if (unicodeHex) {
+      source += escapeRegExp(variant[index]!) + 'u' + [...unicodeHex].map(flexibleHex).join('');
+      index += 5;
+      continue;
+    }
     const hex = /^[0-9a-fA-F]{2}$/.test(variant.slice(index + 1, index + 3));
     if (variant[index] === '%' && hex) {
       source += '%';
@@ -181,9 +239,10 @@ const percentInsensitiveMatcher = (variant: string) => {
 };
 
 export function createSecretRedactor(secrets: Iterable<string>, options?: { fields?: readonly string[]; structuredText?: boolean }): SecretRedactor {
-  const variants = new Set<string>();
+  const variants = new Set<string>(), trackedSecrets = new Set<string>();
   for (const secret of secrets) {
     if (typeof secret !== 'string' || secret.length < MIN_TRACKED_SECRET_LENGTH) continue;
+    trackedSecrets.add(secret);
     const percent = encodeURIComponent(secret);
     const base64 = Buffer.from(secret, 'utf8').toString('base64');
     variants.add(secret);
@@ -191,8 +250,8 @@ export function createSecretRedactor(secrets: Iterable<string>, options?: { fiel
     variants.add(percent);
     variants.add(percent.replace(/%20/g, '+'));
     variants.add(base64);
-    variants.add(wrapBase64(base64, 64));
-    variants.add(wrapBase64(base64, 76));
+    for (const variant of [...wrappedBase64Variants(base64, 64), ...wrappedBase64Variants(base64, 76)]) variants.add(variant);
+    variants.add(base64.replace(/=+$/, ''));
     variants.add(base64.replace(/\+/g, '-').replace(/\//g, '_'));
     variants.add(base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
   }
@@ -233,6 +292,18 @@ export function createSecretRedactor(secrets: Iterable<string>, options?: { fiel
     for (const { pattern } of variantMatchers) {
       pattern.lastIndex = 0;
       for (const match of cleanText.matchAll(pattern)) ranges.push([match.index, match.index + match[0].length]);
+    }
+    if (trackedSecrets.size) {
+      const escapedView = jsonEscapeView(cleanText);
+      for (const secret of trackedSecrets) {
+        let offset = 0;
+        for (;;) {
+          const index = escapedView.decoded.indexOf(secret, offset);
+          if (index === -1) break;
+          ranges.push([escapedView.origin[index]!, escapedView.origin[index + secret.length]!]);
+          offset = index + secret.length;
+        }
+      }
     }
     for (const pattern of fieldPatterns) {
       pattern.lastIndex = 0;

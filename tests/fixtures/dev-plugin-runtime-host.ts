@@ -7,8 +7,9 @@ import {trustedPluginDocument,trustedPluginManifest,trustedPluginScript} from '.
 // Only the installed-package HTTP boundary runs; no native or provider starts.
 const app=Fastify();
 const registry={list:()=>[trustedPluginManifest],readAsset:async()=>({bytes:Buffer.from(trustedPluginDocument),contentType:'text/html'}),dispatch:async()=>({private:'owner-only'})} as unknown as PluginRegistry;
-registerPluginRoutes(app,registry,'http://127.0.0.1:*');
-app.get('/api/bootstrap',async()=>({csrfToken:'owned-fixture'}));
+const sessionCookie='harness_session=owned-fixture-session';
+registerPluginRoutes(app,registry,'http://127.0.0.1:*',undefined,undefined,undefined,undefined,request=>request.headers.cookie===sessionCookie);
+app.get('/api/bootstrap',async(_request,reply)=>reply.header('Set-Cookie',sessionCookie+'; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400').send({csrfToken:'owned-fixture'}));
 app.get('/',(_request,reply)=>reply.type('text/html').send('<!doctype html><div id="root"></div><script src="/parent.js"></script>'));
 app.get('/parent.js',async(_request,reply)=>reply.type('text/javascript').send(await readFile('parent.js')));
 app.get('/__custody-child.js',(_request,reply)=>reply.type('text/javascript').send(trustedPluginScript));

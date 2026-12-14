@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { backgroundOutputPageResponseSchema, backgroundViewResponseSchema } from '../packages/contracts/background-work.ts';
+import { backgroundOutputPageResponseSchema, backgroundViewResponseSchema, wakeupTriggerSchema } from '../packages/contracts/background-work.ts';
+import { toolOwnerSchema } from '../packages/contracts/tool-effects.ts';
 
 const stamp = '2026-11-20T00:00:00.000Z';
 const owner = { threadId: 'thread-1', runId: null, epoch: 1, projectId: null, workspaceId: null, accountBinding: null };
@@ -50,5 +51,18 @@ describe('background response validation', () => {
     ['oversized output', {...output, output: 'x'.repeat(512 * 1024 + 1)}],
   ])('rejects %s', (_name, candidate) => {
     expect(backgroundOutputPageResponseSchema.safeParse(candidate).success).toBe(false);
+  });
+});
+
+describe('background integer evidence boundaries', () => {
+  it('keeps wakeup times and owner epochs exact at the safe-integer boundary', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1;
+    expect(wakeupTriggerSchema.safeParse({kind:'AT_UTC',dueAtMs:safe}).success).toBe(true);
+    expect(wakeupTriggerSchema.safeParse({kind:'AT_UTC',dueAtMs:unsafe}).success).toBe(false);
+    expect(wakeupTriggerSchema.safeParse({kind:'AT_UTC',dueAtMs:-safe}).success).toBe(true);
+    expect(wakeupTriggerSchema.safeParse({kind:'AT_UTC',dueAtMs:-unsafe}).success).toBe(false);
+    const owner = {threadId:'thread',runId:null,projectId:null,workspaceId:null,accountBinding:null};
+    expect(toolOwnerSchema.safeParse({...owner,epoch:safe}).success).toBe(true);
+    expect(toolOwnerSchema.safeParse({...owner,epoch:unsafe}).success).toBe(false);
   });
 });

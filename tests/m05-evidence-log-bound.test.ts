@@ -1,10 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 it.skipIf(process.platform === 'win32')('reports an oversize log without reading it', () => {
   const source = fileURLToPath(new URL('../', import.meta.url));
@@ -33,7 +33,7 @@ it.skipIf(process.platform === 'win32')('reports an oversize log without reading
     const lock = JSON.stringify({schemaVersion:3,auditAncestorSha:sha,executionBaseSha:sha,inspectedPaths:[],publicContracts:[],acceptedDependencyCommits:[],approvedDrift:[]});
     writeFileSync(join(root,directory,'M05-source-lock.json'),lock);
     writeFileSync(join(root,directory,'M05-verification.json'),JSON.stringify({
-      schemaVersion:3,bundleId:'fixture',baseSha:sha,sourceLockDigest:createHash('sha256').update(lock).digest('hex'),
+      schemaVersion:3,bundleId:'fixture',baseSha:sha,sourceLockDigest:sha256Hex(lock),
       platform:process.platform,nodeVersion:process.version,packageManagerVersion:'fixture',
       phases:[{id:'fixture',status:'BLOCKED',requiredCases:[],commands:[command],artifactRefs:[]}],changedFiles:[],dependencyContracts:[],flags:[],remainingGates:[],reviewerApproval:false,
     }));

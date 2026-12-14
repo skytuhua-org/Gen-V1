@@ -94,3 +94,44 @@ describe('packaged subscription sign-in',()=>{
   const dataDir=join(root,'资料 with spaces $()'),handle=await launchDesktopSignIn({nodePath:process.execPath,hostRoot:root,dataDir});try{await handle.completion;const value=JSON.parse(await readFile(join(root,'args.json'),'utf8'));expect(value.args).toEqual(['--data-dir',dataDir,'--provider','openai']);expect(value.cwd).toBe(root);expect(value.tty).toBe(true);}finally{await handle.cancel();}
  },20000);
 });
+
+it('matches only the exact orphaned sign-in console command line', async () => {
+  const { matchesSignInConsoleCommandLine } = await import('../apps/desktop/auth-launcher.ts');
+  const target = { dataDir: 'C:\\Users\\test\\GenerativeHarness', provider: 'openai' as const, accountId: 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb' };
+  const exact = '"C:\\host\\node.exe" --import "file:///C:/host/node_modules/tsx/dist/loader.mjs" "C:\\host\\packages\\runtime-login\\index.ts" --data-dir "C:\\Users\\test\\GenerativeHarness" --provider "openai" --account-id "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"';
+  expect(matchesSignInConsoleCommandLine(exact, target)).toBe(true);
+  // A legacy-target teardown must never match an account-scoped console: the
+  // legacy console launches without --account-id, so the line is evidence of
+  // a different sign-in entirely.
+  expect(matchesSignInConsoleCommandLine(exact, { ...target, accountId: null })).toBe(false);
+  const legacyLine = exact.replace(' --account-id "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"', '');
+  expect(matchesSignInConsoleCommandLine(legacyLine, { ...target, accountId: null })).toBe(true);
+  expect(matchesSignInConsoleCommandLine(legacyLine, target)).toBe(false);
+  // A different account id must not match the account-scoped target.
+  expect(matchesSignInConsoleCommandLine(exact, { ...target, accountId: 'cccccccc-1111-2222-3333-bbbbbbbbbbbb' })).toBe(false);
+  // Another installation's data directory must never match.
+  expect(matchesSignInConsoleCommandLine(exact.replace('GenerativeHarness', 'OtherHarness'), target)).toBe(false);
+  // An unrelated node process must never match.
+  expect(matchesSignInConsoleCommandLine(exact.replace('runtime-login', 'server'), target)).toBe(false);
+  // A different provider must not match.
+  expect(matchesSignInConsoleCommandLine(exact.replace('"openai"', '"claude-code"'), target)).toBe(false);
+  // Provider ids share prefixes ('openai' inside 'openai-codex'); token-exact
+  // matching must never let one provider's teardown target the other.
+  const codexLine = exact.replace('"openai"', '"openai-codex"');
+  expect(matchesSignInConsoleCommandLine(codexLine, target)).toBe(false);
+  expect(matchesSignInConsoleCommandLine(codexLine, { ...target, provider: 'openai-codex' })).toBe(true);
+  expect(matchesSignInConsoleCommandLine(exact, { ...target, provider: 'openai-codex' })).toBe(false);
+  // Data directories that share a string prefix belong to different installations.
+  expect(matchesSignInConsoleCommandLine(exact.replace('GenerativeHarness', 'GenerativeHarnessBackup'), target)).toBe(false);
+  // Quoted data directories containing spaces must still match exactly.
+  const spacedTarget = { ...target, dataDir: 'C:\\Users\\test user\\Generative Harness' };
+  const spacedLine = exact.replace('C:\\Users\\test\\GenerativeHarness', 'C:\\Users\\test user\\Generative Harness');
+  expect(matchesSignInConsoleCommandLine(spacedLine, spacedTarget)).toBe(true);
+  expect(matchesSignInConsoleCommandLine(spacedLine, { ...spacedTarget, dataDir: 'C:\\Users\\test user\\Generative' })).toBe(false);
+  // A data directory containing the text of a later flag must never shadow
+  // the real flag: extraction chains positionally past the quoted value.
+  const shadowTarget = { ...target, dataDir: 'C:\\Users\\test\\x--provider backup' };
+  const shadowLine = exact.replace('C:\\Users\\test\\GenerativeHarness', 'C:\\Users\\test\\x--provider backup');
+  expect(matchesSignInConsoleCommandLine(shadowLine, shadowTarget)).toBe(true);
+  expect(matchesSignInConsoleCommandLine(shadowLine, { ...shadowTarget, provider: 'openai-codex' })).toBe(false);
+});

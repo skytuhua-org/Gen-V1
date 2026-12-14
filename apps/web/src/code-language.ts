@@ -1,4 +1,4 @@
-export const MAX_HIGHLIGHT_CHARS=20_000,MAX_HIGHLIGHT_LINES=1_000;
+const MAX_HIGHLIGHT_CHARS=20_000,MAX_HIGHLIGHT_LINES=1_000;
 const PLAIN_TAGS=new Set(['text','txt','plain','plaintext','diff','patch']);
 export function parseFenceLanguage(info:string):string|null {
   const word=(info.trim().split(/\s+/)[0]??'').replace(/^\{?\.?/,'').replace(/\}$/,'').toLowerCase();

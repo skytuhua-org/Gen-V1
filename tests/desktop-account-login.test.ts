@@ -91,3 +91,71 @@ it('shares native cancellation between a renderer request and concurrent applica
   const calls=cancel.mock.calls.length;cleanup.resolve();await Promise.all([first,closing]);
   expect(calls).toBe(1);expect(flows.current()).toBeNull();
 });
+
+it('re-publishes an adopted hold as blocked and recovers through explicit cancellation', async () => {
+  const flows = createAccountLoginFlows(async () => ({ completion: new Promise(() => {}), cancel: async () => {} }), { teardownOrphaned: async () => {} });
+  const held = flows.adoptHeld({ id: 'a'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), message: 'held' });
+  expect(held.state).toBe('blocked');
+  expect(flows.isBusy()).toBe(true);
+  await expect(flows.start('openai', null)).rejects.toThrow();
+  const cancelled = await flows.cancel(held.id);
+  expect(cancelled.state).toBe('cancelled');
+  expect(flows.isBusy()).toBe(false);
+  const retry = await flows.start('openai', null).catch(() => null);
+  expect(retry).not.toBeNull();
+});
+
+it('publishes recovered metadata on an adopted hold and confirms teardown through the recovery path before retiring custody', async () => {
+  const teardown = vi.fn(async () => {});
+  const flows = createAccountLoginFlows(async () => ({ completion: new Promise(() => {}), cancel: async () => {} }), { teardownOrphaned: teardown });
+  const accountId = 'd'.repeat(8) + '-1111-2222-3333-' + 'e'.repeat(12);
+  const held = flows.adoptHeld({ id: 'f'.repeat(32), providerId: 'openai', accountId, state: 'blocked', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), message: 'held' });
+  expect(held.recovered).toBe(true);
+  expect(flows.current()?.recovered).toBe(true);
+  const cancelled = await flows.cancel(held.id);
+  expect(cancelled.state).toBe('cancelled');
+  expect(teardown).toHaveBeenCalledWith('openai', accountId);
+  expect(flows.isBusy()).toBe(false);
+});
+
+it('retains blocked custody when recovery teardown cannot be confirmed', async () => {
+  const teardown = vi.fn(async () => { throw Object.assign(Error('unconfirmed'), { code: 'RUNTIME_TEARDOWN_FAILED' }); });
+  const flows = createAccountLoginFlows(async () => ({ completion: new Promise(() => {}), cancel: async () => {} }), { teardownOrphaned: teardown });
+  const held = flows.adoptHeld({ id: '1'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), message: 'held' });
+  await expect(flows.cancel(held.id)).rejects.toThrow();
+  expect(flows.current()?.state).toBe('blocked');
+  expect(flows.isBusy()).toBe(true);
+  await expect(flows.start('openai', null)).rejects.toThrow();
+});
+
+it('refuses recovered cancellation when no recovery teardown path exists', async () => {
+  const flows = createAccountLoginFlows(async () => ({ completion: new Promise(() => {}), cancel: async () => {} }));
+  const held = flows.adoptHeld({ id: '2'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), message: 'held' });
+  await expect(flows.cancel(held.id)).rejects.toThrow(/recovery teardown path is unavailable/);
+  expect(flows.current()?.state).toBe('blocked');
+  expect(flows.isBusy()).toBe(true);
+});
+
+it('explains the restart and recovery route when a same-process blocked cancel is impossible', async () => {
+  const flows = createAccountLoginFlows(async () => { throw Object.assign(Error('unconfirmed'), { code: 'RUNTIME_TEARDOWN_FAILED' }); });
+  const flow = await flows.start('openai', null);
+  await vi.waitFor(() => expect(flows.status(flow.id)?.state).toBe('blocked'));
+  await expect(flows.cancel(flow.id)).rejects.toThrow(/Restart the application and cancel the recovered sign-in/);
+  expect(flows.current()?.state).toBe('blocked');
+});
+
+it('keeps an adopted hold owned through application close instead of retiring it silently', async () => {
+  const flows = createAccountLoginFlows(async () => { throw Error('unused'); });
+  const held = flows.adoptHeld({ id: 'b'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), message: 'held' });
+  await flows.close();
+  expect(flows.current()?.state).toBe('blocked');
+  expect(flows.current()?.id).toBe(held.id);
+});
+
+it('refuses to adopt a hold while a live flow owns sign-in custody', async () => {
+  const completion = deferred();
+  const flows = createAccountLoginFlows(async () => ({ completion: completion.promise, cancel: async () => {} }));
+  await flows.start('openai', null);
+  expect(() => flows.adoptHeld({ id: 'c'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), message: 'held' })).toThrow();
+  completion.resolve();
+});

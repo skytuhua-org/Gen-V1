@@ -18,6 +18,3 @@ export const githubAuthCancelResponseSchema = z.discriminatedUnion('status', [
   z.strictObject({ status: z.literal('cancelled') }),
   z.strictObject({ status: z.literal('authenticated'), login }),
 ]);
-export type GitHubDeviceFlowResponse = z.infer<typeof githubDeviceFlowResponseSchema>;
-export type GitHubAuthPollResponse = z.infer<typeof githubAuthPollResponseSchema>;
-export type GitHubAuthCancelResponse = z.infer<typeof githubAuthCancelResponseSchema>;

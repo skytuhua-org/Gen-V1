@@ -3,7 +3,6 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {mkdir,mkdtemp,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {ZodError} from 'zod';
 import {Store} from '../packages/storage/store.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
@@ -13,6 +12,7 @@ import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import type {GitHubTools} from '../packages/workspace/github.ts';
 import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
 import {registerWorkspaceRoutes} from '../apps/server/workspace-routes.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // The Linux directory guard needs the packaged supervisor's fd broker; pass the action
 // straight through so the real binding/path/signature checks still run.
@@ -22,25 +22,26 @@ const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
 
 const PNG=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEklEQVR4nGP8//8/AzGAiShVADwKBP9kTnxFAAAAAElFTkSuQmCC','base64');
-const JPEG=Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x11,0x08,0x00,0x02,0x00,0x02,0xff,0xd9]);
+const JPEG=Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xc0,0x00,0x11,0x08,0x00,0x02,0x00,0x02]),Buffer.from([3,1,0x11,0,2,0x11,0,3,0x11,0]),Buffer.from([0xff,0xd9])]);
 const GIF=Buffer.from('GIF89a'+'\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\x00\x00\x00\x21\xf9\x04\x00\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b','binary');
-const WEBP=Buffer.concat([Buffer.from('RIFF'),Buffer.from([0x1a,0x00,0x00,0x00]),Buffer.from('WEBPVP8 '),Buffer.alloc(14)]);
+const webpPayload=Buffer.alloc(10);webpPayload[3]=0x9d;webpPayload[4]=0x01;webpPayload[5]=0x2a;webpPayload.writeUInt16LE(2,6);webpPayload.writeUInt16LE(2,8);
+const WEBP=Buffer.concat([Buffer.from('RIFF'),Buffer.from([0x1a,0x00,0x00,0x00]),Buffer.from('WEBPVP8 '),Buffer.from([10,0,0,0]),webpPayload]);
 const SVG='<svg xmlns="http://www.w3.org/2000/svg" width="2" height="2"><rect width="2" height="2" fill="red"/></svg>';
 // Decompression-bomb fixtures: tiny encoded bytes whose headers declare huge dimensions.
 const pngHeader=(width:number,height:number,aclt=false)=>{
  const ihdr=Buffer.alloc(25);ihdr.writeUInt32BE(13,0);ihdr.write('IHDR',4,'ascii');ihdr.writeUInt32BE(width,8);ihdr.writeUInt32BE(height,12);
  const head=Buffer.concat([Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]),ihdr]);
  if(!aclt)return head;
- const ctl=Buffer.alloc(16);ctl.writeUInt32BE(4,0);ctl.write('acTL',4,'ascii');
+ const ctl=Buffer.alloc(20);ctl.writeUInt32BE(8,0);ctl.write('acTL',4,'ascii');
  return Buffer.concat([head,ctl]);
 };
 const BOMB_PNG=pngHeader(20000,20000),APNG=pngHeader(2,2,true),WIDE_PNG=pngHeader(9000,8000);
 const jpegHeader=(width:number,height:number)=>{
- const sof=Buffer.concat([Buffer.from([0xff,0xc0,0x00,0x11,0x08]),Buffer.from([height>>8,height&0xff,width>>8,width&0xff])]);
+ const sof=Buffer.concat([Buffer.from([0xff,0xc0,0x00,0x11,0x08]),Buffer.from([height>>8,height&0xff,width>>8,width&0xff]),Buffer.from([3,1,0x11,0,2,0x11,0,3,0x11,0])]);
  return Buffer.concat([Buffer.from([0xff,0xd8,0xff]),sof,Buffer.from([0xff,0xd9])]);
 };
 const BOMB_JPEG=jpegHeader(20000,20000);
-const sha256=(data:Buffer)=>createHash('sha256').update(data).digest('hex');
+const sha256=(data:Buffer)=>sha256Hex(data);
 
 async function fixture(){
  const root=await mkdtemp(join(tmpdir(),'gen-file-image-')),path=join(root,'repo'),store=new Store(join(root,'data')),tools=new ProjectTools(store),app=Fastify();

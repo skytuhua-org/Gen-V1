@@ -36,11 +36,12 @@ it.each([true, false])('schedules one bounded purge per host tick and preserves 
   // freePort() closes its probe before the host binds the port, so a parallel worker can steal it in the gap; re-pick and retry on EADDRINUSE.
   let hostPort = await freePort(), widgetPort = await freePort(); while (widgetPort === hostPort) widgetPort = await freePort();
   let host: RunningHost | undefined, service!: Service, cookie = '', csrf = '';
+  const launchToken = 'e'.repeat(64);
   const addressInUse = (error: unknown) => error instanceof Error && ((error as NodeJS.ErrnoException).code === 'EADDRINUSE' || /EADDRINUSE|address already in use/i.test(error.message));
   const start = async () => {
     for (let attempt = 0;; attempt++) {
       try {
-        host = await launchHost({ dataDir, port: hostPort, widgetPort, dev: false, pluginDir: join(seed.root, 'plugins'), capabilityFlags: { 'memory.projectV1': memoryEnabled } }, {
+        host = await launchHost({ dataDir, port: hostPort, widgetPort, dev: false, launchToken, pluginDir: join(seed.root, 'plugins'), capabilityFlags: { 'memory.projectV1': memoryEnabled } }, {
           createRuntime: runtime, createService: (store, adapter) => service = new Service(store, adapter),
         });
         return;
@@ -52,7 +53,7 @@ it.each([true, false])('schedules one bounded purge per host tick and preserves 
   };
   cleanup.push(async () => { await host?.close(); });
   const authenticate = async () => {
-    const response = await fetch(host!.origin + '/api/bootstrap'); expect(response.status).toBe(200);
+    const response = await fetch(host!.origin + '/api/bootstrap', { headers: { 'x-harness-launch': launchToken } }); expect(response.status).toBe(200);
     cookie = response.headers.get('set-cookie')!.split(';')[0]!; csrf = (await response.json()).csrfToken;
   };
   const request = (suffix: string, body?: unknown) => fetch(host!.origin + '/api/projects/project/memory' + suffix, {

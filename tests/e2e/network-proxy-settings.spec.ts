@@ -44,12 +44,12 @@ test('search finds the card and Save persists a canonical endpoint with bypass',
   await expect(card.getByLabel('Proxy URL')).toBeFocused();
   await card.getByLabel('Proxy URL').fill('https://proxy.example:8443');
   await card.getByLabel('Bypass list').fill('.example.org, build.example.net:443');
-  await card.getByLabel('Proxy credentials').fill('corp-user:corp-secret');
+  await card.getByLabel('Proxy credentials').fill('corp-user@example:corp:secret');
   await card.getByRole('button', { name: 'Save proxy' }).click();
   await expect(card.getByText('Proxy saved.')).toBeVisible();
   expect(calls).toHaveLength(1);
   expect(calls[0].method).toBe('PUT');
-  expect(calls[0].body).toMatchObject({ baseRevision: 1, url: 'https://corp-user:corp-secret@proxy.example:8443/', bypass: ['.example.org', 'build.example.net:443'] });
+  expect(calls[0].body).toMatchObject({ baseRevision: 1, url: 'https://corp-user%40example:corp%3Asecret@proxy.example:8443/', bypass: ['.example.org', 'build.example.net:443'] });
   await expect(card.getByText('Authenticated endpoint · 2 bypass entries')).toBeVisible();
   await expect(card.getByText('Local connections always bypass the proxy')).toBeVisible();
 });
@@ -68,6 +68,24 @@ test('remove asks for in-place confirmation and DELETEs the revision', async ({ 
   await expect(card.getByText('Proxy removed.')).toBeVisible();
   expect(calls).toEqual([{ method: 'DELETE', body: { baseRevision: 1 } }]);
   await expect(card.getByText('No proxy configured')).toBeVisible();
+});
+
+test('remove saved credentials keeps the endpoint and sends explicit clear evidence', async ({ page }) => {
+  const state: ProxyState = { ...pristine(), url: 'https://proxy.example:8443', hasCredentials: true }, calls: { method: string; body: Record<string, unknown> }[] = [];
+  const { dialog } = await openSettings(page, state, calls);
+  await dialog.getByRole('tab', { name: 'Models & Accounts' }).click();
+  const card = dialog.locator('[data-setting-id="network-proxy"]');
+  await expect(card.getByText('Credentials saved')).toBeVisible();
+  await card.getByRole('button', { name: 'Change proxy URL' }).click();
+  await card.getByLabel('Proxy URL').fill('https://proxy.example:8443');
+  await card.getByLabel('Remove saved credentials').check();
+  await expect(card.getByLabel('Proxy credentials')).toBeDisabled();
+  await card.getByRole('button', { name: 'Save proxy' }).click();
+  await expect(card.getByText('Proxy saved.')).toBeVisible();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body).toMatchObject({ baseRevision: 1, url: 'https://proxy.example:8443', clearCredentials: true });
+  await expect(card.getByText('Credentials saved')).toHaveCount(0);
+  await expect(card.getByText(/^Endpoint/)).toBeVisible();
 });
 
 test('a stale revision conflict refreshes the card and keeps the saved endpoint', async ({ page }) => {

@@ -3,7 +3,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import type { HostCommand, TaskMemory as Note } from '../../packages/contracts';
 import type { MemoryFixture, Setup } from './fixtures/memory-recovery';
 
-declare global { interface Window { memoryFixture: MemoryFixture } }
+declare global { interface Window { memoryFixture: MemoryFixture; memoryMotionEvents?: { animationName: string; className: string; key: string }[] } }
 const savedKey = 'memory-draft:thread-a:saved:decision', createKey = 'memory-draft:thread-a:create';
 const draft = { key: 'decision', content: 'Recovered exact draft.\nSecond line.', baseRevision: 2 };
 const note = (key = 'decision', revision = 3, threadId = 'thread-a'): Note => ({ id: `${threadId}:${key}`, threadId, key, content: 'Saved decision.', revision, author: 'user', updatedAt: '2026-11-07T00:00:00Z' });
@@ -37,56 +37,150 @@ const held = (page: Page, key = savedKey) => expect.poll(() => page.evaluate(key
 const release = (page: Page, key = savedKey, fail = false) => page.evaluate(({ key, fail }) => window.memoryFixture.release(key, fail), { key, fail });
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 
-for(const mode of ['normal','reduce','off'] as const)test(`Thread memory entry motion follows the ${mode} policy`,async({page})=>{
+test('Thread memory empty state guides the first note (issue #3874)', async ({page}) => {
+  const commands = await mount(page, {notes: []});
+  const empty = page.locator('.memory-empty');
+  await expect(empty).toBeVisible();
+  await expect(empty).toContainText('Nothing remembered yet.');
+  await expect(empty).toContainText('Save one durable decision for this thread. The agent sees saved notes in future requests.');
+  const addVisible = empty.getByRole('button', {name: 'Add note', exact: true});
+  await expect(addVisible).toBeVisible();
+  // pointer activation of the empty-state control opens the create form, hides the empty state, focuses Note key
+  await addVisible.click();
+  await expect(empty).toHaveCount(0);
+  const keyInput = page.getByRole('textbox', {name: 'Note key', exact: true});
+  await expect(keyInput).toBeFocused();
+  // cancel path: collapse returns the empty state unconditionally
+  await page.keyboard.press('Escape');
+  await expect(empty).toBeVisible();
+  // keyboard activation of the empty-state control
+  await addVisible.focus();
+  await page.keyboard.press('Enter');
+  await expect(empty).toHaveCount(0);
+  await expect(keyInput).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(empty).toBeVisible();
+  // keyboard activation of the header control
+  await page.getByRole('button', {name: 'Add memory note', exact: true}).focus();
+  await page.keyboard.press('Enter');
+  await expect(empty).toHaveCount(0);
+  await expect(keyInput).toBeFocused();
+  // save the first note: command sent, and once published the empty state stays gone
+  await keyInput.fill('first');
+  await page.getByRole('textbox', {name: 'Note content: new thread note', exact: true}).fill('Durable decision.');
+  await page.getByRole('button', {name: 'Add note', exact: true}).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.save').length).toBe(1);
+  await page.evaluate(saved => window.memoryFixture.publish([saved]), note('first', 1));
+  await expect(page.locator('.memory-empty')).toHaveCount(0);
+  // deleting the last note reappears the empty state immediately
+  const row = page.locator('.memory-note').filter({has: page.getByRole('textbox', {name: 'Note content: first', exact: true})});
+  await row.getByRole('button', {name: 'Forget first', exact: true}).click();
+  await row.getByRole('button', {name: /Confirm forget first/, exact: false}).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  await page.evaluate(() => window.memoryFixture.publish([]));
+  await expect(page.locator('.memory-empty')).toBeVisible();
+});
+
+test('Thread memory empty state fits a 320px layout without horizontal overflow (issue #3874)', async ({page}) => {
+  await page.setViewportSize({width: 320, height: 800});
+  await mount(page, {notes: []});
+  const empty = page.locator('.memory-empty');
+  await expect(empty).toBeVisible();
+  const metrics = await empty.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return {right: rect.right, scrollWidth: document.documentElement.scrollWidth, viewport: window.innerWidth};
+  });
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.viewport + 1);
+  expect(metrics.right).toBeLessThanOrEqual(metrics.viewport + 1);
+  await expect(empty.getByRole('button', {name: 'Add note', exact: true})).toBeVisible();
+});
+
+for(const mode of ['normal','reduce','data-reduced','off'] as const)test(`Thread memory entry motion follows the ${mode} policy`,async({page})=>{
   await page.setViewportSize({width:480,height:700});
   await page.emulateMedia({reducedMotion:mode==='reduce'?'reduce':'no-preference'});
+  const reduced=mode==='reduce'||mode==='data-reduced';
   let attempts=0;
-  await mount(page,{notes:[]},async(route,command)=>{
+  await page.addInitScript(()=>{
+    window.memoryMotionEvents=[];
+    window.addEventListener('animationstart',event=>{
+      const animation=event as AnimationEvent,target=event.target;
+      if(!(target instanceof Element)||!target.matches('.memory-note')||!['memory-in','memory-fade'].includes(animation.animationName))return;
+      window.memoryMotionEvents?.push({animationName:animation.animationName,className:String(target.className),key:target.querySelector('header strong')?.textContent??'create'});
+    },true);
+  });
+  const initialNotes=[note(),...Array.from({length:11},(_,index)=>note(`existing-${index}`))];
+  await mount(page,{notes:initialNotes},async(route,command)=>{
     if(command.type==='memory.save'&&++attempts===1){
       await route.fulfill({status:503,json:{error:{code:'SYNTHETIC_SAVE',message:'Synthetic note could not be saved.'}}});
       return;
     }
     await route.fulfill({json:{commandId:command.id,seq:2,result:note('created',1)}});
   });
-  if(mode==='off')await page.evaluate(()=>{document.documentElement.dataset.motion='off';});
-  await page.evaluate(()=>{
-    let entries=0;
-    window.addEventListener('animationstart',event=>{
-      if(event.animationName==='memory-in'&&event.target instanceof Element&&event.target.matches('.memory-note'))document.documentElement.dataset.noteEntries=String(++entries);
-    });
-  });
+  if(mode==='data-reduced'||mode==='off')await page.evaluate(value=>{document.documentElement.dataset.motion=value;},mode==='off'?'off':'reduced');
+  const noteEntries=()=>page.evaluate(()=>window.memoryMotionEvents??[]);
+  await page.waitForTimeout(220);
+  expect(await noteEntries()).toEqual([]);
+  await page.evaluate(saved=>window.memoryFixture.publish([saved]),note());
   const add=page.getByRole('button',{name:'Add memory note',exact:true});
   await add.click();
   const text=page.getByRole('textbox',{name:'Note content: new thread note',exact:true});
   const form=page.locator('.memory-note').filter({has:text});
-  await expect(form).toHaveCSS('animation-name',mode==='normal'?'memory-in':'none');
+  const expectedName=mode==='off'?'none':reduced?'memory-fade':'memory-in';
+  await expect(form).toHaveCSS('animation-name',expectedName);
   if(mode==='normal'){
     await expect(form).toHaveCSS('animation-duration','0.18s');
-    await expect(page.locator('html')).toHaveAttribute('data-note-entries','1');
+    await expect(form).toHaveCSS('animation-timing-function','cubic-bezier(0.16, 1, 0.3, 1)');
   }
+  if(reduced){
+    await expect(form).toHaveCSS('animation-duration','0.08s');
+    await expect(form).toHaveCSS('animation-timing-function','linear');
+    await expect(form).toHaveCSS('transform','none');
+  }
+  await expect.poll(async()=>(await noteEntries()).length).toBe(mode==='off'?0:1);
+  if(mode!=='off')expect((await noteEntries())[0]).toMatchObject({animationName:expectedName,key:'create'});
+
   await page.getByRole('textbox',{name:'Note key',exact:true}).fill('created');
   await text.fill('Draft retained');
   await page.getByRole('button',{name:'Add note',exact:true}).click();
   const error=form.locator('.error-text').filter({hasText:'Synthetic note could not be saved.'});
-  await expect(error).toHaveCSS('animation-name',mode==='normal'?'memory-fade':'none');
+  await expect(error).toHaveCSS('animation-name',expectedName==='memory-in'?'memory-fade':expectedName);
   if(mode==='normal'){
     await expect(error).toHaveCSS('animation-duration','0.16s');
     await expect(error).toHaveCSS('transform','none');
-    await expect(page.locator('html')).toHaveAttribute('data-note-entries','1');
   }
+  if(reduced)await expect(error).toHaveCSS('animation-duration','0.08s');
+  expect((await noteEntries()).filter(entry=>entry.key==='created')).toEqual([]);
+
   await text.press('Escape');
   await expect(form).toHaveCount(0);
   const resume=page.getByRole('button',{name:'Resume unsaved note',exact:true});
-  await expect(resume).toHaveCSS('animation-name',mode==='normal'?'memory-in':'none');
+  await expect(resume).toHaveCSS('animation-name',expectedName);
   await resume.click();
   await expect(form.locator('.error-text')).toHaveCount(0);
   await expect(form.locator('.memory-field-error')).toHaveCount(0);
+  await expect.poll(async()=>(await noteEntries()).filter(entry=>entry.key==='create').length).toBe(mode==='off'?0:2);
   await text.fill('Updated note');
   await page.getByRole('button',{name:'Add note',exact:true}).click();
   await expect.poll(()=>attempts).toBe(2);
   await page.evaluate(saved=>window.memoryFixture.publish([saved]),note('created',1));
   const row=page.locator('.memory-note').filter({has:page.getByRole('textbox',{name:'Note content: created',exact:true})});
-  await expect(row).toHaveCSS('animation-name',mode==='normal'?'memory-in':'none');
+  await expect(row).toBeVisible();
+  await expect.poll(async()=>(await noteEntries()).filter(entry=>entry.key==='created').length).toBe(mode==='off'?0:1);
+  if(mode!=='off')expect((await noteEntries()).find(entry=>entry.key==='created')).toMatchObject({animationName:expectedName});
+  expect((await noteEntries()).filter(entry=>entry.key==='create')).toHaveLength(mode==='off'?0:2);
+
+  await page.evaluate(saved=>window.memoryFixture.publish([saved]),note('created',1));
+  await page.evaluate(()=>window.memoryFixture.change('thread-b'));
+  await expect(row).toHaveCount(0);
+  await page.evaluate(()=>window.memoryFixture.change('thread-a'));
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(220);
+  expect((await noteEntries()).filter(entry=>entry.key==='created')).toHaveLength(mode==='off'?0:1);
+  await page.evaluate(()=>window.memoryFixture.show(false));
+  await page.evaluate(()=>window.memoryFixture.show(true));
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(220);
+  expect((await noteEntries()).filter(entry=>entry.key==='created')).toHaveLength(mode==='off'?0:1);
   await row.getByRole('button',{name:'Forget created',exact:true}).click();
   await page.evaluate(()=>window.memoryFixture.publish([]));
   await expect(row).toHaveCount(0);
@@ -247,6 +341,52 @@ test('duplicate create key explains the conflict and focuses the existing note',
   await taken.getByRole('button', { name: 'Edit existing note', exact: true }).click();
   await expect(key).toHaveCount(0);
   await expect(editor(page)).toBeFocused();
+});
+
+test('delete confirmation Cancel hides the confirmation and returns focus to the trash button (issue #4096)', async ({ page }) => {
+  await mount(page, {});
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  const confirm = page.getByRole('button', { name: 'Confirm forget decision', exact: true });
+  await expect(confirm).toBeFocused();
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeVisible();
+  await cancel.click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Forget decision', exact: true })).toBeFocused();
+  // re-arm and cancel through Escape on the confirmation button
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Forget decision', exact: true })).toBeFocused();
+});
+
+test('tabbing off the delete confirmation never strands focus on document.body (issue #4096)', async ({ page }) => {
+  await mount(page, {});
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  const confirm = page.getByRole('button', { name: 'Confirm forget decision', exact: true });
+  await expect(confirm).toBeFocused();
+  // tab forward: the deferred blur must not unmount the confirmation mid-transition
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(120);
+  const landed = await page.evaluate(() => { const el = document.activeElement as HTMLElement; return (el?.tagName ?? '') + ':' + (el?.textContent ?? el?.getAttribute('aria-label') ?? '').slice(0, 30); });
+  expect(landed.startsWith('BODY')).toBe(false);
+  // confirmation either still open (focus moved within the footer) or focus landed on a real control
+  const openCount = await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).count();
+  if (openCount === 0) {
+    const active = await page.evaluate(() => document.activeElement?.tagName);
+    expect(['BUTTON', 'TEXTAREA', 'INPUT']).toContain(active);
+  }
+});
+
+test('clicking a non-focusable panel region keeps the confirmation open (issue #4096)', async ({ page }) => {
+  await mount(page, {});
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  const confirm = page.getByRole('button', { name: 'Confirm forget decision', exact: true });
+  await expect(confirm).toBeFocused();
+  await page.locator('.task-memory header h2').click({ force: true });
+  await page.waitForTimeout(120);
+  await expect(confirm).toHaveCount(1);
 });
 
 test('Delete keeps the existing editor lock until its exact-revision acknowledgment', async ({ page }) => {
@@ -759,4 +899,34 @@ test('a current delete still hands off focus when its removal snapshot precedes 
   gate.resolve();
   await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
   await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeFocused();
+});
+
+test('byte-cap add control is inert at exactly 4096 bytes and re-enables after deletion (issue #4095 T03)', async ({ page }) => {
+  const pad = (total: number) => {
+    const base = Buffer.byteLength(JSON.stringify([{ key: 'cap', content: '' }]));
+    return { id: 'thread-a:cap', threadId: 'thread-a', key: 'cap', content: 'x'.repeat(total - base), revision: 1, author: 'user', updatedAt: '2026-11-07T00:00:00Z' } as Note;
+  };
+  const full = pad(4096);
+  expect(Buffer.byteLength(JSON.stringify([{ key: full.key, content: full.content }]))).toBe(4096);
+  await mount(page, { notes: [full] });
+  const add = page.getByRole('button', { name: 'Add memory note', exact: true });
+  await expect(add).toBeDisabled();
+  await expect(page.locator('#memory-byte-limit-note')).toHaveText('Thread notes are full. Remove or shorten a note to add another.');
+  await expect(add).toHaveAttribute('aria-describedby', 'memory-byte-limit-note');
+  await add.click({ force: true });
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('textbox', { name: /Note content/ })).toHaveCount(1); // only the existing note editor, no fresh form
+  await expect(page.locator('#memory-draft\\:thread-a\\:create')).toHaveCount(0);
+  await page.evaluate(() => window.memoryFixture.publish([]));
+  await expect(add).toBeEnabled();
+});
+
+test('byte-cap add control stays enabled at 4095 bytes (issue #4095)', async ({ page }) => {
+  const base = Buffer.byteLength(JSON.stringify([{ key: 'cap', content: '' }]));
+  const under = { id: 'thread-a:cap', threadId: 'thread-a', key: 'cap', content: 'x'.repeat(4095 - base), revision: 1, author: 'user', updatedAt: '2026-11-07T00:00:00Z' } as Note;
+  expect(Buffer.byteLength(JSON.stringify([{ key: under.key, content: under.content }]))).toBe(4095);
+  await mount(page, { notes: [under] });
+  await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeEnabled();
+  await expect(page.locator('#memory-byte-limit-note')).toHaveCount(0);
 });

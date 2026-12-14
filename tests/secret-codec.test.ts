@@ -1,7 +1,7 @@
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {EventEmitter} from 'node:events';
 import * as childProcess from 'node:child_process';
-import {windowsSecretCodec} from '../packages/storage/secret-codec.ts';
+import {platformSecretCodec,windowsSecretCodec} from '../packages/storage/secret-codec.ts';
 
 vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal<typeof import('node:child_process')>() }));
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
@@ -115,5 +115,25 @@ describe('windowsSecretCodec protocol on win32', () => {
       await rejected;
       expect(child.kill).toHaveBeenCalled();
     } finally { restore(); }
+  });
+});
+
+describe('platformSecretCodec', () => {
+  it('fails closed on non-Windows hosts without a plaintext fallback or child process', async () => {
+    const restore = asPlatform('linux');
+    const spawnSpy = vi.spyOn(childProcess, 'spawn');
+    try {
+      const codec = platformSecretCodec();
+      await expect(codec.protect('plaintext-secret')).rejects.toMatchObject({ code: 'SECRET_STORAGE_UNAVAILABLE' });
+      await expect(codec.unprotect('plaintext-secret')).rejects.toMatchObject({ code: 'SECRET_STORAGE_UNAVAILABLE' });
+      expect(spawnSpy).not.toHaveBeenCalled();
+    } finally { restore(); }
+  });
+
+  it.runIf(process.platform === 'win32')('round-trips through current-user DPAPI on Windows', async () => {
+    const codec = platformSecretCodec();
+    const protectedValue = await codec.protect('dpapi-roundtrip-secret');
+    expect(protectedValue).not.toContain('dpapi-roundtrip-secret');
+    await expect(codec.unprotect(protectedValue)).resolves.toBe('dpapi-roundtrip-secret');
   });
 });

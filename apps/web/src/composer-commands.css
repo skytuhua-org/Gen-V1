@@ -10,8 +10,9 @@
 .composer-command-description{color:var(--muted,#969696);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
 .composer-command-source{color:var(--muted,#969696);font-size:11px;border:1px solid var(--border,#333);border-radius:4px;padding:1px 5px;max-width:90px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 .composer-command-status,.composer-command-error{display:flex;align-items:center;gap:7px;padding:8px;font-size:12px;overflow-wrap:anywhere}
-.composer-command-unavailable{max-height:76px;overflow:auto;flex-shrink:1;min-height:0;color:var(--muted,#969696);font-size:11px;padding:3px 8px}
-.composer-command-unavailable>div{display:flex;justify-content:space-between;gap:12px;padding:3px 0;overflow-wrap:anywhere}
+.composer-command-unavailable{max-height:76px;overflow:auto;flex-shrink:1;min-height:0;color:var(--muted,#969696);font-size:11px;padding:3px 8px;border-top:1px solid var(--border,#333)}
+.composer-command-unavailable-heading{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#969696);padding:2px 0 1px}
+.composer-command-unavailable>div:not(.composer-command-unavailable-heading){display:flex;justify-content:space-between;gap:12px;padding:3px 0;overflow-wrap:anywhere}
 .composer-command-status button,.composer-command-more{flex-shrink:0;border:0;background:none;color:var(--accent,#8b83ff);padding:5px;cursor:pointer}
 .composer-command-more{text-align:center;font-size:12px}
 .composer-command-more:disabled{opacity:.6;cursor:default}

@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { sha256Hex as sha } from '../packages/core/hash.ts';
 import Fastify from 'fastify';
 import { Store } from '../packages/storage/store.ts';
@@ -15,8 +17,9 @@ import type { LanguageServerAdapter, LspDiagnostic, LspDocument } from '../packa
 const runtime:RuntimeAdapter={configure:()=>{},models:vi.fn(async()=>[]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
 class FakeAdapter implements LanguageServerAdapter{
  readonly serverIdentity='integration-fake';encoding:'UTF8'|'UTF16'|'UTF32'='UTF16';diagnostics:LspDiagnostic[]=[];locations:{uri:string;range:{start:{line:number;character:number};end:{line:number;character:number}}}[]=[];
+ pullDiagnosticsImplementation?:(signal:AbortSignal)=>Promise<LspDiagnostic[]>;
  async openDocument(_doc:LspDocument){} async changeDocument(_doc:LspDocument){} async closeDocument(){}
- async pullDiagnostics(){return this.diagnostics} async navigate(){return this.locations} async rename(){return{}} async dispose(){}
+ async pullDiagnostics(_doc:LspDocument,signal:AbortSignal){return this.pullDiagnosticsImplementation?this.pullDiagnosticsImplementation(signal):this.diagnostics} async navigate(){return this.locations} async rename(){return{}} async dispose(){}
 }
 const adapter=new FakeAdapter();
 const dirs:string[]=[];const cleanups:Array<()=>Promise<void>>=[];const originalPath=process.env.PATH;
@@ -40,7 +43,38 @@ async function fixture(){
  registerCodeIntelligenceRoutes(app,service,{env,adapterFactory:()=>adapter});
  return{app,service,root,dir,identity,env};
 }
-afterEach(async()=>{adapter.diagnostics=[];adapter.locations=[];while(cleanups.length)await cleanups.pop()!();while(dirs.length)await rm(dirs.pop()!,{recursive:true,force:true});process.env.PATH=originalPath});
+afterEach(async()=>{adapter.diagnostics=[];adapter.locations=[];adapter.pullDiagnosticsImplementation=undefined;while(cleanups.length)await cleanups.pop()!();while(dirs.length)await rm(dirs.pop()!,{recursive:true,force:true});process.env.PATH=originalPath});
+
+it('forwards a client disconnect to in-flight diagnostics as one abort',async()=>{
+ // Loaded one-worker CI shards can delay real socket dispatch well beyond one second; keep each network step bounded below the case timeout.
+ const f=await fixture(),path=join(f.root,'a.ts'),networkStepDeadline=10000;
+ let seen:AbortSignal|undefined,abortNotifications=0;
+ adapter.pullDiagnosticsImplementation=signal=>new Promise<LspDiagnostic[]>((_resolve,reject)=>{
+  seen=signal;signal.addEventListener('abort',()=>{abortNotifications++;},{once:true});
+  const timer=setTimeout(()=>reject(new Error('diagnostics did not finish before the fixture deadline')),5000);timer.unref?.();
+  signal.addEventListener('abort',()=>{clearTimeout(timer);reject(new Error('cancelled'));},{once:true});
+ });
+ await f.app.listen({host:'127.0.0.1',port:0});
+ const port=(f.app.server.address() as AddressInfo).port,payload=JSON.stringify({threadId:'thread-a',language:'typescript',path,text:'const alpha = 1;\n',wait:'inline'});
+ const request=httpRequest({host:'127.0.0.1',port,path:'/api/projects/project-1/intelligence/diagnostics',method:'POST',headers:{'content-type':'application/json','content-length':Buffer.byteLength(payload)}});
+ request.on('error',()=>{});
+ request.end(payload);
+ await vi.waitFor(()=>expect(seen).toBeDefined(),{timeout:networkStepDeadline,interval:25});
+ request.destroy();
+ await vi.waitFor(()=>expect(seen?.aborted).toBe(true),{timeout:networkStepDeadline,interval:25});
+ expect(abortNotifications).toBe(1);
+});
+
+it('does not abort diagnostics after a normal completed response',async()=>{
+ const f=await fixture(),path=join(f.root,'a.ts');
+ let seen:AbortSignal|undefined;
+ adapter.pullDiagnosticsImplementation=async signal=>{seen=signal;return []};
+ await f.app.listen({host:'127.0.0.1',port:0});
+ const port=(f.app.server.address() as AddressInfo).port;
+ const response=await fetch(`http://127.0.0.1:${port}/api/projects/project-1/intelligence/diagnostics`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({threadId:'thread-a',language:'typescript',path,text:'const alpha = 1;\n',wait:'inline'})});
+ expect(response.status).toBe(200);await response.json();
+ expect(seen?.aborted).toBe(false);
+});
 
 it('persists revision-bound diagnostics and separates introduced from baseline-existing findings',async()=>{
  const f=await fixture(),path=join(f.root,'a.ts'),first='const alpha = 1;\n',second='const alpha = 1;\nconst beta = missing;\n';
@@ -276,4 +310,69 @@ it('an approved completed replacement reaches Problems with the succeeded operat
  }
  const problems=(await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'})).json().problems;
  expect(problems).toHaveLength(1);expect(problems[0].operationId).toBe(operation.id);expect(problems[0].introduced[0].message).toBe('new error');
+});
+
+it('a prepared anchored file_patch_prepare operation builds an exact preview, approves, writes, and settles APPLIED',async()=>{
+ const f=await fixture(),path=join(f.root,'patch.ts'),before='const alpha = 1;\nconst keep = 2;\n',after='const beta = 1;\nconst keep = 2;\n';
+ await writeFile(path,before);
+ const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path:f.root,kind:'project',writable:true}})).result as {id:string};
+ const operation:Operation={
+  id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'patch patch.ts',
+  args:{resourceId:grant.id,path:'patch.ts',edits:[{find:'const alpha = 1;',replace:'const beta = 1;'}],expectedSha256:sha(before)},
+  resourceIds:[grant.id],preconditions:{sha256:sha(before),outputSha256:sha(after)},status:'prepared',approved:false,createdAt:new Date().toISOString(),
+ };
+ f.service.store.internal('fixture.patch-op','thread-a',()=>{f.service.store.put('operation',operation.id,'thread-a',operation);return operation.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
+ for(let attempt=0;attempt<40;attempt++){
+  const listed=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
+  if(listed[0]?.state==='READY_UNAPPLIED')break;await wait(25);
+ }
+ let previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
+ expect(previews).toHaveLength(1);
+ expect(previews[0].state).toBe('READY_UNAPPLIED');
+ expect(previews[0].targetFiles[0].beforeDigest).toBe(sha(before));
+ expect(previews[0].targetFiles[0].proposedDigest).toBe(sha(after));
+ await f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:operation.id,revision:1}});
+ for(let attempt=0;attempt<120;attempt++){
+  if(f.service.store.get<Operation>('operation',operation.id)?.status==='succeeded')break;await wait(25);
+ }
+ const terminal=f.service.store.get<Operation>('operation',operation.id);
+ expect(terminal?.status,terminal?.error ?? '').toBe('succeeded');
+ expect(await readFile(path,'utf8')).toBe(after);
+ for(let attempt=0;attempt<40;attempt++){
+  previews=(await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews;
+  if(previews[0]?.state==='APPLIED')break;await wait(25);
+ }
+ expect(previews[0]?.state).toBe('APPLIED');
+});
+
+it('rejects ambiguous anchor edits and pre-drifted targets before sealing or approving a write',async()=>{
+ const f=await fixture(),path=join(f.root,'ambig.ts'),before='dup\ndup\n';
+ await writeFile(path,before);
+ const grant=(await f.service.command({id:randomUUID(),type:'resource.grant',threadId:'thread-a',payload:{path:f.root,kind:'project',writable:true}})).result as {id:string};
+ const ambiguous:Operation={
+  id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'ambiguous patch',
+  args:{resourceId:grant.id,path:'ambig.ts',edits:[{find:'dup',replace:'once'}],expectedSha256:sha(before)},
+  resourceIds:[grant.id],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString(),
+ };
+ f.service.store.internal('fixture.ambig-op','thread-a',()=>{f.service.store.put('operation',ambiguous.id,'thread-a',ambiguous);return ambiguous.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(ambiguous);
+ await wait(50);
+ expect((await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews).toHaveLength(0);
+ await expect(f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:ambiguous.id,revision:1}}))
+  .rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
+ expect(await readFile(path,'utf8')).toBe(before);
+
+ const drifted:Operation={
+  id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'stale replace',
+  args:{resourceId:grant.id,path:'ambig.ts',content:'fresh\n',expectedSha256:sha('different-baseline\n')},
+  resourceIds:[grant.id],preconditions:{sha256:sha('different-baseline\n')},status:'prepared',approved:false,createdAt:new Date().toISOString(),
+ };
+ f.service.store.internal('fixture.drifted-op','thread-a',()=>{f.service.store.put('operation',drifted.id,'thread-a',drifted);return drifted.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(drifted);
+ await wait(50);
+ expect((await f.app.inject({method:'GET',url:'/api/projects/project-1/previews?threadId=thread-a'})).json().previews).toHaveLength(0);
+ await expect(f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:drifted.id,revision:1}}))
+  .rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
+ expect(await readFile(path,'utf8')).toBe(before);
 });

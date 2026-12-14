@@ -85,3 +85,35 @@ describe('DATABASE_LIMITS', () => {
     expect(DATABASE_LIMITS.maxHistory).toBe(50);
   });
 });
+
+describe('database integer and digest evidence boundaries', () => {
+  it('rejects imprecise byte, row, and elapsed counters while preserving exact values', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1, hash = 'a'.repeat(64);
+    const result = {version:1 as const,engine:'sqlite' as const,connectionLabel:'local',sqlSha256:hash,columns:[],rows:[],rowCount:0,truncated:false,elapsedMs:0,executedAt:'2026-12-08T00:00:00Z'};
+    const bytes = {kind:'bytes' as const,length:safe,sha256:hash,previewHex:'00'};
+    const truncated = {kind:'truncated' as const,preview:'x',length:safe};
+    expect(databaseCellSchema.safeParse(bytes).success).toBe(true);
+    expect(databaseCellSchema.safeParse({...bytes,length:unsafe}).success).toBe(false);
+    expect(databaseCellSchema.safeParse({...bytes,length:-1}).success).toBe(false);
+    expect(databaseCellSchema.safeParse(truncated).success).toBe(true);
+    expect(databaseCellSchema.safeParse({...truncated,length:unsafe}).success).toBe(false);
+    expect(databaseQueryResultV1Schema.safeParse({...result,rowCount:safe,elapsedMs:safe}).success).toBe(true);
+    expect(databaseQueryResultV1Schema.safeParse({...result,rowCount:unsafe}).success).toBe(false);
+    expect(databaseQueryResultV1Schema.safeParse({...result,elapsedMs:unsafe}).success).toBe(false);
+    expect(databaseQueryResultV1Schema.safeParse({...result,rowCount:-1}).success).toBe(false);
+    expect(databaseCellSchema.safeParse({...bytes,sha256:'not-a-digest'}).success).toBe(false);
+    expect(databaseCellSchema.safeParse({...bytes,previewHex:'0'}).success).toBe(false);
+    expect(databaseCellSchema.safeParse({...bytes,previewHex:'zz'}).success).toBe(false);
+    expect(databaseQueryResultV1Schema.safeParse({...result,sqlSha256:'A'.repeat(64)}).success).toBe(false);
+  });
+
+  it('rejects malformed schema digests and imprecise approximate row evidence', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1, hash = 'a'.repeat(64);
+    const doc = {version:1 as const,engine:'postgres' as const,truncated:false,digest:hash,schemas:[{name:'public',objects:[{kind:'table' as const,name:'example',approxRows:1,columns:[COLUMN],foreignKeys:[],indexes:[]}]}]};
+    expect(databaseSchemaV1Schema.safeParse(doc).success).toBe(true);
+    expect(databaseSchemaV1Schema.safeParse({...doc,digest:'not-a-digest'}).success).toBe(false);
+    const object = {...doc.schemas[0].objects[0],approxRows:safe};
+    expect(databaseSchemaV1Schema.safeParse({...doc,schemas:[{...doc.schemas[0],objects:[object]}]}).success).toBe(true);
+    for (const approxRows of [unsafe,-1,Infinity,NaN]) expect(databaseSchemaV1Schema.safeParse({...doc,schemas:[{...doc.schemas[0],objects:[{...object,approxRows}]}]}).success).toBe(false);
+  });
+});

@@ -4,7 +4,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
 import type { Frame, Page, TestInfo } from '@playwright/test';
-import { AFTER, BEFORE, browserCommand, documentSpec, evidence, FIXTURE_LABEL, grantFixtureFile, HOST_URL, openHost, sendFixture, test, expect } from '../host-fixture.ts';
+import { AFTER, BEFORE, browserCommand, documentSpec, evidence, FIXTURE_LABEL, grantFixtureFile, HOST_LAUNCH_TOKEN, HOST_URL, openHost, sendFixture, test, expect } from '../host-fixture.ts';
 import { GENERATED_APPS_ENABLED } from '../../packages/core/widgets.ts';
 import type { AgentWorkV1 } from '../../packages/contracts/agent-work.ts';
 import type { DataRecord } from '../../packages/contracts/index.ts';
@@ -184,7 +184,7 @@ test.describe('scripted typed agent work', () => {
     expect(host.service.agentWork.budgetLedger()).toMatchObject({
       admitted: 1, completed: 1, reservedTokens: 0, reservedMs: 0, spentTokens: 100, spentMs: 60_000,
     });
-    const bootstrap = await page.request.get(HOST_URL + '/api/bootstrap');
+    const bootstrap = await page.request.get(HOST_URL + '/api/bootstrap', { headers: { 'x-harness-launch': HOST_LAUNCH_TOKEN } });
     expect(bootstrap.ok()).toBe(true);
     const reopened = await page.request.get(`${HOST_URL}/api/agent-work/output?taskId=${parent.threadId}&workId=${workId}`);
     expect(reopened.ok()).toBe(true);

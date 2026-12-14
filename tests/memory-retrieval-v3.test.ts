@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { memoryRecallV1Schema, type MemoryAccess, type MemoryItemV1, type MemorySourceRefV1, type MemoryTombstoneV1, type StoredMemory } from '../packages/contracts/project-memory.ts';
 import type { LexicalRecallInput, MemoryProviderRequest, ProviderRecallInput } from '../packages/core/memory-retrieval.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const access: MemoryAccess = { profileId: 'profile-1', projectId: 'project-1', projectIdentity: 'a'.repeat(64), threadId: 'thread-1', accountId: 'account-1', bindingDigest: 'b'.repeat(64) };
 const now = Date.parse('2026-11-15T10:00:00.000Z');
-const ref = (id: string): MemorySourceRefV1 => ({ ownerThreadId: access.threadId, sourceKind: 'MESSAGE', sourceId: id, sourceRevision: 'revision-1', capturedSeq: 1, digest: createHash('sha256').update(id).digest('hex'), observedStatus: 'REPORTED' });
+const ref = (id: string): MemorySourceRefV1 => ({ ownerThreadId: access.threadId, sourceKind: 'MESSAGE', sourceId: id, sourceRevision: 'revision-1', capturedSeq: 1, digest: sha256Hex(id), observedStatus: 'REPORTED' });
 function memory(id: string, text = 'Parser.parse preserves project constraints.', patch: Partial<MemoryItemV1> = {}, owner: Partial<StoredMemory> = {}): StoredMemory {
   return { profileId: access.profileId, projectId: access.projectId, accountId: access.accountId, lastUsedAt: null,
     item: { id, projectIdentity: access.projectIdentity, scope: 'PROJECT', kind: 'FACT', text, revision: 1, state: 'ACCEPTED', sourceRefs: [ref(id)], assertedBy: { kind: 'AGENT', id: 'agent-1' }, observedAt: '2026-11-14T10:00:00.000Z', expiresAt: null, supersedes: [], sensitivity: 'NORMAL', reviewDecision: { action: 'ACCEPT', userId: 'user-1', at: '2026-11-14T10:00:00.000Z' }, ...patch }, ...owner };
@@ -60,17 +60,29 @@ describe('bounded lexical recall', () => {
     expect(result.recall.exclusions).toEqual(expect.arrayContaining([{ itemId: 'changed', reason: 'NOT_ACCEPTED' }, { itemId: 'ambiguous', reason: 'CONFLICT' }, { itemId: 'old-claim', reason: 'SUPERSEDED' }]));
   });
 
-  it('ranks exact project overlap and exact symbols ahead of recency with stable ID ties', async () => {
+  it('requires query overlap and uses exact project overlap as a precision tie-breaker', async () => {
     const { lexicalRecall } = await implementation();
     const result = lexicalRecall(input([
       memory('newer-one-symbol', 'Parser.parse only.', { observedAt: '2026-11-15T09:00:00.000Z' }),
       memory('b-tie', 'Parser.parse Store.command.'), memory('a-tie', 'Parser.parse Store.command.'),
       memory('project-first', 'Gen-V1 Parser.parse.', { observedAt: '2020-01-01T00:00:00.000Z' }),
+      memory('project-only', 'Gen-V1 project context.'),
       memory('substring', 'Parser.parser Store.commander.'),
     ], { query: 'Parser.parse Store.command', projectTerms: ['Gen-V1'] }));
-    expect(result.items.map(item => item.id)).toEqual(['project-first', 'a-tie', 'b-tie', 'newer-one-symbol']);
+    expect(result.items.map(item => item.id)).toEqual(['a-tie', 'b-tie', 'project-first', 'newer-one-symbol']);
     expect(result.recall.scores.find(score => score.itemId === 'project-first')).toMatchObject({ projectOverlap: 1, symbolOverlap: 1, matchedTerms: ['gen-v1', 'parser.parse'] });
     expect(result.recall.exclusions).toContainEqual({ itemId: 'substring', reason: 'NO_MATCH' });
+    expect(result.recall.exclusions).toContainEqual({ itemId: 'project-only', reason: 'NO_MATCH' });
+  });
+
+  it('does not recall memories through low-signal function words alone', async () => {
+    const { lexicalRecall } = await implementation();
+    const result = lexicalRecall(input([
+      memory('noise', 'The answer is in the project and must be used with care.'),
+      memory('signal', 'The release codeword is cobalt-7.'),
+    ], { query: 'What is the release codeword?' }));
+    expect(result.items.map(item => item.id)).toEqual(['signal']);
+    expect(result.recall.exclusions).toContainEqual({ itemId: 'noise', reason: 'NO_MATCH' });
   });
 
   it('checks item and content-digest tombstones synchronously before resolving sources', async () => {
@@ -94,9 +106,12 @@ describe('bounded lexical recall', () => {
     expect(result.items.length).toBeLessThanOrEqual(8);
     expect(result.items.length).toBeGreaterThan(0);
     const envelope = JSON.parse(result.injection);
-    expect(envelope).toMatchObject({ kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', projectIdentity: access.projectIdentity });
+    expect(envelope).toMatchObject({ kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY' });
+    expect(envelope.projectIdentity).toBeUndefined();
     expect(envelope.items.find((item: MemoryItemV1) => item.id === 'item-0').text).toBe(malicious);
-    expect(envelope.items[0].sourceRefs).toEqual([ref('item-0')]);
+    expect(envelope.items[0].sourceRefs).toEqual([{ kind: 'MESSAGE', id: 'item-0', revision: ref('item-0').sourceRevision }]);
+    expect(JSON.stringify(envelope)).not.toContain('ownerThreadId');
+    expect(JSON.stringify(envelope)).not.toContain('capturedSeq');
     expect(result.items.find(item => item.id === 'item-0')?.sourceRefs[0].observedStatus).toBe('REPORTED');
     expect(result.recall.exclusions.some(entry => ['BYTE_BUDGET', 'ITEM_LIMIT'].includes(entry.reason))).toBe(true);
     expect(lexicalRecall(input([memory('zero')], { budgetBytes: 0 })).injection).toBe('');

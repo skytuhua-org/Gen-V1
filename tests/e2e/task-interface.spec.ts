@@ -686,3 +686,331 @@ test('a second Artifact owns an independent tooltip group',async({page})=>{
   await expect(tooltip).toHaveAttribute('data-opening','pointer-warm');
   expect(host.commands).toHaveLength(count);
 });
+
+test.describe('ACT04 artifact submission feedback', () => {
+  function deliveryForm(required = false) {
+    return { root: 'form', elements: {
+      form: { type: 'Form', props: { actionId: 'inspect', submitLabel: 'Save choice', payloadFromState: { delivery: 'delivery', note: 'note' }, clearOnSuccess: ['delivery', 'note'] }, children: ['choice', 'note'] },
+      choice: { type: 'ChoiceList', props: { stateKey: 'delivery', label: 'Delivery', required, options: [{ value: 'pickup', label: 'Pick up locally' }, { value: 'review', label: 'Review first' }], custom: { label: 'Another arrangement', placeholder: 'Describe it' } } },
+      note: { type: 'Input', props: { stateKey: 'note', label: 'Delivery note' } },
+    } };
+  }
+
+  const submissionFixture = (spec: Parameters<typeof taskFixture>[0]) => {
+    const snapshot = taskFixture(spec);
+    snapshot.artifacts[0].actions.inspect = { kind: 'agent' };
+    return snapshot;
+  };
+
+  test('limits action indicator motion under OS reduction and disables transitions with app preferences', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    const snapshot = submissionFixture(deliveryForm());
+    snapshot.settings.preferences = { motion: 'system', motionSpeed: 0.75, panelAnimations: true };
+    const fixture = await serveTaskFixture(page, snapshot);
+    await openApp(page);
+    const submit = page.getByRole('button', { name: 'Save choice', exact: true });
+    const layer = submit.locator('.ui-action-indicator-idle');
+    const spinner = submit.locator('.ui-spinner');
+    const durationMs = () => layer.evaluate(node => parseFloat(getComputedStyle(node).transitionDuration) * 1000);
+    const root = page.locator('html');
+    await expect(root).toHaveAttribute('data-motion', 'system');
+    await expect.poll(() => root.evaluate(node => parseFloat(getComputedStyle(node).getPropertyValue('--ui-motion-press')))).toBeCloseTo(106.667);
+    await expect(layer).toHaveCSS('transition-property', 'opacity');
+    expect(await durationMs()).toBeLessThanOrEqual(80);
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+
+    snapshot.settings.preferences = { ...snapshot.settings.preferences, panelAnimations: false };
+    await fixture.publish();
+    await expect(layer).toHaveCSS('transition-property', 'none');
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect(layer).toHaveCSS('transition-duration', '0s');
+
+    snapshot.settings.preferences = { ...snapshot.settings.preferences, panelAnimations: true, motion: 'off' };
+    await fixture.publish();
+    await expect(root).toHaveAttribute('data-motion', 'off');
+    await expect(layer).toHaveCSS('transition-property', 'none');
+    await expect(layer).toHaveCSS('transition-duration', '0s');
+    await expect(spinner).toHaveCSS('animation-name', 'none');
+
+    snapshot.settings.preferences = { ...snapshot.settings.preferences, motion: 'system' };
+    await fixture.publish();
+    await expect(root).toHaveAttribute('data-motion', 'system');
+    await expect.poll(durationMs).toBeCloseTo(160 / 0.75, 2);
+  });
+
+  test('keeps a single pending approval request inline and restores the initiating input on acceptance', async ({ page }) => {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const fixture = await serveTaskFixture(page, submissionFixture(deliveryForm()), async () => {
+      await gate;
+      return { approvalRequired: true, operation: { id: 'delivery-approval' } };
+    });
+    await openApp(page);
+    const note = page.getByRole('textbox', { name: 'Delivery note' });
+    const submitButton = page.locator('.surface-form button[type=submit]');
+    const payloads = () => fixture.commands.filter(command => command.type === 'action.submit').map(command => command.payload.payload);
+    await note.fill('Initial draft');
+    await note.dispatchEvent('compositionstart');
+    await note.press('Enter');
+    expect(payloads()).toEqual([]);
+    await note.dispatchEvent('compositionend');
+    await note.press('Enter');
+    try {
+      await expect.poll(payloads).toEqual([{ note: 'Initial draft' }]);
+      await expect(submitButton, 'the pending Form disables its submit control').toBeDisabled({ timeout: 2500 });
+      await expect(submitButton).toHaveAttribute('aria-busy', 'true');
+      await expect(page.getByRole('status').filter({ hasText: /^Submitting request$/ })).toBeVisible();
+      // busy inputs are disabled: the action cannot duplicate or accrue a conflicting draft
+      await expect(note).toBeDisabled();
+      expect(payloads()).toEqual([{ note: 'Initial draft' }]);
+    } finally {
+      release();
+    }
+    await expect(submitButton).toBeEnabled();
+    await expect(note).toBeEnabled();
+    await expect(note, 'focus returns to the initiating input after re-enable').toBeFocused();
+    // the accepted clear emptied the captured draft; a newer edit is preserved
+    await note.fill('Newer draft');
+    await expect(note).toHaveValue('Newer draft');
+    await expect(page.getByRole('status').filter({ hasText: /^Request submitted$/ })).toHaveCount(1);
+    await expect(page.getByText(/^(Saved|Done|Request completed)$/)).toHaveCount(0);
+    await expect(page.getByText(/^Submitted choice:/)).toHaveCount(0);
+  });
+
+  test('a late accepted action cannot acknowledge or clear a newer presentation', async ({ page }) => {
+    const snapshot = submissionFixture(deliveryForm());
+    const first = snapshot.artifacts[0];
+    snapshot.userStates[0].values = { delivery: 'pickup', note: 'Submitted draft' };
+    snapshot.messages.push({...snapshot.messages[0], id: 'foreign-reply', content: 'Foreign owner', createdAt: '2026-10-29T23:01:00.000Z'});
+    snapshot.artifacts.push({...first, id: 'foreign-surface', messageId: 'foreign-reply', title: 'Foreign surface', stateId: 'foreign-state'});
+    snapshot.userStates.push({...snapshot.userStates[0], id: 'foreign-state', values: { note: 'Foreign draft' }});
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const fixture = await serveTaskFixture(page, snapshot, async () => {
+      await gate;
+      return {};
+    });
+    await openApp(page);
+    const current = page.locator('[data-artifact-id="task-surface"]');
+    const foreign = page.locator('[data-artifact-id="foreign-surface"]');
+    const currentNote = current.getByRole('textbox', {name: 'Delivery note'});
+    const currentChoice = current.getByRole('radio', {name: 'Pick up locally'});
+    const foreignNote = foreign.getByRole('textbox', {name: 'Delivery note'});
+    const submit = current.locator('.surface-form button[type=submit]');
+    const submissions = () => fixture.commands.filter(command => command.type === 'action.submit');
+    try {
+      await expect(currentNote).toHaveValue('Submitted draft');
+      await expect(currentChoice).toBeChecked();
+      await expect(foreignNote).toHaveValue('Foreign draft');
+      await submit.click();
+      await expect.poll(() => submissions().map(command => command.payload.payload)).toEqual([{delivery: 'pickup', note: 'Submitted draft'}]);
+      await expect(submit).toBeDisabled();
+      await expect(current.getByText('Submitting request', {exact: true})).toBeVisible();
+
+      snapshot.artifacts[0] = {...first, revision: 2};
+      await fixture.publish();
+      await expect(current.locator('.artifact-secondary-tools')).toHaveAttribute('data-tooltip-group', JSON.stringify(['task-thread', 'task-surface', 2]));
+      await expect(submit).toBeEnabled();
+      await currentNote.fill('Newer presentation draft');
+
+      const accepted = page.waitForResponse(response => response.ok() && new URL(response.url()).pathname === '/api/commands' &&
+        response.request().postDataJSON()?.type === 'action.submit');
+      const refreshed = page.waitForResponse(response => response.ok() && new URL(response.url()).pathname === '/api/snapshot');
+      release();
+      await Promise.all([accepted, refreshed]);
+      await expect(currentChoice).toBeChecked();
+      await expect(currentNote).toHaveValue('Newer presentation draft');
+      await expect(foreignNote).toHaveValue('Foreign draft');
+      await expect(currentNote).toBeFocused();
+      for (const owner of [current, foreign]) {
+        await expect(owner.getByText(/^(Request submitted|Submitting request|Submitted choice:)/)).toHaveCount(0);
+        await expect(owner.getByRole('button', {name: 'Retry', exact: true})).toHaveCount(0);
+      }
+      expect(submissions()).toHaveLength(1);
+    } finally {
+      release();
+    }
+  });
+
+  test('keeps the captured choice label after clearing and removes it on a user edit or after four seconds', async ({ page }) => {
+    const fixture = await serveTaskFixture(page, submissionFixture(deliveryForm()));
+    await openApp(page);
+    const submit = page.getByRole('button', { name: 'Save choice', exact: true });
+    const pickup = page.getByRole('radio', { name: 'Pick up locally' });
+    const review = page.getByRole('radio', { name: 'Review first' });
+    const summary = page.getByText('Submitted choice: Pick up locally', { exact: true });
+    await pickup.check();
+    await submit.click();
+    await expect(summary, 'acknowledgment retains the submitted display label').toBeVisible({ timeout: 2500 });
+    await expect(pickup).not.toBeChecked();
+    await expect(submit).toBeEnabled();
+    await expect(page.getByText('Submitted choice: pickup', { exact: true })).toHaveCount(0);
+    await review.check();
+    await expect(summary).toHaveCount(0);
+    await expect(review).toBeChecked();
+
+    await page.clock.install();
+    await pickup.check();
+    await submit.click();
+    await expect(summary).toBeVisible();
+    await page.clock.fastForward(3500);
+    await expect(summary).toBeVisible();
+    await page.clock.fastForward(500);
+    await expect(summary).toHaveCount(0);
+    expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(2);
+  });
+
+  test('shows the source failure once and Retry validates and sends the current payload once', async ({ page }) => {
+    let firstRequest = true;
+    const payloads: unknown[] = [];
+    await serveTaskFixture(page, submissionFixture(deliveryForm(true)));
+    await page.route('**/api/commands', async route => {
+      const command = route.request().postDataJSON();
+      if (command.type !== 'action.submit') return route.fallback();
+      payloads.push(command.payload.payload);
+      if (!firstRequest) return route.fallback();
+      firstRequest = false;
+      await route.fulfill({ status: 500, json: { error: { code: 'ACTION_FAILED', message: 'Synthetic request failed. Try again.' } } });
+    });
+    await openApp(page);
+    const submit = page.getByRole('button', { name: 'Save choice', exact: true });
+    const note = page.getByRole('textbox', { name: 'Delivery note' });
+    await submit.click();
+    await expect(page.getByText('Pick an option first.', { exact: true })).toBeVisible();
+    expect(payloads).toEqual([]);
+    await page.getByRole('radio', { name: 'Another arrangement' }).check();
+    const custom = page.getByRole('textbox', { name: 'Another arrangement' });
+    await custom.fill('Original arrangement');
+    await note.fill('Original note');
+    await note.press('Enter');
+    const error = page.getByRole('alert').filter({ hasText: 'Synthetic request failed. Try again.' });
+    await expect(error).toHaveCount(1);
+    await expect(error, 'the inline failure receives focus once').toBeFocused();
+    await expect(page.getByText('Request submitted', { exact: true })).toHaveCount(0);
+    const retry = page.locator('[data-artifact-id="task-surface"]').getByRole('button', { name: 'Retry', exact: true });
+    await expect(retry, 'a failed submission offers a quiet Retry').toBeVisible({ timeout: 2500 });
+    await custom.fill('');
+    await retry.click();
+    await expect(page.getByText('Pick an option first.', { exact: true })).toBeVisible();
+    expect(payloads).toEqual([{ delivery: 'Original arrangement', note: 'Original note' }]);
+    await custom.fill('Current arrangement');
+    await note.fill('Current note');
+    await retry.click();
+    await expect(page.getByText('Request submitted', { exact: true })).toBeVisible();
+    await expect(page.getByText('Submitted choice: Another arrangement', { exact: true })).toBeVisible();
+    await expect(error).toHaveCount(0);
+    expect(payloads).toEqual([{ delivery: 'Original arrangement', note: 'Original note' }, { delivery: 'Current arrangement', note: 'Current note' }]);
+  });
+
+  for (const followUp of ['refresh', 'draft journal'] as const) {
+    test(`acknowledges an accepted request when the ${followUp} fails`, async ({ page }) => {
+      let accepted = false;
+      const fixture = await serveTaskFixture(page, submissionFixture(deliveryForm()), async () => {
+        if (followUp === 'draft journal') {
+          await page.evaluate(() => {
+            const get = IDBObjectStore.prototype.get;
+            IDBObjectStore.prototype.get = function (key) {
+              if (key === 'state:task-state') throw new Error('Synthetic draft journal failure');
+              return get.call(this, key);
+            };
+          });
+        }
+        accepted = true;
+        return { approvalRequired: true, operation: { id: 'delivery-approval' } };
+      });
+      await page.route('**/api/snapshot', route => accepted && followUp === 'refresh'
+        ? route.fulfill({ status: 500, json: { error: { code: 'REFRESH_FAILED', message: 'Synthetic refresh failure' } } })
+        : route.fallback());
+      await openApp(page);
+      const artifact = page.locator('[data-artifact-id="task-surface"]');
+      await artifact.getByRole('button', { name: 'Save choice', exact: true }).click();
+      await expect(artifact.getByText('Request submitted', { exact: true })).toBeVisible();
+      await expect(artifact.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0);
+      if (followUp === 'refresh') {
+        await expect(artifact.getByRole('alert')).toContainText('Synthetic refresh failure');
+      } else {
+        await expect(artifact.locator('.save-state')).toContainText('Synthetic draft journal failure');
+      }
+      expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
+    });
+  }
+
+  for (const intent of ['none', 'keyboard', 'focus'] as const) {
+    test(`restores only the initiating compact Form button after ${intent} intent`, async ({ page }) => {
+      let release = () => {};
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      const { form, note } = deliveryForm().elements;
+      const spec = { root: 'form', elements: { form: { ...form, children: ['note'] }, note } };
+      const fixture = await serveTaskFixture(page, submissionFixture(spec), async () => { await gate; });
+      await openApp(page);
+      const submit = page.locator('.surface-form button[type=submit]');
+      const submittedCount = () => fixture.commands.filter(command => command.type === 'action.submit').length;
+      const popup = page.getByRole('status').filter({ hasText: /^Request submitted$/ });
+      await expect(submit).toHaveCSS('width', '29px');
+      await expect(submit).toHaveCSS('height', '29px');
+      await submit.focus();
+      await expect(submit).toBeFocused();
+      await submit.press('Space');
+      try {
+        await expect.poll(submittedCount).toBe(1);
+        await expect(submit).toBeDisabled();
+        await expect(submit).toHaveCSS('width', '29px');
+        await expect(submit).toHaveCSS('height', '29px');
+        await expect(page.locator('body')).toBeFocused();
+        if (intent === 'keyboard') await page.keyboard.press('Shift');
+        if (intent === 'focus') await page.evaluate(() => {
+          const target = document.createElement('button');
+          target.id = 'external-focus-intent';
+          target.textContent = 'external';
+          document.body.appendChild(target);
+          target.focus();
+        });
+      } finally {
+        release();
+      }
+      await expect(submit).toBeEnabled();
+      await expect(popup).toBeVisible();
+      await expect(intent === 'none' ? submit : intent === 'focus' ? page.locator('#external-focus-intent') : page.locator('body')).toBeFocused();
+      expect(submittedCount()).toBe(1);
+      await page.evaluate(() => document.getElementById('external-focus-intent')?.remove());
+    });
+  }
+
+  test('a failed submission with an empty source message still offers Retry', async ({ page }) => {
+    await serveTaskFixture(page, submissionFixture(deliveryForm()));
+    await page.route('**/api/commands', async route => {
+      if (route.request().postDataJSON().type !== 'action.submit') return route.fallback();
+      await route.fulfill({ status: 500, json: { error: { code: 'ACTION_FAILED', message: '' } } });
+    });
+    await openApp(page);
+    await page.getByRole('button', { name: 'Save choice', exact: true }).click();
+    const artifact = page.locator('[data-artifact-id="task-surface"]');
+    await expect(artifact.getByRole('alert')).toHaveText('The request failed. Try again.', { timeout: 3000 });
+    await expect(artifact.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
+  });
+
+  test('standalone Button preserves its name and acknowledges one Space activation', async ({ page }) => {
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const spec = { root: 'action', elements: {
+      action: { type: 'Button', props: { label: 'Inspect delivery', actionId: 'inspect', payload: { scope: 'delivery' } } },
+    } };
+    const fixture = await serveTaskFixture(page, submissionFixture(spec), async () => { await gate; });
+    await openApp(page);
+    const submit = page.getByRole('button', { name: 'Inspect delivery', exact: true });
+    const payloads = () => fixture.commands.filter(command => command.type === 'action.submit').map(command => command.payload.payload);
+    await submit.press('Space');
+    try {
+      await expect.poll(payloads).toEqual([{ scope: 'delivery' }]);
+      await expect(submit, 'the pending Button keeps its original accessible name').toBeDisabled({ timeout: 2500 });
+      await expect(submit).toHaveAttribute('aria-busy', 'true');
+      await expect(page.getByRole('status').filter({ hasText: /^Submitting request$/ })).toBeVisible();
+    } finally {
+      release();
+    }
+    await expect(submit).toBeEnabled();
+    await expect(page.getByRole('status').filter({ hasText: /^Request submitted$/ })).toHaveCount(1);
+    expect(payloads()).toEqual([{ scope: 'delivery' }]);
+  });
+})

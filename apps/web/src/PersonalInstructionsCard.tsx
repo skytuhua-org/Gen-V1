@@ -1,13 +1,13 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Check} from 'lucide-react';
-import {authenticated, command, read} from './api';
+import {command, getJson} from './api';
 import {checkedResponse} from './response-validation';
 import {PERSONAL_INSTRUCTIONS_MAX_BYTES, personalInstructionsViewSchema, type PersonalInstructionsView} from '../../../packages/contracts/personal-instructions.ts';
 
 import './personal-instructions.css';
 
 const LIMIT = PERSONAL_INSTRUCTIONS_MAX_BYTES;
-const getView = (desktop: boolean) => authenticated(() => fetch(`/api/personal-instructions${desktop ? '?desktop=true' : ''}`, {credentials: 'same-origin', cache: 'no-store'})).then(read<unknown>).then(value => checkedResponse(personalInstructionsViewSchema, value, 'The personal instructions response is invalid.'));
+const getView = (desktop: boolean) => getJson<unknown>(`/api/personal-instructions${desktop ? '?desktop=true' : ''}`).then(value => checkedResponse(personalInstructionsViewSchema, value, 'The personal instructions response is invalid.'));
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 
 /** Personal instructions card (Settings > Chat & Composer): edits the

@@ -5,7 +5,7 @@ import {mkdir,readFile,writeFile,readdir,lstat,realpath,copyFile,unlink,rmdir} f
 import {createHash,randomUUID} from 'node:crypto';
 import {resolve,join,relative,isAbsolute,dirname,win32} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {sha256File as hashFile,sha256Hex} from './hashing.ts';
+import {sha256File as hashFile,sha256Json} from './hashing.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 import {SUBSCRIPTION_CONNECTIONS} from '../packages/contracts/connections.ts';
 import {verificationPorts,assertWrapperArguments} from './portable-verification.ts';
@@ -197,7 +197,7 @@ export async function packageContentManifest(directory:string,options:{installed
   }
  }
  await walk(root,0);files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
- return {files,bytes,sha256:sha256Hex(JSON.stringify(files))};
+ return {files,bytes,sha256:sha256Json(files)};
 }
 export function assertMatchingContents(expected:ContentManifest,actual:ContentManifest){
  if(expected.files.length!==actual.files.length||expected.bytes!==actual.bytes||expected.sha256!==actual.sha256)throw Error('Installed and expected unpacked payload contents differ.');

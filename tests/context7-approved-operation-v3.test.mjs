@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { appendFile, mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
 import { buildToolRegistry } from '../packages/core/tool-authority.ts';
 import { approvedContext7 as fixture, context7FixtureKey as key, context7FixtureRequest as request } from './fixtures/approved-context7.mjs';
@@ -46,7 +46,7 @@ describe('Context7 SecretRef through the real approved Operation lifecycle', () 
         binding: { executable: { sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }, entry: { sha256: expect.stringMatching(/^[a-f0-9]{64}$/) } } } });
     expect(x.store.all('approval')).toEqual([]); expect(await x.starts()).toEqual([]);
     const records = JSON.stringify(x.store.db.prepare('SELECT kind,body FROM entities').all());
-    expect(records).not.toContain(key); expect(records).not.toContain(createHash('sha256').update(key).digest('hex'));
+    expect(records).not.toContain(key); expect(records).not.toContain(sha256Hex(key));
   });
 
   it('delivers the exact configured credential once after signed approval and closes that session', async () => {

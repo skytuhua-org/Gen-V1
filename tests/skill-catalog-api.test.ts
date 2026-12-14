@@ -1,6 +1,15 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {getSkillCatalog, mergeSkillCatalogPages} from '../apps/web/src/skill-catalog-api';
-vi.mock('../apps/web/src/api', () => ({authenticated: (action: () => unknown) => action(), read: async (response: Response) => response.json(), ApiError: class extends Error {constructor(public code: string, message: string) {super(message);}}}));
+vi.mock('../apps/web/src/api', () => {
+ const read = async (response: Response) => response.json();
+ return {
+  authenticated: (action: () => unknown) => action(),
+  read,
+  ApiError: class extends Error {constructor(public code: string, message: string) {super(message);}},
+  getJson: (url: string, signal?: AbortSignal) => fetch(url, {credentials: 'same-origin', cache: 'no-store', ...(signal ? {signal} : {})}).then(read),
+  postJson: (url: string, body: unknown = {}, signal?: AbortSignal) => fetch(url, {method: 'POST', credentials: 'same-origin', headers: {'Content-Type': 'application/json', 'x-harness-csrf': 'csrf'}, body: JSON.stringify(body), ...(signal ? {signal} : {})}).then(read),
+ };
+});
 afterEach(() => vi.unstubAllGlobals());
 const ref = {version: 1, scope: {kind: 'personal'}, sourceId: 'personal:test', skillId: 'one', locator: 'a'.repeat(64), revision: 'b'.repeat(64), digest: 'c'.repeat(64), sourceBinding: 'd'.repeat(64)};
 const source = {id: 'personal:test', kind: 'personal', label: 'Personal', availability: {status: 'available'}};

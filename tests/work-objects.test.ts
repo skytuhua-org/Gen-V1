@@ -1,6 +1,5 @@
 import {describe,expect,it} from 'vitest';
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardProposal} from '../packages/ui-catalog/work-objects';
-import {architectureNodeName,workflowCardName} from '../apps/web/src/WorkObjects';
 
 const board={revision:'r1',lanes:[{id:'todo',label:'To do'},{id:'doing',label:'In progress'}],cards:[{id:'one',laneId:'todo',title:'Review retry ordering'}]};
 const graph={revision:'r1',layers:[{id:'client',label:'Client'},{id:'server',label:'Server'}],nodes:[{id:'web',layerId:'client',label:'Web',kind:'client'},{id:'api',layerId:'server',label:'API',kind:'service'}],edges:[{from:'web',to:'api',label:'Requests'}]};
@@ -39,6 +38,21 @@ describe('source-bound work objects',()=>{
   expect(restored.previous?.sourceRevision).toBe('r2');
   expect(boardProposal(restored,board)?.moves[0].toLaneId).toBe('doing');
  });
+ it('accepts a bounded optional submitted proposal and rejects invalid shapes (issue #4146 T01)',()=>{
+  const submitted={sourceRevision:'r1',moves:[{cardId:'one',fromLaneId:'todo',toLaneId:'doing'}]};
+  const withSubmitted={sourceRevision:'r1',selectedId:null,placements:[{cardId:'one',laneId:'doing'}],submitted};
+  expect(readBoardDraft(withSubmitted,board).submitted).toEqual(submitted);
+  expect(readBoardDraft({sourceRevision:'r1',selectedId:null,placements:[{cardId:'one',laneId:'doing'}]},board).submitted).toBeUndefined();
+  const invalid={sourceRevision:'r1',selectedId:null,placements:[{cardId:'one',laneId:'doing'}]};
+  for(const bad of [
+   {...invalid,submitted:{...submitted,extra:true}},
+   {...invalid,submitted:{...submitted,moves:[{cardId:'one',fromLaneId:'todo'}]}},
+   {...invalid,submitted:{...submitted,moves:[{cardId:'x'.repeat(161),fromLaneId:'todo',toLaneId:'doing'}]}},
+  ]){
+   const parsed=readBoardDraft(bad,board);
+   expect(parsed.submitted).toBeUndefined();
+  }
+ });
  it('rejects dangling architecture references, duplicate edges and raw URL fields',()=>{
   expect(WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(graph).success).toBe(true);
   for(const value of [{...graph,edges:[{from:'web',to:'missing'}]},{...graph,edges:[...graph.edges,...graph.edges]},{...graph,nodes:[{...graph.nodes[0],url:'https://example.test'}]}])expect(WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(value).success).toBe(false);
@@ -47,18 +61,5 @@ describe('source-bound work objects',()=>{
   const spans=[{id:'root',name:'Request',status:'ok',startMs:0,durationMs:100},{id:'child',parentId:'root',name:'Database',status:'unknown'}];
   expect(WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse({revision:'trace-1',spans}).success).toBe(true);
   for(const value of [[{...spans[0],durationMs:-1}],[{...spans[0],startMs:Infinity}],[{...spans[1],parentId:'absent'}],[{...spans[0],parentId:'child'},spans[1]]])expect(WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse({revision:'r1',spans:value}).success).toBe(false);
- });
- it('composes complete deterministic workflow card accessible names',()=>{
-  const retry={id:'retry',laneId:'ready',tag:'Runtime',title:'Keep retries ordered',owner:'Mira'};
-  expect(workflowCardName(retry,false)).toBe('Runtime, Keep retries ordered, Mira');
-  expect(workflowCardName(retry,true)).toBe('Runtime, Keep retries ordered, Mira, Moved — not sent');
-  expect(workflowCardName({id:'untagged',laneId:'ready',title:'Prepare migration notes'},false)).toBe('Work item, Prepare migration notes, Unassigned');
-  expect(workflowCardName({id:'empty-owner',laneId:'ready',title:'Prepare migration notes',owner:''},false)).toBe('Work item, Prepare migration notes, Unassigned');
- });
- it('composes architecture node accessible names in kind-label order',()=>{
-  expect(architectureNodeName({id:'preview',layerId:'client',kind:'client',label:'Document preview'})).toBe('client, Document preview');
-  expect(architectureNodeName({id:'parser',layerId:'service',kind:'service',label:'Bounded parser'})).toBe('service, Bounded parser');
-  expect(architectureNodeName({id:'queue',layerId:'service',kind:'queue',label:'Draft queue'})).toBe('queue, Draft queue');
-  expect(architectureNodeName({id:'store',layerId:'service',kind:'store',label:'Resource store'})).toBe('store, Resource store');
  });
 });

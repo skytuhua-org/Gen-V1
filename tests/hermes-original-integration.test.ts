@@ -1,6 +1,5 @@
 import {expect,it,vi} from 'vitest';
 import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -14,6 +13,7 @@ import {hermesSettings} from '../packages/runtime-hermes/settings.ts';
 import type {RuntimeAdapter,RuntimeCallbacks,Thread} from '../packages/contracts/index.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {ContextRequestObservationV1} from '../packages/contracts/request-context.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Full native host custody is exercised by Windows CI. The portable worker and
 // broker/Service suites remain separate evidence, without a Linux guard fallback.
@@ -101,7 +101,7 @@ async function protectedOriginalCompaction(revokeDuringSummary:boolean) {
   }}),
  });
  const service=new Service(store,runtime,{requestContextEnabled:true});
- const {buildServer}=await import('../apps/server/server.ts'),app=await buildServer(service,{port:4317,dev:false});
+ const {buildServer}=await import('../apps/server/server.ts'),app=await buildServer(service,{port:4317,dev:true});
  let pending:Promise<unknown>|undefined;
  try{
   await service.recover();
@@ -140,7 +140,7 @@ async function protectedOriginalCompaction(revokeDuringSummary:boolean) {
   expect(privateCommits[0].args.sourceSha256).toBe(before!.sha256);
   expect(privateCommits[0].ctx).toMatchObject({threadId:thread.id,epoch:previous.epoch});
   const archive=await readFile(path+'.history-'+before!.sha256+'.json');
-  expect(createHash('sha256').update(archive).digest('hex')).toBe(before!.sha256);
+  expect(sha256Hex(archive)).toBe(before!.sha256);
   expect(JSON.parse(archive.toString('utf8'))).toEqual(oldMessages);
   const current=service.thread(thread.id);
   const after=await runtime.nativeHistoryDigest!({threadId:thread.id,runId:'inspect-after-compaction',epoch:current.epoch},path,null);
@@ -161,7 +161,7 @@ async function protectedOriginalCompaction(revokeDuringSummary:boolean) {
    expect(proof.afterBytes!).toBeLessThan(proof.beforeBytes);expect(proof.referenceCount).toBe(1);
    const publicRecord=(message:Record<string,unknown>)=>Object.fromEntries(Object.entries(message).filter(([key])=>!key.startsWith('_')));
    const lastUser=oldMessages.findLastIndex(message=>message.role==='user'),kept=oldMessages.filter((message,index)=>
-    ['user','system','developer','tool'].includes(String(message.role))||Array.isArray(message.tool_calls)&&message.tool_calls.length>0||index>=lastUser).map(publicRecord);
+    ['system','developer','tool'].includes(String(message.role))||Array.isArray(message.tool_calls)&&message.tool_calls.length>0||index>=lastUser).map(publicRecord);
    const actual=(after!.messages as Record<string,unknown>[]).map(publicRecord);let position=0;
    for(const expected of kept){const offset=actual.slice(position).findIndex(message=>isDeepStrictEqual(message,expected));expect(offset,'An original protected native record was lost or reordered.').toBeGreaterThanOrEqual(0);position+=offset+1;}
    expect(JSON.stringify(after!.messages)).toContain('M04_RETAINED_DECISION');

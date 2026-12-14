@@ -1,4 +1,6 @@
 import {spawn,type ChildProcess} from 'node:child_process';
+import {homedir} from 'node:os';
+import {defaultDataDir,defaultDesktopProfileDir} from '../../packages/host-environment/index.ts';
 import {mkdir,readFile,writeFile,copyFile,readdir,rename} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {args,hash,json,main,output,pnpm,required,windows} from './common.ts';
@@ -51,7 +53,7 @@ export async function runRcReview(options:Record<string,string>){
  // The canonical marker belongs to this attempt; preserve prior success separately.
  await rename(phaseReceipt,join(out,phase+'-last-success.json')).catch(error=>{if(error.code!=='ENOENT')throw error;});
  const receiptPath=resolve(options.build??join(out,'rc-build.json')),build=JSON.parse(await readFile(receiptPath,'utf8'));if(await hash(build.setup.path)!==build.setup.sha256||await hash(build.buildManifest.path)!==build.buildManifest.sha256)throw Error('Candidate custody mismatch.');
- const install=resolve(options.install??join(out,'installed')),exe=join(install,'Gen V1.exe'),profile=join(process.env.APPDATA!,'GenerativeHarnessDesktop'),host=join(process.env.LOCALAPPDATA!,'GenerativeHarness');
+ const install=resolve(options.install??join(out,'installed')),exe=join(install,'Gen V1.exe'),profile=defaultDesktopProfileDir(process.env,homedir()),host=defaultDataDir(process.env,homedir());
  const authorize=()=>{if(options['allow-install']!=='disposable-vm')throw Error('Installation requires --allow-install disposable-vm. Back up profiles; setup may not be atomic.');};
  const setup=async(path:string,interruptMs?:number)=>{authorize();await waitForSetupProcess(spawn(path,installedCommandArguments('install',install),{windowsVerbatimArguments:true,stdio:'ignore'}),interruptMs);};
  const installedVersion=async()=>JSON.parse(await readFile(join(install,'resources/host/package.json'),'utf8')).version as string;

@@ -1,11 +1,11 @@
 import { afterEach,expect, it } from 'vitest';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import {mkdtempSync,mkdirSync,renameSync,rmdirSync,rmSync,symlinkSync,linkSync,unlinkSync,writeFileSync,readFileSync,readdirSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import { accountProfileRoot, providerAccountKey,withAccountProfile } from '../packages/runtime/account-profile.ts';
 import type { ConnectionAccount } from '../packages/contracts/accounts.ts';
 import {withPathGuard} from '../packages/core/file-access.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const account: ConnectionAccount = { id: '8933cc31-976d-4f76-a183-035c4b3263e8', providerId: 'openai', label: 'Personal', enabled: true, createdAt: '', updatedAt: '' };
 const temporary:string[]=[];
@@ -79,7 +79,7 @@ it('leaves transient proper-lockfile directories removable inside writable accou
 it('keeps deep hashed task profiles available beyond the legacy Win32 path limit',async()=>{
  const parent=directory(),root=join(parent,'data-'+'x'.repeat(80));mkdirSync(root);const thread='long-path-thread';
  await withAccountProfile(root,account,async profile=>{
-  const task=createHash('sha256').update(thread).digest('hex'),deep=join(profile,'pi','tasks',task),marker=join(deep,'.harness-directory-guard');
+  const task=sha256Hex(thread),deep=join(profile,'pi','tasks',task),marker=join(deep,'.harness-directory-guard');
   expect(marker.length).toBeGreaterThan(260);expect(existsSync(marker)).toBe(true);
  },undefined,thread);
 });

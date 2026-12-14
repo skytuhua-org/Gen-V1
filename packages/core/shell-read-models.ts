@@ -158,7 +158,7 @@ export class ShellReadModels {
     if (learning?.lastReview) {
       learning.lastReview = known(learning.lastReview, ['sourceThreadId', 'sourceRunId', 'modelId', 'accountId', 'status', 'startedAt', 'finishedAt', 'toolCalls', 'inputBytes', 'appliedChanges', 'usage', 'error', 'cleanupConfirmed', 'engine', 'summary']);
       if (learning.lastReview.usage) {
-        const usage = known<Partial<RuntimeUsage>>(learning.lastReview.usage, ['contextTokens', 'contextWindow', 'inputTokens', 'outputTokens', 'cost', 'activity', 'sessionPercent', 'weeklyPercent', 'contextBreakdown']);
+        const usage = known<Partial<RuntimeUsage>>(learning.lastReview.usage, ['contextTokens', 'contextWindow', 'inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cost', 'activity', 'sessionPercent', 'weeklyPercent', 'contextBreakdown']);
         if (usage.contextBreakdown) {
           if (Array.isArray(usage.contextBreakdown)) usage.contextBreakdown = usage.contextBreakdown.filter(objectRecord).map(item => known(item, ['label', 'tokens'])).filter(item => typeof item.label === 'string' && typeof item.tokens === 'number');
           else delete usage.contextBreakdown;

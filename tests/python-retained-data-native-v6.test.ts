@@ -54,7 +54,7 @@ async function workerFixture() {
   cleanups.push(() => rm(directory, { recursive: true, force: true }));
   const launch: ApprovedLaunch = {
     profileId: 'M12_PRIVATE_PYTHON', profileVersion: 1, executable: runtime.interpreter.path, executableSha256: runtime.interpreter.sha256,
-    argv: pythonProgramArguments(), cwd: directory, readRoots: [directory], writeRoots: [directory], networkPolicy: { mode: 'none' }, secretRefs: [],
+    argv: pythonProgramArguments(), cwd: directory, executableIdentity: null, rootIdentities: [], readRoots: [directory], writeRoots: [directory], networkPolicy: { mode: 'none' }, secretRefs: [],
   };
   const options: PythonProgramWorkerOptions = { runtime, generation: 1, launch, platformProof: proof, approved: true };
   const worker = createPythonProgramWorker(options); workers.push(worker);

@@ -1,6 +1,6 @@
 import {test,expect,type Page} from '@playwright/test';
 import {taskFixture,serveTaskFixture,type TaskSpec} from './task-interface-fixture';
-import {createHash} from 'node:crypto';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
 type AnnotatorView = { annotations: { text?: string; x?: number; y?: number }[]; previous?: { annotations: { text?: string }[] } };
 export const suppliedSlots={title:'Review windows',timeZone:'America/New_York',slots:[{id:'a',start:'2026-11-03T10:00:00-05:00',end:'2026-11-03T10:30:00-05:00',label:'Design review',availability:'available',detail:'Review the supplied screens together.'},{id:'b',start:'2026-11-03T11:00:00-05:00',end:'2026-11-03T11:30:00-05:00',label:'Already occupied',availability:'unavailable'},{id:'c',start:'2026-11-04T14:00:00-05:00',end:'2026-11-04T14:45:00-05:00',label:'Alternate review',availability:'tentative'}],source:'Synthetic supplied windows; no calendar is connected.'};
@@ -41,7 +41,7 @@ test('image surface cannot add pins while its source is unavailable',async({page
  await explorationFixture(page,'ImageAnnotator');await page.route('**/api/resources/image-one/content',route=>route.fulfill({status:404}));await page.goto('/');await expect(page.getByRole('button',{name:'Add pin to image',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Pin 1',exact:true})).toHaveCount(0);
 });
 test('image source revocation clears its pixels and replacement cannot inherit old feedback',async({page})=>{
- const sourceIdentity=createHash('sha256').update(JSON.stringify(['image-one','C:/fixture/screen.svg',null,null])).digest('hex');
+ const sourceIdentity=sha256Hex(JSON.stringify(['image-one','C:/fixture/screen.svg',null,null]));
  const {host,snapshot}=await explorationFixture(page,'ImageAnnotator',{}, {view:{resourceId:'image-one',sourceIdentity,selectedId:'old',annotations:[{id:'old',x:.3,y:.3,text:'Old source feedback'}]}});await page.goto('/');await expect(page.getByRole('textbox',{name:'Pin feedback',exact:true})).toHaveValue('Old source feedback');
  snapshot.resources=[];await host.publish();await expect(page.getByRole('img',{name:'Supplied screen for review',exact:true})).toHaveCount(0);await expect(page.getByRole('status').filter({hasText:'not available to this thread'})).toBeVisible();
  snapshot.resources=[{id:'image-two',threadId:'task-thread',kind:'attachment',path:'C:/fixture/other.svg',label:'Other screen',writable:false,createdAt:'2026-11-03T15:00:00Z'}];snapshot.artifacts[0].spec!.elements.view.props.resourceId='image-two';snapshot.artifacts[0].revision++;await page.route('**/api/resources/image-two/content',route=>route.fulfill({contentType:'image/svg+xml',body:image}));await host.publish();await expect(page.getByRole('button',{name:'Add pin',exact:true})).toBeEnabled();await expect(page.getByRole('button',{name:'Pin 1',exact:true})).toHaveCount(0);

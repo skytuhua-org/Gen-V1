@@ -12,7 +12,7 @@ import { desktopOpenBlocked } from "../../../../packages/desktop-contract/index.
 import { displayFilePath, type FilesEntry } from "./files-entry";
 
 export type FileMenuAction = "reveal" | "open";
-export const openDisabledTitle =
+const openDisabledTitle =
 	"Open is turned off for programs and scripts. Use Show in File Explorer.";
 
 interface MenuItem {

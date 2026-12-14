@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {digest,type Store} from '../storage/store.ts';
+import { checkedDurableState, durableStateRow } from '../storage/durable-rows.ts';
 import {HarnessError,type ArtifactRecord,type Thread} from '../contracts/index.ts';
 import {storedExecutionArchiveMarker} from './execution-context-state.ts';
 
@@ -9,12 +10,8 @@ type Slot=CredentialScope&{slotKey:string;declaration:string;bytes:Buffer;expire
 const unavailable=()=>new HarnessError('CAPABILITY_DENIED','This credential slot is unavailable. Refresh the interface.');
 
 function invalidCredentialState(): never {throw new HarnessError('CREDENTIAL_STORE_INVALID','Durable credential interface state is invalid.');}
-function credentialJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidCredentialState();}}
-function credentialRow(store:Store,kind:string,id:string):{threadId:string|null;value:unknown}|null{
- const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
- return row===undefined?null:{threadId:row.threadId,value:credentialJson(row.body)};
-}
-function checkedCredentialState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidCredentialState();return parsed.data;}
+const credentialRow=(store:Store,kind:string,id:string)=>durableStateRow(store,kind,id,invalidCredentialState);
+const checkedCredentialState=<T>(schema:z.ZodType<T>,value:unknown):T=>checkedDurableState(schema,value,invalidCredentialState);
 const credentialArtifactSchema=z.looseObject({id:z.string().min(1),threadId:z.string().min(1),revision:z.number().int().positive(),lifecycle:z.enum(['active','archived']),kind:z.enum(['structured','widget']),spec:z.looseObject({root:z.string().min(1),elements:z.record(z.string(),z.looseObject({type:z.string().min(1),props:z.record(z.string(),z.unknown()),children:z.array(z.string()).optional()}))}).nullable()});
 function storedCredentialArtifact(store:Store,artifactId:string):ArtifactRecord|null{
  const row=credentialRow(store,'artifact',artifactId);if(!row)return null;

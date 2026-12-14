@@ -1,9 +1,11 @@
 import { z } from 'zod';
+import { drainBoundedBody } from './bounded-stream';
 import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 import {networkProxyPublicStateSchema,type NetworkProxyDelete,type NetworkProxySave} from '../../../packages/contracts/network-proxy';
 import {skillDetailResponseSchema,skillProposalResponseSchema,type SkillDetail,type SkillProposal} from '../../../packages/contracts/skills.ts';
 import {toolEffectContextResponseSchema,toolEffectObservationResponseSchema} from '../../../packages/contracts/tool-effects.ts';
+import {modelRequestObservationV1Schema} from '../../../packages/contracts/model-request.ts';
 
 export class ApiError extends Error {
   constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
@@ -15,21 +17,7 @@ const MAX_JSON_BYTES = 64 * 1024 * 1024;
 async function readJson(response: Response): Promise<unknown> {
   const body = response.body;
   if (!body) return await response.json();
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_JSON_BYTES) { await reader.cancel(); throw new ApiError('RESPONSE_TOO_LARGE', `Response exceeded ${MAX_JSON_BYTES} bytes.`); }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const bytes = await drainBoundedBody(body, MAX_JSON_BYTES, () => new ApiError('RESPONSE_TOO_LARGE', `Response exceeded ${MAX_JSON_BYTES} bytes.`));
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
@@ -66,7 +54,23 @@ const widgetMountSchema = z.object({
   token: nonEmpty, mountId: nonEmpty, revision: z.number().int().nonnegative(),
 });
 const credentialMetadataSchema = z.object({ present: z.boolean(), version: z.number().int().nonnegative(), expiresAt: z.number().nullable() });
-const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), replyId: nonEmpty, modelId: nonEmpty });
+const nullableFinite = z.number().finite().nullable();
+const composerPredictionUsageSchema = z.object({
+  inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(), cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+});
+const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), replyId: nonEmpty, modelId: nonEmpty, usage: composerPredictionUsageSchema.optional() });
+export const getJson = <T>(url: string, signal?: AbortSignal) =>
+  authenticated(() => fetch(url, { credentials: 'same-origin', cache: 'no-store', ...(signal ? { signal } : {}) })).then(read<T>);
+
+export const getSchema = <T>(schema: z.ZodType<T>, url: string, signal?: AbortSignal): Promise<T> => getJson<unknown>(url, signal).then(value => parseResponse(schema, value));
+
+export const postJson = <T>(url: string, body: unknown = {}, signal?: AbortSignal) =>
+  authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);
+
+export const mutateJson = <T>(method: 'PUT' | 'DELETE' | 'PATCH', url: string, body: unknown = {}, signal?: AbortSignal) =>
+  authenticated(() => fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);
+
+export type ComposerPredictionResult = z.infer<typeof composerPredictionSchema>;
 const modelInfoSchema = z.object({ id: nonEmpty, provider: nonEmpty, name: nonEmpty, thinkingLevels: z.array(z.string()).optional() });
 const modelsResponseSchema = z.object({ models: z.array(modelInfoSchema), error: z.string().optional() });
 const resourceTreeSchema = z.object({
@@ -74,30 +78,47 @@ const resourceTreeSchema = z.object({
   entries: z.array(z.object({ name: z.string(), path: z.string(), kind: z.enum(['file', 'directory']), bytes: z.number() })),
   truncated: z.boolean(),
 });
-const messageSchema = z.object({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable() });
+const messageSchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable(), activityKind: z.string().optional() });
 const threadMessagesSchema = z.object({ messages: z.array(messageSchema), truncated: z.number() });
 const threadSearchSchema = z.object({ threadIds: z.array(nonEmpty) });
 const shellSettingsSchema = z.object({ theme: z.enum(['light', 'dark', 'system']), preferences: z.record(z.string(), z.unknown()).optional(), flags: z.record(z.string(), z.boolean()).optional() });
+const snapshotEntitySchema = z.looseObject({ id: nonEmpty });
+const snapshotThreadEntitySchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty });
+const snapshotUsageSchema = z.looseObject({
+  // Durable pre-ledger usage rows may carry only the counters they originally
+  // recorded. Validate every field that is present without requiring fields
+  // whose absence is already supported persisted state.
+  contextTokens: nullableFinite.optional(), contextWindow: nullableFinite.optional(), inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(),
+  cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+  activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']).optional(),
+  sessionPercent: nullableFinite.optional(), weeklyPercent: nullableFinite.optional(),
+});
 const snapshotSchema = z.looseObject({
-  seq: z.number(), threads: z.array(z.unknown()), messages: z.array(z.unknown()), artifacts: z.array(z.unknown()),
-  userStates: z.array(z.unknown()), data: z.array(z.unknown()), requests: z.array(z.unknown()),
-  operations: z.array(z.unknown()), resources: z.array(z.unknown()), usage: z.record(z.string(), z.unknown()),
+  seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), threads: z.array(snapshotEntitySchema), messages: z.array(messageSchema), artifacts: z.array(snapshotThreadEntitySchema),
+  userStates: z.array(snapshotThreadEntitySchema), data: z.array(snapshotThreadEntitySchema), requests: z.array(snapshotThreadEntitySchema),
+  operations: z.array(snapshotThreadEntitySchema), resources: z.array(snapshotThreadEntitySchema), usage: z.record(z.string(), snapshotUsageSchema),
+  modelRequests: z.record(z.string(), z.array(modelRequestObservationV1Schema)).optional(),
   settings: z.looseObject({}), activeThreadId: z.string().nullable(),
 });
+const workspaceEventSchema = z.looseObject({
+  seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), id: nonEmpty, type: nonEmpty,
+  threadId: nonEmpty.nullable(), payload: z.unknown(), occurredAt: z.string(),
+}).refine(value => 'payload' in value);
 
 export let csrfToken = '';
 export let widgetOrigin = 'http://localhost:4318';
 let bootstrapPromise: Promise<void> | undefined;
-// Desktop windows carry a per-boot launch secret in the URL fragment; it is
-// exchanged once for the session cookie and never sent in requests itself.
-function launchToken(): string | undefined {
+// Keep the initial desktop launch secret in this document's memory so anchor
+// navigation cannot replace the value used for session bootstrap and renewal.
+function readLaunchToken(): string | undefined {
   try {
     const token = new URLSearchParams(location.hash.slice(1)).get('launch');
     return token && /^[a-f0-9]{32,128}$/i.test(token) ? token : undefined;
   } catch { return undefined; }
 }
+const desktopLaunchToken = readLaunchToken();
 export function bootstrap() {
-  const token = launchToken(), headers = token ? { 'x-harness-launch': token } : undefined;
+  const headers = desktopLaunchToken ? { 'x-harness-launch': desktopLaunchToken } : undefined;
   return bootstrapPromise ??= fetch('/api/bootstrap', { credentials: 'same-origin', ...(headers ? { headers } : {}) }).then(readSchema(bootstrapSchema)).then(value => { csrfToken = value.csrfToken; if (value.widgetOrigin) widgetOrigin = value.widgetOrigin; }).catch(error => { bootstrapPromise = undefined; throw error; });
 }
 
@@ -147,14 +168,18 @@ export function commandIdentity() {
   };
 }
 
-export const getSnapshot = () => authenticated(() => fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store' })).then(async response => parseResponse(snapshotSchema, await read<unknown>(response)) as unknown as Snapshot);
-export const getShellSettings = () => authenticated(() => fetch('/api/shell-settings', { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(shellSettingsSchema)) as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
-export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal) {
+export const getSnapshot = () => getSchema(snapshotSchema, '/api/snapshot').then(value => value as unknown as Snapshot);
+export const getShellSettings = () => getSchema(shellSettingsSchema, '/api/shell-settings') as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
+export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal): Promise<ComposerPredictionResult> {
   return authenticated(() => fetch('/api/composer-prediction', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerPredictionSchema));
 }
-const composerEnhanceSchema = z.object({ draft: z.string(), usedProjectContext: z.boolean() });
+const composerEnhanceUsageSchema = z.object({
+  inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(), cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+});
+const composerEnhanceSchema = z.object({ draft: z.string(), usedProjectContext: z.boolean(), usage: composerEnhanceUsageSchema.optional() });
+export type ComposerEnhanceResult = z.infer<typeof composerEnhanceSchema>;
 export interface ComposerEnhanceInput { draft: string; target: { kind: 'thread'; threadId: string; modelId?: string } | { kind: 'new'; modelId: string } }
-export function postComposerEnhance(input: ComposerEnhanceInput, signal: AbortSignal): Promise<{ draft: string; usedProjectContext: boolean }> {
+export function postComposerEnhance(input: ComposerEnhanceInput, signal: AbortSignal): Promise<ComposerEnhanceResult> {
   return authenticated(() => fetch('/api/composer-enhance', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerEnhanceSchema));
 }
 export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillDetailResponseSchema)).then(value=>value as SkillDetail);};
@@ -174,7 +199,7 @@ export const getModels = (refresh = false, threadId?: string, signal?: AbortSign
   let entry = modelsReads.get(key);
   if (!entry) {
     const controller = new AbortController();
-    const promise = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+    const promise = getSchema(modelsResponseSchema, `/api/models${query ? `?${query}` : ''}`, controller.signal) as Promise<{ models: ModelInfo[]; error?: string }>;
     entry = { promise, controller, waiting: 0 };
     modelsReads.set(key, entry);
     const cleanup = () => { if (modelsReads.get(key) === entry) modelsReads.delete(key); };
@@ -204,10 +229,10 @@ export const getModels = (refresh = false, threadId?: string, signal?: AbortSign
     );
   });
 };
-export const getResourceTree = (id: string, path = '', signal?: AbortSignal) => authenticated(() => fetch(`/api/resources/${encodeURIComponent(id)}/tree${path ? '?path=' + encodeURIComponent(path) : ''}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(resourceTreeSchema));
+export const getResourceTree = (id: string, path = '', signal?: AbortSignal) => getSchema(resourceTreeSchema, `/api/resources/${encodeURIComponent(id)}/tree${path ? '?path=' + encodeURIComponent(path) : ''}`, signal);
 export const getThreadMessages = (id: string, beforeId?: string, limit = 300) => {
   const query = new URLSearchParams({ ...(beforeId ? { beforeId } : {}), limit: String(limit) }).toString();
-  return authenticated(() => fetch(`/api/threads/${encodeURIComponent(id)}/messages?${query}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(threadMessagesSchema)) as Promise<{ messages: Message[]; truncated: number }>;
+  return getSchema(threadMessagesSchema, `/api/threads/${encodeURIComponent(id)}/messages?${query}`) as Promise<{ messages: Message[]; truncated: number }>;
 };
 // Deep message search over threads the snapshot windowed; in-window threads are
 // already covered by the local matchingThreads scan.
@@ -222,7 +247,7 @@ export const searchThreadMessages = (q: string, threadIds: string[], signal?: Ab
   }
   return Promise.all(batches.map(batch => {
     const query = new URLSearchParams({ q, threads: batch }).toString();
-    return authenticated(() => fetch(`/api/threads/search?${query}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(threadSearchSchema));
+    return getSchema(threadSearchSchema, `/api/threads/search?${query}`, signal);
   })).then(pages => ({ threadIds: pages.flatMap(page => page.threadIds) }));
 };
 export const getResourceContent = (id: string, path = '', signal?: AbortSignal) => authenticated(() => fetch(`/api/resources/${encodeURIComponent(id)}/content${path ? '?path=' + encodeURIComponent(path) : ''}`, { credentials: 'same-origin', cache: 'no-store', signal, redirect: 'error' }));
@@ -242,10 +267,10 @@ export const getCredentialSlot=(scope:CredentialScope,key:string)=>authenticated
 export const saveCredentialSlot=(scope:CredentialScope,key:string,token:string,version:number)=>authenticated(()=>fetch(credentialPath(scope,key),{method:'PUT',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({threadId:scope.threadId,artifactRevision:scope.revision,token,version})})).then(readSchema(credentialMetadataSchema));
 export const removeCredentialSlot=(scope:CredentialScope,key:string,version:number)=>authenticated(()=>fetch(credentialPath(scope,key),{method:'DELETE',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({threadId:scope.threadId,artifactRevision:scope.revision,version})})).then(readSchema(credentialMetadataSchema));
 
-export function subscribe(after: number, accept: (event: WorkspaceEvent) => void, connectivity: (online: boolean) => void, reconnect: () => Promise<void> = async () => {}) {
+export function subscribe(after: number, accept: (event: WorkspaceEvent | null) => void, connectivity: (online: boolean) => void, reconnect: () => Promise<void> = async () => {}) {
   const desktop=window.harnessDesktop;
   if(desktop?.onWorkspaceChanged){
-    let closed=false,pending=false,again=false,connected=true,retry=250,timer:ReturnType<typeof setTimeout>|undefined;
+    let closed=false,pending=false,again=false,connected=true,retry=250,sequence=after,timer:ReturnType<typeof setTimeout>|undefined;
     const resync=async()=>{
       if(closed||!connected)return;
       if(pending){again=true;return;}pending=true;
@@ -254,7 +279,30 @@ export function subscribe(after: number, accept: (event: WorkspaceEvent) => void
       catch{if(!closed){connectivity(false);if(connected){timer=setTimeout(()=>void resync(),retry);retry=Math.min(retry*2,5000);}}}
       finally{pending=false;}
     };
-    const remove=desktop.onWorkspaceChanged(change=>{if(closed)return;connected=change.connected;connectivity(connected);if(connected)void resync();else clearTimeout(timer);});
+    const remove=desktop.onWorkspaceChanged(change=>{
+      if(closed)return;
+      const wasConnected=connected;
+      connected=change.connected;
+      connectivity(connected);
+      if(!connected){clearTimeout(timer);return;}
+      if(change.event!==undefined&&!change.gap){
+        const parsed=workspaceEventSchema.safeParse(change.event);
+        if(parsed.success){
+          const event=parsed.data as WorkspaceEvent;
+          if(event.seq<=sequence)return;
+          if(wasConnected&&!pending&&event.seq===sequence+1){
+            sequence=event.seq;
+            accept(event);
+            return;
+          }
+          sequence=Math.max(sequence,event.seq);
+          void resync();
+          return;
+        }
+      }
+      if(change.sequence>sequence)sequence=change.sequence;
+      void resync();
+    });
     // Register before refreshing so a change between the initial snapshot and
     // this subscription cannot be missed. No persistent renderer socket opens.
     void resync();
@@ -266,8 +314,20 @@ export function subscribe(after: number, accept: (event: WorkspaceEvent) => void
   let sequence = after;
   const receive = (message: MessageEvent<string>) => {
     try {
-      const event = JSON.parse(message.data) as WorkspaceEvent;
-      if (!Number.isSafeInteger(event.seq) || event.seq <= sequence) return;
+      const value = JSON.parse(message.data) as unknown;
+      const parsed = workspaceEventSchema.safeParse(value);
+      if (!parsed.success) {
+        // A sequence-bearing malformed envelope is acknowledged so replay cannot
+        // loop forever, but it never enters state. The null signal requests one
+        // coalesced snapshot resync from the caller instead.
+        const seq = (value as { seq?: unknown } | null)?.seq;
+        if (!Number.isSafeInteger(seq) || (seq as number) <= sequence) return;
+        sequence = seq as number;
+        accept(null);
+        return;
+      }
+      const event = parsed.data as WorkspaceEvent;
+      if (event.seq <= sequence) return;
       sequence = event.seq;
       accept(event);
     } catch { /* An invalid event cannot replace the last durable snapshot. */ }

@@ -27,7 +27,7 @@ try {
   await host.service.command({ id: randomUUID(), type: 'settings.update', payload: { theme: 'dark', modelId: 'review/local-fixture' } });
   await host.service.command({ id: randomUUID(), type: 'message.send', threadId: thread.id, payload: { content: 'Review the supplied release work.', modelId: 'review/local-fixture' } });
   await expect.poll(() => host.store.get<{ runId: string | null }>('thread', thread.id)?.runId).toBeNull();
-  await page.goto(`http://127.0.0.1:${port}`); await page.evaluate(id => { localStorage.setItem('harness:selected-thread', id); localStorage.removeItem('harness:shell-layout:v1'); localStorage.removeItem('harness:plan-floating-open'); }, thread.id); await page.reload();
+  await page.goto(`http://127.0.0.1:${port}/#launch=${host.launchToken}`); await page.evaluate(id => { localStorage.setItem('harness:selected-thread', id); localStorage.removeItem('harness:shell-layout:v1'); localStorage.removeItem('harness:plan-floating-open'); }, thread.id); await page.reload();
   await expect(page.getByRole('tab', { name: 'Work objects', exact: true })).toBeVisible(); await tab('Work objects');
   await capture('working-objects.mp4', async chapter => {
     await chapter('Centered workspace · source-bound workflow board');

@@ -5,7 +5,8 @@ import { PluginDesktopView } from '../apps/web/src/DesktopEntry.tsx';
 
 const catalog = vi.hoisted(() => vi.fn());
 vi.mock('../apps/web/src/PluginFrame', () => ({ usePluginCatalog: catalog, PluginFrame: () => 'plugin frame' }));
-vi.mock('../apps/web/src/App', () => ({ App: () => null, OperationDecision: () => null }));
+vi.mock('../apps/web/src/App', () => ({ App: () => null }));
+vi.mock('../apps/web/src/ConversationPanels', () => ({ OperationDecision: () => null }));
 vi.mock('../apps/web/src/desktop-context', () => ({
   useDesktop: () => ({ context: { surface: { kind: 'plugin', pluginId: 'sample' } }, closing: false, bridge: {} }),
   DesktopWindowActions: () => null,

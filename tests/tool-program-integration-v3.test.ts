@@ -140,10 +140,10 @@ it('supports authenticated retained inspection after settlement without renewing
 it('serves only authenticated bounded retained result pages and metadata, with current owner checks', async () => {
   const f = await fixture();
   const result = await f.service.tool({ name: 'tool_program', args: { commandId: 'http', source: 'return {answer:42}', allowedTools: [], requestedAggregate: 'answer' } }, f.ctx) as ToolProgramResult;
-  const app = await buildServer(f.service, { port: 4317, dev: false });
+  const app = await buildServer(f.service, { port: 4317, dev: false, launchToken: 'a'.repeat(64) });
   try {
     const host = { host: '127.0.0.1:4317' };
-    const boot = await app.inject({ url: '/api/bootstrap', headers: host });
+    const boot = await app.inject({ url: '/api/bootstrap', headers: { ...host, 'x-harness-launch': 'a'.repeat(64) } });
     const headers = { ...host, cookie: String(boot.headers['set-cookie']).split(';')[0] };
     const url = `/api/threads/thread/tool-programs/${result.programId}/results/${result.resultRef}`;
     expect((await app.inject({ url, headers: host })).statusCode).toBe(401);

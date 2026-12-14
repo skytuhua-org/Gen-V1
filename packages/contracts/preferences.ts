@@ -62,7 +62,9 @@ export const preferencesSchema = z.strictObject({
   interfaceFont: font, promptFont: font, codeFont: z.enum(['monospace', 'Consolas', 'Cascadia Code']),
   contrast: z.enum(['normal', 'high']), panelAnimations: z.boolean(), motionDuration: z.number().int().min(0).max(400),
   sendShortcut: z.enum(['enter', 'mod-enter-multiline', 'mod-enter']), composerPredictions: z.boolean(),
+  composerSpellcheck: z.boolean(), spellcheckLanguage: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/).max(35).nullable(),
   imageGeneration: z.boolean(),
+  pasteCollapse: z.enum(['off', '20', '40', '100']),
   projectGrouping: z.boolean(), projectOrder: z.enum(['recent', 'created', 'manual']), showWorkingSection: z.boolean(),
   timeFormat: z.enum(['system', '12h', '24h']), archiveConfirmation: z.boolean(), deleteConfirmation: z.boolean(), unpinConfirmation: z.boolean(),
   threadNotifications: z.enum(['off', 'notifications', 'sound', 'both']), inAppNotifications: z.boolean(),
@@ -78,15 +80,16 @@ export const preferencesSchema = z.strictObject({
   personalInstructionsEnabled: z.boolean(),
   secretScan:z.boolean(),
   quickAskEnabled: z.boolean(),
+  keepAwakeTasks:z.boolean(),keepAwakeSchedules:z.boolean(),
 });
 export type UiPreferences = z.infer<typeof preferencesSchema>;
 export type PreferencePatch = Partial<Omit<UiPreferences, 'keybindings'>> & { keybindings?: Partial<UiPreferences['keybindings']> };
 export const DEFAULT_PREFERENCES: UiPreferences = {
   density: 'comfortable', uiFontSize: 13, chatFontSize: 14, codeFontSize: 13, controlRadius: 6,
   customAccent: null, motion: 'system', motionSpeed: 1, browserStartUrl: '',
-  chatWidth: 'wide', fontSize: 13, interfaceFont: 'Inter', promptFont: 'system', codeFont: 'monospace',
-  contrast: 'normal', panelAnimations: true, motionDuration: 220, sendShortcut: 'enter', composerPredictions: false,
   imageGeneration: true,
+  chatWidth: 'wide', fontSize: 13, interfaceFont: 'Inter', promptFont: 'system', codeFont: 'monospace',
+  contrast: 'normal', panelAnimations: true, motionDuration: 220, sendShortcut: 'enter', composerPredictions: false, pasteCollapse: '40', composerSpellcheck: false, spellcheckLanguage: null,
   projectGrouping: true, projectOrder: 'recent', showWorkingSection: true, timeFormat: 'system',
   archiveConfirmation: true, deleteConfirmation: true, unpinConfirmation: false, threadNotifications: 'off', inAppNotifications: true,
   notificationVolume: .35, notificationPreview: 'title', notificationQuietHours: { enabled: false, start: '22:00', end: '08:00' },
@@ -99,8 +102,10 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
     threadSidebar1: 'Ctrl+1', threadSidebar2: 'Ctrl+2', threadSidebar3: 'Ctrl+3', threadSidebar4: 'Ctrl+4', threadSidebar5: 'Ctrl+5',
     threadSidebar6: 'Ctrl+6', threadSidebar7: 'Ctrl+7', threadSidebar8: 'Ctrl+8', threadSidebar9: 'Ctrl+9',
     threadNextUnread: 'Alt+Shift+U' },
+  keepAwakeTasks:false,keepAwakeSchedules:false,
 };
-const patchSchema = preferencesSchema.partial().extend({ keybindings: keybindings.partial().optional() }).strict();
+export const preferencePatchSchema = preferencesSchema.partial().extend({ keybindings: keybindings.partial().optional() }).strict();
+const patchSchema = preferencePatchSchema;
 export function parsePreferencePatch(value: unknown): PreferencePatch { return patchSchema.parse(value); }
 export function mergePreferences(current: UiPreferences, patch: unknown): UiPreferences {
   const next = patchSchema.parse(patch);

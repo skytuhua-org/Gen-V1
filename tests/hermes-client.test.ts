@@ -3,6 +3,7 @@ import {mkdtemp,rm,mkdir,symlink,writeFile,readFile,link} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {HermesClient} from '../packages/runtime-hermes/client.ts';
+import {HarnessError} from '../packages/contracts/index.ts';
 import * as processTree from '../packages/runtime-pi/process-tree.ts';
 import * as homeGuard from '../packages/runtime-hermes/home.ts';
 const cleanups:(()=>Promise<void>)[]=[];
@@ -22,11 +23,30 @@ it('awaits owned host callbacks and returns their results over the private chann
  const onHostCall=vi.fn(async(call:{name:string;args:unknown})=>({name:call.name,value:call.args})),{client}=await fixture({onHostCall});
  expect(await client.request('host',{name:'source'})).toEqual({name:'fixture.read',value:{name:'source'}});expect(onHostCall).toHaveBeenCalledOnce();
 });
+it('returns actionable host tool errors while keeping unexpected failures generic',async()=>{
+ const onHostCall=vi.fn()
+  .mockRejectedValueOnce(new HarnessError('PRECONDITION_FAILED','Read this exact file in the current bounded coding turn before preparing its replacement.'))
+  .mockRejectedValueOnce(new Error('synthetic internal detail'));
+ const {client}=await fixture({onHostCall});
+ expect(await client.request('host-envelope',{})).toEqual({id:'host-1',error:{code:'PRECONDITION_FAILED',message:'Read this exact file in the current bounded coding turn before preparing its replacement.'}});
+ expect(await client.request('host-envelope',{})).toEqual({id:'host-1',error:{code:'HERMES_HOST_TOOL_FAILED',message:'The host tool could not complete.'}});
+});
 it('forwards source events without inventing entry or settlement events',async()=>{
  const onEvent=vi.fn(),{client}=await fixture({onEvent});await client.request('event',{text:'source'});expect(onEvent.mock.calls).toEqual([[{event:'fixture.event',ctx:{threadId:'thread',runId:'run',epoch:1},data:{text:'source'}}]]);
 });
 it('fails pending requests safely on malformed worker output',async()=>{
  const {client}=await fixture();await expect(client.request('invalid',{})).rejects.toMatchObject({code:'HERMES_PROTOCOL'});await expect(client.request('echo',{})).rejects.toMatchObject({code:'HERMES_CLOSED'});
+});
+it('includes bounded sanitized worker stderr in failure diagnostics',async()=>{
+ const {client}=await fixture(),failure=await client.request('stderr-exit',{}).then(()=>{throw new Error('Expected the worker request to fail');},(error:unknown)=>error);
+ expect(failure).toBeInstanceOf(Error);
+ expect((failure as Error&{code?:string}).code).toBe('HERMES_EXITED');
+ const message=(failure as Error).message;
+ expect(message).toContain('Worker stderr:');
+ expect(message).toContain('ModuleNotFoundError: pinned dependency missing');
+ expect(message).not.toContain('\u0007');
+ expect(message).not.toContain('\n');
+ expect(message.length).toBeLessThan(1000);
 });
 it('closes its worker and revokes unanswered requests when disposed',async()=>{
  const {client}=await fixture(),pending=client.request('never',{}).catch(error=>error);await new Promise(done=>setTimeout(done,40));await client.dispose();expect(await pending).toMatchObject({code:'HERMES_CLOSED'});await expect(client.request('echo',{})).rejects.toMatchObject({code:'HERMES_CLOSED'});

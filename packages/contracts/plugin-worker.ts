@@ -39,7 +39,7 @@ const isoTimestamp = z.string().datetime();
 // so this contract module stays inside the contracts layer.
 const workerPluginIdSchema = z.string().min(1).max(80).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).refine(value => !['data', 'host', 'frontend', 'constructor', 'prototype'].includes(value));
 const workerPluginVersionSchema = z.string().max(100).regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
-const workerOperationNameSchema = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,79}$/).refine(value => !['constructor', 'prototype'].includes(value));
+export const workerOperationNameSchema = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,79}$/).refine(value => !['constructor', 'prototype'].includes(value));
 const workerRequestIdSchema = z.number().int().min(0).max(0xffffffff);
 const workerGenerationSchema = z.number().int().min(0).max(0xffffffff);
 const exactJson = z.unknown().refine(isPlainJsonValue, 'Worker evidence must be exact JSON data');

@@ -6,6 +6,7 @@ import {
   CONTROL_QUEUE_CAP,
   classifyControlAction,
   controlActionV1Schema,
+  controlTypeParametersV1Schema,
   targetObservationV1Schema,
   type ControlActionV1,
   type ControlDriverRegistrationV1,
@@ -29,7 +30,7 @@ export interface ControlDriverHandle {
   /** Fresh observation of the approved target only; never an enumeration. */
   observe(target: ControlTargetIdentityV1): Promise<TargetObservationV1>;
   /** Deliver one admitted input action to the target. */
-  dispatch(action: ControlActionV1): Promise<{ receipt: string }>;
+  dispatch(action: ControlActionV1, executionParameters?: Record<string, unknown>): Promise<{ receipt: string }>;
   /** D02 input-cancellation operation; registration proves it exists. */
   cancelInput(target: ControlTargetIdentityV1): Promise<void>;
 }
@@ -95,6 +96,7 @@ export class ControlDispatcher {
   private draining: Promise<void> | null = null;
   private stopped = false;
   private readonly settleWaiters = new Map<QueuedControlAction, (item: QueuedControlAction) => void>();
+  private readonly executionParameters = new WeakMap<QueuedControlAction, Record<string, unknown>>();
 
   constructor(private readonly options: ControlDispatcherOptions) {
     this.now = options.nowMs ?? Date.now;
@@ -115,15 +117,30 @@ export class ControlDispatcher {
   /** Queue one action bound to the current grant generation and a fresh
    * observation. Capture is refused here — this queue is input only; observe
    * goes through the consent host's separate capture permission. */
-  enqueue(input: { grant: InteractiveGrantV1; action: Omit<ControlActionV1, 'actionId' | 'grantId' | 'target' | 'preObservationRef' | 'postObservationRef' | 'effectReceipt'>; observation: TargetObservationV1 }): QueuedControlAction {
+  enqueue(input: { grant: InteractiveGrantV1; action: Omit<ControlActionV1, 'actionId' | 'grantId' | 'target' | 'preObservationRef' | 'postObservationRef' | 'effectReceipt'> & { executionParameters?: Record<string, unknown> }; observation: TargetObservationV1 }): QueuedControlAction {
     this.requireDriver();
     if (this.stopped) throw new HarnessError('CANCELLED', 'Control input was stopped; request renewed consent.');
     if (grantState(input.grant, this.now(), this.generation) !== 'ACTIVE') throw new HarnessError('CAPABILITY_DENIED', 'The control grant is expired or revoked.');
     if (input.action.action === 'CAPTURE') throw new HarnessError('INVALID_INPUT', 'CAPTURE is an observation, not a queued input action.');
+    // Validate and copy executable parameters separately from the durable
+    // redacted audit copy. The driver must receive the exact approved effect;
+    // only the audit record is masked.
+    let executionParameters: Record<string, unknown>;
+    try {
+      executionParameters = structuredClone(controlActionV1Schema.shape.redactedParameters.parse(input.action.executionParameters ?? input.action.redactedParameters));
+    } catch {
+      throw new HarnessError('INVALID_INPUT', 'Control parameters must be exact bounded JSON data.');
+    }
+    if (input.action.action === 'TYPE') {
+      // Credential-named fields remain a denial even though the strict TYPE
+      // schema also rejects them as malformed input.
+      if (Object.keys(executionParameters).some(key => /pass|secret|credential|token|pin|otp|2fa|cvv|card/i.test(key))) throw new HarnessError('CAPABILITY_DENIED', 'This control action is not consented; credentials go through the secure human handoff.');
+      if (!controlTypeParametersV1Schema.safeParse(executionParameters).success) throw new HarnessError('INVALID_INPUT', 'Typed text must be 1-2000 characters.');
+    }
     // D05/S07: every dispatch passes the host-classified effect risk. An
     // unclassified action denies; consequential operations keep their
     // separate exact approval; credential text is never typed (secure handoff).
-    const classification = classifyControlAction(input.action.action, input.action.redactedParameters);
+    const classification = classifyControlAction(input.action.action, executionParameters);
     if (classification === 'DENY') throw new HarnessError('CAPABILITY_DENIED', 'This control action is not consented; credentials go through the secure human handoff.');
     if (classification === 'REQUIRE_APPROVAL') throw new HarnessError('APPROVAL_REQUIRED', 'This consequential control action needs its own exact approval.');
     // D03/D05: operations the grant did not explicitly consent deny — consent
@@ -149,6 +166,7 @@ export class ControlDispatcher {
       generation: this.generation,
       outcome: 'QUEUED',
     };
+    this.executionParameters.set(item, executionParameters);
     item.settled = new Promise<QueuedControlAction>(resolve => { this.settleWaiters.set(item, resolve); });
     this.queue.push(item);
     this.draining ??= this.drain().finally(() => { this.draining = null; });
@@ -203,7 +221,9 @@ export class ControlDispatcher {
             item.reachedDispatch = true;
             // Rate-limit spacing binds dispatch attempts, not only successes.
             this.lastDispatchAt = this.now();
-            const result = await driver.dispatch(item.action);
+            const executable = this.executionParameters.get(item) ?? item.action.redactedParameters;
+            this.executionParameters.delete(item);
+            const result = await driver.dispatch(item.action, executable);
             const dispatchSettledAt = this.now();
             // UNCERTAIN set by stop() survives: a delivered-or-hung dispatch is
             // never claimed DISPATCHED after Stop.
@@ -240,6 +260,7 @@ export class ControlDispatcher {
         this.dispatched.push(item);
         this.settleWaiters.get(item)?.(item);
         this.settleWaiters.delete(item);
+        this.executionParameters.delete(item);
       }
     }
   }
@@ -260,6 +281,7 @@ export class ControlDispatcher {
       this.dispatched.push(item);
       this.settleWaiters.get(item)?.(item);
       this.settleWaiters.delete(item);
+      this.executionParameters.delete(item);
     }
     // Only an action already handed to the driver is uncertain; one still
     // waiting for rate spacing was never dispatched and stays a clean cancel.
