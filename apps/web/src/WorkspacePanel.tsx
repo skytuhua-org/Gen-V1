@@ -9,6 +9,7 @@ import type {ShellLayout} from './shell-layout';
 import {WorkspaceLauncher,deviceUnavailableReason,type WorkspaceWindowAction} from './WorkspacePanelBodies';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
+import type {FileRevealRequest} from './files/file-reveal';
 import {ApiError, command} from './api';
 import type {workspacePanelBounds} from './panel-geometry';
 import {clamp} from '../../../packages/ui-shell/format-utils';
@@ -91,7 +92,7 @@ function ArchivedArtifacts({ snapshot, threadId, refresh }: { snapshot: Snapshot
   </>;
 }
 
-export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWidth, resizeBounds, close, preferredResourceId, standalone=false,refresh=async()=>{},excerptComposer,leaving=false,onLeave,reviewRequest,onReviewHandled,onConnect,regionRef,onOpenBrowser,onOpenSideChat }: { regionRef?:RefObject<HTMLElement | null>; reviewRequest?:ReviewRequest; onReviewHandled?:(id:number)=>void; onConnect?:()=>void; onOpenBrowser?:()=>void; onOpenSideChat?:()=>void; excerptComposer?:TerminalExcerptComposer; leaving?:boolean; onLeave?:()=>void; refresh?:()=>Promise<void>; standalone?:boolean; preferredResourceId?:string; snapshot: Snapshot; threadId?: string; preferences: UiPreferences; layout: ShellLayout; setWidth: (width: number) => void; resizeBounds?: ReturnType<typeof workspacePanelBounds>; close?: () => void }) {
+export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWidth, resizeBounds, close, preferredResourceId, standalone=false,refresh=async()=>{},excerptComposer,leaving=false,onLeave,reviewRequest,onReviewHandled,fileReveal,onFileRevealHandled,onConnect,regionRef,onOpenBrowser,onOpenSideChat }: { regionRef?:RefObject<HTMLElement | null>; fileReveal?:FileRevealRequest|null; onFileRevealHandled?:(id:number)=>void; reviewRequest?:ReviewRequest; onReviewHandled?:(id:number)=>void; onConnect?:()=>void; onOpenBrowser?:()=>void; onOpenSideChat?:()=>void; excerptComposer?:TerminalExcerptComposer; leaving?:boolean; onLeave?:()=>void; refresh?:()=>Promise<void>; standalone?:boolean; preferredResourceId?:string; snapshot: Snapshot; threadId?: string; preferences: UiPreferences; layout: ShellLayout; setWidth: (width: number) => void; resizeBounds?: ReturnType<typeof workspacePanelBounds>; close?: () => void }) {
   const workspace = useWorkspace();
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -282,7 +283,7 @@ export function WorkspacePanel({ snapshot, threadId, preferences, layout, setWid
     {handoffError&&<p role="status" className="error-text">{handoffError}</p>}
     <div ref={content} className="workspace-panel-content" role="tabpanel" id={`workspace-view-${workspace.activeTab}`} aria-labelledby={`workspace-tab-${workspace.activeTab}`}>
       {workspace.activeTab === 'artifact' && <><div className="panel-toolbar"><span className="panel-artifact-picker" title={artifacts.length === 0 ? 'No artifacts yet' : undefined}><Select aria-label="Workspace artifact" disabled={artifacts.length === 0} value={activeArtifact?.id ?? ''} onValueChange={workspace.requestOpenArtifact} options={[{value:'',label:'Choose an artifact'},...artifacts.map(artifact=>({value:artifact.id,label:artifact.title}))]}/></span>{artifacts.length === 0 && <small className="panel-artifact-empty">Artifacts the agent creates appear here.</small>}</div><ArchivedArtifacts snapshot={snapshot} threadId={threadId} refresh={refresh} />{!activeArtifact && <WorkspaceLauncher windowActions={windowActions}/>}</>}
-      {workspace.activeTab !== 'artifact' && <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={onReviewHandled} excerptComposer={excerptComposer} kind={workspace.activeTab} binding={{authority:{kind:'local'},...(threadId?{threadId}:{}),...(preferredResourceId?{resourceId:preferredResourceId}:{})}} snapshot={snapshot} refresh={refresh} preferences={preferences} onConnect={onConnect}/>}
+      {workspace.activeTab !== 'artifact' && <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={onReviewHandled} fileReveal={fileReveal} onFileRevealHandled={onFileRevealHandled} excerptComposer={excerptComposer} kind={workspace.activeTab} binding={{authority:{kind:'local'},...(threadId?{threadId}:{}),...(preferredResourceId?{resourceId:preferredResourceId}:{})}} snapshot={snapshot} refresh={refresh} preferences={preferences} onConnect={onConnect}/>}
     </div>
   </aside>;
 }

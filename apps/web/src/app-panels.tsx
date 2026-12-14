@@ -32,8 +32,8 @@ export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
 export const AssistantProse = memo(function AssistantProse({message,arrivals,active,onJump}:{message:Message;arrivals:Set<string>;active:boolean;onJump?:(top:number)=>void}){
   const initial=useRef(arrivals.has(message.id));useEffect(()=>{arrivals.delete(message.id);},[message.id,arrivals]);
   const renderOutline=useCallback((headings:ReplyHeading[])=>onJump&&headings.length>=3?<ReplyContents headings={headings} onJump={onJump}/>:null,[onJump]);
-  if(onJump)return <ReplyMarkdown text={message.content} animate={active||initial.current} initialReveal={initial.current} renderOutline={active?undefined:renderOutline}/>;
-  return <Markdown text={message.content} animate={active||initial.current} initialReveal={initial.current}/>;
+  if(onJump)return <ReplyMarkdown text={message.content} animate={active||initial.current} initialReveal={initial.current} renderOutline={active?undefined:renderOutline} streaming={active}/>;
+  return <Markdown text={message.content} animate={active||initial.current} initialReveal={initial.current} streaming={active}/>;
 }, (previous, next) => previous.message === next.message && previous.arrivals === next.arrivals && previous.active === next.active && previous.onJump === next.onJump);
 
 /** M02 action details drawer: ledger view of one invocation. Uncertain states

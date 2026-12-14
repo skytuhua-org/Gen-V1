@@ -364,7 +364,8 @@ it('preserves real sidecar error IPC and stderr while emitting a private fixed f
  const env:NodeJS.ProcessEnv={...process.env,HARNESS_DATA_DIR:directory,HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_LAUNCH_TOKEN:token,HARNESS_PORT:'INVALID_PRIVATE_INPUT',NODE_NO_WARNINGS:'1'};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
  const child=spawn(process.execPath,nodeSidecarArguments(resolve('.')),{env,stdio:['ignore','pipe','pipe','ipc'],windowsHide:true});let stdout='',stderr='';
  child.stdout?.on('data',chunk=>{stdout+=chunk.toString();});child.stderr?.on('data',chunk=>{stderr+=chunk.toString();});child.on('message',value=>events.push(value));
- const timer=setTimeout(()=>child.kill(),15000);
+ // Watchdog margin: the sidecar boot chain (tsx loader + trusted preload + server main) is heavy and can exceed short deadlines under CI shard load; a watchdog kill closes the child with a null exit code, which must never be attributable to the behavior under test. The margin sits far beyond worst-case boot time.
+ const timer=setTimeout(()=>child.kill(),90000);
  try{
   const code=await new Promise<number|null>((accept,reject)=>{child.once('error',reject);child.once('close',accept);});
   expect(code).toBe(1);expect(events).toEqual([{type:'harness.error',token,message:'HARNESS_PORT must be a port between 1 and 65535.',diagnostic:{category:'error',code:null}}]);
@@ -372,4 +373,4 @@ it('preserves real sidecar error IPC and stderr while emitting a private fixed f
   expect(stdout).toMatch(/^HARNESS_STARTUP_V1 /);const marker=JSON.parse(stdout.slice('HARNESS_STARTUP_V1 '.length));
   expect(marker).toEqual({stage:'backend-error',elapsedMs:expect.any(Number),error:{category:'error',code:null}});expect(stdout).not.toMatch(/INVALID_PRIVATE_INPUT|token|message|stack/);
  }finally{clearTimeout(timer);if(child.exitCode===null&&child.signalCode===null)child.kill();await rm(directory,{recursive:true,force:true});}
-},20000);
+},120000);

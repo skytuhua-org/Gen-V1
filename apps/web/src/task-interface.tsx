@@ -91,12 +91,21 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
       return previous === next ? previous : next;
     });
     sync();
+    // Mutations that settle the initial mount can land outside the observed
+    // filter or before registration; without a deterministic re-check a false
+    // initial computation sticks forever (#4562 — under OS reduced motion the
+    // artifact entrance settles instantly, so no incidental animation noise
+    // ever re-triggers the sync).
     const observer = new MutationObserver(sync);
-    for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style'] });
+    for (let node: HTMLElement | null = field; node; node = node.parentElement) observer.observe(node, { attributes: true, attributeFilter: ['hidden', 'inert', 'aria-hidden', 'class', 'style', 'data-entry-phase'] });
     const resize = new ResizeObserver(sync);
     resize.observe(field);
     window.addEventListener('resize', sync);
-    return () => { observer.disconnect(); resize.disconnect(); window.removeEventListener('resize', sync); };
+    // Post-layout initial re-check: after the first paint the mount-time
+    // chain has settled, so a false initial computation corrects itself on a
+    // deterministic signal instead of incidental layout noise.
+    const settle = requestAnimationFrame(sync);
+    return () => { observer.disconnect(); resize.disconnect(); window.removeEventListener('resize', sync); cancelAnimationFrame(settle); };
   }, [scope?.active, disabled]);
   const describedBy = invalid ? errorId : undefined;
   const choiceInputProps = { 'aria-invalid': invalid || undefined, 'aria-describedby': describedBy } as const;
