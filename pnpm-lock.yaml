@@ -5,11 +5,9 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  get-uri@8.0.1>basic-ftp: 6.2.6
   '@hono/node-server': 2.1.9
   hono: 4.13.19
   glob@13.0.6: 14.0.6
-  undici@8.10.2: 8.12.2
   minimatch@9.0.9: 11.0.10
   minimatch@10.2.6: 11.0.10
   minimatch@11.0.9: 11.0.10
@@ -4474,7 +4472,7 @@ packages:
       '@smithy/hash-node': '>=4.3.0 <5'
       '@smithy/signature-v4': '>=5.4.0 <6'
       google-auth-library: '>=9.15.1 <12'
-      undici: 8.12.2
+      undici: '>=5 <9'
       ws: ^8.21.0
       zod: ^3.25 || ^4.0
     peerDependenciesMeta:
@@ -4501,7 +4499,7 @@ packages:
       '@smithy/hash-node': '>=4.3.0 <5'
       '@smithy/signature-v4': '>=5.4.0 <6'
       google-auth-library: '>=9.15.1 <12'
-      undici: 8.12.2
+      undici: '>=5 <9'
       ws: ^8.21.0
       zod: ^3.25 || ^4.0
     peerDependenciesMeta:
