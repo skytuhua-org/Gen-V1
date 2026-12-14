@@ -73,3 +73,10 @@
 .surface-form .error-text { margin-top:8px; font-size:12px; color:var(--status-error); animation:form-error-in var(--ui-motion-hover) ease-out both; }
 @keyframes form-error-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
 @media(prefers-reduced-motion:reduce) { .surface-form .error-text { animation:none; } .form-submit-spinner { display:none; } }
+.widget-action-feedback { display:inline-flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin-top:6px; font-size:13px; font-weight:400; color:var(--muted); }
+.widget-action-feedback[role="status"] { color:var(--muted); }
+.widget-action-error { color:var(--danger, var(--status-error, #c33)); outline:none; }
+.widget-action-retry { font-size:13px; padding:2px 8px; min-height:0; }
+.widget-action-trigger .ui-action-indicator { display:inline-flex; align-items:center; margin-left:6px; }
+.widget-action-trigger .ui-action-indicator:empty, .widget-action-trigger .ui-action-indicator[data-state="idle"]:not(:has(*)) { margin-left:0; }
+.surface-form:has(>.field:only-of-type)>.widget-action-feedback { grid-column:1 / -1; }

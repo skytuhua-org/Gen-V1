@@ -29,7 +29,9 @@ const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({
 const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
 
 export { ArtifactActions } from './task-context';
-import { mapActionPayload, statePath, useChoiceValidation, useTaskAction } from './task-context';
+import { mapActionPayload, statePath, useChoiceValidation, useTaskAction, type ChoiceRegistration } from './task-context';
+import { useSecureArtifact } from './secure-artifact-context';
+import { ActionIndicator } from '../../../packages/ui-shell/Feedback';
 import { Disclosure } from './TaskDisclosure';
 import { animateTask } from './task-motion';
 import { readMotionPolicy } from './motion-policy';
@@ -116,10 +118,135 @@ function Select({ element: { props }, bindings }: ComponentRenderProps) {
   const selected = value == null ? '' : String(value);
   return <label className="field">{string(props.label)}<ShellSelect aria-label={string(props.label, 'Choose an option')} value={selected} onValueChange={setValue} options={options} disabled={props.disabled === true || formBusy} required={props.required === true}/></label>;
 }
+type ChoiceCapture = ReturnType<ChoiceRegistration['capture']>;
+type SubmissionFocus = { stop: () => void; restore: () => void };
+
+function watchSubmissionFocus(target: HTMLElement | null): SubmissionFocus | null {
+  if (!target || target.ownerDocument.activeElement !== target) return null;
+  const document = target.ownerDocument;
+  const window = document.defaultView;
+  let ownsFocus = true;
+  const relinquish = () => { ownsFocus = false; };
+  const onFocus = (event: FocusEvent) => {
+    if (event.target !== target && event.target !== document.body) relinquish();
+  };
+  const onVisibility = () => { if (document.hidden) relinquish(); };
+  document.addEventListener('focusin', onFocus, true);
+  document.addEventListener('pointerdown', relinquish, true);
+  document.addEventListener('keydown', relinquish, true);
+  document.addEventListener('visibilitychange', onVisibility);
+  window?.addEventListener('blur', relinquish);
+  window?.addEventListener('pagehide', relinquish);
+  const stop = () => {
+    document.removeEventListener('focusin', onFocus, true);
+    document.removeEventListener('pointerdown', relinquish, true);
+    document.removeEventListener('keydown', relinquish, true);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window?.removeEventListener('blur', relinquish);
+    window?.removeEventListener('pagehide', relinquish);
+  };
+  return { stop, restore: () => {
+    stop();
+    if (ownsFocus && target.isConnected && !(target as HTMLButtonElement).disabled && document.activeElement === document.body) {
+      target.focus({ preventScroll: true });
+    }
+  } };
+}
+
+function useArtifactSubmission(actionId: string) {
+  const scope = useSecureArtifact();
+  const owner = scope && scope.active !== false && scope.threadId && scope.artifactId && actionId
+    ? JSON.stringify([scope.threadId, scope.artifactId, scope.revision, actionId]) : null;
+  const action = useTaskAction(owner);
+  const choices = useChoiceValidation();
+  const attempt = useRef<object | null>(null);
+  const focus = useRef<SubmissionFocus | null>(null);
+  const acknowledgmentCleanup = useRef<(() => void) | undefined>(undefined);
+  const [acknowledgment, setAcknowledgment] = useState<ChoiceCapture[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [focusReady, setFocusReady] = useState<SubmissionFocus | null>(null);
+  const clearAcknowledgment = () => {
+    acknowledgmentCleanup.current?.();
+    acknowledgmentCleanup.current = undefined;
+    setAcknowledgment(null);
+  };
+  useLayoutEffect(() => {
+    setAcknowledgment(null);
+    setFailed(false);
+    setFocusReady(null);
+    return () => {
+      attempt.current = null;
+      focus.current?.stop();
+      focus.current = null;
+      acknowledgmentCleanup.current?.();
+      acknowledgmentCleanup.current = undefined;
+    };
+  }, [owner]);
+  useLayoutEffect(() => {
+    if (action.busy || !focusReady || focus.current !== focusReady) return;
+    focus.current = null;
+    focusReady.restore();
+    setFocusReady(null);
+  }, [action.busy, focusReady]);
+
+  const submit = (payload: unknown, captures: ChoiceCapture[], target: HTMLElement | null, clearAccepted?: () => void) => {
+    if (owner === null || attempt.current) return;
+    clearAcknowledgment();
+    setFailed(false);
+    focus.current?.stop();
+    const initiatingFocus = watchSubmissionFocus(target);
+    focus.current = initiatingFocus;
+    const token = {};
+    attempt.current = token;
+    void action.run(actionId, payload).then(accepted => {
+      if (attempt.current !== token) return;
+      attempt.current = null;
+      setFocusReady(initiatingFocus);
+      if (!accepted) {
+        setFailed(true);
+        return;
+      }
+      clearAccepted?.();
+      setAcknowledgment(captures);
+      const timeout = setTimeout(clearAcknowledgment, 4_000);
+      const stop = choices?.subscribeUserEdit((instanceId, version) => {
+        if (captures.some(capture => capture.instanceId === instanceId && version !== capture.userEditVersion)) clearAcknowledgment();
+      });
+      acknowledgmentCleanup.current = () => { clearTimeout(timeout); stop?.(); };
+    });
+  };
+  const indicator = action.busy ? 'busy' : acknowledgment ? 'acknowledged' : 'idle';
+  const error = action.error || (failed ? 'The request failed. Try again.' : '');
+  return { busy: action.busy, error, active: owner !== null, acknowledgment, choices, submit, indicator } as const;
+}
+
+function SubmissionFeedback({ submission, retry, errorRef }: { submission: ReturnType<typeof useArtifactSubmission>; retry: () => void; errorRef?: React.RefObject<HTMLSpanElement | null> }) {
+  if (submission.error) return <span className="widget-action-feedback">
+    <span ref={errorRef} className="widget-action-error error-text" role="alert" tabIndex={-1}>{submission.error}</span>
+    <button type="button" className="widget-action-retry secondary" onClick={retry}>Retry</button>
+  </span>;
+  if (submission.busy) return <span className="widget-action-feedback" role="status">Submitting request</span>;
+  if (!submission.acknowledgment) return null;
+  return <span className="widget-action-feedback" role="status">
+    <span>Request submitted</span>
+    {submission.acknowledgment.filter(capture => capture.valueLabel).map(capture =>
+      <span key={capture.instanceId}>Submitted choice: {capture.valueLabel}</span>)}
+  </span>;
+}
+
 function Button({ element: { props } }: ComponentRenderProps) {
-  const action = useTaskAction(), store = useStateStore(), choices = useChoiceValidation();
+  const submission = useArtifactSubmission(string(props.actionId));
+  const store = useStateStore();
   const mappedKeys = Object.values(obj(props.payloadFromState)).filter((key): key is string => typeof key === 'string');
-  return <span className="surface-action"><button type="button" className={props.tone === 'primary' || props.variant === 'primary' ? 'primary' : props.tone === 'danger' ? 'secondary tone-danger' : 'secondary'} disabled={action.busy || props.disabled === true || !props.actionId} title={!props.actionId ? 'This control has no registered action.' : undefined} onClick={() => { if (choices && !choices.validate({ mappedKeys }).valid) return; if (props.actionId) void action.run(string(props.actionId), mapActionPayload(props, store.getSnapshot().values)); }}>{action.busy && props.disabled !== true ? 'Submitting…' : string(props.label, 'Continue')}</button>{action.error && <span role="alert" className="error-text">{action.error}</span>}</span>;
+  const disabled = !submission.active || props.disabled === true || submission.busy || !props.actionId;
+  const submit = (target: HTMLButtonElement | null) => {
+    if (disabled) return;
+    const validation = submission.choices?.validate({ mappedKeys });
+    if (validation && !validation.valid) return;
+    submission.submit(mapActionPayload(props, store.getSnapshot().values), validation?.captures ?? [], target);
+  };
+  const tone = props.tone === 'primary' || props.variant === 'primary' ? 'primary' : props.tone === 'danger' ? 'secondary tone-danger' : 'secondary';
+  return <span className="surface-action"><button type="button" className={`widget-action-trigger ${tone}`} disabled={disabled} aria-busy={submission.busy || undefined} title={!props.actionId ? 'This control has no registered action.' : undefined} onClick={event => submit(event.currentTarget)}>{string(props.label, 'Continue')}<ActionIndicator state={submission.indicator} /></button><SubmissionFeedback submission={submission} retry={() => submit(null)} /></span>;
 }
 function Chart({ element: { props } }: ComponentRenderProps) {
   const data = list(useData(props) ?? props.data);
@@ -317,48 +444,52 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
 }
 function Badge({ element: { props } }: ComponentRenderProps) { return <span className={`badge tone-${string(props.tone)}`}>{string(props.text, string(props.label))}</span>; }
 function Form({ element: { props }, children }: ComponentRenderProps) {
-  const action = useTaskAction(), store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false), choices = useChoiceValidation();
+  const submission = useArtifactSubmission(string(props.actionId));
+  const store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
-  const errorRef = useRef<HTMLParagraphElement>(null);
-  const restoreFocus = useRef<HTMLElement | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const errorRef = useRef<HTMLSpanElement>(null);
   const hintId = useId();
   const [unmet, setUnmet] = useState('');
   const mappedKeys = Object.values(obj(props.payloadFromState)).filter((key): key is string => typeof key === 'string');
-  const syncChoices = () => { if (form.current) choices?.syncNativeParticipation(form.current); };
+  const label = string(props.submitLabel, 'Submit');
+  const disabled = !submission.active || submission.busy || !props.actionId || props.disabled === true || Boolean(unmet);
+  const syncChoices = () => { if (form.current) submission.choices?.syncNativeParticipation(form.current); };
   useLayoutEffect(() => {
     const node = form.current;
     if (!node) return;
     const invalid = [...node.querySelectorAll<HTMLElement>(':invalid')].find(control => !control.closest('.task-choices'));
     if (!invalid) { if (unmet) setUnmet(''); return; }
     const explicit = invalid.id ? node.querySelector(`label[for="${CSS.escape(invalid.id)}"]`) : null;
-    const label = invalid.closest('label')?.textContent?.trim() || explicit?.textContent?.trim() || invalid.getAttribute('aria-label') || 'the required field';
-    const phrasing = invalid.getAttribute('type') === 'checkbox' ? `Check "${label}" to continue.` : `Complete "${label}" to continue.`;
+    const labelText = invalid.closest('label')?.textContent?.trim() || explicit?.textContent?.trim() || invalid.getAttribute('aria-label') || 'the required field';
+    const phrasing = invalid.getAttribute('type') === 'checkbox' ? `Check "${labelText}" to continue.` : `Complete "${labelText}" to continue.`;
     if (phrasing !== unmet) setUnmet(phrasing);
   });
-  useLayoutEffect(() => { if (action.error) errorRef.current?.focus(); }, [action.error]);
+  useLayoutEffect(() => { if (submission.error) errorRef.current?.focus(); }, [submission.error]);
   useLayoutEffect(() => {
     const node = form.current;
-    if (!node || !action.busy) return;
+    if (!node || !submission.busy) return;
     const controls = [...node.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | HTMLButtonElement>('input,textarea,select,button')].filter(control => control.type !== 'submit' && !control.disabled);
     for (const control of controls) control.disabled = true;
     return () => { for (const control of controls) control.disabled = false; };
-  }, [action.busy]);
-  useLayoutEffect(() => {
-    if (action.busy || action.error) return;
-    const target = restoreFocus.current, node = form.current, active = node?.ownerDocument.activeElement;
-    restoreFocus.current = null;
-    if (target?.isConnected && node?.contains(target) && (active === node.ownerDocument.body || active && node.contains(active))) target.focus();
-  }, [action.busy, action.error]);
-  return <form ref={form} className="surface-form" aria-busy={action.busy} onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onClickCapture={syncChoices} onKeyDownCapture={event => { if (event.key === 'Enter') syncChoices(); }} onInvalidCapture={event => { if (form.current && event.target instanceof HTMLElement && event.target.closest('.task-choices')) choices?.validate({ form: form.current, mappedKeys }); }} onKeyDown={event => { if (event.key !== 'Enter') return; if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) { event.preventDefault(); return; } const target = event.target; if (!(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLButtonElement)) { event.preventDefault(); event.currentTarget.requestSubmit(); } }} onSubmit={event => {
-    event.preventDefault(); if (!props.actionId || composing.current || action.busy) return;
-    const active = event.currentTarget.ownerDocument.activeElement;
-    restoreFocus.current = active instanceof HTMLElement && event.currentTarget.contains(active) ? active : null;
-    if (form.current && choices && !choices.validate({ form: form.current, mappedKeys }).valid) return;
+  }, [submission.busy]);
+  const retry = () => {
+    if (disabled || !form.current || !button.current) return;
+    syncChoices();
+    form.current.requestSubmit(button.current);
+  };
+  return <form ref={form} className="surface-form" aria-busy={submission.busy} onCompositionStartCapture={() => { composing.current = true; }} onCompositionEndCapture={() => { composing.current = false; }} onClickCapture={syncChoices} onKeyDownCapture={event => { if (event.key === 'Enter') syncChoices(); }} onInvalidCapture={event => { if (form.current && event.target instanceof HTMLElement && event.target.closest('.task-choices')) submission.choices?.validate({ form: form.current, mappedKeys }); }} onKeyDown={event => { if (event.key !== 'Enter') return; if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) { event.preventDefault(); return; } const target = event.target; if (!(target instanceof HTMLTextAreaElement) && !(target instanceof HTMLButtonElement)) { event.preventDefault(); event.currentTarget.requestSubmit(); } }} onSubmit={event => {
+    event.preventDefault(); if (!props.actionId || composing.current || submission.busy || disabled) return;
+    const validation = submission.choices?.validate({ form: event.currentTarget, mappedKeys });
+    if (validation && !validation.valid) return;
     const submitted = { ...obj(store.getSnapshot().values) };
-    void action.run(string(props.actionId), mapActionPayload(props, submitted)).then(accepted => {
-      if (accepted) for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
+    const submitter = event.nativeEvent instanceof SubmitEvent && event.nativeEvent.submitter instanceof HTMLElement ? event.nativeEvent.submitter : null;
+    const focused = event.currentTarget.ownerDocument.activeElement;
+    const initiating = focused instanceof HTMLElement && event.currentTarget.contains(focused) ? focused : submitter;
+    submission.submit(mapActionPayload(props, submitted), validation?.captures ?? [], initiating, () => {
+      for (const key of list(props.clearOnSuccess)) if (typeof key === 'string' && store.get(statePath(key)) === submitted[key]) store.set(statePath(key), '');
     });
-  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={action.busy}>{children}</FormBusy.Provider>{action.error && <p ref={errorRef} className="error-text" role="alert" tabIndex={-1}>{action.error}</p>}<button type="submit" className="primary" title={string(props.submitLabel, 'Submit')} disabled={action.busy || !props.actionId || Boolean(unmet)} aria-disabled={action.busy || !props.actionId || Boolean(unmet)} aria-describedby={unmet ? hintId : undefined}>{action.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{action.busy ? 'Saving…' : string(props.submitLabel, 'Submit')}</span><CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" /></button>{unmet && !action.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}</form>;
+  }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={submission.busy}>{children}</FormBusy.Provider><button ref={button} type="submit" className="widget-action-trigger primary" title={label} disabled={disabled} aria-disabled={disabled} aria-busy={submission.busy || undefined} aria-describedby={unmet ? hintId : undefined}>{submission.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{submission.busy ? 'Saving…' : label}</span><ActionIndicator state={submission.busy ? 'idle' : submission.indicator} idleIcon={<CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" />} /></button>{unmet && !submission.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}<SubmissionFeedback submission={submission} retry={retry} errorRef={errorRef} /></form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }
