@@ -3303,7 +3303,7 @@ describe("foreground process transfer runner foundation", () => {
     const f = observedFixture();
     let offered: ForegroundProcessTimeoutOffer | undefined;
     const control = new AbortController();
-    const foreground = await runProcess(process.execPath, ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100)"], f.root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, async offer => {
+    const foreground = await runProcess(process.execPath, ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100);setTimeout(()=>{},3000)"], f.root, control.signal, () => {}, 25, {}, 256 * 1024, undefined, async offer => {
       offered = offer;
       return { action: "continue", workId: "transfer-work-1" };
     });
@@ -3311,13 +3311,13 @@ describe("foreground process transfer runner foundation", () => {
     expect(offered?.process.pid).toBe(foreground.pid);
     const work = f.coordinator.admit(command("background.work.admit"), {
       workId: "transfer-work-1", owner: f.owner, kind: "COMMAND", title: "transfer", lifetime: "RUN",
-      command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100)"], cwd: f.root, profileId: "direct-test-profile" },
+      command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100);setTimeout(()=>{},3000)"], cwd: f.root, profileId: "direct-test-profile" },
     });
     expect(work.state).toBe("QUEUED");
     const adopted = await f.coordinator.adoptCommandProcess(work.workId, offered!.process, {
       backendId: "foreground-original", backendConfigurationDigest: null, platformProofRef: null,
       profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64),
-      argv: ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100)"], cwd: f.root, admittedAt: new Date().toISOString(),
+      argv: ["-e", "setTimeout(()=>process.stdout.write('transferred-exit'),100);setTimeout(()=>{},3000)"], cwd: f.root, admittedAt: new Date().toISOString(),
     });
     expect(adopted.state).toBe("RUNNING");
     expect(adopted.processIdentity?.pid).toBe(foreground.pid);
@@ -3404,7 +3404,7 @@ describe("foreground process transfer runner foundation", () => {
     const thread = (await service.command(command("thread.create", { title: "transfer" }))).result as Thread;
     const runningThread: Thread = { ...thread, runId: "run-transfer-owner", epoch: 3, status: "working" };
     store.internal("fixture.thread.running", thread.id, () => store.put("thread", thread.id, thread.id, runningThread));
-    const argv = ["-e", "setTimeout(()=>process.stdout.write('service-transfer-done'),100)"];
+    const argv = ["-e", "setTimeout(()=>process.stdout.write('service-transfer-done'),100);setTimeout(()=>{},3000)"];
     const operation: import("../packages/contracts/index.ts").Operation = { id: "op-transfer-continue", threadId: thread.id, revision: 1, kind: "repository.test", description: "transfer fixture", args: { executionBinding: { executable: { path: process.execPath, sha256: "0".repeat(64) }, argv, cwd: { path: root }, runtime: { foregroundWaitMs: 120_000, hardRuntimeMs: 600_000 } } }, resourceIds: [], preconditions: {}, status: "running", approved: true, createdAt: new Date().toISOString() };
     store.internal("fixture.operation", thread.id, () => store.put("operation", operation.id, thread.id, operation));
     const control = new AbortController();
