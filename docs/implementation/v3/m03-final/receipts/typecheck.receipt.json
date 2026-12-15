@@ -5,11 +5,11 @@
   ],
   "cwdIdentity": "C:\\m03-proof-run",
   "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
-  "startedAt": "2026-12-13T18:49:06.977Z",
-  "endedAt": "2026-12-13T18:49:09.714Z",
+  "startedAt": "2026-12-15T01:11:15.396Z",
+  "endedAt": "2026-12-15T01:11:17.113Z",
   "exitCode": 0,
   "termination": "NONE",
   "status": "PASS",
   "boundedLogRef": "docs/implementation/v3/m03-final/logs/typecheck.log",
-  "logDigest": "7e659934e68afa4f8eaf85f552e324a042c0cd838da948ffb54d94701f58fb41"
+  "logDigest": "d4697a7480a093670005570e84a8560fe423e71d25c85b80b3b4ac9bd8cf7cf1"
 }

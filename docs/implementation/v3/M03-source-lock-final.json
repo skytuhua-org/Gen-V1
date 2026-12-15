@@ -1,7 +1,7 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "5d29dd2a33647e97272c4576b0be8d9d7b28f6c5",
-  "executionBaseSha": "9c306c07a246f0275f140b257a8591cd6944636b",
+  "executionBaseSha": "8b286aaeb222e44e4c72065dd79e2c18b49e442e",
   "inspectedPaths": [
     {
       "path": "apps/server/host.ts",
@@ -77,7 +77,11 @@
     },
     {
       "path": "scripts/m03-final-evidence-controller.ts",
-      "blobSha": "d266ae4195ea799ab1a67cfed973c6096ca72ee8"
+      "blobSha": "2efc08f0efe5850545ab041820460099b1554cee"
+    },
+    {
+      "path": "scripts/m03-release-authorization.ts",
+      "blobSha": "6ff5ae532feb4cc8444282045143a2f5915a896d"
     },
     {
       "path": "scripts/prove-windows-appcontainer-backend.ts",
@@ -105,7 +109,11 @@
     },
     {
       "path": "tests/m03-final-evidence-controller.test.ts",
-      "blobSha": "39e72d561876bc12f359ff1ebdd5eca0ebe8a53e"
+      "blobSha": "1d596ddf6c5494d71382ce3d92849dc46f9480c8"
+    },
+    {
+      "path": "tests/m03-release-authorization.test.ts",
+      "blobSha": "5e031e5abf9a0c7a3c76ab9085f8d8061e25d23f"
     },
     {
       "path": "tests/m14-evidence-gates.test.ts",

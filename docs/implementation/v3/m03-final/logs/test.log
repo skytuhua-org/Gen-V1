@@ -1,4 +1,4 @@
-{"argv":["pnpm","test","--maxWorkers=4"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-13T18:49:42.742Z","endedAt":"2026-12-13T19:12:55.281Z","gitHead":"9c306c07a246f0275f140b257a8591cd6944636b","worktreeClean":true}
+{"argv":["pnpm","test","--maxWorkers=4"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-15T01:11:50.332Z","endedAt":"2026-12-15T01:36:37.852Z","gitHead":"8b286aaeb222e44e4c72065dd79e2c18b49e442e","worktreeClean":true}
 
 --- stdout ---
 
@@ -17,101 +17,108 @@ Windows credential lease built.
 
  RUN  v5.1.2 C:/m03-proof-run
 
-{"evidence":"SYNTHETIC_ONLY","summaryCount":10000,"projects":20,"pageSize":37,"pageBytes":20541,"bootstrapMs":235.0616,"firstPageMs":17.04410000000007,"scopedProgressEvents":100,"scopedProgressMs":2032.3400000000001}
+{"evidence":"SYNTHETIC_ONLY","summaryCount":10000,"projects":20,"pageSize":37,"pageBytes":20541,"bootstrapMs":227.156,"firstPageMs":13.566299999999956,"scopedProgressEvents":100,"scopedProgressMs":2115.5537}
 
- Test Files  1071 passed | 11 skipped (1082)
-      Tests  13627 passed | 232 skipped (13859)
-   Start at  18:49:44
-   Duration  1391.08s (tests 95%, import 5%)
+ Test Files  1081 passed | 11 skipped (1092)
+      Tests  13735 passed | 232 skipped (13967)
+   Start at  01:11:51
+   Duration  1486.08s (tests 95%, import 5%)
 
-    Isolate  1082 workers spawned · ~111ms startup each (spawn + environment, per file)
-             at least ~30.02s faster with isolate: false — reuses workers across files instead of one per file
+    Isolate  1092 workers spawned · ~109ms startup each (spawn + environment, per file)
+             at least ~29.74s faster with isolate: false — reuses workers across files instead of one per file
 
 
 --- stderr ---
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'dirty.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'dirty.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'dirty.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-(node:2552) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
+(node:3040) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
 (Use `node --trace-warnings ...` to show where the warning was created)
-(node:2552) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'dirty.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'dirty.txt', LF will be replaced by CRLF the next time Git touches it
+(node:3040) [BACKGROUND_EXIT_BOOKKEEPING_FAILED] Warning: Background command exit bookkeeping failed.
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
@@ -126,14 +133,9 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'added.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'staged.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'unstaged.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'side.txt', LF will be replaced by CRLF the next time Git touches it
@@ -145,32 +147,32 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'new.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 Switched to a new branch 'conflict'
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-Switched to branch 'gen/main-ac411cbb'
+Switched to branch 'gen/main-a5e33156'
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'lib.txt', LF will be replaced by CRLF the next time Git touches it
-Cloning into 'C:/Users/Administrator/AppData/Local/Temp/gen-project-2uajbS/data/worktrees/2851149f-ac0d-4b4c-a70a-ebfc1e2596ce/vendor/lib'...
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+Cloning into 'C:/Users/Administrator/AppData/Local/Temp/gen-project-fcu4g2/data/worktrees/95d15225-aa15-46a6-a6c1-ba6e6f856efa/vendor/lib'...
 done.
 warning: in the working copy of '.gitmodules', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 Preparing worktree (new branch 'gen/stale-0000')
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
@@ -193,72 +195,63 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'sub', LF will be replaced by CRLF the next time Git touches it
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
 warning: in the working copy of 'elsewhere.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-Uv7QbD\shallow'...
-fatal: git cat-file: could not get object info
-fatal: git cat-file: could not get object info
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: Needed a single revision
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'remote.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'shared.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+Cloning into 'C:\Users\Administrator\AppData\Local\Temp\gen-history-direct-KgC3o2\shallow'...
+fatal: git cat-file: could not get object info
+fatal: git cat-file: could not get object info
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: Needed a single revision
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'two.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'renamed.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'new.txt', LF will be replaced by CRLF the next time Git touches it
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: Needed a single revision
-fatal: no upstream configured for branch 'master'
-fatal: no upstream configured for branch 'master'
-fatal: no upstream configured for branch 'master'
-fatal: no upstream configured for branch 'master'
-fatal: no upstream configured for branch 'master'
 ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
 
     apps/web/src/pdf-draft.ts:32:62:
@@ -267,22 +260,21 @@ fatal: no upstream configured for branch 'master'
 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: Needed a single revision
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
+fatal: no upstream configured for branch 'master'
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'leak.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'inherited.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'conflict.txt', LF will be replaced by CRLF the next time Git touches it
@@ -291,6 +283,11 @@ warning: in the working copy of 'conflict.txt', LF will be replaced by CRLF the 
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
 ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
 
     apps/web/src/pdf-draft.ts:32:62:
@@ -299,7 +296,12 @@ warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next 
 
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
-fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-qJKZJR/worktree/.git/index.lock': File exists.
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+fatal: Unable to create 'C:/Users/Administrator/AppData/Local/Temp/harness-staged-v3-7T86yH/worktree/.git/index.lock': File exists.
 
 Another git process seems to be running in this repository, e.g.
 an editor opened by 'git commit'. Please make sure all processes
@@ -324,6 +326,7 @@ Protected effect authority unavailable: category=CORRUPT_MARKER code=EFFECT_KEY_
 Protected effect authority unavailable: category=FRESH code=EFFECT_KEY_UNAVAILABLE
 Protected effect authority unavailable: category=KEY_MISMATCH code=EFFECT_KEY_UNAVAILABLE
 Protected effect authority unavailable: category=RESERVATION_CHANGED code=EFFECT_KEY_UNAVAILABLE
+Protected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE
 ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
 
     apps/web/src/pdf-draft.ts:32:62:
@@ -392,12 +395,17 @@ warning: in the working copy of 'f0056.txt', LF will be replaced by CRLF the nex
 warning: in the working copy of 'f0057.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'f0058.txt', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'f0059.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0060.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0061.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0062.txt', LF will be replaced by CRLF the next time Git touches it
-warning: in the working copy of 'f0063.txt', LF will be
+warning: in the working copy of 'f0060.txt', LF will be replaced by CRLF th
 [output truncated to evidence bound]
-y","elapsedMs":21,"error":null}
+Ms":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
@@ -417,221 +425,293 @@ HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
 HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
 HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":18,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":4,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":5,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":6,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":7,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":7,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":7,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":8,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":10,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":67,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":51,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":3,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":3,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":4,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":52,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":1,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":1,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":1,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":61,"error":null}
+HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":1,"error":null}
+HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":1,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":2,"error":null}
+HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":57,"error":null}
+▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
+
+    apps/web/src/pdf-draft.ts:32:62:
+      32 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
+         ╵                              ~~~~~~~~~~~
+
+  You need to set the output format to "esm" for "import.meta" to work correctly.
+
+fatal: path 'tests/contract.test.ts' does not exist in 'fcd7c9fbe80b4e37d7df3cb94959f9e3b02a8fc6'
+fatal: path 'tests/contract.test.ts' exists on disk, but not in 'fcd7c9fbe80b4e37d7df3cb94959f9e3b02a8fc6'
+fatal: path 'tests/contract.test.ts/case.ts' does not exist in '6562c4aed99233c513d222b8cfe5cc9831a93dcb'
+fatal: path 'tests/no-second-contract.test.ts' does not exist in '6562c4aed99233c513d222b8cfe5cc9831a93dcb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'packages/capabilities/process.ts' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: path 'tests/no-such-contract.test.ts' does not exist in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+warning: in the working copy of 'compatibility..snapshot.ts', LF will be replaced by CRLF the next time Git touches it
+fatal: path 'tracked.txt' does not exist in 'd90c5fd9c06477c0d0a5eb8791bfde3f3028132a'
+fatal: Not a valid commit name 0000000000000000000000000000000000000000
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: path 'source.txt' exists on disk, but not in 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+fatal: Not a valid commit name bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+fatal: Not a valid commit name 100ffb811c32dee9a85f8869b18db2484d28d48e
 Gen V1 could not persist terminal exit state.
 Gen V1 could not persist terminal exit state.
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":18,"error":null}
 Gen V1 could not persist terminal exit state.
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
 Gen V1 could not persist terminal exit state.
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+Gen V1 could not persist terminal exit state.
+C:\m03-proof-run\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+var consoleProcessList = getConsoleProcessList(shellPid);
+                         ^
+
+Error: AttachConsole failed
+    at Object.<anonymous> (C:\m03-proof-run\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2
+C:\m03-proof-run\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
+var consoleProcessList = getConsoleProcessList(shellPid);
+                         ^
+
+Error: AttachConsole failed
+    at Object.<anonymous> (C:\m03-proof-run\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13:26)
+    at Module._compile (node:internal/modules/cjs/loader:1929:14)
+    at Object..js (node:internal/modules/cjs/loader:2060:10)
+    at Module.load (node:internal/modules/cjs/loader:1651:32)
+    at Module._load (node:internal/modules/cjs/loader:1443:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:154:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v24.22.2
+Protected effect authority unavailable: category=FOREIGN_MARKER code=EFFECT_KEY_UNAVAILABLE
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
 ▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
 
     apps/web/src/pdf-draft.ts:32:62:
@@ -641,6 +721,25 @@ HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
   You need to set the output format to "esm" for "import.meta" to work correctly.
 
 Gen V1 retained 1 Git snapshot temporary entry because cleanup could not be confirmed.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not persist terminal exit state.
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not remove the failed terminal registration.
+Gen V1 could not persist terminal exit state.
 warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'packages/contracts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
@@ -651,97 +750,6 @@ warning: in the working copy of 'packages/contracts/hashing.ts', LF will be repl
 warning: in the working copy of 'packages/contracts/implementation-evidence.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'scripts/hashing.ts', LF will be replaced by CRLF the next time Git touches it
 warning: in the working copy of 'scripts/verify-m05-evidence.ts', LF will be replaced by CRLF the next time Git touches it
-▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
-
-    apps/web/src/usePromptHistory.ts:74:25:
-      74 │       .catch(() => { if (import.meta.env.DEV) console.warn('Prompt...
-         ╵                          ~~~~~~~~~~~
-
-  You need to set the output format to "esm" for "import.meta" to work correctly.
-
-▲ [WARNING] "import.meta" is not available with the "iife" output format and will be empty [empty-import-meta]
-
-    apps/web/src/pdf-draft.ts:32:62:
-      32 │ ...('./pdf-draft.worker.ts', import.meta.url), { type: 'module', n...
-         ╵                              ~~~~~~~~~~~
-
-  You need to set the output format to "esm" for "import.meta" to work correctly.
-
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-Gen V1 could not persist terminal exit state.
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":1,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":5,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":6,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":7,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":7,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":7,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":8,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":10,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":55,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":1,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":1,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":60,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":1,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":3,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":4,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":4,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":52,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":1,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":1,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":63,"error":null}
-HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
-HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":1,"error":null}
-HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":2,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
-HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":2,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":3,"error":null}
-HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":53,"error":null}
-Gen V1 could not remove the failed terminal registration.
-Gen V1 could not remove the failed terminal registration.
-Gen V1 could not remove the failed terminal registration.
-Gen V1 could not persist terminal exit state.
 C:\m03-proof-run\node_modules\.pnpm\node-pty@1.1.0_patch_hash=8_c438e68555c6220ea40351c32acbef75\node_modules\node-pty\lib\conpty_console_list_agent.js:13
 var consoleProcessList = getConsoleProcessList(shellPid);
                          ^
