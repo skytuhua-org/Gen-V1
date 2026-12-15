@@ -44,8 +44,6 @@
 @media (forced-colors:active) { .reply-contents-trigger,.reply-contents-list { border-color:CanvasText; } .reply-contents-trigger:focus-visible,.reply-contents-entry:focus-visible,.markdown [data-outline-key]:focus-visible { outline:2px solid Highlight; } }
 
 /* Syntax highlighting: language label band and token palette (reply code blocks). */
-:root { --syntax-keyword:#AF00DB; --syntax-string:#A31515; --syntax-number:#067550; --syntax-comment:#59616B; --syntax-type:#1C6B82; --syntax-property:#0451A5; --syntax-heading:#800000; --syntax-link:#0066BF; --syntax-meta:var(--muted); --syntax-invalid:var(--danger); }
-:root[data-theme="dark"] { --syntax-keyword:#C586C0; --syntax-string:#CE9178; --syntax-number:#B5CEA8; --syntax-comment:#7F848E; --syntax-type:#4EC9B0; --syntax-property:#9CDCFE; --syntax-heading:#569CD6; --syntax-link:#4FC1FF; }
 
 .markdown-code[data-language]>pre { padding-top:34px; }
 .markdown-code>.markdown-code-language { position:absolute; top:8px; left:16px; max-width:calc(100% - 64px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--interface-font,inherit); font-size:11px; line-height:16px; font-weight:500; letter-spacing:.01em; color:var(--muted); user-select:none; pointer-events:none; }

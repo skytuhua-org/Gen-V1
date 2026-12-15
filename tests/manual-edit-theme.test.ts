@@ -1,8 +1,13 @@
 import {describe,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
-import {contrast,evaluateColor} from '../scripts/theme-contrast.ts';
+import {contrast,evaluateColor,themeTokens} from '../scripts/theme-contrast.ts';
 
 const css=readFileSync(new URL('../apps/web/src/files/files.css',import.meta.url),'utf8');
+const globalCss=readFileSync(new URL('../apps/web/src/styles.css',import.meta.url),'utf8');
+// The §8.3 palette aliases the shared --syntax-* tokens declared on :root in
+// styles.css, so the contrast audit resolves them from the same source of truth.
+const SYNTAX_LIGHT=themeTokens(globalCss,':root');
+const SYNTAX_DARK=themeTokens(globalCss,':root[data-theme="dark"]');
 const block=(selector:string)=>{
  const marker=selector+' {',start=css.indexOf('\n'+marker);
  expect(start,`${selector} declares the §8.3 syntax variables`).toBeGreaterThan(-1);
@@ -27,7 +32,7 @@ describe('manual edit editor theme (§8.3)',()=>{
  });
  it('keeps ≥ 4.5:1 on the dark editor surface #0F0F0F',()=>{
   for(const name of GROUPS){
-   const value=evaluateColor(DARK[`--gen-syn-${name}`]!,{ '--danger':'#ff6b7e' });
+   const value=evaluateColor(DARK[`--gen-syn-${name}`]!, {...SYNTAX_LIGHT, ...SYNTAX_DARK, '--danger':'#ff6b7e' });
    expect(value,`--gen-syn-${name}`).toBeTruthy();
    const ratio=contrast(value!,'#0f0f0f');
    expect(ratio,`--gen-syn-${name} ${value} on #0f0f0f = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
@@ -35,7 +40,7 @@ describe('manual edit editor theme (§8.3)',()=>{
  });
  it('keeps ≥ 4.5:1 on the light editor surface #FFFFFF',()=>{
   for(const name of GROUPS){
-   const value=evaluateColor(LIGHT[`--gen-syn-${name}`]!,{ '--danger':'#c92a3e' });
+   const value=evaluateColor(LIGHT[`--gen-syn-${name}`]!, {...SYNTAX_LIGHT, '--danger':'#c92a3e' });
    expect(value,`--gen-syn-${name}`).toBeTruthy();
    const ratio=contrast(value!,'#ffffff');
    expect(ratio,`--gen-syn-${name} ${value} on #ffffff = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
