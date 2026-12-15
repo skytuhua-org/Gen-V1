@@ -1,0 +1,5 @@
+CMP04 find-presence evidence film (BASELINE, pre-presence main)
+source_sha: b2b9cf85f640b66eac59a55394650c2108d91bfb
+scenario: identical harness on pre-change main; Ctrl+F enter, typed query, close, rapid reopen attempt, final close. browser: msedge channel, theme: dark, zoom: 100%
+format: 1920x1080 30fps H.264, no titles/overlays
+sha256: 70179a43165cf930dede85cfd229abb8e696811b18c8ee748bfd0445554c00d7
