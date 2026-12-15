@@ -51,7 +51,7 @@ async function actions(name:ExpandedScenario,page:Page,host:Host,id:string,chapt
   }else if(name==='everyday'){
     await idle(host,id);await chapter('Selected statistics and honest unknowns');const stats=page.locator('.everyday-stats');await expect(stats).toBeVisible();
     for(const metric of ['Response time','Availability','Cost','Requests'])await humanClick(page,stats.getByRole('tab',{name:metric,exact:true}),900);
-    await chapter('Compare supplied options and save a preference');await tab(page,'Compare plans');const comparison=page.locator('.everyday-comparison');await humanClick(page,comparison.getByRole('button',{name:'Select Studio',exact:true}),650);await humanClick(page,comparison.getByRole('checkbox',{name:'Differences only',exact:true}),700);
+    await chapter('Compare supplied options and save a preference');await tab(page,'Compare plans');const comparison=page.locator('.everyday-comparison');await humanClick(page,comparison.getByRole('button',{name:'Select Studio',exact:true}),650);await humanClick(page,comparison.getByRole('checkbox',{name:/^(Differences only|Hide matching values)$/}),700);
     await humanClick(page,comparison.getByRole('button',{name:'Save selected plan',exact:true}),500);await idle(host,id);await expect(page.locator('.task-status')).toContainText('Studio selected');
     await chapter('Selection survives appearance inspection');await inspectAppearance(page,captureTheme);await expect(comparison.getByRole('button',{name:'Select Studio',exact:true})).toHaveAttribute('aria-pressed','true');
     await chapter('Private host-session token: synthetic save and removal');await tab(page,'Private token');await reviewPrivateToken(page,page.locator('.credential-entry'));

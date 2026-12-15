@@ -1,3 +1,5 @@
+import type {Page} from '@playwright/test';
+import {taskDesignScenes} from '../../scripts/task-design-scenes';
 import { test, expect } from '@playwright/test';
 import { branchGraphData, branchGraphSpec, growingQaSpec, linkedMapData, linkedMapSpec, migrationTableSpec, serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
 import { validateSurface } from '../../packages/ui-catalog';
@@ -433,6 +435,352 @@ test('map feedback confirmation follows the selected place and prevents repeat s
   await expect(page.locator('.task-map-feedback')).toHaveText('Feedback requested for Print studio.');
   await expect(page.getByRole('button', { name: 'Request sent', exact: true })).toBeDisabled();
   expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(1);
+});
+
+async function openDesktopQuestions(page: Page) {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  expect(await page.evaluate(() => devicePixelRatio)).toBe(1);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await openApp(page);
+}
+
+test('the authored questions keep the root controls and use the full row for the answer', async ({ page }) => {
+  const scene = taskDesignScenes().find(item => item.id === 'questions')!;
+  const snapshot = taskFixture(scene.spec, scene.inputs, scene.values);
+  const artifact = snapshot.artifacts[0];
+  artifact.title = scene.title;
+  artifact.actions.answer = { kind: 'agent' };
+  const host = await serveTaskFixture(page, snapshot);
+  await openDesktopQuestions(page);
+  const nav = page.getByRole('navigation', { name: 'Questions', exact: true });
+  const root = nav.getByRole('button', { name: 'How should retries work?', exact: true });
+  const conflict = nav.getByRole('button', { name: 'What happens when a request conflicts?', exact: true });
+  const followup = nav.getByRole('button', { name: 'When should the key change?', exact: true });
+  const answer = page.getByRole('region', { name: 'Selected answer', exact: true });
+  const code = answer.locator('.code-block code');
+  await expect(root).toBeVisible();
+  await expect(answer).toBeHidden();
+  await expect(page.getByText('Select a question to read its answer.', { exact: true })).toHaveCount(0);
+  const indexBefore = (await nav.boundingBox())!;
+  const rootBefore = (await root.boundingBox())!;
+  const conflictBefore = (await conflict.boundingBox())!;
+  await root.press('Enter');
+  await expect(root).toBeFocused();
+  await expect(answer).toHaveAccessibleDescription('How should retries work?');
+  const prose = 'Reuse the same idempotency key when retrying the same order. Inspect the recorded result before starting a different order.';
+  host.setInput('retry', { status: 'ready', answer: prose, followupsPending: true });
+  await host.publish();
+  await expect(answer.getByText(prose, { exact: true })).toBeVisible();
+  await expect(answer.getByRole('status', { name: 'Preparing related questions', exact: true })).toBeVisible();
+  await expect(followup).toHaveCount(0);
+  await expect(code).toBeVisible();
+  expect(await code.textContent()).toBe('POST /orders\nIdempotency-Key: order-17');
+  const codeNode = await code.elementHandle();
+  const answerBox = (await answer.boundingBox())!;
+  expect(await root.boundingBox()).toEqual(rootBefore);
+  expect(await conflict.boundingBox()).toEqual(conflictBefore);
+  expect(answerBox.x).toBeCloseTo(indexBefore.x, 0);
+  expect(answerBox.width).toBeCloseTo(indexBefore.width, 0);
+  expect(answerBox.y).toBeGreaterThanOrEqual(indexBefore.y + indexBefore.height);
+  await expect(answer.getByRole('heading', { name: 'How should retries work?', exact: true })).toHaveCount(0);
+
+  const followupText = 'Use a new key for a different order, not for another delivery attempt of the same order.';
+  artifact.spec!.elements.followup = { type: 'Disclosure', props: { title: 'When should the key change?', stateKey: 'keyOpen', text: followupText } };
+  artifact.spec!.elements.retry.children!.push('followup');
+  artifact.revision++;
+  host.setInput('retry', { status: 'ready', answer: prose });
+  await host.publish();
+  await expect(followup).toBeVisible();
+  await expect(answer.getByRole('status', { name: 'Preparing related questions', exact: true })).toHaveCount(0);
+  await expect(root).toBeFocused();
+  expect((await followup.boundingBox())!.x).toBeGreaterThan(rootBefore.x);
+  expect(await code.evaluate((node, previous) => node === previous, codeNode)).toBe(true);
+  await page.keyboard.press('Tab');
+  await expect(followup).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(followup).toBeFocused();
+  await expect(followup).toHaveAttribute('aria-current', 'true');
+  await expect(answer).toHaveAccessibleDescription('When should the key change? Follow-up to How should retries work?');
+  await expect(answer.getByText(followupText, { exact: true })).toBeVisible();
+  await expect(answer.getByText('Follow-up to How should retries work?', { exact: true })).toHaveCount(0);
+  await expect(code).toBeHidden();
+  await root.press('Enter');
+  await expect(code).toBeVisible();
+  expect(await code.evaluate((node, previous) => node === previous, codeNode)).toBe(true);
+});
+
+test('operation redesign keeps source question branches and the active answer after switching and reloading', async ({ page }) => {
+  const spec = {root:'questions',elements:{
+    questions:{type:'Stack',props:{presentation:'question-navigation',stateKey:'activeQuestion'},children:['retry','conflict']},
+    retry:{type:'Disclosure',props:{title:'How do retries work?',stateKey:'retryOpen',dataBinding:'retry'},children:['followup']},
+    followup:{type:'Disclosure',props:{title:'When should the key change?',stateKey:'keyOpen',text:'Use a new key for another order.'}},
+    conflict:{type:'Disclosure',props:{title:'What causes a conflict?',stateKey:'conflictOpen',text:'A reused key can conflict.'}},
+  }};
+  const snapshot = taskFixture(spec,{retry:{status:'ready',answer:'Reuse the key for the same order.'}});
+  const fixture = await serveTaskFixture(page,snapshot);
+  await openDesktopQuestions(page);
+  const questions = page.getByRole('navigation',{name:'Questions',exact:true});
+  await expect(questions).toBeVisible();
+  await questions.getByRole('button',{name:'When should the key change?',exact:true}).click();
+  const answer=page.getByRole('region',{name:'Selected answer',exact:true});
+  await expect(answer).toHaveAccessibleDescription('When should the key change? Follow-up to How do retries work?');
+  await expect(answer.getByText('Follow-up to How do retries work?', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Reuse the key for the same order.',{exact:true})).toBeHidden();
+  await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeVisible();
+  await questions.getByRole('button',{name:'What causes a conflict?',exact:true}).click();
+  await expect(page.getByText('A reused key can conflict.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Reuse the key for the same order.',{exact:true})).toBeHidden();
+  await expect.poll(()=>fixture.snapshot.userStates[0].values).toMatchObject({activeQuestion:'conflict',retryOpen:true,keyOpen:true});
+  await page.reload();
+  await expect(page.getByText('A reused key can conflict.',{exact:true})).toBeVisible();
+  await expect(answer).toHaveAccessibleDescription('What causes a conflict?');
+  const composer=page.getByRole('textbox',{name:'Message',exact:true});
+  await composer.focus();
+  const artifact=fixture.snapshot.artifacts[0];
+  artifact.spec!.elements.latest={type:'Disclosure',props:{title:'Where is the original order?',stateKey:'latestOpen',defaultOpen:true,text:'Inspect the saved order before retrying.'}};
+  artifact.spec!.elements.questions.children!.push('latest');
+  artifact.revision++;
+  await fixture.publish();
+  await expect(page.getByText('Inspect the saved order before retrying.',{exact:true})).toBeVisible({timeout:6000});
+  await expect(composer).toBeFocused();
+  await expect(answer).toHaveAccessibleDescription('Where is the original order?');
+  await questions.getByRole('button',{name:'How do retries work?',exact:true}).click();
+  await expect(page.getByText('Reuse the key for the same order.',{exact:true})).toBeVisible();
+  await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeHidden();
+  await questions.getByRole('button',{name:'When should the key change?',exact:true}).click();
+  await expect(page.getByText('Use a new key for another order.',{exact:true})).toBeVisible();
+});
+
+async function watchQuestionAnswerCues(page: Page) {
+  await page.addInitScript(() => {
+    const answerCues: { duration: number; properties: string[] }[] = [];
+    Object.assign(window, { answerCues });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const animation = animate.call(this, frames, options);
+      if (this.matches('.question-navigation-answer .disclosure-body') && Array.isArray(frames)) {
+        answerCues.push({ duration: Number(animation.effect?.getTiming().duration), properties: [...new Set(frames.flatMap(frame => Object.keys(frame)))] });
+      }
+      return animation;
+    };
+  });
+  return () => page.evaluate(() => (window as unknown as { answerCues: { duration: number; properties: string[] }[] }).answerCues);
+}
+
+for (const motion of ['full', 'reduced'] as const) {
+  test(`desktop questions keep one pending request and cue only a new source answer with ${motion} motion`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: motion === 'reduced' ? 'reduce' : 'no-preference' });
+    const cues = await watchQuestionAnswerCues(page);
+    const snapshot = taskFixture({ root: 'questions', elements: {
+      questions: { type: 'Stack', props: { presentation: 'question-navigation', stateKey: 'activeQuestion' }, children: ['retry', 'conflict'] },
+      retry: { type: 'Disclosure', props: { title: 'How should retries work?', stateKey: 'retryOpen', dataBinding: 'retry', onOpenActionId: 'answer', payload: { questionId: 'retry' } } },
+      conflict: { type: 'Disclosure', props: { title: 'What happens when a request conflicts?', stateKey: 'conflictOpen', text: 'Inspect the existing request first.' } },
+    } }, { retry: { status: 'idle' } });
+    snapshot.artifacts[0].actions.answer = { kind: 'agent' };
+    let release!: () => void;
+    const request = new Promise<void>(resolve => { release = resolve; });
+    const fixture = await serveTaskFixture(page, snapshot, async () => { await request; return { accepted: true }; });
+    await openDesktopQuestions(page);
+    const nav = page.getByRole('navigation', { name: 'Questions', exact: true });
+    const retry = nav.getByRole('button', { name: 'How should retries work?', exact: true });
+    const conflict = nav.getByRole('button', { name: 'What happens when a request conflicts?', exact: true });
+    const answer = page.getByRole('region', { name: 'Selected answer', exact: true });
+    const prep = answer.getByText('Preparing an answer…', { exact: true });
+    const ready = answer.getByText('Reuse the key for the same order.', { exact: true });
+    const submissions = () => fixture.commands.filter(command => command.type === 'action.submit').map(({ payload }) => ({ actionId: payload.actionId, data: payload.payload }));
+    await expect(nav).toBeVisible();
+    await expect(answer).toBeHidden();
+    expect((await retry.boundingBox())?.y).toBe((await conflict.boundingBox())?.y);
+    expect(submissions()).toHaveLength(0);
+    try {
+      await retry.press('Enter');
+      await expect(prep).toBeVisible();
+      await expect(retry).toBeFocused();
+      await expect.poll(submissions).toEqual([{ actionId: 'answer', data: { questionId: 'retry' } }]);
+      await conflict.press('Enter');
+      await expect(answer.getByText('Inspect the existing request first.', { exact: true })).toBeVisible();
+      await retry.press('Enter');
+      await expect(prep).toBeVisible();
+      await expect(retry).toBeFocused();
+      expect(submissions()).toHaveLength(1);
+      expect(await cues()).toEqual([]);
+      fixture.setInput('retry', { status: 'ready', answer: 'Reuse the key for the same order.' });
+      await fixture.publish();
+      await expect(ready).toBeVisible();
+    } finally { release(); }
+    expect(await cues()).toEqual([{ duration: motion === 'reduced' ? 80 : 140, properties: ['opacity'] }]);
+    await conflict.press('Enter');
+    await retry.press('Enter');
+    await expect(ready).toBeVisible();
+    expect(await cues()).toHaveLength(1);
+    expect(submissions()).toHaveLength(1);
+    await expect.poll(() => fixture.snapshot.userStates[0].values.activeQuestion).toBe('retry');
+    await page.reload();
+    await expect(ready).toBeVisible();
+    await expect(retry).toHaveAttribute('aria-current', 'true');
+    expect(await cues()).toEqual([]);
+    expect(submissions()).toHaveLength(1);
+  });
+}
+
+for (const shape of ['larger', 'deeper', 'ambiguous'] as const) {
+  test(`desktop questions retain the established answer view for ${shape} branches`, async ({ page }) => {
+    const { spec } = taskDesignScenes().find(item => item.id === 'questions')!;
+    const elements = spec.elements;
+    const append = (parent: string, id: string, title: string) => {
+      (elements[parent].children ??= []).push(id);
+      elements[id] = { type: 'Disclosure', props: { title, stateKey: `${id}Open`, text: 'Separate source detail.' } };
+    };
+    if (shape === 'larger') {
+      append('questions', 'shipment', 'What happens when a shipment changes?');
+      append('retry', 'cancel', 'When can the order be cancelled?');
+      append('retry', 'confirm', 'When is the order confirmed?');
+    } else if (shape === 'deeper') {
+      append('retry', 'shipment', 'What happens when a shipment changes?');
+      append('shipment', 'timing', 'When can delivery be rescheduled?');
+    } else {
+      append('retry', 'shipment', 'What happens when a request conflicts?');
+    }
+    await serveTaskFixture(page, taskFixture(spec, { retry: { status: 'ready', answer: 'Read the original order before retrying.' } }));
+    await openDesktopQuestions(page);
+    const nav = page.getByRole('navigation', { name: 'Questions', exact: true });
+    await nav.getByRole('button', { name: 'How should retries work?', exact: true }).press('Enter');
+    const answer = page.getByRole('region', { name: 'Selected answer', exact: true });
+    await expect(answer.getByText('Read the original order before retrying.', { exact: true })).toBeVisible();
+    await expect(answer.getByRole('heading', { name: 'How should retries work?', exact: true })).toBeVisible();
+    const indexBox = (await nav.boundingBox())!;
+    const answerBox = (await answer.boundingBox())!;
+    expect(answerBox.y).toBeCloseTo(indexBox.y, 0);
+    expect(answerBox.x).toBeGreaterThan(indexBox.x + indexBox.width);
+    expect(await answer.locator('code').textContent()).toBe('POST /orders\nIdempotency-Key: order-17');
+  });
+}
+
+test('operation redesign keeps the authored handoff in one editor through dock, float and local restoration', async ({ page }) => {
+  const snapshot = taskFixture({root:'handoff',elements:{
+    handoff:{type:'Document',props:{title:'Delivery handoff',presentation:'embedded',dataBinding:'handoff',editableStateKey:'handoffDraft'}},
+  }},{handoff:'Review the supplied agreement.'});
+  const fixture = await serveTaskFixture(page,snapshot);
+  await openApp(page);
+  const editor = page.getByRole('textbox',{name:'Document text',exact:true});
+  await expect(editor).toHaveCount(0);
+  await expect(page.locator('.document-window-prose').getByText('Review the supplied agreement.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Edit draft',exact:true}).click();
+  await expect(editor).toBeEditable();
+  await editor.fill('Keep the source with the agreement.');
+  await expect.poll(()=>fixture.snapshot.userStates[0].values.handoffDraft).toMatchObject({text:'Keep the source with the agreement.'});
+  const initial = await editor.elementHandle();
+  await page.getByRole('button',{name:'Dock document',exact:true}).click();
+  const panel = page.getByRole('region',{name:'Delivery handoff document window',exact:true});
+  await expect(panel).toHaveAttribute('data-placement','docked');
+  await panel.getByRole('button',{name:'Float document',exact:true}).click();
+  await expect(panel).toHaveAttribute('data-placement','floating');
+  await panel.getByRole('button',{name:'Return to handoff',exact:true}).click();
+  await expect(panel).toHaveAttribute('data-placement','embedded');
+  expect(await editor.evaluate((element,original)=>element===original,initial)).toBe(true);
+  await expect(editor).toHaveValue('Keep the source with the agreement.');
+  await page.getByRole('button',{name:'Preview draft',exact:true}).click();
+  await expect(page.locator('.document-window-prose').getByText('Keep the source with the agreement.',{exact:true})).toBeVisible();
+  await page.reload();
+  await page.getByRole('button',{name:'Edit draft',exact:true}).click();
+  await expect(editor).toHaveValue('Keep the source with the agreement.');
+  expect(fixture.commands.some(command=>command.type==='action.submit')).toBe(false);
+});
+
+test('operation redesign keeps the lane move evidence beside its selected card', async ({ page }) => {
+  const data={revision:'board-review-2',lanes:[{id:'ready',label:'Ready'},{id:'review',label:'In review'}],cards:[{id:'retry',laneId:'ready',title:'Keep retries ordered'}]};
+  const fixture=await serveTaskFixture(page,taskFixture({root:'board',elements:{board:{type:'WorkflowBoard',props:{dataBinding:'work',stateKey:'board',actionId:'ask'}}}},{work:data}));
+  await openApp(page);
+  const selected=page.getByRole('button',{name:'Keep retries ordered',exact:true});
+  await selected.click();
+  await selected.press('Alt+ArrowRight');
+  const proposal=page.getByRole('region',{name:'Proposed lane changes'});
+  await expect(proposal).toContainText('Keep retries ordered');
+  await expect(proposal).toContainText('Ready → In review');
+  await expect(page.getByRole('region',{name:'In review',exact:true})).toContainText('Keep retries ordered');
+  await page.getByRole('button',{name:'Send move proposal',exact:true}).click();
+  await expect.poll(()=>fixture.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({sourceRevision:'board-review-2',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]});
+});
+
+test('operation redesign reviews exact edited record values and reverts only the selected row', async ({ page }) => {
+  const rows={columns:[{id:'quantity',label:'Quantity',type:'number'}],rows:[
+    {id:'prints',label:'Prints',values:{quantity:4}},
+    {id:'frames',label:'Frames',values:{quantity:2}},
+  ]};
+  const fixture=await serveTaskFixture(page,taskFixture({root:'records',elements:{records:{type:'EditableTable',props:{dataBinding:'data',stateKey:'edits',actionId:'ask'}}}},{data:rows}));
+  await openApp(page);
+  await page.getByRole('spinbutton',{name:'Prints · Quantity',exact:true}).fill('6');
+  await page.getByRole('spinbutton',{name:'Frames · Quantity',exact:true}).fill('3');
+  const table=page.locator('.editable-table');
+  const proposal=table.getByRole('region',{name:'Proposed record changes'});
+  const prints=proposal.getByRole('group',{name:'Prints'});
+  const send=table.getByRole('button',{name:'Send changes for review',exact:true});
+  await expect(prints).toContainText('4');
+  await expect(prints).toContainText('6');
+  const sendNode=await send.elementHandle();
+  await prints.getByRole('button',{name:'Revert changes to Prints',exact:true}).click();
+  await expect(page.getByRole('spinbutton',{name:'Prints · Quantity',exact:true})).toHaveValue('4');
+  await expect(page.getByRole('spinbutton',{name:'Frames · Quantity',exact:true})).toHaveValue('3');
+  await send.click();
+  await expect.poll(()=>fixture.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({changes:[{rowId:'frames',columnId:'quantity',value:3}]});
+  const receipt=table.getByRole('button',{name:'Sent for review',exact:true});
+  await expect(receipt).toBeVisible();
+  expect(await receipt.evaluate((node,original)=>node===original,sendNode)).toBe(true);
+  await expect(table.getByRole('status')).toHaveText('1 change sent for review');
+});
+
+test('operation redesign selects only revision-matched architecture and trace evidence supplied for the card', async ({ page }) => {
+  const spec={root:'work',elements:{
+    work:{type:'Stack',props:{gap:'sm'},children:['board','inspector']},
+    board:{type:'WorkflowBoard',props:{dataBinding:'board',stateKey:'board',related:{
+      inspectorStateKey:'inspector',
+      architecture:{dataBinding:'architecture',stateKey:'architecture',tabLabel:'Architecture'},
+      trace:{dataBinding:'trace',stateKey:'trace',tabLabel:'Trace'},
+    }}},
+    inspector:{type:'Tabs',props:{labels:['Architecture','Trace'],stateKey:'inspector'},children:['graph','waterfall']},
+    graph:{type:'ArchitectureCanvas',props:{dataBinding:'architecture',stateKey:'architecture',presentation:'compact'}},
+    waterfall:{type:'TraceWaterfall',props:{dataBinding:'trace',stateKey:'trace'}},
+  }};
+  const fixture=await serveTaskFixture(page,taskFixture(spec,{
+    board:{revision:'board-2',lanes:[{id:'ready',label:'Ready'}],cards:[
+      {id:'grant',laneId:'ready',title:'Bound document grants',evidence:{architecture:{revision:'arch-2',nodeId:'parser'},trace:{revision:'trace-2',spanId:'validate'}}},
+      {id:'unmapped',laneId:'ready',title:'Inspect retry ordering'},
+    ]},
+    architecture:{revision:'arch-2',layers:[{id:'boundary',label:'Boundary'}],nodes:[{id:'parser',layerId:'boundary',kind:'service',label:'Bounded parser'}],edges:[]},
+    trace:{revision:'trace-2',spans:[{id:'request',name:'Import request',status:'ok',startMs:0,durationMs:100},{id:'validate',parentId:'request',name:'Validate grant',status:'ok',startMs:10,durationMs:20}]},
+  },{trace:{query:'unrelated filter',status:'error',collapsedIds:['request'],zoom:2}}));
+  await openApp(page);
+  const card=page.getByRole('button',{name:'Bound document grants',exact:true});
+  await card.click({timeout:6000});
+  await page.getByRole('button',{name:'Inspect architecture: Bounded parser',exact:true}).click({timeout:6000});
+  await expect(page.getByRole('button',{name:'Bounded parser',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Inspect trace: Validate grant',exact:true}).click();
+  await expect(page.getByRole('tab',{name:'Trace',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('treeitem',{name:'Validate grant',exact:true})).toHaveAttribute('aria-selected','true');
+  await expect(card).toHaveAttribute('aria-pressed','true');
+  await expect.poll(()=>fixture.snapshot.userStates[0].values.trace).toMatchObject({selectedId:'validate',sourceRevision:'trace-2',zoom:2});
+  fixture.setInput('trace',{revision:'trace-3',spans:[{id:'validate',name:'Different source',status:'ok'}]});
+  await fixture.publish();
+  await expect(page.getByRole('button',{name:/Inspect trace:/})).toHaveCount(0);
+  await page.getByRole('button',{name:'Inspect retry ordering',exact:true}).click();
+  await expect(page.getByRole('button',{name:/Inspect architecture:/})).toHaveCount(0);
+  expect(fixture.commands.some(command=>command.type==='action.submit')).toBe(false);
+});
+
+test('operation redesign submits the exact authored handoff when the user keeps it unedited', async ({ page }) => {
+  const spec={root:'delivery',elements:{
+    delivery:{type:'Split',props:{ratio:.58},children:['handoff','form']},
+    handoff:{type:'Document',props:{title:'Delivery handoff',presentation:'embedded',dataBinding:'handoff',editableStateKey:'handoffDraft'}},
+    form:{type:'Form',props:{actionId:'ask',submitLabel:'Review bundle',payloadFromState:{document:'handoffDraft',format:'format'},documentDraft:{dataBinding:'handoff',payloadKey:'document'}}},
+  }};
+  const host=await serveTaskFixture(page,taskFixture(spec,{handoff:'Review the supplied agreement.'},{format:'pdf'}));
+  await openApp(page);
+  await expect(page.locator('.document-window-prose').getByText('Review the supplied agreement.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Review bundle',exact:true}).click();
+  await expect.poll(()=>host.commands.find(command=>command.type==='action.submit')?.payload.payload).toEqual({
+    format:'pdf',document:{text:'Review the supplied agreement.'},
+  });
+  expect(host.snapshot.userStates[0].values.handoffDraft).toBeUndefined();
 });
 
 const requiredChoiceSpec = { root: 'form', elements: {

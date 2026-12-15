@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import type { RelationshipData } from '../../packages/ui-catalog/workflow';
 import { serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
+import { taskDesignScenes } from '../../scripts/task-design-scenes';
 
 // Authored protocol fixtures exercise the shared renderer, not GitHub or a model.
 const spec = (orientation: 'horizontal' | 'vertical'): TaskSpec => ({ root: 'graph', elements: {
@@ -72,15 +73,156 @@ test('a generated action shares the status footer and source detail stays behind
   await action.click(); await expect.poll(() => host.commands.filter(command => command.type === 'action.submit').length).toBe(1);
 });
 
-test('aggregate conflicts reveal a readable keyboard-accessible stacked comparison', async ({ page }) => {
-  await fixture(page, 'vertical');
-  await page.getByRole('button', { name: 'Inspect 3 conflicts', exact: true }).focus();
-  const tooltip = page.getByRole('tooltip'); await expect(tooltip).toBeVisible();
-  await expect(tooltip).toContainText('materials.ts 路 line 18'); await expect(tooltip).toContainText('frames.ts 路 line 42');
-  await expect(tooltip).toContainText('const process = kiln;'); await expect(tooltip).toContainText('return frame(board);');
-  expect((await tooltip.boundingBox())!.width).toBeGreaterThanOrEqual(440);
-  const rows = await tooltip.locator('.task-node-excerpts>span').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().y));
-  expect(rows[1]).toBeGreaterThan(rows[0]);
+test('authored aggregate conflicts disclose exact supplied comparisons without changing ordinary graph tooltips', async ({ page }) => {
+  const host = await fixture(page, 'vertical');
+  const graph = page.getByRole('figure', { name: 'Collection branches', exact: true });
+  const count = graph.getByRole('button', { name: 'Inspect 3 conflicts', exact: true });
+  const panel = graph.getByRole('region', { name: 'Conflict comparisons', exact: true });
+  const tooltip = page.getByRole('tooltip');
+  await count.focus();
+  await expect(count).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel).toHaveCount(0);
+  await expect(tooltip).toHaveCount(0);
+  await count.click();
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('materials.ts 路 line 18');
+  await expect(panel).toContainText('frames.ts 路 line 42');
+  await expect(panel.locator('code')).toHaveText(['const process = kiln;', 'const process = glaze;', 'return frame(paper);', 'return frame(board);']);
+  await expect(tooltip).toHaveCount(0);
+  await count.click();
+  await expect(count).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel).toHaveCount(0);
+
+  const withCheck = { ...network(), checks: [{ label: 'Sample types', status: 'success' as const, detail: 'The supplied sample check passed.' }] };
+  host.setInput('network', withCheck);
+  await host.publish();
+  const check = graph.locator('.task-graph-check').filter({ hasText: 'Sample types' });
+  await check.focus();
+  await expect(tooltip).toContainText('The supplied sample check passed.');
+  await check.press('Escape');
+  await expect(tooltip).toHaveCount(0);
+  await expect(check).toBeFocused();
+
+  await count.press('Enter');
+  await expect(panel).toBeVisible();
+  host.setInput('network', { ...withCheck, nodes: withCheck.nodes.map(node => ({ ...node, conflictCount: 0 })) });
+  await host.publish();
+  await expect(count).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
+  host.setInput('network', withCheck);
+  await host.publish();
+  await expect(count).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel).toHaveCount(0);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
+});
+
+type ConflictFrame = { height: number; phase: string | undefined; anchors: number[] };
+
+for (const motion of ['full', 'reduced', 'off'] as const) test(`desktop PR conflicts reopen from the focused count and leave Inspect source reachable (${motion})`, async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const scene = taskDesignScenes().find(item => item.id === 'pr-dark')!;
+  const snapshot = taskFixture(scene.spec, scene.inputs, scene.values);
+  snapshot.artifacts[0].title = scene.title;
+  snapshot.artifacts[0].actions = { resolve: { kind: 'agent' } };
+  snapshot.settings.theme = 'dark';
+  snapshot.settings.preferences = { motion: motion === 'full' ? 'system' : motion };
+  snapshot.messages[0].role = 'user';
+  snapshot.messages[0].content = scene.request;
+  snapshot.threads[0].title = scene.threadTitle ?? scene.title;
+  snapshot.threads[0].projectName = 'Task-specific interface review';
+  const host = await serveTaskFixture(page, snapshot);
+  await page.route('**/api/plugins', route => route.fulfill({ json: { plugins: [] } }));
+  await page.goto('/');
+  expect(await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])).toEqual([1920, 1080, 1]);
+
+  const graph = page.getByRole('figure', { name: 'Session refresh', exact: true });
+  const count = graph.getByRole('button', { name: 'Inspect 3 conflicts', exact: true });
+  const source = graph.locator('.task-graph-relationships summary');
+  const resolve = graph.getByRole('button', { name: 'Resolve conflicts', exact: true });
+  const panel = graph.getByRole('region', { name: 'Conflict comparisons', exact: true });
+  await expect(count).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  const original = await count.elementHandle();
+  const closedGraph = await graph.boundingBox();
+  const geometry = () => Promise.all([count, source, resolve, graph.locator('.task-graph-viewport')].map(item => item.boundingBox()));
+  const anchors = await geometry();
+  await count.focus();
+  await expect(count).toHaveAttribute('aria-expanded', 'false');
+  await expect(count).toHaveAttribute('aria-controls', /.+/);
+  await expect(panel).toHaveCount(0);
+  const regionId = (await count.getAttribute('aria-controls'))!;
+  await count.evaluate(button => {
+    button.addEventListener('keydown', () => {
+      const target = document.getElementById(button.getAttribute('aria-controls')!);
+      const branch = target?.closest<HTMLElement>('.task-motion-region');
+      const graph = button.closest('figure')!;
+      const elements = [button, ...['.task-graph-relationships summary', '.task-graph-footer-actions button', '.task-graph-viewport'].map(selector => graph.querySelector(selector)!)];
+      const frames: ConflictFrame[] = [];
+      const measure = () => {
+        const height = branch?.getBoundingClientRect().height ?? 0;
+        frames.push({ height, phase: branch?.dataset.motionPhase, anchors: elements.flatMap(node => {
+          const rect = node.getBoundingClientRect();
+          return [rect.x, rect.y, rect.width, rect.height];
+        }) });
+      };
+      measure();
+      Object.assign(window, { conflictOpening: new Promise<ConflictFrame[]>(resolve => {
+        const deadline = performance.now() + 1600;
+        const frame = () => {
+          measure();
+          if (frames.at(-1)?.phase === 'open' || performance.now() > deadline) resolve(frames);
+          else requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      }) });
+    }, { once: true });
+  });
+  await count.press('Enter');
+  await expect(count).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute('id', regionId);
+  await expect(panel.locator('code')).toHaveText([
+    'return refreshSession(token);', 'return await refreshSession(token, signal);',
+    'const timeout = session.expiresAt - now;', 'const timeout = Math.max(0, expiry - now);',
+  ]);
+  await expect(graph.getByText('3 conflicts in the supplied source', { exact: true })).toHaveCount(0);
+  const opening = await page.evaluate(() => (window as unknown as { conflictOpening: Promise<ConflictFrame[]> }).conflictOpening);
+  const settled = opening.at(-1)!;
+  expect(opening[0]?.height).toBe(0);
+  expect(settled.phase).toBe('open');
+  expect(settled.height).toBeGreaterThan(0);
+  expect(opening.some(frame => frame.height > .5 && frame.height < settled.height - .5)).toBe(motion === 'full');
+  expect(opening.every(frame => frame.anchors.every((value, index) => Math.abs(value - opening[0].anchors[index]) <= 1))).toBe(true);
+  expect(await geometry()).toEqual(anchors);
+  await expect(source).toBeInViewport({ ratio: 1 });
+  await expect(resolve).toBeInViewport({ ratio: 1 });
+  for (const target of [source, resolve]) {
+    expect(await target.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    }), 'The open excerpt panel leaves adjacent controls pointer reachable').toBe(true);
+  }
+  expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(anchors[1]!.y + anchors[1]!.height - 1);
+  await source.click();
+  await expect(graph.getByText('Recorded PR fixture. External GitHub and CI effects are simulated.', { exact: true })).toBeVisible();
+  await expect(panel).toBeVisible();
+  await source.click();
+  await count.press('Escape');
+  await expect(count).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel).toHaveCount(0);
+  await expect(count).toBeFocused();
+  await expect.poll(() => graph.boundingBox()).toEqual(closedGraph);
+  await page.keyboard.press('Enter');
+  await expect(panel).toBeVisible();
+  await expect(count).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(count).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Space');
+  await expect(panel).toBeVisible();
+  expect(await count.evaluate((node, first) => node === first, original)).toBe(true);
+  await expect(count).toHaveAttribute('aria-controls', regionId);
+  expect(host.commands.filter(command => command.type === 'action.submit')).toEqual([]);
 });
 
 test('branch identity remains separate from conflict status and explicit completion tone', async ({ page }) => {

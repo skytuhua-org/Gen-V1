@@ -51,8 +51,8 @@ async function captureCloseErrors({ context, browser, server }: CaptureResources
   return errors;
 }
 
-export async function openCaptureBrowser() {
-  const server = await chromium.launchServer({ headless: true, args: ['--force-device-scale-factor=1', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'] });
+export async function openCaptureBrowser(executablePath?: string) {
+  const server = await chromium.launchServer({ executablePath, headless: true, args: ['--force-device-scale-factor=1', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'] });
   let browser: Browser | undefined, context: BrowserContext | undefined;
   try {
     browser = await chromium.connect(server.wsEndpoint());

@@ -46,12 +46,12 @@ export function useArtifactEntrance(ref: RefObject<HTMLElement | null>, animateE
     const element = ref.current, content = contentRef.current;
     if (!animateEntry || played.current || !element || !content) return;
     played.current = true;
-    if (readMotionPolicy() !== 'full' || element.contains(document.activeElement)) { element.dataset.entryPhase = 'settled'; return; }
-    // Keep the body in normal flow: the shell occupies its final geometry from
-    // the first frame. Only this inner layer moves; no height handoff is needed.
+    if (readMotionPolicy() !== 'full' || element.contains(document.activeElement) || element.closest('[data-panel-animations="false"]')) { element.dataset.entryPhase = 'settled'; return; }
+    // Real evidence is visible in its final position from the first frame.
+    // Publication gets a small opacity cue while the title decodes.
     element.dataset.entryPhase = 'entering';
     let finished = false;
-    const animation = animateTask(content, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }], 220, { duration: '--ui-motion-panel-enter', easing: '--ui-ease-enter' });
+    const animation = animateTask(content, [{ opacity: .86 }, { opacity: 1 }], 150);
     const restore = () => {
       if (finished) return; finished = true;
       stopObservingMotion();

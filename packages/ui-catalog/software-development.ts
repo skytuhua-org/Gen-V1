@@ -6,7 +6,17 @@ const title=z.string().min(1).max(300),detail=z.string().max(2000).optional(),co
 const source=z.string().max(2000).optional();
 const softwareCheckStatus=z.enum(['not-run','running','passed','failed','skipped','blocked','unknown']);
 const props={dataBinding:key,stateKey:key,actionId:key.optional(),actionLabel:z.string().min(1).max(200).optional()};
-export const SOFTWARE_SCHEMAS={Diagnostics:z.strictObject(props),ChangeSet:z.strictObject(props),ApiExplorer:z.strictObject(props),Pipeline:z.strictObject(props),DependencyCheck:z.strictObject(props)};
+export const SOFTWARE_SCHEMAS={
+  DependencyCheck:z.strictObject(props),
+  Diagnostics:z.strictObject(props),
+  ChangeSet:z.strictObject(props),
+  ApiExplorer:z.strictObject(props),
+  Pipeline:z.strictObject({
+    ...props,
+    presentation:z.enum(['overview','detail']).optional(),
+    detailView:z.strictObject({stateKey:key,label:title}).optional(),
+  }).refine(value=>!value.detailView||value.presentation==='overview'&&value.detailView.stateKey!==value.stateKey,'A pipeline overview opens a different state key for its detail tab'),
+};
 export const SOFTWARE_EXAMPLES={
   Diagnostics:{dataBinding:'testEvidence',stateKey:'selectedDiagnostic',actionId:'investigate',actionLabel:'Investigate failure'},
   ChangeSet:{dataBinding:'changes',stateKey:'selectedFile',actionId:'reviewChange',actionLabel:'Review selected file'},
@@ -29,7 +39,7 @@ export const SOFTWARE_DESCRIPTIONS={
   ChangeSet:'A source-bound multi-file change review. Bind {files:[{id,path,status,patch,additions?,deletions?,previousPath?,note?}],source?}; status is added|modified|deleted|renamed|unchanged and patch is the supplied unified diff. Up to100 files,40k characters per patch. Local file selection retains identity while updates arrive. Optional actionId submits the selected file for agent review or opens an exact prepared operation; this component does not write or stage files.',
   ApiExplorer:'A source-bound API contract explorer, not an HTTP client. Bind {endpoints:[{id,method,path,summary?,parameters?:[{name,location,type,required?,description?}],request?,responses?:[{status,body,description?}]}],source?}. Up to80 endpoints. Local selection reveals parameters and request/response examples from the contract. Optional actionId asks the agent to review that endpoint through the existing broker. Network requests require a separately configured capability and are never sent here.',
   DependencyCheck:'A source-bound dependency vulnerability evidence list. Bind {findings:[{id,packageName,ecosystem,installedVersion,severity,lockPath,directness,advisoryIds,fixedVersions?,detail?}],status?,source?}; status is idle|prepared|running|complete|partial|unavailable|cancelled|stale and severity is critical|high|medium|low|unknown. Up to500 unique findings. Advisory identities are canonical provider IDs only — rendered over HTTPS, never as supplied markup. Local selection retains the expanded finding while results update. Optional actionId asks the agent to prepare an upgrade through the existing durable broker; the component never writes files or sends requests.',
-  Pipeline:'A source-bound build/release check inspector. Bind {stages:[{id,name,status,command?,durationMs?,dependsOn?,log?,detail?}],source?}, with status not-run|running|passed|failed|skipped|blocked|unknown. Up to40 unique stages; dependencies reference listed stage IDs. Select a stage locally to inspect its command and log. Optional actionId returns the selected stage through the existing broker. Only actual supplied evidence changes status; absent build/release executors stay unavailable.',
+  Pipeline:'A source-bound build/release check inspector. Bind {stages:[{id,name,status,command?,durationMs?,dependsOn?,log?,detail?}],source?}, with status not-run|running|passed|failed|skipped|blocked|unknown. Up to40 unique stages; dependencies reference listed stage IDs. Select a stage locally to inspect its command and log. For a release review, mount presentation:overview above evidence tabs and use presentation:detail in the check output tab, with shared dataBinding and stateKey. The overview can open that tab via detailView:{stateKey,label}. Optional actionId returns the selected stage through the existing broker. Only actual supplied evidence changes status; absent build/release executors stay unavailable.',
 };
 export const SOFTWARE_DISCOVERY={
   id:'software-development',title:'Software development',execution:'No new executor, shell recipe, network client or permission is added. Existing named test and file-change operations still require exact native approval.',

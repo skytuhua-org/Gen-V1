@@ -63,6 +63,8 @@
 }
 
 .task-table[data-column-controls=true] .task-table-scroll { padding-right:12px; }
+.task-table[data-column-controls=true] td[data-change=updated]:not(.number):has(.task-table-before) { white-space:normal; }
+.task-table[data-column-controls=true] td[data-change=updated]:not(.number) :is(.task-table-before,.task-table-value) { max-width:100%; overflow-wrap:anywhere; }
 .task-table-label-help { padding:8px 10px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--text); font-size:11px; overflow:auto; overflow-wrap:anywhere; }
 
 /* Declared numeric columns keep full precision and own horizontal scrolling. */
