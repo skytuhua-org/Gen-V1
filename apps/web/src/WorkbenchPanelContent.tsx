@@ -10,7 +10,6 @@ import {WorkbenchOutput} from './WorkbenchOutput';
 import {messageSelection,type WorkbenchApi} from './workbench-api';
 
 const ownerKey=(owner:LogicalOwnerV1)=>JSON.stringify([owner.threadId,owner.projectId,owner.workspaceId]);
-export type {WorkbenchPanelTab} from './source-workbench-context.ts';
 export interface WorkbenchPanelContentProps {
  tab:WorkbenchPanelTab; setTab:(tab:WorkbenchPanelTab)=>void; snapshot?:Snapshot; owner:LogicalOwnerV1; enabled:boolean;
  candidates:SourceCandidateV1[]; capabilities:SourceCapabilityV1[]; selected?:SourceDescriptorV1|SourceOpenV1;

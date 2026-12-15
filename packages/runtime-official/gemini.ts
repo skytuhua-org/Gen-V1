@@ -7,7 +7,6 @@ import { secureDirectory, type ManifestState } from './manifest.ts';
 import { createHostMcp } from './mcp.ts';
 import { assertGoogleLogin, openGeminiAcp, type GeminiUsageContext } from './gemini-shared.ts';
 export type { GeminiUsageContext } from './gemini-shared.ts';
-export { geminiUsageReporter } from './gemini-shared.ts';
 
 /** Interactive/resumable official Gemini entry. Resumable sessions dispatch to the
  * native headless resume path; everything else opens the ACP interactive driver. */
