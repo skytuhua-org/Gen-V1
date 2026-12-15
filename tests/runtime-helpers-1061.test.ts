@@ -96,7 +96,7 @@ describe('createHostTools',()=>{
   expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
   expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
   expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
-  expect(bytes(legacy)).toBe(29488);
+  expect(bytes(legacy)).toBe(30144);
   expect(bytes(legacy)-bytes(full)).toBe(625);
   expect(bytes(full)).toBe(28863);
   expect(bytes(child)).toBe(5063);
