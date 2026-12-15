@@ -280,6 +280,7 @@ export function createConversationScroll(element:HTMLElement,options?:ReadingScr
   },
   dispose(){
    if(disposed)return;disposed=true;scrollControllers.delete(element);cancelNavigation();cancelPendingReading();readingMutations?.disconnect();readingRootObserved=null;spring.dispose();observer.disconnect();observed.clear();
+   element.removeEventListener('click',preserveDisclosurePosition);
    element.removeEventListener('wheel',wheel);element.removeEventListener('touchstart',touchStart);element.removeEventListener('touchend',touchEnd);element.removeEventListener('touchcancel',touchEnd);element.removeEventListener('pointerdown',pointerDown);element.removeEventListener('keydown',key);
    document.removeEventListener('pointerup',pointerEnd);document.removeEventListener('pointercancel',pointerEnd);document.removeEventListener('visibilitychange',settleHidden);document.removeEventListener('selectionchange',selectionChanged);stopObservingMotion();
   },
