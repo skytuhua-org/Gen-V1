@@ -12,10 +12,11 @@ afterEach(async()=>{for(const root of roots.splice(0))await rm(root,{recursive:t
 async function fixture(){
  const root=await mkdtemp(join(tmpdir(),'hermes-payload-'));roots.push(root);
  const file=async(path:string,body='fixture bytes')=>{await mkdir(dirname(join(root,path)),{recursive:true});await writeFile(join(root,path),body);};
- const source='print("original fixture")\n',requirements='fixture-dep==1.0\n',metadata='Name: fixture-dep\nVersion: 1.0\n';
+ const source='print("original fixture")\n',requirements='fixture-dep==1.0\n',metadata='Name: fixture-dep\nVersion: 1.0\n',fixtureDepHash='a'.repeat(64);
  const third='third-party/hermes-agent';
  await file(third+'/LICENSE','MIT fixture notice');await file(third+'/runtime-requirements.txt',requirements);
- await file(third+'/RUNTIME_DEPENDENCIES.json',JSON.stringify({python:'CPython >=3.14,<3.15',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',requirementsSha256:sha(requirements),distributionCount:1,distributions:[{name:'fixture-dep',version:'1.0'}],installation:'python -m pip install --target <app-owned-dependencyRoot>',excluded:'Optional runtime extras are excluded.'}));
+ await file(third+'/runtime-requirements-hashed.txt','fixture-dep==1.0 \\\n    --hash=sha256:'+fixtureDepHash+'\n');
+ await file(third+'/RUNTIME_DEPENDENCIES.json',JSON.stringify({python:'CPython >=3.14,<3.15',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',requirementsSha256:sha(requirements),distributionCount:1,distributions:[{name:'fixture-dep',version:'1.0',hashes:[fixtureDepHash]}],installation:'python -m pip install --require-hashes --target <app-owned-dependencyRoot> -r runtime-requirements-hashed.txt',excluded:'Optional runtime extras are excluded.'}));
  await file(third+'/UPSTREAM_MANIFEST.json',JSON.stringify({version:1,repository:'NousResearch/hermes-agent',commit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',tree:'9d7c83c50046fa2e82ade6500367455f4e2b1b64',license:'MIT',selection:'Fixture source selection.',files:[{path:'run_agent.py',bytes:Buffer.byteLength(source),sha256:sha(source),gitBlob:createHash('sha1').update('blob '+Buffer.byteLength(source)+'\0').update(source).digest('hex')}],archiveSha256:sha('archive')}));
  await file(third+'/upstream/run_agent.py',source);await file('packages/runtime-hermes/worker.py','print("worker")\n');
  await file('packages/runtime-hermes/memory_checkpoint.py','# bounded native checkpoint bridge\n');
@@ -52,6 +53,22 @@ it('rejects missing runtime files, mismatched source bytes and changed dependenc
  const x=await fixture();await rm(join(x.python.directory,'python314.dll'));await expect(collectHermesPayload(x.root,x.python)).rejects.toThrow(/python314.dll/);await x.file('python/python314.dll');
  await x.file(x.third+'/upstream/run_agent.py','changed');await expect(collectHermesPayload(x.root,x.python)).rejects.toThrow(/checksum|custody/i);await x.file(x.third+'/upstream/run_agent.py','print("original fixture")\n');
  await x.file('.harness-hermes-python-deps/fixture_dep-1.0.dist-info/METADATA','Name: fixture-dep\nVersion: 2.0\n');await expect(collectHermesPayload(x.root,x.python)).rejects.toThrow(/dependency.*lock|locked.*dependenc/i);
+});
+
+it('rejects a dependency lock whose hashes drift from the hashed requirements or whose install skips --require-hashes',async()=>{
+ const x=await fixture(),lockPath=join(x.root,x.third,'RUNTIME_DEPENDENCIES.json');
+ const lock=JSON.parse(await readFile(lockPath,'utf8'));
+ lock.distributions[0].hashes=['b'.repeat(64)];
+ await writeFile(lockPath,JSON.stringify(lock));
+ await expect(collectHermesPayload(x.root,x.python)).rejects.toThrow(/hashes do not match runtime-requirements-hashed/);
+ const y=await fixture(),yLockPath=join(y.root,y.third,'RUNTIME_DEPENDENCIES.json');
+ const yLock=JSON.parse(await readFile(yLockPath,'utf8'));
+ yLock.installation='python -m pip install --target <app-owned-dependencyRoot> -r runtime-requirements.txt';
+ await writeFile(yLockPath,JSON.stringify(yLock));
+ await expect(collectHermesPayload(y.root,y.python)).rejects.toThrow(/--require-hashes/);
+ const z=await fixture();
+ await z.file(z.third+'/runtime-requirements-hashed.txt','fixture-dep==1.0 \\\n    --hash=sha256:'+'c'.repeat(64)+'\n');
+ await expect(collectHermesPayload(z.root,z.python)).rejects.toThrow(/hashes do not match runtime-requirements-hashed/);
 });
 it('rejects malformed dependency-lock and upstream-manifest metadata before use',async()=>{
  const x=await fixture(),lockPath=join(x.root,x.third,'RUNTIME_DEPENDENCIES.json'),lock=JSON.parse(await readFile(lockPath,'utf8'));

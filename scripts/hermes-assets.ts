@@ -14,7 +14,7 @@ const omitted=new Set(['__pycache__','site-packages','test','tests','idlelib','t
 const sha1Hex=z.string().regex(/^[a-f0-9]{40}$/);
 const sha256Hex=z.string().regex(/^[a-f0-9]{64}$/);
 const hermesPythonSchema=z.strictObject({directory:z.string().min(1).max(4096),version:z.array(z.number().int().nonnegative().max(100)).length(3),implementation:z.string().min(1).max(100),platform:z.string().min(1).max(100),bits:z.number().int().positive().max(128),machine:z.string().min(1).max(100)});
-const distributionSchema=z.strictObject({name:z.string().min(1).max(200),version:z.string().min(1).max(100)});
+const distributionSchema=z.strictObject({name:z.string().min(1).max(200),version:z.string().min(1).max(100),hashes:z.array(sha256Hex).min(1).max(100)});
 const runtimeDependencyLockSchema=z.strictObject({python:z.string().min(1).max(200),sourceCommit:sha1Hex,requirementsSha256:sha256Hex,distributionCount:z.number().int().nonnegative().max(1000),distributions:z.array(distributionSchema).max(1000),installation:z.string().min(1).max(1000),excluded:z.string().min(1).max(2000)});
 const upstreamFileSchema=z.strictObject({path:z.string().min(1).max(4096),bytes:z.number().int().nonnegative().max(MAX_FILE_BYTES),sha256:sha256Hex,gitBlob:sha1Hex});
 const upstreamDeviationSchema=z.strictObject({path:z.string().min(1).max(4096),reason:z.string().min(1).max(4096),issue:z.string().min(1).max(4096),upstreamBlob:sha1Hex,upstreamSha256:sha256Hex,upstreamBytes:z.number().int().nonnegative().max(MAX_FILE_BYTES)});
@@ -81,6 +81,28 @@ export async function collectHermesPayload(root:string,python:HermesPython):Prom
   if(!official||official.gitBlob!==item.upstreamBlob||official.sha256!==item.upstreamSha256||official.bytes!==item.upstreamBytes)throw Error('Hermes deviation pin drifted from the upstream manifest: '+item.path);
  }
  if(lock.sourceCommit!==COMMIT||manifest.commit!==COMMIT||lock.requirementsSha256!==sha(requirements)||lock.distributionCount!==lock.distributions.length||manifest.files.length>5000)throw Error('Hermes source/dependency lock is inconsistent.');
+ // The documented install runs pip --require-hashes against
+ // runtime-requirements-hashed.txt: every lock distribution must carry exactly
+ // the wheel hashes that file pins for the same name+version, so the lock, the
+ // hashed requirements and the installed metadata form one verifiable chain.
+ const hashedRequirements=(await bytes(join(third,'runtime-requirements-hashed.txt'))).toString();
+ const pinnedHashes=new Map<string,string[]>();
+ {
+  let current:string|undefined;
+  for(const rawLine of hashedRequirements.split('\n')){
+   const line=rawLine.trim();
+   if(!line||line.startsWith('#'))continue;
+   const entry=/^([A-Za-z0-9_.-]+)==([A-Za-z0-9.+-]+?)\s*\\?$/.exec(line);
+   if(entry){current=normalized(entry[1])+' '+entry[2];pinnedHashes.set(current,[]);continue;}
+   const hashes=[...line.matchAll(/--hash=sha256:([a-f0-9]{64})/g)].map(match=>match[1]);
+   if(hashes.length&&current)pinnedHashes.get(current)!.push(...hashes);
+  }
+ }
+ if(!lock.installation.includes('--require-hashes')||!lock.installation.includes('runtime-requirements-hashed.txt'))throw Error('Hermes dependency lock installation must use hashed requirements with --require-hashes.');
+ for(const item of lock.distributions){
+  const pinned=pinnedHashes.get(normalized(item.name)+' '+item.version);
+  if(!pinned||pinned.length!==item.hashes.length||pinned.some((hash,index)=>hash!==item.hashes[index]))throw Error('Hermes dependency lock hashes do not match runtime-requirements-hashed.txt: '+item.name);
+ }
  const dependencyRoot=join(root,'.harness-hermes-python-deps'),actual=new Map<string,string>();await ordinaryDirectory(dependencyRoot);
  for(const entry of await readdir(dependencyRoot,{withFileTypes:true}))if(entry.name.endsWith('.dist-info')){
   await ordinaryDirectory(join(dependencyRoot,entry.name));const metadata=(await bytes(join(dependencyRoot,entry.name,'METADATA'))).toString(),name=/^Name: (.+)\r?$/m.exec(metadata)?.[1],version=/^Version: (.+)\r?$/m.exec(metadata)?.[1];
@@ -91,7 +113,7 @@ export async function collectHermesPayload(root:string,python:HermesPython):Prom
  await add(join(root,'packages/runtime-hermes/worker.py'),'packages/runtime-hermes/worker.py');
  await add(join(root,'packages/runtime-hermes/memory_checkpoint.py'),'packages/runtime-hermes/memory_checkpoint.py');
  for(const name of ['context_capture.py','compaction_protection.py'])await add(join(root,'packages/runtime-hermes',name),'packages/runtime-hermes/'+name);
- for(const name of ['LICENSE','runtime-requirements.txt','RUNTIME_DEPENDENCIES.json','UPSTREAM_MANIFEST.json'])await add(join(third,name),'third-party/hermes-agent/'+name);
+ for(const name of ['LICENSE','runtime-requirements.txt','runtime-requirements-hashed.txt','RUNTIME_DEPENDENCIES.json','UPSTREAM_MANIFEST.json'])await add(join(third,name),'third-party/hermes-agent/'+name);
  for(const name of ['README.md','RUNTIME_PROTOCOL.md'])try{await add(join(third,name),'third-party/hermes-agent/'+name);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
  for(const file of manifest.files)await add(child(join(third,'upstream'),file.path),'third-party/hermes-agent/upstream/'+file.path,deviated.has(file.path)?undefined:file);
  return payload;

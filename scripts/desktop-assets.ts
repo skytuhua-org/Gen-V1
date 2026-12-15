@@ -81,7 +81,7 @@ export const REQUIRED_RUNTIME_FILES=[
  'host/hermes-python/python.exe','host/hermes-python/python314.dll','host/hermes-python/python314._pth','host/hermes-python/LICENSE.txt',
  'host/hermes-python/Lib/encodings/__init__.py','host/hermes-python/DLLs/_ssl.pyd',
  'host/.harness-hermes-python-deps/openai/__init__.py','host/.harness-hermes-python-deps/pydantic_core/__init__.py',
- 'host/third-party/hermes-agent/upstream/run_agent.py','host/third-party/hermes-agent/UPSTREAM_MANIFEST.json','host/third-party/hermes-agent/RUNTIME_DEPENDENCIES.json',
+ 'host/third-party/hermes-agent/upstream/run_agent.py','host/third-party/hermes-agent/UPSTREAM_MANIFEST.json','host/third-party/hermes-agent/RUNTIME_DEPENDENCIES.json','host/third-party/hermes-agent/runtime-requirements-hashed.txt',
  'host/node_modules/fastify/package.json','host/node_modules/@earendil-works/pi-coding-agent/package.json',
  'host/packages/runtime/index.ts','host/packages/runtime-login/index.ts','host/packages/runtime-pi/worker.ts',
  'host/packages/runtime-official/index.ts','host/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs',

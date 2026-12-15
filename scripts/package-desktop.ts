@@ -1,3 +1,4 @@
+import {rootPackageVersion} from './release-versions.ts';
 import {mkdir,mkdtemp,readFile,writeFile,copyFile,readdir,lstat} from 'node:fs/promises';
 import {assertPackagedElectronPin} from './electron-release-identity.ts';
 import {resolve,join,relative,dirname,isAbsolute} from 'node:path';
@@ -14,15 +15,15 @@ import {stageWindowsAppContainerPayload,verifyWindowsAppContainerPayload} from '
 import {collectSupplyChainEvidence,hashSupplyChainFiles,type SupplyChainFileDigest} from './supply-chain-assets.ts';
 
 if(process.platform!=='win32'||process.arch!=='x64')throw Error('This package target requires Windows x64');
-const root=resolve('.'),{outputRoot:dist,keepStage}=parseDesktopPackageOptions(process.argv.slice(2)),pkg=JSON.parse(await readFile('package.json','utf8'));
+const root=resolve('.'),{outputRoot:dist,keepStage}=parseDesktopPackageOptions(process.argv.slice(2)),genVersion=rootPackageVersion(root);
 const electronInput=assertPackagedElectronPin(resolve('package.json')),electronVersion=electronInput.version,hermesSourceCommit='c627ec84664d43e0b18b95d9d86d8963747d56c7';
 // Reject occupied output before expensive input checks, without reserving it yet.
-await checkDesktopReleaseAvailable(dist,pkg.version);
+await checkDesktopReleaseAvailable(dist,genVersion);
 const wheelDirectory=process.env.HARNESS_INTEGRATION_WHEELS;
 if(wheelDirectory!==undefined&&(!wheelDirectory||!isAbsolute(wheelDirectory)))throw Error('HARNESS_INTEGRATION_WHEELS must name an explicit absolute archive directory');
 const python=await discoverHermesPython(),hermes=await collectHermesPayload(root,python);
 const integrations=await collectIntegrationPayload(root,wheelDirectory===undefined?{}:{canonicalPython:{wheelDirectory,pythonExecutable:join(python.directory,'python.exe')}}),gitTools=await collectGitTools(root);
-const release=await reserveDesktopRelease(dist,pkg.version),stage=await reserveDesktopStage(dist),host=resolve(stage,'desktop-host'),cache=resolve('.harness-desktop-cache');
+const release=await reserveDesktopRelease(dist,genVersion),stage=await reserveDesktopStage(dist),host=resolve(stage,'desktop-host'),cache=resolve('.harness-desktop-cache');
 let extractionRoot:string|undefined;
 try{
 if(integrations.pythonProjection)console.log('HARNESS_PYTHON_INPUT_DIAGNOSIS='+JSON.stringify(integrations.pythonInputDiagnosis));

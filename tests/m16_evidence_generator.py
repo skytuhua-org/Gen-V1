@@ -15,12 +15,7 @@ class EvidenceInventory(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             subprocess.run(['git', 'init', '-q', str(root)], check=True)
-            source = SCRIPT.read_text(encoding='utf-8')
-            base = re.search(r"^BASE = '([0-9a-f]+)'$", source, re.MULTILINE).group(1)
-            source, replacements = re.subn(r"^ROOT = .+$", lambda _: f'ROOT = {str(root)!r}', source, flags=re.MULTILINE)
-            self.assertEqual(replacements, 1)
-            fixture = root / 'fixture.py'
-            fixture.write_text(source, encoding='utf-8')
+            base = '0' * 40
             evidence = root / 'docs/implementation/v3/M16-verification.json'
             evidence.parent.mkdir(parents=True)
             original = json.dumps({'baseSha': base, 'phases': [], 'changedFiles': ['preserve.ts'],
@@ -29,7 +24,7 @@ class EvidenceInventory(unittest.TestCase):
             evidence.with_name('M16-source-lock.json').write_text('{}', encoding='utf-8')
             records = root / 'records.json'
             records.write_text('[]', encoding='utf-8')
-            run = subprocess.run([sys.executable, str(fixture), str(records)],
+            run = subprocess.run([sys.executable, str(SCRIPT), str(records), '--root', directory, '--base', base],
                                  capture_output=True, text=True, timeout=10)
             self.assertNotEqual(run.returncode, 0)
             self.assertIn('CalledProcessError', run.stderr)

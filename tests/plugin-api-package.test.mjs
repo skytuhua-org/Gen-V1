@@ -17,7 +17,7 @@ function pnpmEntry() {
       const executable = join(directory, name);
       if (!existsSync(executable)) continue;
       const actual = realpathSync(executable);
-      for (const candidate of [actual, join(dirname(actual), 'node_modules/pnpm/bin/pnpm.cjs'), join(dirname(actual), '../pnpm/bin/pnpm.cjs')]) {
+      for (const candidate of [actual, join(dirname(actual), 'node_modules/pnpm/bin/pnpm.cjs'), join(dirname(actual), '../pnpm/bin/pnpm.cjs'), join(dirname(actual), 'node_modules/corepack/dist/pnpm.js')]) {
         if (/\.[cm]?js$/.test(candidate) && existsSync(candidate)) return candidate;
       }
     }
@@ -79,7 +79,8 @@ test('fresh package compiles and preserves skill metadata', async t => {
     // This directory is a sibling of the source fixture, with its own node_modules.
     const consumer = await mkdtemp(join(tmpdir(), 'gen-plugin-consumer-'));
     t.after(() => rm(consumer, {recursive: true, force: true}));
-    await writeFile(join(consumer, 'package.json'), JSON.stringify({private: true, type: 'module', dependencies: {'@gen-v1/plugin-api': `file:${archive}`, zod: '4.6.6'}}));
+    const rootZod = JSON.parse(await readFile(join(repository, 'package.json'), 'utf8')).dependencies.zod.replace(/^[^0-9]*/, '');
+    await writeFile(join(consumer, 'package.json'), JSON.stringify({private: true, type: 'module', dependencies: {'@gen-v1/plugin-api': `file:${archive}`, zod: rootZod}}));
     t.diagnostic(`command: pnpm install --ignore-scripts --strict-peer-dependencies (cwd ${consumer})`);
     t.diagnostic(succeeds([pnpm, 'install', '--ignore-scripts', '--strict-peer-dependencies'], consumer).trim());
     const installed = join(consumer, 'node_modules/@gen-v1/plugin-api');
@@ -87,8 +88,8 @@ test('fresh package compiles and preserves skill metadata', async t => {
     const metadata = JSON.parse(await readFile(join(installed, 'package.json'), 'utf8'));
     assert.equal(metadata.name, '@gen-v1/plugin-api');
     assert.equal(metadata.version, '1.1.0');
-    assert.deepEqual(metadata.peerDependencies, {zod: '4.6.6'});
-    assert.equal(JSON.parse(await readFile(join(consumer, 'node_modules/zod/package.json'), 'utf8')).version, '4.6.6');
+    assert.deepEqual(metadata.peerDependencies, {zod: '^4.6.0'});
+    assert.equal(JSON.parse(await readFile(join(consumer, 'node_modules/zod/package.json'), 'utf8')).version, rootZod);
     assert.equal(metadata.exports['.'].types, './types/plugins/contracts.d.ts');
     for (const entry of Object.values(metadata.exports)) {
       for (const key of ['types', 'default']) assert.ok(existsSync(join(installed, entry[key])), entry[key]);
