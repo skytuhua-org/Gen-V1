@@ -100,7 +100,7 @@ describe('createHostTools',()=>{
   expect(bytes(legacy)-bytes(full)).toBe(625);
   expect(bytes(full)).toBe(29519);
   expect(bytes(child)).toBe(5063);
-  expect(bytes(full)-bytes(child)).toBe(23800);
+  expect(bytes(full)-bytes(child)).toBe(24456);
  });
  it('uses an authority-matching side profile with only the completion tool',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
