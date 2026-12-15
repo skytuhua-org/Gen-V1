@@ -1578,6 +1578,81 @@ test('hidden widget discard preserves edits made while its lease release acknowl
   expect(state.snapshot.userStates[0].values).toEqual({ note: 'Newer edit after discard started' });
 });
 
+
+// CMP02 (#2250): simultaneous workspace banner verification. The retained-widget
+// notice and the discard-error banner are two real concurrent error channels;
+// exit shells must leave the accessibility tree and never strand.
+test('simultaneous workspace banners keep roles, stack without overlap and exit inertly', async ({ page }) => {
+  const state = await host(page, widgetWorkspace()); await page.goto('/');
+  const frame = page.frameLocator('iframe.widget-frame');
+  await frame.getByRole('textbox', { name: 'Widget note' }).fill('Retain across the error channel');
+  await page.getByRole('button', { name: 'Second task Ready' }).click();
+  const notice = page.locator('.workspace-error.retained-widget-notice');
+  await expect(notice).toBeVisible();
+  state.failRelease = true;
+  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  const error = page.locator('.workspace-error[role="status"]');
+  await expect(error).toContainText('could not be discarded');
+  // Both channels live concurrently: distinct roles, non-overlapping rectangles.
+  await expect(notice).toBeVisible();
+  await expect(page.locator('.workspace-error')).toHaveCount(2);
+  const noticeBox = (await notice.boundingBox())!, errorBox = (await error.boundingBox())!;
+  const overlap = Math.max(0, Math.min(noticeBox.y + noticeBox.height, errorBox.y + errorBox.height) - Math.max(noticeBox.y, errorBox.y));
+  expect(overlap, 'stacked banners must not overlap vertically').toBe(0);
+  expect(await error.getAttribute('role')).toBe('status');
+  // Dismiss the error: the leaving shell exits the accessibility tree and the
+  // interaction order immediately, while the surviving notice is unaffected.
+  await error.getByRole('button', { name: 'Dismiss error', exact: true }).click();
+  const leaving = page.locator('.workspace-error[data-leaving]');
+  await expect(leaving).toHaveCount(1);
+  await expect(leaving).toHaveAttribute('aria-hidden', 'true');
+  await expect(leaving).toHaveAttribute('inert', '');
+  expect(await leaving.evaluate(node => node.matches(':focus-within'))).toBe(false);
+  await expect(notice).toBeVisible();
+  await expect(page.locator('.workspace-error')).toHaveCount(1, { timeout: 3000 });
+  expect(state.mounts).toBe(1);
+});
+
+test('a leaving workspace banner unmounts when panel animations turn off mid-exit', async ({ page }) => {
+  const state = await host(page, widgetWorkspace()); await page.goto('/');
+  const frame = page.frameLocator('iframe.widget-frame');
+  await frame.getByRole('textbox', { name: 'Widget note' }).fill('Exit cancellation fixture');
+  await page.getByRole('button', { name: 'Second task Ready' }).click();
+  state.failRelease = true;
+  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  const error = page.locator('.workspace-error[role="status"]');
+  await expect(error).toContainText('could not be discarded');
+  await error.getByRole('button', { name: 'Dismiss error', exact: true }).click();
+  await expect(page.locator('.workspace-error[data-leaving]')).toHaveCount(1);
+  // Cancel the exit animation before it can finish: animationend never fires,
+  // so only the deferred-unmount backstop can remove the shell.
+  await page.evaluate(() => document.querySelectorAll<HTMLElement>('.app-shell').forEach(node => { node.dataset.panelAnimations = 'false'; }));
+  await expect(page.locator('.workspace-error[data-leaving]')).toHaveCount(0, { timeout: 2000 });
+  await expect(page.locator('.workspace-error[role="status"]')).toHaveCount(0);
+  state.failRelease = false;
+});
+
+test('a fresh error re-added during the exit animation is never removed by the stale exit', async ({ page }) => {
+  const state = await host(page, widgetWorkspace()); await page.goto('/');
+  const frame = page.frameLocator('iframe.widget-frame');
+  await frame.getByRole('textbox', { name: 'Widget note' }).fill('Opposite-order fixture');
+  await page.getByRole('button', { name: 'Second task Ready' }).click();
+  state.failRelease = true;
+  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  const error = page.locator('.workspace-error[role="status"]');
+  await expect(error).toContainText('could not be discarded');
+  await error.getByRole('button', { name: 'Dismiss error', exact: true }).click();
+  await expect(page.locator('.workspace-error[data-leaving]')).toHaveCount(1);
+  // Re-add the same channel while the first shell is still leaving, then let
+  // every pending exit timer elapse: the live banner must survive.
+  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  await expect(page.locator('.workspace-error[role="status"]')).toContainText('could not be discarded');
+  await page.waitForTimeout(700);
+  await expect(page.locator('.workspace-error[role="status"]')).toBeVisible();
+  await expect(page.locator('.workspace-error[data-leaving]')).toHaveCount(0);
+  state.failRelease = false;
+});
+
 test('model-labelled operation action focuses its exact approval without executing it', async ({ page }) => {
   const initial = populated(); initial.artifacts[0]!.actions.continue = { kind: 'operation', operationId: 'exact-operation' };
   initial.operations = ['unrelated-operation', 'exact-operation'].map(id => ({ id, threadId: 'one', revision: 7, kind: 'file.write', description: id, args: {}, resourceIds: [], preconditions: {}, status: 'prepared' as const, approved: false, createdAt: timestamp }));
