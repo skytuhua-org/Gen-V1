@@ -5,6 +5,7 @@ dist/
 .harness*.json
 /.harness*
 .superpowers/
+/logs/
 test-results/
 /test-results*/
 /tests/e2e/evidence/
