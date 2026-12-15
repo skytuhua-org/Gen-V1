@@ -82,7 +82,6 @@ describe('loadParser + segments', () => {
 });
 
 describe('syntax token contrast (WCAG AA against --subtle)', () => {
-  const css = readFileSync(resolve('apps/web/src/markdown.css'), 'utf8');
   const styles = readFileSync(resolve('apps/web/src/styles.css'), 'utf8');
   function channel(hex: string) {
     const value = Number.parseInt(hex.slice(1), 16);
