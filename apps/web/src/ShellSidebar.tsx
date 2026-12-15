@@ -148,6 +148,7 @@ export function ShellSidebar({
   onOpenThreadPR,
   navigation,
   onOpenPullRequests,
+  onOpenBackgroundWork,
   onOpenUsage,
   onPlaceThread,
   detachThread,
@@ -170,6 +171,7 @@ export function ShellSidebar({
   search: string;
   navigation?: ReactNode;
   onOpenPullRequests?: () => void;
+  onOpenBackgroundWork?: () => void;
   onOpenUsage?: () => void;
   onPlaceThread?: (thread: Thread) => void;
   onConnectProject?: () => void;
@@ -747,6 +749,7 @@ export function ShellSidebar({
         create={create}
         settings={settings}
         onOpenPullRequests={onOpenPullRequests}
+        onOpenBackgroundWork={onOpenBackgroundWork}
         onOpenUsage={onOpenUsage}
         onConnectProject={onConnectProject}
         filter={filter}
@@ -836,7 +839,10 @@ export function ShellSidebar({
           aria-label="Settings"
           title={`Settings (${shortcutKeys(preferences.keybindings.openSettings)})`}
           aria-keyshortcuts={ariaKeyShortcuts(['open-settings'], preferences.keybindings)}
-          onClick={settings}
+          onClick={() => {
+            settings();
+            if (mobile) close();
+          }}
         >
           <Settings size={15} aria-hidden="true" />
           <span>Settings</span>
