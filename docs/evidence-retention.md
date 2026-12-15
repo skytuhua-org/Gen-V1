@@ -25,7 +25,7 @@ Measured at the `qa`-audit baseline (2026-12-06) and re-measured at implementati
 | --- | --- | --- | --- |
 | `docs/implementation/**` tracked files | 5,579 | 5,587 (remeasured after the reviewed curated `docs/implementation/v3/m13-isolated-worker-lane.md` receipt) | implementation-time |
 | Trace ZIPs (tracked `*.zip` with `trace` in the path) | 94 | 94 | plan baseline |
-| `logs/m10-current/**` tracked files | 154 | 154 | plan baseline |
+| `logs/m10-current/**` tracked files | 154 | 0 — tree removed under issue [#3759](https://github.com/skytuhua-org/Gen-V1/issues/3759) with the digest-only provenance receipt at `docs/implementation/v3/m10-current-logs-removal/`; ceiling retained at 154 so the class can never regrow | removed, ceiling frozen |
 | Total tracked files | 10,250 | 10,514 (remeasured 10,497 in exact merge-group commit `52b1b76740ebda82448bd68125f3caaddfe75360` after unrelated reviewed additions; this restores the 17-file headroom for ordinary reviewed additions — the tripwire guards mass evidence re-dumping, not ordinary repo growth) | implementation-time |
 | `docs/` size | ≈301 MB | ≈306 MB | implementation-time |
 
