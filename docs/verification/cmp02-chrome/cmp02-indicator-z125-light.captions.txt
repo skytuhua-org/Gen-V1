@@ -1,0 +1,5 @@
+CMP02 indicator evidence film
+source_sha: 4224784034f07edcd4d1296d855c07c126fd637e
+scenario: indicator, browser: msedge channel, theme: light, deviceScaleFactor: 1.25
+format: 1920x1080 30fps H.264, no titles/overlays
+sha256: 83afc0d55c6ef8e84dd940a15e5d07b7d09af89ee6a4616ad90e1db786c05136

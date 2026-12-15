@@ -1,0 +1,5 @@
+CMP02 banner-stack evidence film (BASELINE, pre-repair)
+source_sha: b2b9cf85f640b66eac59a55394650c2108d91bfb
+scenario: identical harness on pre-repair main b2b9cf85f (first parent of the #4583 merge); simultaneous workspace banners through the genuine widget discard-release failure channel. browser: msedge channel, theme: dark, zoom: 100%
+format: 1920x1080 30fps H.264, no titles/overlays
+sha256: 7d6009f1f3b26a7e08aee12113cf62180331ca27c454b8da49e60bda6eba6663
