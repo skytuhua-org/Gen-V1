@@ -36,9 +36,13 @@ export function shardBrowserSuites(suites:BrowserSuite[], shard:number, shards:n
 // Assign each spec once. Named configurations retain their fixture roots, browser
 // channels and timeouts; their overlapping caller projects run in their full suites.
 export const browserSuites:BrowserSuite[] = [
-  // Run the strict wall-clock latency measurement before composite browser
-  // suites accumulate artifact IO; its strict local/CI budgets are unchanged.
+  // Run the functional latency pipeline before composite browser suites
+  // accumulate artifact IO. Wall-clock p95 budgets are performance
+  // qualification, not correctness (#3764): they moved to the scheduled
+  // latency-performance lane so shared-runner load cannot fail a functional
+  // merge; the gate spec keeps completion and ordering assertions only.
   {name:'latency', config:'tests/e2e/latency.playwright.config.ts', specs:['latency.spec.ts'], lane:'gate'},
+  {name:'latency-performance', config:'tests/e2e/latency-performance.playwright.config.ts', specs:['latency-performance.spec.ts'], lane:'scheduled'},
   {name:'root', config:'playwright.config.ts', specs:rootBrowserSpecs, lane:'gate'},
   suite('workbench'),
   suite('workbench-app'),
