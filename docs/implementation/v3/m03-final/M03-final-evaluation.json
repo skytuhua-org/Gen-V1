@@ -28,7 +28,7 @@
   "missingInputs": [
     {
       "phase": "independent-security-review",
-      "input": "HOLD_CONTRACT_SHAPE: independent security review and operator source-lock approval identities are not expressible in ImplementationEvidenceV3; self-review is never independent."
+      "input": "External M03 final-evidence release authorization with distinct independent security-review and operator source-lock signatures; self-review is never independent."
     }
   ],
   "legacy": {

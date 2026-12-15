@@ -1,4 +1,4 @@
-{"argv":["pnpm","typecheck"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-13T18:49:06.977Z","endedAt":"2026-12-13T18:49:09.714Z","gitHead":"9c306c07a246f0275f140b257a8591cd6944636b","worktreeClean":true}
+{"argv":["pnpm","typecheck"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-15T01:11:15.396Z","endedAt":"2026-12-15T01:11:17.113Z","gitHead":"8b286aaeb222e44e4c72065dd79e2c18b49e442e","worktreeClean":true}
 
 --- stdout ---
 
@@ -7,4 +7,4 @@
 
 
 --- stderr ---
-✓ No type errors in 2,615 files [2.18s]
+✓ No type errors in 2,637 files [1224.65ms]
