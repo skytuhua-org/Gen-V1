@@ -98,7 +98,7 @@ describe('createHostTools',()=>{
   expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
   expect(bytes(legacy)).toBe(30144);
   expect(bytes(legacy)-bytes(full)).toBe(625);
-  expect(bytes(full)).toBe(28863);
+  expect(bytes(full)).toBe(29519);
   expect(bytes(child)).toBe(5063);
   expect(bytes(full)-bytes(child)).toBe(23800);
  });
@@ -107,7 +107,7 @@ describe('createHostTools',()=>{
   const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),side=createHostTools(domain,async()=>null,[],{profile:'side',verificationWorkflow:true});
   expect(side.map(tool=>tool.name)).toEqual(['task_finish']);
   expect(bytes(side)).toBe(368);
-  expect(bytes(full)-bytes(side)).toBe(28495);
+  expect(bytes(full)-bytes(side)).toBe(29151);
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],

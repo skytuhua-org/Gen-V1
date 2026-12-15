@@ -32,7 +32,12 @@ export interface CycleBaselineEntry {
 export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
   {
     pair: ['capabilities', 'core'],
-    maxRuntimeAtoB: 11,
+    // 2026-12-15: 11 -> 13 for the #1311 image.save capability extraction — the
+    // image_save_prepare/image.save domain path (capabilities) shares validateImageBytes
+    // (core/generated-images) and validateImageSavePath/writeImageFile (core/image-save)
+    // with the core command path by design; both modules are leaf logic consumed by
+    // both layers, and the planned-cut extraction to contracts remains the long-term fix.
+    maxRuntimeAtoB: 13,
     maxTypeAtoB: 1,
     maxRuntimeBtoA: 9,
     maxTypeBtoA: 3,
