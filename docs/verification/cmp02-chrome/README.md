@@ -43,6 +43,23 @@ committed bytes.
 | D10-held candidate | 150% | dark | cmp02-indicator-z150-dark.mp4 | f4ffc2164e616842 |
 | D10-held candidate | 150% | light | cmp02-indicator-z150-light.mp4 | 1dddeebc9f3b8583 |
 
+## Supplementary final-evidence rows (post-merge main)
+
+Captured at exact post-merge main after #4583+#4586+#4587 landed, closing out the
+narrow/short matrix gap. Narrow rows use an 820px CSS viewport and short rows a
+560px-tall viewport, padded (not scaled) into the 1920x1080 frame.
+
+| Row | File | sha256 (first 16) |
+|-----|------|-------------------|
+| B1-stack narrow dark | cmp02-banner-stack-z100-dark-narrow.mp4 | 6fc531a8feeb84cf |
+| B1-stack short dark | cmp02-banner-stack-z100-dark-short.mp4 | a83909e907fb8218 |
+| D10-held narrow dark | cmp02-indicator-z100-dark-narrow.mp4 | d6442cf9cc618371 |
+| D10-held short dark | cmp02-indicator-z100-dark-short.mp4 | 69f2b5b314fc07ac |
+
+Keyboard interaction paths (Ctrl+f-driven find, keyboard focus traversal) and the
+live System/Reduced/Off policy matrix are pinned by the merged automated suites
+(#4583, #4586); the film rows carry the spatial evidence for those paths.
+
 ## Verdicts
 
 - **B1-insert/stack (candidate)**: notice and error banners appear simultaneously and
@@ -66,7 +83,6 @@ committed bytes.
 ## Limits
 
 - Browser evidence only: this is not Windows native scrollbar/AT/DPI evidence.
-- Narrow/short and keyboard matrix rows are allocated to CMP08 per the plan's
-  validation text; keyboard-driven indicator and banner paths are covered by the
-  automated suites in the meantime.
+- Keyboard matrix rows are pinned by the automated suites rather than film; the
+  narrow/short film rows are now provided above.
 - Zoom rows are reflow-faithful but raster-interpolated (see harness note).

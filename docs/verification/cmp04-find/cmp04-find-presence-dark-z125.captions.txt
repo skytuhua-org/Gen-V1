@@ -1,0 +1,5 @@
+CMP04 find-presence evidence film
+source_sha: 1e3a3efcfbd76a13ff017e7e83b86ecf0e96b3a9
+scenario: Ctrl+F enter with typed query, close, rapid reopen inside the exit window (reversal row), final uninterrupted close. browser: msedge channel, theme: dark, zoom: 100%
+format: 1920x1080 30fps H.264, no titles/overlays
+sha256: f50faf3963955e12e2b27c68c4bfecffaff7fb2c0823132a5fb6a9bb56d7fca0
