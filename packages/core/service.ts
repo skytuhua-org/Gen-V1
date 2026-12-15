@@ -1,4 +1,5 @@
-import { storeThreadAttachment } from './generated-images.ts';
+import { storeThreadAttachment, validateImageBytes } from './generated-images.ts';
+import { nextCopyName, validateImageSavePath, writeImageFile } from './image-save.ts';
 import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
 import { randomUUID } from "node:crypto";
@@ -19,12 +20,12 @@ import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import {managedChildAllocationOperationArgs} from './managed-child-workspace-operations.ts';
-import { stat, open, unlink, type FileHandle } from "node:fs/promises";
-import { openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
-import { basename, relative, sep } from "node:path";
+import { stat, open, unlink, readFile, mkdir, type FileHandle } from "node:fs/promises";
+import { existsSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
+import { basename, relative, resolve, sep } from "node:path";
 import { Store, digest } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
-import { assertNotStorage, canonical, inside } from "./security.ts";
+import { assertNotStorage, canonical, inside, resolveGrant } from "./security.ts";
 import { withResourceGrant, readResourceGrant } from "./file-access.ts";
 import { admitSchema, validateJson, widgetDefinition, GENERATED_APPS_ENABLED } from "./widgets.ts";
 import { patchSpec, protectedFingerprint } from "./presentation.ts";
@@ -1590,6 +1591,43 @@ export class Service {
         }
         throw error;
       }
+    }
+    if (command.type === "image.save") {
+      const imageId = text(p, "imageId", 200);
+      const imageGrant = this.store.get<ResourceGrant>("resource", imageId);
+      if (!imageGrant || imageGrant.threadId !== thread.id || imageGrant.kind !== "attachment") throw new HarnessError("INVALID_RESOURCE", "The image is not available to this thread");
+      const project = (this.store.all("resource", thread.id) as ResourceGrant[]).find(grant => grant.kind === "project" && grant.writable);
+      if (!project) throw new HarnessError("CAPABILITY_DENIED", "No writable project is granted to this thread");
+      const bytes = await readFile(imageGrant.path);
+      const detected = validateImageBytes(bytes);
+      const mode = p.saveAsCopy === true ? "copy" : typeof p.expectedSha256 === "string" ? "overwrite" : "fail";
+      const expectedSha256 = typeof p.expectedSha256 === "string" ? p.expectedSha256 : undefined;
+      if (expectedSha256 !== undefined && !/^[a-f0-9]{64}$/.test(expectedSha256)) throw new HarnessError("INVALID_INPUT", "expectedSha256 must be a SHA-256 hex digest");
+      let relativePath = validateImageSavePath(text(p, "path", 1024), detected.format);
+      const root = await canonical(project.path);
+      if (mode === "copy") relativePath = nextCopyName(relativePath, candidate => existsSync(resolve(root, candidate)));
+      const parent = resolve(root, relativePath.split("/").slice(0, -1).join("/"));
+      if (!inside(root, parent)) throw new HarnessError("CAPABILITY_DENIED", "Save paths must stay inside the project");
+      await mkdir(parent, { recursive: true }); // parent folders are created under the root
+      const filename = await resolveGrant(project, relativePath, true, this.store.dataDir);
+      const written = await writeImageFile(filename, bytes, { mode: mode === "copy" ? "fail" : mode, expectedSha256 });
+      const artifactId = typeof p.artifactId === "string" ? p.artifactId : undefined;
+      return this.store.command(command, () => {
+        let cardUpdated = false;
+        if (artifactId) {
+          const artifact = this.store.get<ArtifactRecord>("artifact", artifactId);
+          if (artifact && artifact.threadId === thread.id && artifact.spec) {
+            const elements = { ...artifact.spec.elements };
+            const target = Object.keys(elements).find(key => Array.isArray(elements[key].props.saved));
+            if (target) {
+              elements[target] = { ...elements[target], props: { ...elements[target].props, saved: [...(elements[target].props.saved as unknown[]), relativePath] } };
+              this.store.put("artifact", artifact.id, thread.id, { ...artifact, spec: { ...artifact.spec, elements }, revision: artifact.revision + 1, updatedAt: now() });
+              cardUpdated = true;
+            }
+          }
+        }
+        return { imageId, path: relativePath, sha256: written.sha256, bytes: written.bytes, artifactId: cardUpdated ? artifactId! : null };
+      });
     }
     if (command.type === 'operation.approve') {
       const op = storedExecutionOperation(this.store, text(p, 'operationId', 200));
