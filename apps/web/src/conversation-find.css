@@ -1,7 +1,6 @@
 .conversation-find-owner {display:flex;justify-content:flex-end;flex:0 1 auto;min-width:0;padding:var(--ui-space-2) var(--ui-content-inset);position:relative;}
 .conversation-find-owner-frame {position:static;}
-.conversation-find {position:absolute;top:100%;right:var(--ui-content-inset);z-index:var(--ui-layer-floating);width:380px;max-width:calc(100vw - 32px);background:var(--surface);border:1px solid var(--control-border);border-radius:var(--control-radius,8px);padding:var(--ui-space-1);color:var(--text);}
-.conversation-find-frame {top:0;}
+.conversation-find {background:var(--surface);border:1px solid var(--control-border);border-radius:var(--control-radius,8px);padding:var(--ui-space-1);color:var(--text);}
 .conversation-find-row {display:flex;align-items:center;gap:var(--ui-space-1);padding-inline-start:var(--ui-space-1);}
 .conversation-find input {flex:1;min-width:clamp(96px,44%,160px);width:0;border:0;background:transparent;padding:var(--ui-space-1);font:inherit;}
 .conversation-find .quiet,.conversation-find-trigger {display:inline-flex;align-items:center;justify-content:center;min-width:var(--ui-row-compact);min-height:var(--ui-row-compact);padding:var(--ui-space-1);}
@@ -22,12 +21,11 @@
    tokens; direction-dependent duration and easing come from the state rules. */
 .conversation-find-presence {position:absolute;top:100%;right:var(--ui-content-inset);z-index:var(--ui-layer-floating);width:380px;max-width:calc(100vw - 32px);display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows var(--ui-motion-remove) var(--ui-ease-move),opacity var(--ui-motion-remove) var(--ui-ease-move);}
 .conversation-find-presence-frame {top:0;}
-.conversation-find-presence .conversation-find {position:static;width:auto;max-width:none;}
 .conversation-find-presence[data-state=open] {grid-template-rows:1fr;opacity:1;transition-duration:var(--ui-motion-insert),var(--ui-motion-insert);transition-timing-function:var(--ui-ease-enter),var(--ui-ease-enter);}
 .conversation-find-presence-inner {min-height:0;overflow:hidden;}
 @media (prefers-reduced-motion: reduce) {
-  .conversation-find-presence {transition:opacity 80ms ease-out;}
-  .conversation-find-presence[data-state=open] {transition-duration:80ms;}
+  .conversation-find-presence {transition:opacity var(--ui-motion-press) ease-out;}
+  .conversation-find-presence[data-state=open] {transition-duration:var(--ui-motion-press);}
 }
-:root:is([data-motion="reduced"]) .conversation-find-presence {transition:opacity 80ms ease-out;}
-:root:is([data-motion="reduced"]) .conversation-find-presence[data-state=open] {transition-duration:80ms;}
+:root:is([data-motion="reduced"]) .conversation-find-presence {transition:opacity var(--ui-motion-press) ease-out;}
+:root:is([data-motion="reduced"]) .conversation-find-presence[data-state=open] {transition-duration:var(--ui-motion-press);}

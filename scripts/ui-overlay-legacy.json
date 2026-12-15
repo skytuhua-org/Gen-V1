@@ -433,15 +433,6 @@
       "disposition": "staged-migration"
     },
     {
-      "file": "apps/web/src/conversation-find.css",
-      "line": 2,
-      "column": 1,
-      "rule": "ad-hoc-overlay",
-      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "d2b8464678142cf89f1dd925ca29670acfd515d1bb92caba3b27df13e4d94e74",
-      "reason": "Find-in-conversation dropdown must overlay pane chrome: in-flow expansion inside the fixed-height workspace header overflows upward and is clipped by .workspace overflow:hidden, making the close control unclickable in split surfaces. Anchored below the trigger until migration to the ui-shell Popover primitive."
-    },
-    {
       "file": "apps/web/src/empty-workspace.css",
       "line": 19,
       "column": 1,
@@ -462,6 +453,17 @@
       "reason": "Retained geometry: transient zoom readout pill like .shell-notice; status text only, no overlay interaction beyond its own buttons.; no-drag keeps its buttons clickable inside native title-bar drag regions.",
       "evidence": ".zoom-indicator { -webkit-app-region:no-drag; position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:56; display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 4px 0 12px; border:1px solid var(--border); background:var(--surface); color:var(--text); box-shadow:var(--elevation); border-radius:999px; font-size:12px; font-variant-numeric:tabular-nums; animation:zoom-indicator-in var(--ui-motion-toast-enter) var(--ui-ease-enter) both; }",
       "disposition": "retained-geometry"
+    },
+    {
+      "file": "apps/web/src/conversation-find.css",
+      "line": 20,
+      "column": 1,
+      "rule": "ad-hoc-overlay",
+      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
+      "fingerprint": "cf12600a099ec939d2f520d54185d4f92969dfdaf71f74e4ce383183ecf11154",
+      "reason": "Find-in-conversation presence shell must overlay pane chrome: the retained-exit grid wrapper inherits the original conversation-find overlay role verbatim (same positioning, width, cap and z-index) so the bar can animate out over transcript content; in-flow placement inside the fixed-height conversation frame is clipped exactly as documented for the superseded entry.",
+      "evidence": "CMP04 (#2252) migration: geometry moved off .conversation-find unchanged except for the grid/opacity presence additions; superseded fingerprint d2b8464678142cf89f1dd925ca29670acfd515d1bb92caba3b27df13e4d94e74 retired in the same commit.",
+      "disposition": "migrated-legacy"
     }
   ]
 }
