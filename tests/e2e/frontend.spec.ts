@@ -1653,6 +1653,111 @@ test('a fresh error re-added during the exit animation is never removed by the s
   state.failRelease = false;
 });
 
+function scrollableTranscript() {
+  const initial = populated();
+  initial.messages = Array.from({ length: 10 }, (_, index) => ({ id: 'scroll-' + index, threadId: 'one', role: (index % 2 ? 'user' : 'assistant') as 'user' | 'assistant', content: 'Scrollable fixture row with enough content to overflow the conversation pane. '.repeat(3), createdAt: timestamp, runId: null }));
+  return initial;
+}
+
+test('scroll indicator enters on spec tokens and hidden state drops hit-testing immediately', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  const state = await host(page, scrollableTranscript()); await page.goto('/');
+  const indicator = page.locator('.chat-scroll-indicator');
+  await expect(indicator).toHaveAttribute('data-scrollable', 'true');
+  const visible = await indicator.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { duration: style.transitionDuration, property: style.transitionProperty, opacity: style.opacity, pointerEvents: style.pointerEvents };
+  });
+  // Enter contract: opacity+transform over the 160ms status token, visibility immediate.
+  expect(visible.property).toContain('opacity');
+  expect(visible.property).toContain('transform');
+  expect(visible.duration).toContain('0.16s');
+  expect(visible.opacity).toBe('1');
+  expect(visible.pointerEvents).not.toBe('none');
+  expect(state.commands).toHaveLength(0);
+  // Scrollability loss: pointer events stop in the same frame as the state flip,
+  // while visibility defers past the 120ms hover-token fade.
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  await expect(indicator).toHaveAttribute('data-scrollable', 'false');
+  const hidden = await indicator.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { duration: style.transitionDuration, pointerEvents: style.pointerEvents, delay: style.transitionDelay, visibility: style.visibility };
+  });
+  expect(hidden.pointerEvents).toBe('none');
+  expect(hidden.duration).toContain('0.12s');
+  expect(hidden.delay).toContain('0.12s');
+  await expect(indicator).not.toBeVisible();
+});
+
+test('scroll indicator rapid reversal retargets instead of restarting and never strands hidden', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await host(page, scrollableTranscript()); await page.goto('/');
+  const indicator = page.locator('.chat-scroll-indicator');
+  await expect(indicator).toHaveAttribute('data-scrollable', 'true');
+  // Flip scrollability off then back on inside the exit window: visibility must
+  // never resolve to hidden — the CSS transition reverses from its current state.
+  await page.setViewportSize({ width: 1280, height: 2400 });
+  await expect(indicator).toHaveAttribute('data-scrollable', 'false');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await expect(indicator).toHaveAttribute('data-scrollable', 'true');
+  const samples = await page.evaluate(async () => {
+    const element = document.querySelector('.chat-scroll-indicator')!;
+    const seen: string[] = [];
+    const started = performance.now();
+    await new Promise<void>(resolve => {
+      const sample = () => {
+        seen.push(getComputedStyle(element).visibility);
+        if (performance.now() - started < 500) requestAnimationFrame(sample); else resolve();
+      };
+      requestAnimationFrame(sample);
+    });
+    return seen;
+  });
+  expect(new Set(samples)).toEqual(new Set(['visible']));
+  await expect(indicator).toBeVisible();
+  expect(await indicator.evaluate(element => getComputedStyle(element).opacity)).toBe('1');
+});
+
+test('scroll indicator thumb follows held pointer immediately without animating geometry', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await host(page, scrollableTranscript()); await page.goto('/');
+  const indicator = page.locator('.chat-scroll-indicator');
+  await expect(indicator).toHaveAttribute('data-scrollable', 'true');
+  // Contract: the thumb never carries a transform transition — held geometry is immediate.
+  const thumbContract = await page.locator('.chat-scroll-thumb').evaluate(element => {
+    const style = getComputedStyle(element);
+    return { property: style.transitionProperty, duration: style.transitionDuration };
+  });
+  expect(thumbContract.property).not.toContain('transform');
+  const box = await indicator.boundingBox();
+  await page.mouse.move(box!.x + 10, box!.y + 60);
+  await page.mouse.down();
+  const before = await page.evaluate(() => document.querySelector('.conversation-scroll')!.scrollTop);
+  await page.mouse.move(box!.x + 10, box!.y + 200, { steps: 2 });
+  const immediate = await page.evaluate(() => document.querySelector('.conversation-scroll')!.scrollTop);
+  // Same-task measurement: no tweening delay between the pointer position and the scroll write.
+  expect(immediate).toBeGreaterThan(before);
+  const animations = await page.locator('.chat-scroll-thumb').evaluate(element => element.getAnimations().filter(item => item.playState === 'running').length);
+  expect(animations).toBe(0);
+  await page.mouse.up();
+});
+
+test('scroll indicator reduced and off policies settle visibility without travel', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await host(page, scrollableTranscript()); await page.goto('/');
+  const indicator = page.locator('.chat-scroll-indicator');
+  await expect(indicator).toHaveAttribute('data-scrollable', 'true');
+  const reduced = await indicator.evaluate(element => {
+    const style = getComputedStyle(element);
+    return { duration: style.transitionDuration, property: style.transitionProperty, transform: style.transform };
+  });
+  // Reduced: opacity-only at press speed (80ms), no translate travel.
+  for (const value of reduced.duration.split(',')) expect(parseFloat(value)).toBeLessThanOrEqual(0.08);
+  await page.evaluate(() => { document.documentElement.dataset.motion = 'off'; });
+  const off = await indicator.evaluate(element => getComputedStyle(element).transitionDuration);
+  expect(parseFloat(off)).toBeLessThan(0.01);
+});
+
 test('model-labelled operation action focuses its exact approval without executing it', async ({ page }) => {
   const initial = populated(); initial.artifacts[0]!.actions.continue = { kind: 'operation', operationId: 'exact-operation' };
   initial.operations = ['unrelated-operation', 'exact-operation'].map(id => ({ id, threadId: 'one', revision: 7, kind: 'file.write', description: id, args: {}, resourceIds: [], preconditions: {}, status: 'prepared' as const, approved: false, createdAt: timestamp }));
