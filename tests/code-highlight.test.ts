@@ -101,10 +101,12 @@ describe('syntax token contrast (WCAG AA against --subtle)', () => {
     return match[1]!;
   }
   function themeBlock(theme: 'light' | 'dark') {
+    // The --syntax-* token definitions live in the global styles.css blocks
+    // (single source of truth for every surface); markdown.css only consumes them.
     const root = theme === 'light' ? ':root {' : ':root[data-theme="dark"] {';
-    const start = css.indexOf(root);
-    const end = css.indexOf('}', start);
-    return css.slice(start, end);
+    const start = styles.indexOf(root);
+    const end = styles.indexOf('}', start);
+    return styles.slice(start, end);
   }
   it.each(['light', 'dark'] as const)('every hex --syntax-* token meets 4.5:1 in %s', (theme) => {
     const subtle = subtleOf(theme);
