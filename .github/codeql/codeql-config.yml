@@ -1,0 +1,11 @@
+# Analysis-scope configuration shared by every CodeQL language job.
+# The workflow header already declares that vendored trees under third-party/,
+# docs/ and generated test-results/ are excluded — but paths-ignore on the
+# workflow triggers only controls WHEN a scan runs, not WHAT it analyzes.
+# This file implements the documented intent: these trees are not part of the
+# analyzed source surface, so vendored upstream findings stop drowning out
+# first-party alerts (#3736).
+paths-ignore:
+  - third-party/**
+  - docs/**
+  - test-results/**
