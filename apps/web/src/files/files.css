@@ -768,29 +768,23 @@
 }
 /* §8.3 syntax colors (dark; light overrides below). */
 .gen-code-editor {
-	--gen-syn-keyword: #c586c0;
-	--gen-syn-string: #ce9178;
-	--gen-syn-number: #b5cea8;
-	--gen-syn-comment: #7f848e;
+	--gen-syn-keyword: var(--syntax-keyword);
+	--gen-syn-string: var(--syntax-string);
+	--gen-syn-number: var(--syntax-number);
+	--gen-syn-comment: var(--syntax-comment);
 	--gen-syn-function: #dcdcaa;
-	--gen-syn-type: #4ec9b0;
-	--gen-syn-property: #9cdcfe;
+	--gen-syn-type: var(--syntax-type);
+	--gen-syn-property: var(--syntax-property);
 	--gen-syn-variable: #d4d4d4;
-	--gen-syn-tag: #569cd6;
-	--gen-syn-link: #4fc1ff;
-	--gen-syn-invalid: var(--danger);
+	--gen-syn-tag: var(--syntax-heading);
+	--gen-syn-link: var(--syntax-link);
+	--gen-syn-invalid: var(--syntax-invalid);
 }
 [data-theme="light"] .gen-code-editor {
-	--gen-syn-keyword: #af00db;
-	--gen-syn-string: #a31515;
-	--gen-syn-number: #098658;
-	--gen-syn-comment: #6a737d;
+	/* Light values resolve through the shared --syntax-* tokens above; only
+	   editor-only tokens (function/variable) carry per-theme hexes here. */
 	--gen-syn-function: #795e26;
-	--gen-syn-type: #267f99;
-	--gen-syn-property: #0451a5;
 	--gen-syn-variable: #1f2328;
-	--gen-syn-tag: #800000;
-	--gen-syn-link: #0066bf;
 }
 /* §8.1 toolbar: compact row, opacity swap between Edit and Save/Done. */
 .files-edit-toolbar {
