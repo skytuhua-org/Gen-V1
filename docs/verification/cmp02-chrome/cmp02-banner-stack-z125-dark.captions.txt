@@ -1,0 +1,5 @@
+CMP02 banner-stack evidence film
+source_sha: 1dd9d945d5c9f1ab92585ec9ebcf1d33e7cbb80d
+scenario: simultaneous workspace banners through the genuine widget discard-release failure channel; notice+error stack, inert exit, stale-exit survival re-add. browser: msedge channel, theme: dark, deviceScaleFactor: 1.25
+format: 1920x1080 30fps H.264, no titles/overlays
+sha256: 20a4e35a58af537d284eb0019abc1ade5602da0539f6b41e14044d967de5ba03
