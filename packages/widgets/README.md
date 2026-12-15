@@ -35,9 +35,11 @@ Integration:
   the existing React bridge still validates schemas/actions and owns durability.
 - Parent checkpoints include `clientId: widget:${artifactId}:${mountId}`, exactly
   the client ID used by `edit.begin`. A checkpoint resolves only on host receipt.
-- `ui_discover` reports generated apps as unavailable with the pending-gate
-  reason. Supported APIs, limits and styles are documented below. Final production-host,
-  isolation and browser responsiveness evidence must precede enablement.
+- `ui_discover` reports generated apps as available: creation and mounting are
+  enabled as preview after the recorded storage, startup and browser
+  responsiveness gates. Supported APIs, limits and styles are documented below.
+  Broad production-quality acceptance remains a separate gate and does not
+  change the isolation boundary.
 
 The receiver sandbox is `allow-scripts` only. Opaque origin rules deny native
 persistence even through recovered getters; inherited CSP denies network.
