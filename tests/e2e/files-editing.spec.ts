@@ -194,6 +194,25 @@ test("a dirty row accessible name includes unsaved state before size and kind", 
 	expect(mismatches).toEqual([]);
 });
 
+test("Escape in the editor exits and returns focus to the preview", async ({
+	page,
+}) => {
+	const go = await fixture(page);
+	await project(page);
+	await go();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
+	await expect(editButton(page)).toBeVisible();
+	// Keyboard-only open, then leave with Escape.
+	await page.locator(".files-preview-content").focus();
+	await page.keyboard.press("e");
+	await expect(page.locator(".gen-code-editor")).toBeVisible();
+	await page.locator(".cm-content").focus();
+	await page.keyboard.press("Escape");
+	await expect(page.locator(".gen-code-editor")).toHaveCount(0);
+	// Focus returns to the preview instead of dropping to the document body.
+	await expect(page.locator(".files-preview-content")).toBeFocused();
+});
+
 test("conflict: stale save raises the bar; Compare shows both panes; Overwrite saves", async ({
 	page,
 }) => {
