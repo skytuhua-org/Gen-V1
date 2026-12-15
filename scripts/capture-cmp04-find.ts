@@ -14,6 +14,8 @@ if(!outdir)throw new Error('usage: capture-cmp04-find.ts <outdir>');
 mkdirSync(outdir,{recursive:true});
 const arg=(name:string,fallback:string)=>{const index=process.argv.indexOf('--'+name);return index>=0?process.argv[index+1]!:fallback;};
 const theme=arg('theme','dark');
+const shape=arg('shape','full');
+const zoom=Number(arg('zoom','1'));
 const sha=spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim();
 
 const port=5539;
@@ -39,9 +41,9 @@ async function main(){
   await waitServer();
   const browser=await chromium.launch({channel:'msedge'});
   const context=await browser.newContext({
-   viewport:{width:1920,height:1080},
-   recordVideo:{dir:outdir,size:{width:1920,height:1080}},
-   deviceScaleFactor:1,
+   viewport:shape==='narrow'?{width:Math.round(820/zoom),height:Math.round(1080/zoom)}:shape==='short'?{width:Math.round(1920/zoom),height:Math.round(560/zoom)}:{width:Math.round(1920/zoom),height:Math.round(1080/zoom)},
+   recordVideo:{dir:outdir,size:{width:shape==='narrow'?Math.round(820/zoom):Math.round(1920/zoom),height:shape==='short'?Math.round(560/zoom):Math.round(1080/zoom)}},
+   deviceScaleFactor:zoom,
    colorScheme:theme as 'dark'|'light',
   });
   const page=await context.newPage();
@@ -76,10 +78,10 @@ async function main(){
  const webms=readdirSync(outdir).filter(f=>f.endsWith('.webm')&&!f.startsWith('cmp04-')).map(f=>join(outdir,f));
  if(!webms.length)throw new Error('no video recorded');
  const webm=webms[0];
- const tag=`cmp04-find-presence-${theme}`;
+ const tag=`cmp04-find-presence-${theme}${shape!=='full'?'-'+shape:''}${zoom>1?'-z'+Math.round(zoom*100):''}`;
  const mp4=join(outdir,`${tag}.mp4`);
  await new Promise<void>((res,rej)=>{
-  const ff=spawn('ffmpeg',['-y','-i',webm,'-c:v','libx264','-pix_fmt','yuv420p','-r','30','-an','-movflags','+faststart',mp4],{stdio:'ignore'});
+  const ff=spawn('ffmpeg',['-y','-i',webm,'-vf',shape==='full'?(zoom>1?'scale=1920:1080:flags=lanczos':'null'):'pad=1920:1080:(ow-iw)/2:(oh-ih)/2:black','-c:v','libx264','-pix_fmt','yuv420p','-r','30','-an','-movflags','+faststart',mp4],{stdio:'ignore'});
   ff.on('error',rej);
   ff.on('close',code=>code===0?res():rej(new Error('ffmpeg exit '+code)));
  });

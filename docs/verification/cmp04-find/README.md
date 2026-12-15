@@ -25,6 +25,24 @@ titles/captions/overlays. Captions and per-file sha256 in the adjacent
 | candidate dark | cmp04-find-presence-dark.mp4 | 97245239e183d5bb |
 | candidate light | cmp04-find-presence-light.mp4 | dcd691c2ea8c79c3 |
 
+## Supplementary final-evidence rows (post-merge main)
+
+Captured at exact post-merge main through the identical harness after #4585+#4588
+landed. Narrow rows use an 820px CSS viewport and short rows a 560px-tall viewport,
+padded (not scaled) into the 1920x1080 frame; zoom rows use the zoom-equivalent
+reflow mechanics documented in the CMP02 package.
+
+| Row | File | sha256 (first 16) |
+|-----|------|-------------------|
+| candidate narrow dark | cmp04-find-presence-dark-narrow.mp4 | 7bdeeb657f6c650d |
+| candidate short dark | cmp04-find-presence-dark-short.mp4 | 8f46e42ce452ac25 |
+| candidate 125% dark | cmp04-find-presence-dark-z125.mp4 | f50faf3963955e12 |
+| candidate 150% dark | cmp04-find-presence-dark-z150.mp4 | 8a8e621a70e804df |
+
+Frame-verified: at 820px the find bar fits the frame-capped width with the query,
+count and highlights intact; the short viewport keeps the bar inside the visible
+frame; zoom rows show the scaled layout with no clipping.
+
 ## Verdicts and limits
 
 - The enter, retained exit, mid-exit reversal and final settle are visible in the
