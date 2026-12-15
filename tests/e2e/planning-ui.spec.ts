@@ -128,3 +128,24 @@ test('a settled unanswered planning detail becomes retryable without clearing th
   await expect(request.getByRole('status').filter({hasText:/The question changed|The agent finished without an explanation/})).toContainText('The agent finished without an explanation. Request it again.');await expect(request.getByRole('button',{name:'Explain Focused repair',exact:true})).toBeEnabled();await expect(request.getByRole('radio',{name:'Focused repair',exact:true})).toBeChecked();await expect(request.locator('.planning-question-pending')).toHaveCount(0);
   await request.getByRole('button',{name:'Explain Focused repair',exact:true}).click();await expect.poll(()=>details.length).toBe(2);expect(details[1].payload).toMatchObject({requestId:'decision-route',revision:2,kind:'explain',optionId:'focused'});await expect(request.getByRole('button',{name:'Explain Focused repair',exact:true})).toBeDisabled();
 });
+
+test('an accepted planning request leaves a receipt bound to the original request',async({page})=>{
+  const snapshot=fixture();question(snapshot);
+  const host=await serveTaskFixture(page,snapshot);await page.goto('/');
+  await page.getByRole('radio',{name:'Focused repair',exact:true}).check();
+  await page.getByRole('button',{name:'Continue',exact:true}).click();
+  // Command acknowledged while the published snapshot still shows pending: the
+  // receipt shows the exact submitted choice and no duplicate submit is offered.
+  await expect(page.getByText('Submitted',{exact:true})).toBeVisible();
+  await expect(page.getByText('Focused repair',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Continue',exact:true})).toHaveCount(0);
+  const request=snapshot.requests[0];request.status='accepted';request.revision++;request.response='focused';await host.publish();
+  await expect(page.getByText('Answer accepted',{exact:true})).toBeVisible();
+  await expect(page.getByText('Focused repair',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Continue',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Withdraw',exact:true})).toHaveCount(0);
+  expect(host.commands.filter(command=>command.type==='request.respond')).toHaveLength(1);
+  // The authoritative receipt survives a reload and stays in its own thread.
+  await page.reload();
+  await expect(page.getByText('Answer accepted',{exact:true})).toBeVisible();
+});
