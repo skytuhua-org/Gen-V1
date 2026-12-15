@@ -41,7 +41,7 @@ Two boundaries sit beside that flow. An installed plug-in's frontend runs in its
 | [packages/agent-projection](../packages/agent-projection) | Personal agent inventory, history and content projections served by the host |
 | [packages/research](../packages/research) | Research source capture and passage repository, constructed by `packages/core` |
 | [packages/skill-catalog](../packages/skill-catalog) | Skill catalog repository, filesystem and harness adapters, and per-file custody hashes for saved skills |
-| [packages/skill-invocation](../packages/skill-invocation) | Skill reference binding and admitted materialization; exercised by its own test and not yet constructed by the host |
+| [packages/skill-invocation](../packages/skill-invocation) | Skill reference binding and admitted materialization; exercised by the skill-invocation and skill-materialize tests and not yet constructed by the host |
 | [packages/runtime-hermes](../packages/runtime-hermes) | Python transport, source skill library and authenticated native-model broker |
 | [packages/runtime](../packages/runtime) | Selected account routing and account-profile ownership |
 | [packages/runtime-pi](../packages/runtime-pi) | Pi subscription authentication, model selection and owned worker execution |
@@ -54,7 +54,7 @@ Two boundaries sit beside that flow. An installed plug-in's frontend runs in its
 | [packages/widgets](../packages/widgets) | Opaque generated-app workers, DOM validation and watchdog control |
 | [third-party](../third-party) | Pinned original/adapted source, manifests and upstream notices |
 
-`packages/contracts` carries shared types, zod schemas and a few pure runtime values such as `HarnessError`; it holds no mutable state and constructs nothing. Every other package is reached from the host or the interface, directly or through `packages/core`, except `packages/skill-invocation`, whose only consumer today is its own test.
+`packages/contracts` carries shared types, zod schemas and a few pure runtime values such as `HarnessError`; it holds no mutable state and constructs nothing. Every other package is reached from the host or the interface, directly or through `packages/core`, except `packages/skill-invocation`, whose only consumers today are the skill-invocation and skill-materialize tests.
 
 ## Ownership and persistence
 

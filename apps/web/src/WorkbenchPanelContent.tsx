@@ -1,4 +1,5 @@
 import {useMemo,useState} from 'react';
+import type {WorkbenchPanelTab} from './source-workbench-context.ts';
 import type {Snapshot} from '../../../packages/contracts';
 import {Select} from '../../../packages/ui-shell/Select';
 import {selectedSourceV1Schema,type LogicalOwnerV1,type SelectedSourceV1,type SourceCandidateV1,type SourceCapabilityV1,type SourceDescriptorV1,type SourceOpenV1,type SourceRefV1,type WorkbenchEvidenceItemV1,type WorkbenchModuleV1,type WorkbenchViewV1} from '../../../packages/contracts/source-selection';
@@ -9,7 +10,7 @@ import {WorkbenchOutput} from './WorkbenchOutput';
 import {messageSelection,type WorkbenchApi} from './workbench-api';
 
 const ownerKey=(owner:LogicalOwnerV1)=>JSON.stringify([owner.threadId,owner.projectId,owner.workspaceId]);
-export type WorkbenchPanelTab='sources'|'evidence'|'request'|'tools'|'run';
+export type {WorkbenchPanelTab} from './source-workbench-context.ts';
 export interface WorkbenchPanelContentProps {
  tab:WorkbenchPanelTab; setTab:(tab:WorkbenchPanelTab)=>void; snapshot?:Snapshot; owner:LogicalOwnerV1; enabled:boolean;
  candidates:SourceCandidateV1[]; capabilities:SourceCapabilityV1[]; selected?:SourceDescriptorV1|SourceOpenV1;

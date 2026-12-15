@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import type {SourceRefV1,WorkbenchInputRecoveryRequestV1} from '../../../packages/contracts/source-selection';
-import {useSourceWorkbench} from './SourceWorkbench';
+import {useSourceWorkbench} from './source-workbench-context.ts';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 /** Controls act on proven undispatched host inputs. They do not reconstruct

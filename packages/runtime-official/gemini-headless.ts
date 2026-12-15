@@ -7,7 +7,7 @@ import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment } from './environment.ts';
 import { findGeminiNativeSession } from './gemini-native-history.ts';
 import { readBoundFile } from '../core/file-access.ts';
-import { geminiUsageReporter, openGemini, type GeminiUsageContext } from './gemini.ts';
+import { geminiUsageReporter, openGeminiAcp, type GeminiUsageContext } from './gemini-shared.ts';
 import { bounded, finite, type OfficialDriver, type WireInput } from './internal.ts';
 import {MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 
@@ -28,7 +28,7 @@ function parseGeminiStreamFrame(text: string): GeminiStreamFrame {
 export async function openGeminiHeadless(context: GeminiUsageContext, spawnProcess: typeof spawn, modelId?: string): Promise<OfficialDriver> {
   if (!await findGeminiNativeSession(context.dataDir, context.manifest)) throw new HarnessError('OFFICIAL_RESUME_UNSUPPORTED', 'The official Gemini session has no matching canonical native transcript. Delivery remains unresolved; native resume cannot safely continue this task.');
   const shadow = { dataDir: context.dataDir, path: join(context.taskDir, `preflight-${randomUUID()}.json`), value: { ...structuredClone(context.manifest.value), sessionId: null, inputs: {} } };
-  const preflight = await openGemini({ ...context, manifest: shadow }, spawnProcess, modelId);
+  const preflight = await openGeminiAcp({ ...context, manifest: shadow }, spawnProcess, modelId);
   const models = preflight.models;
   const config=preflight.geminiConfig;
   if(!config)throw new HarnessError('OFFICIAL_PROTOCOL_INVALID','The official preflight has no owned configuration.');

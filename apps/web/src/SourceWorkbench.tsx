@@ -1,18 +1,20 @@
-import {createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode} from 'react';
 import { storageKeys, readString, writeString } from './local-store';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Select} from '../../../packages/ui-shell/Select';
 import type {Snapshot} from '../../../packages/contracts';
 import type {MemoryOwner} from './project-memory-api';
 import type {ProjectMemoryReviewProps} from './ProjectMemoryReview';
-import type {WorkbenchPanelContentProps,WorkbenchPanelTab} from './WorkbenchPanelContent';
+import type {WorkbenchPanelContentProps} from './WorkbenchPanelContent';
+import {SourceWorkbenchContext, useSourceWorkbench, type WorkbenchContext, type WorkbenchPanelTab} from './source-workbench-context.ts';
+export {useSourceWorkbench} from './source-workbench-context.ts';
 import {pendingInputRecoveries,recoverWorkbenchInput} from './workbench-input-recovery';
 import {registerEditorHandoff} from './editor-handoff';
 import {
  type CapturedSourceV1, type LogicalOwnerV1, type SelectedSourceV1,
  type SourceCandidateV1, type SourceCapabilityV1, type SourceDescriptorV1, type SourceOpenV1, type SourceRefV1, type WorkbenchEvidenceItemV1, type WorkbenchModuleV1, type WorkbenchViewV1,type WorkbenchInputV1,type WorkbenchInputRecoveryRequestV1,
 } from '../../../packages/contracts/source-selection';
-import {SourceSelectionActions, type SourceSelectionAction, type VisibleSourceSelection} from './SourceSelectionActions';
+import {SourceSelectionActions, type SourceSelectionAction} from './SourceSelectionActions';
 import {journalCompareAndSwap, journalReadRecord, journalSubscribe} from './journal';
 import {loadWorkbenchViews, noteSourceDraftWork, prepareSourceOwnerHandoff, readSourceDraft, saveWorkbenchView, sourceDraftKey, updateSourceDraft, type SourceDraftSnapshot} from './workbench-recovery';
 import {messageSelection, workbenchApi, type WorkbenchApi} from './workbench-api';
@@ -27,27 +29,7 @@ const formatCaptured=(iso:string)=>{const time=Date.parse(iso);return Number.isN
 function sourceRange(ref:SourceRefV1){const source=ref.source;switch(source.kind){case 'MESSAGE':return `UTF-16 [${source.range.start}, ${source.range.end})`;case 'FILE_RANGE':return `Lines ${source.range.startLine} to ${source.range.endLine}`;case 'DIFF_HUNK':return `Hunk lines ${source.range.startLine} to ${source.range.endLine}`;case 'ARTIFACT_REGION':return `Binding ${source.binding}, pointer ${source.range.pointer||'(root)'}`;}}
 function localDevice(){const existing=readString(storageKeys.workbenchDevice);if(existing)return existing;const id=crypto.randomUUID();return writeString(storageKeys.workbenchDevice,id)?id:'local-window';}
 type PanelTab=WorkbenchPanelTab;
-interface WorkbenchContext {
- owner?:LogicalOwnerV1; enabled:boolean; draft?:SourceDraftSnapshot; error:string;
- api:WorkbenchApi;
- inputs:WorkbenchInputV1[]; inputsReady:boolean; inputsError:string;
- pendingRecoveries:WorkbenchInputRecoveryRequestV1[];canRecoverInputs:boolean;
- reloadInputs():Promise<void>;
- recoverInput(inputId:string,action:WorkbenchInputRecoveryRequestV1['action']):ReturnType<typeof recoverWorkbenchInput>;
- view?:WorkbenchViewV1; viewReady:boolean;
- persistView:(type:'SOURCES'|'EVIDENCE'|'RUN',selectedItem?:string|null,anchor?:WorkbenchViewV1['scrollAnchor'])=>void;
- show(tab?:PanelTab):void;
- openMessage(id:string):Promise<void>;
- selectMessage(id:string,text:string,action:SourceSelectionAction,selection:VisibleSourceSelection):Promise<void>;
- remove(ref:SourceRefV1):Promise<void>;
- keep(ref:SourceRefV1):Promise<void>;
- refresh(ref:SourceRefV1):Promise<void>;
- open(ref:SourceRefV1):Promise<void>;
- setMode(mode:'NOW'|'AFTER_CURRENT'):Promise<void>;
- sources:Record<string,SourceOpenV1|CapturedSourceV1>;
-}
-const Context=createContext<WorkbenchContext|undefined>(undefined);
-export const useSourceWorkbench=()=>useContext(Context);
+
 
 /** No DOM wrapper: the existing chat, its scroll owner and floating geometry stay mounted. */
 export function SourceWorkbenchProvider({owner,ownerEpoch='',active=true,snapshot,children,api=workbenchApi}:{owner?:LogicalOwnerV1;ownerEpoch?:string;active?:boolean;snapshot?:Snapshot;children:ReactNode;api?:WorkbenchApi}) {
@@ -151,7 +133,7 @@ export function SourceWorkbenchProvider({owner,ownerEpoch='',active=true,snapsho
   async refresh(ref){if(!owner||!enabled)return;if(isCurrent())noteSourceDraftWork(owner);const value=await api.refresh(owner,ref,controller.current?.signal);if(!isCurrent())return;remember(value);await change(state=>({...state,sourceRefs:state.sourceRefs.map(item=>item.captureId===ref.captureId?value.ref:item)}));},
   setMode:sendMode=>change(state=>({...state,sendMode})),
  };
- return <Context.Provider value={context}>{children}{panelScope===scope&&owner&&<WorkbenchDialog initialTab={initialTab} snapshot={snapshot} owner={owner} enabled={enabled} candidates={loaded?.scope===scope?loaded.candidates:[]} capabilities={loaded?.scope===scope?loaded.capabilities:[]} selected={selected} evidence={evidence?.scope===scope?evidence:undefined} error={error} api={api} view={view&&ownerKey(view.logicalOwner)===key?view:undefined} persistView={persistView} close={()=>setPanelScope(null)} onSelect={async(candidate)=>{try{const value=await api.describe(owner,candidate.locator,controller.current?.signal);if(isCurrent()){setSelected(value);persistView('SOURCES',value.locator.sourceId);}}catch(cause){report(cause);}}} attach={attach} open={open} report={report}/>}</Context.Provider>;
+ return <SourceWorkbenchContext.Provider value={context}>{children}{panelScope===scope&&owner&&<WorkbenchDialog initialTab={initialTab} snapshot={snapshot} owner={owner} enabled={enabled} candidates={loaded?.scope===scope?loaded.candidates:[]} capabilities={loaded?.scope===scope?loaded.capabilities:[]} selected={selected} evidence={evidence?.scope===scope?evidence:undefined} error={error} api={api} view={view&&ownerKey(view.logicalOwner)===key?view:undefined} persistView={persistView} close={()=>setPanelScope(null)} onSelect={async(candidate)=>{try{const value=await api.describe(owner,candidate.locator,controller.current?.signal);if(isCurrent()){setSelected(value);persistView('SOURCES',value.locator.sourceId);}}catch(cause){report(cause);}}} attach={attach} open={open} report={report}/>}</SourceWorkbenchContext.Provider>;
 }
 
 export function SourceMessage({id,threadId,text,children}:{id:string;threadId:string;text:string;children:ReactNode}) {
