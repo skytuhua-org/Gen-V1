@@ -213,6 +213,48 @@ test('Escape and Close restore the rendered Find trigger',async({page})=>{
  await setup(page);const trigger=page.getByRole('button',{name:'Find in conversation',exact:true});await trigger.focus();await page.keyboard.press('Enter');await expect(phrase(page)).toBeFocused();await page.keyboard.press('Escape');await expect(trigger).toBeFocused();
  await page.keyboard.press('Enter');await page.getByRole('button',{name:'Close find',exact:true}).click();await expect(trigger).toBeFocused();
 });
+test('close retains the shell inertly before unmounting and rapid reversal keeps the same input node',async({page})=>{
+ await setup(page);await open(page);
+ const nodeHandle=await phrase(page).elementHandle();
+ await page.keyboard.press('Escape');
+ // semantic closure is immediate: the exiting shell is inert and hidden from AT,
+ // but the same subtree is still mounted for the exit transition.
+ await expect(page.locator('.conversation-find-presence')).toHaveAttribute('aria-hidden','true');
+ const retainedCount=await page.evaluate(()=>document.querySelectorAll('.conversation-find input').length);
+ expect(retainedCount).toBe(1);
+ expect(await page.evaluate(()=>document.querySelector('.conversation-find input')?.closest('.conversation-find-presence')?.hasAttribute('inert'))).toBe(true);
+ // reopen before the exit settles: the identical input node must survive — no
+ // unmount/remount cycle — and the shell is interactable again.
+ await page.keyboard.press('Control+f');
+ await expect(phrase(page)).toBeFocused();
+ const reopened=await phrase(page).elementHandle();
+ expect(await page.evaluate(([a,b])=>a===b,[nodeHandle,reopened])).toBe(true);
+ await expect(page.locator('.conversation-find-presence')).not.toHaveAttribute('inert',/.*/);
+});
+test('a stale exit cannot unmount a reopened find bar',async({page})=>{
+ await setup(page);await open(page);await phrase(page).fill('workspace');
+ await page.keyboard.press('Escape');
+ await page.keyboard.press('Control+f');
+ await expect(phrase(page)).toBeFocused();
+ // outlast every exit backstop: the reopened bar and its query must still be live.
+ await page.waitForTimeout(600);
+ await expect(phrase(page)).toBeFocused();
+ await expect(phrase(page)).toHaveValue('workspace');
+ expect(await page.evaluate(()=>document.activeElement?.closest('.conversation-find-presence')?.getAttribute('data-state'))).toBe('open');
+});
+test('the exit shell unmounts after the motion settles',async({page})=>{
+ await setup(page);await open(page);
+ await page.keyboard.press('Escape');
+ await expect(page.locator('.conversation-find-presence')).toHaveCount(0,{timeout:5000});
+});
+test('motion off closes immediately without retaining the shell',async({page})=>{
+ await setup(page);
+ await page.evaluate(()=>{document.documentElement.dataset.motion='off';});
+ await open(page);await expect(phrase(page)).toBeFocused();
+ await page.keyboard.press('Escape');
+ await expect(page.locator('.conversation-find-presence')).toHaveCount(0);
+ await expect(phrase(page)).toHaveCount(0);
+});
 test('empty transcript disables the trigger and the Ctrl+F shortcut',async({page})=>{
  await setup(page,0);
  const trigger=page.getByRole('button',{name:'Find in conversation',exact:true});
