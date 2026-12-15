@@ -5,7 +5,7 @@ import {usableFocusable} from '../../../packages/ui-shell/focus-retention';
 import {coalescedTranscriptScan,conversationRanges,highlightConversation,nextFindIndex,retainFindIndex,type ConversationMatch} from './conversation-find';
 import {promptClipBoundary,promptClipEntry,rangeClippedBy} from './prompt-clips';
 import {scrollConversation} from './conversation-scroll';
-import {readMotionPolicy} from './motion-policy';
+import {readMotionPolicy,observeMotionPolicy,resolveMotionDuration} from './motion-policy';
 import {Select} from '../../../packages/ui-shell/Select';
 import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
@@ -81,6 +81,13 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
  const headerTarget=useContext(ChatHeaderTargetContext);
  const id=useId(),input=useRef<HTMLInputElement>(null),trigger=useRef<HTMLButtonElement>(null),restoreFocus=useRef(false),opener=useRef<HTMLElement|null>(null);
  const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[count,setCount]=useState(0),[index,setIndex]=useState(-1),[includeSurfaces,setIncludeSurfaces]=useState(true);
+ // M1 presence (CMP02-pattern, #2252): `open` is the semantic state — interaction,
+ // highlights and focus follow it immediately. `present` is the visual state —
+ // the same subtree is retained through close so grid/opacity motion can exit
+ // and reverse from its current geometry on rapid reopen. Consumers gate on the
+ // exported presence flag, so no consumer edits are needed.
+ const [present,setPresent]=useState(false),[motionState,setMotionState]=useState<'closed'|'open'>('closed');
+ const deferredTriggerFocus=useRef(false),presenceShell=useRef<HTMLDivElement|null>(null);
  // Empty-transcript gate (issue #1724): the trigger is disabled and the shortcut is a no-op
  // while the transcript has no messages; emptiness is observed on the transcript DOM so all
  // three mount points (canvas, embedded, scoped) share one source of truth.
@@ -134,7 +141,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   setEmpty(previous=>previous===isEmpty?previous:isEmpty);
   if(isEmpty&&openRef.current)close();
  });
- useLayoutEffect(()=>{setOpen(false);setQuery('');selected.current=null;matches.current=[];setCount(0);setIndex(-1);pendingReveal.current=null;},[ownerKey]);
+ useLayoutEffect(()=>{setOpen(false);setPresent(false);setMotionState('closed');deferredTriggerFocus.current=false;setQuery('');selected.current=null;matches.current=[];setCount(0);setIndex(-1);pendingReveal.current=null;},[ownerKey]);
  const showFromShortcut=useRef<(element:HTMLElement|null)=>void>(()=>{});
  showFromShortcut.current=element=>{
   if(!open){opener.current=element;setOpen(true);return;}
@@ -171,6 +178,39 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   transcriptObserver.current?.observer.disconnect();
   transcriptObserver.current=null;
  },[transcriptObserver]);
+ // Enter: mount the shell in its closed geometry, then flip to open on the next
+ // frame so the CSS transition runs. Exit: flip to closed in the same commit as
+ // the semantic close; the transition reverses freely on interruption either way.
+ useLayoutEffect(()=>{
+  if(!open){setMotionState('closed');return;}
+  setPresent(true);
+  const frame=requestAnimationFrame(()=>requestAnimationFrame(()=>setMotionState('open')));
+  return ()=>cancelAnimationFrame(frame);
+ },[open]);
+ // Settle the exit: transitionend unmounts promptly in the normal case; the
+ // token-aware backstop covers cancelled animations (policy turned off mid-exit),
+ // and an off policy or panels-disabled flips settle immediately by construction.
+ useLayoutEffect(()=>{
+  if(open||!present)return;
+  const policy=readMotionPolicy();
+  const panelsOff=document.querySelector('.app-shell')?.getAttribute('data-panel-animations')==='false';
+  if(policy==='off'||panelsOff){setPresent(false);return;}
+  const token=getComputedStyle(document.documentElement).getPropertyValue('--ui-motion-remove');
+  const speed=Number(document.documentElement.style.getPropertyValue('--motion-speed'));
+  const ms=(policy==='reduced'?80:resolveMotionDuration(140,token||undefined,speed))+160;
+  const timeout=window.setTimeout(()=>setPresent(false),Math.max(ms,240));
+  const stopObserving=observeMotionPolicy(next=>{if(next==='off')setPresent(false);});
+  return ()=>{window.clearTimeout(timeout);stopObserving();};
+ },[open,present]);
+ // Deferred trigger focus: when the close-time chain could not reach a rendered
+ // trigger (it re-renders only after the exit completes), focus it once presence
+ // settles — but only if focus has not deliberately moved elsewhere meanwhile.
+ useLayoutEffect(()=>{
+  if(open||present||!deferredTriggerFocus.current)return;
+  deferredTriggerFocus.current=false;
+  const node=trigger.current,active=document.activeElement;
+  if(node?.isConnected&&!node.matches(':disabled')&&!node.closest('[hidden],[inert]')&&(active===document.body||active===transcript.current||active===null))node.focus({preventScroll:true});
+ },[open,present,transcript]);
  useLayoutEffect(()=>{
   if(open){input.current?.focus();return;}
   if(!restoreFocus.current)return;
@@ -179,8 +219,11 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   const viewport=transcript.current,root=scope.current;
   const target=preferred&&!preferred.matches(':disabled')&&!preferred.closest('[hidden],[inert]')?preferred
    :viewport&&viewport.tabIndex>=0?viewport:root?usableFocusable(root):undefined;
+  if(target!==opener.current&&!(trigger.current?.isConnected))deferredTriggerFocus.current=true;
   target?.focus({preventScroll:true});
- },[open,scope,transcript]);
+ // present joins the deps: the bar mounts one commit after open flips (presence
+ // state), so the focus effect must re-run when the input actually mounts.
+ },[open,present,scope,transcript]);
  useLayoutEffect(()=>{if(empty&&open)close();},[empty,open,close]);
  useLayoutEffect(()=>{
   const root=transcript.current;if(!root)return;
@@ -196,7 +239,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   return()=>{stopScan();highlightConversation(root.ownerDocument,id,[],-1);};
  },[open,active,query,includeSurfaces,ownerKey,transcript,transcriptVersion,id,jump]);
  const triggerButton=active?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" disabled={empty} aria-disabled={empty||undefined} aria-keyshortcuts={empty?undefined:ariaKeyShortcuts(['find-in-conversation'])} title={empty?'No messages to search':`Find in conversation (${shortcutKeys('Ctrl+F')})`} onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:null;
- const bar=active?<div className={`conversation-find${frameMounted?' conversation-find-frame':''}`} style={barMax?{maxWidth:barMax}:undefined} role="search" aria-label="Find in conversation" onKeyDown={event=>{
+ const bar=active?<div ref={presenceShell} className={`conversation-find-presence${frameMounted?' conversation-find-presence-frame':''}`} style={barMax?{maxWidth:barMax}:undefined} data-state={motionState} inert={!open} aria-hidden={!open||undefined} onTransitionEnd={event=>{if(event.target===event.currentTarget&&!open)setPresent(false);}}><div className="conversation-find-presence-inner"><div className="conversation-find" role="search" aria-label="Find in conversation" onKeyDown={event=>{
   if(event.nativeEvent.isComposing||event.keyCode===229)return;
   if(matchesShortcut(event,chordFor('close-find'))){event.preventDefault();event.stopPropagation();close();}
   if(event.target===input.current&&matchesShortcut(event,chordFor('find-next-match'))){event.preventDefault();jump(nextFindIndex(index,1,count));}
@@ -210,8 +253,8 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   </div>
   <div className="conversation-find-scope"><Select aria-label="Find scope" value={includeSurfaces?'surfaces':'messages'} onValueChange={value=>setIncludeSurfaces(value==='surfaces')} options={[{value:'surfaces',label:'Messages + surfaces'},{value:'messages',label:'Messages only'}]}/>{onLoadEarlier&&<button className="quiet" type="button" disabled={historyPending||historyLimited} onClick={()=>{onLoadEarlier();input.current?.focus({preventScroll:true});}}>{historyLimited?'History limit reached':historyPending?'Loading older messages…':'Load older messages'}</button>}</div>
   {historyError&&<p role="alert">{historyError}</p>}
- </div>:null;
- return {open:active&&open,trigger:triggerButton,bar};
+ </div></div></div>:null;
+ return {open:active&&present,trigger:triggerButton,bar};
 }
 
 /** Reusable by ordinary, canvas and scoped transcript owners. No command/draft authority. */
