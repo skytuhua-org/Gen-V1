@@ -120,25 +120,44 @@ describe('M12 checked QuickJS worker boundary', () => {
     const commits: { key: string; count: number }[] = [];
     let active = 0;
     let peak = 0;
-    const value = await executor.execute(request([
+    // Completion order drives the delivery assertions below. The causal form releases
+    // each call explicitly in the asserted order once every call has entered, so the
+    // ordering can never invert under loaded-runner timer jitter (see #3549).
+    const gates = new Map<number, () => void>();
+    let entered = 0;
+    let allEntered!: () => void;
+    const everyCallEntered = new Promise<void>(resolve => { allEntered = resolve; });
+    const execution = executor.execute(request([
       'const rows = await Promise.all([0,1,2,3].map(i => tools.call("fixture_read",{i})));',
       'return { rows: rows.map(row => row.i), clock: Date.now() };',
     ].join('\n'), {
       call: async (_key, _name, args) => {
         active++; peak = Math.max(peak, active);
-        // Completion order drives the delivery assertions below, so the stagger
-        // must survive loaded-runner timer jitter; 10 ms compressed enough to
-        // invert call order in CI (see #3549).
-        await new Promise(resolve => setTimeout(resolve, (4 - Number(args.i)) * 50));
+        const index = Number(args.i);
+        await new Promise<void>(resolve => {
+          gates.set(index, resolve);
+          entered++;
+          if (entered === 4) allEntered();
+        });
         active--;
         return { value: { i: args.i }, resultRef: 'result-' + args.i, clock: 1_700_000_000_100 };
       },
       beforeDelivery: async (key, count) => {
         commits.push({ key, count });
-        await new Promise(resolve => setTimeout(resolve, 2));
+        await new Promise(resolve => setImmediate(resolve));
         return 1_700_000_000_000 + commits.length;
       },
     }));
+    await everyCallEntered;
+    for (const index of [3, 2, 1, 0]) {
+      gates.get(index)!();
+      // Drain past a macrotask boundary so each completion is causally visible
+      // before the next release - the delivery order below then exactly tracks
+      // this release order with no timing dependence.
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    const value = await execution;
     expect(peak).toBe(4);
     expect(commits.map(entry => entry.count)).toEqual([4, 4, 4, 4]);
     expect(commits.map(entry => entry.key)).toEqual(['call:3', 'call:2', 'call:1', 'call:0']);
@@ -178,7 +197,9 @@ describe('M12 checked QuickJS worker boundary', () => {
       {
         call: async (key, _name, args) => {
           keys.push(key);
-          await new Promise(resolve => setTimeout(resolve, 5));
+          // The assertions only require every call to complete before delivery; a
+          // macrotask drain preserves the async-completion shape with no time dependence.
+          await new Promise(resolve => setImmediate(resolve));
           return { value: args.i, resultRef: 'result-' + args.i, clock: 1_700_000_000_100 };
         },
         beforeDelivery: async (_key, count) => { deliveryCounts.push(count); expect(keys.length).toBe(count); return 1_700_000_000_100; },
