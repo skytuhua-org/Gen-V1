@@ -654,6 +654,10 @@ function ProjectFilesReader({
 	};
 	const exitEdit = () => {
 		setEditing(false);
+		// Leaving the editor unmounts the focused CodeMirror surface; without a
+		// handoff keyboard users drop to the document body. Land in the preview
+		// through the same host mechanism as in-document navigation.
+		setPreviewFocusNonce((nonce) => nonce + 1);
 		preview.refresh();
 	};
 	const requestExit = () => {
