@@ -172,27 +172,32 @@ function ImagePair({ props, view, change }: { props: ImageCompareProps; view: Vi
 }
 
 function ImageCompare(props: ImageCompareProps) {
-  const store = useStateStore(), title = useContext(ArtifactTitle), evidence = useDocumentEvidence();
+  const evidence = useDocumentEvidence();
+  const firstKey = useRef<string | undefined>(undefined);
   const parsed = IMAGE_COMPARE_SCHEMAS.ImageCompare.safeParse(props);
   if (!parsed.success) return <p className="error-text" role="status">Choose two granted images to compare.</p>;
   const grants = [props.beforeResourceId, props.afterResourceId].map(id => evidence?.resources.find(resource => resource.id === id && resource.threadId === evidence.threadId && resource.kind !== 'project' && resource.kind !== 'database'));
   if (grants.some(grant => !grant)) return <p className="error-text" role="status">One of these images is no longer available to this thread. Attach it again to compare.</p>;
   const key = JSON.stringify(grants.map(grant => [grant!.id, grant!.threadId, grant!.path, grant!.identity ?? null]));
+  firstKey.current ??= key;
+  return <GrantedComparison key={key} props={props} identity={key} multipleOwners={firstKey.current !== key}/>;
+}
+
+function GrantedComparison({ props, identity: key, multipleOwners }: { props: ImageCompareProps; identity: string; multipleOwners: boolean }) {
+  const store = useStateStore(), title = useContext(ArtifactTitle);
   // pairKey is the SHA-256 of the pair identity JSON; the digest resolves off
   // render and only ever binds the record it was computed for.
-  const firstKey = useRef(key), multipleOwners = firstKey.current !== key;
   const [digest, setDigest] = useState<string | null | undefined>(undefined);
-  const pending = useRef<View | null>(null);
+  const [pending, setPending] = useState<View | null>(null);
   useEffect(() => {
     let live = true;
-    pending.current = null; // owner change clears a write queued for the old digest
     crypto.subtle.digest('SHA-256', new TextEncoder().encode(key))
       .then(buffer => { if (live) setDigest([...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2, '0')).join('')); })
       .catch(() => { if (live) setDigest(null); });
     return () => { live = false; };
   }, [key]);
   const raw = readView(store.get(statePath(props.stateKey)));
-  const view: View = pending.current ?? (digest === undefined
+  const view: View = pending ?? (digest === undefined
     ? (raw.pairKey !== undefined || multipleOwners ? DEFAULT_VIEW : { percent: raw.percent, mode: raw.mode })
     : digest === null
       ? { percent: raw.percent, mode: raw.mode }
@@ -201,13 +206,13 @@ function ImageCompare(props: ImageCompareProps) {
   const change = (patch: Partial<View>) => {
     const next = { ...view, ...patch };
     if (typeof digest === 'string') store.set(statePath(props.stateKey), { ...next, pairKey: digest });
-    else pending.current = next; // digest pending or failed: keep it local to this owner
+    else setPending(next); // digest pending or failed: keep it local to this owner
   };
   useLayoutEffect(() => {
-    if (typeof digest !== 'string' || !pending.current) return;
-    const next = pending.current; pending.current = null;
+    if (typeof digest !== 'string' || !pending) return;
+    const next = pending; setPending(null);
     store.set(statePath(props.stateKey), { ...next, pairKey: digest });
-  }, [digest]);
+  }, [digest, pending, store, props.stateKey]);
   return <figure className="image-compare" aria-label={props.title ?? 'Image comparison'}>
     {props.title && props.title !== title && <figcaption>{props.title}</figcaption>}
     <ImagePair key={key} props={props} view={view} change={change} />
