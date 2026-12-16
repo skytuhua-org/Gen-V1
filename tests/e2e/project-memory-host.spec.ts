@@ -1278,13 +1278,16 @@ test('R10-M05 a late owner response cannot populate a foreign owner review', asy
     await closeReviewForThreadChange(page);
 
     await page.locator(`[data-thread-id="${foreignThread.id}"] .thread-item`).click();
+    await expect(page.getByRole('button', {name: `${project.name}, Select project`, exact: true})).toBeVisible();
     await openReview(page);
     await expect(review(page)).toContainText('Foreign memory project');
     await expect(review(page)).toContainText('Not enabled for this project');
   } finally {
     release();
   }
-  await expect.poll(() => memoryHost.requests.filter(request => request.method === 'GET' && request.url.includes(`threadId=${encodeURIComponent(thread.id)}`)).length).toBeGreaterThan(ownerResponsesBefore);
+  await expect.poll(() => memoryHost.requests.filter(request => request.method === 'GET' && request.url.includes(`threadId=${encodeURIComponent(thread.id)}`)).length
+    + memoryHost.abortedHeldReads.filter(url => new URL(url, MEMORY_HOST_PAGE_URL).searchParams.get('threadId') === thread.id).length
+  ).toBeGreaterThan(ownerResponsesBefore);
   await expect(review(page)).toContainText('Foreign memory project');
   await expect(review(page)).not.toContainText(MEMORY_CLAIM);
   await expect(review(page).locator('.project-memory-row')).toHaveCount(0);
@@ -1324,6 +1327,7 @@ test('R10-M05 a late owner export cannot complete in a foreign owner review', as
     await expect.poll(() => memoryHost.memoryExportHoldEntered).toBe(1);
     await closeReviewForThreadChange(page);
     await page.locator(`[data-thread-id="${foreignThread.id}"] .thread-item`).click();
+    await expect(page.getByRole('button', {name: `${project.name}, Select project`, exact: true})).toBeVisible();
     await openReview(page);
     await expect(review(page)).toContainText('Foreign export memory project');
   } finally {

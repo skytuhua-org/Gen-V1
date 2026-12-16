@@ -185,6 +185,7 @@ export class MemoryHostFixture {
   private memoryResponseHold?: { promise: Promise<void>; release: () => void; threadId?: string };
   private memoryExportHold?: { promise: Promise<void>; release: () => void };
   memoryResponseHoldEntered = 0;
+  readonly abortedHeldReads: string[] = [];
   memoryReadHoldEntered = 0;
   memoryExportHoldEntered = 0;
   holdMemoryReads() {
@@ -236,6 +237,9 @@ export class MemoryHostFixture {
           if (request.method === 'GET' && /^\/api\/projects\/[^/]+\/memory(?:\/|\?|$)/.test(request.url) && this.memoryResponseHold && (!this.memoryResponseHold.threadId || new URL(request.url, 'http://fixture').searchParams.get('threadId') === this.memoryResponseHold.threadId)) {
             this.memoryResponseHoldEntered++;
             await this.memoryResponseHold.promise;
+            // A closed review aborts its pending GET. Fastify will not emit
+            // onResponse when the browser already closed the socket.
+            if (reply.raw.destroyed && !reply.raw.writableFinished) this.abortedHeldReads.push(request.url);
           }
           if (request.method === 'POST' && request.url.endsWith('/memory/export') && this.memoryExportHold) {
             this.memoryExportHoldEntered++;
