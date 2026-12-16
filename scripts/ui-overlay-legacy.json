@@ -82,12 +82,12 @@
     },
     {
       "file": "apps/web/src/DocumentWindow.tsx",
-      "line": 92,
-      "column": 397,
+      "line": 126,
+      "column": 460,
       "rule": "ad-hoc-overlay",
       "message": "React portal: use packages/ui-shell primitives; legacy occurrences require an individually reviewed migration entry.",
-      "fingerprint": "17bd2d6a0ad4adbe734bd72632fa796dc8309290ca36ebafa596f592fd1f394c",
-      "reason": "TOOLS: migrate document portal ownership with shared primitives after document recovery acceptance; portal content migrated to shared ErrorState.",
+      "fingerprint": "506132e4168568a066e5016c2bdfe4fecbfc74394122e6f87953fc20f2b7fdc2",
+      "reason": "TOOLS: migrate document portal ownership with shared primitives after document recovery acceptance; same portal with shared ErrorState and cancellable dock and float motion.",
       "evidence": "createPortal(<section ref={windowRef} role=\"region\" aria-label={`${title} document window`} className=\"document-text-window\" data-escape-scope data-pl",
       "disposition": "staged-migration"
     },

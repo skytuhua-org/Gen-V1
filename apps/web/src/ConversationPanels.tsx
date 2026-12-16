@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useEffect,useRef,useState} from 'react';
 import {ArrowUp,Check,ChevronDown,CircleStop,X} from 'lucide-react';
 import type {InputRequest,Operation,Snapshot,Thread} from '../../../packages/contracts';
 import {command,commandIdentity} from './api';
@@ -6,7 +6,7 @@ import {journalCompareAndSwap,journalGeneration,journalRead,journalSubscribe,jou
 import {Markdown} from './Markdown';
 import {display,schemaDefaults,SchemaFields} from './registry';
 import {validateSchema} from './schema-validator';
-import {PlanningQuestion} from './PlanningQuestion';
+import {PlanningQuestion,PlanningAnswerReceipt} from './PlanningQuestion';
 import {ActionDetails,Dialog,messageOf,OperationExecutionPolicy} from './app-panels';
 import {Select} from '../../../packages/ui-shell/Select';
 import {OperationProjectTrust,OperationProjectTrustStatus,type ProjectTrustReadiness} from './OperationProjectTrust';
@@ -16,7 +16,12 @@ import {threadParent} from './workspace-canvas-layout';
 import type {SharedAgentComposers} from './agents-workspace/composer';
 import {displayThreadTitle} from './thread-title';
 
+export const visibleInputRequest = (item: InputRequest, threadId: string | undefined) => item.threadId === threadId && (item.status === 'pending' || (item.status === 'accepted' && Boolean(item.presentation)));
 export function InputDecision({ request, refresh, snapshot }: { request: InputRequest; refresh: () => Promise<void>; snapshot:Snapshot }) {
+  const [submitted, setSubmitted] = useState<{ threadId: string; id: string; revision: number; response: unknown } | null>(null);
+  const [ackRefreshError, setAckRefreshError] = useState(false);
+  const generation = useRef(0), root = useRef<HTMLDivElement>(null), receiptHeading = useRef<HTMLHeadingElement>(null), wasPending = useRef(false);
+  useEffect(() => () => { generation.current += 1; }, []);
   const defaults = schemaDefaults(request.responseSchema);
   const [values, setValues] = useState<Record<string, unknown>>(() => defaults && typeof defaults === 'object' ? defaults as Record<string, unknown> : {});
   const [text, setText] = useState<unknown>(() => defaults ?? '');
@@ -44,11 +49,41 @@ export function InputDecision({ request, refresh, snapshot }: { request: InputRe
     try {
       const response = objectSchema ? values : text;
       if (!withdraw && !validateSchema(request.responseSchema, response, false)) throw new Error('The response does not match the requested schema. Check the required fields and values.');
-      await command(withdraw ? 'request.withdraw' : 'request.respond', { requestId: request.id, revision: request.revision, ...(!withdraw ? { response } : {}) }, request.threadId); await journalCompareAndSwap(key, version, null); await refresh();
+      const result = await command(withdraw ? 'request.withdraw' : 'request.respond', { requestId: request.id, revision: request.revision, ...(!withdraw ? { response } : {}) }, request.threadId);
+      // Command acknowledged — the pending body is now inert. Record the exact
+      // submitted value before any follow-up so a failed refresh cannot erase it.
+      const submission = { generation: generation.current };
+      if (!withdraw && generation.current === submission.generation) {
+        const ack = (result?.result as { request?: InputRequest } | undefined)?.request;
+        if (!ack || (ack.id === request.id && ack.threadId === request.threadId)) setSubmitted({ threadId: request.threadId, id: request.id, revision: ack?.revision ?? request.revision + 1, response });
+        setAckRefreshError(false);
+      }
+      await journalCompareAndSwap(key, version, null);
+      try { await refresh(); } catch { if (!withdraw && generation.current === submission.generation) setAckRefreshError(true); }
     } catch (error) { setError(messageOf(error)); } finally { setBusy(false); }
   };
   const detail=async(kind:'explain'|'examples'|'more-options',optionId?:string)=>{setError('');try{await command('request.detail',{requestId:request.id,revision:request.revision,kind,...(optionId?{optionId}:{})},request.threadId);await refresh();}catch(cause){setError(messageOf(cause));throw cause;}};
-  if(request.presentation)return <div className="decision"><PlanningQuestion id={request.id} revision={request.revision} title={request.title} prompt={request.prompt} {...request.presentation} value={typeof text==='string'?text:''} onChange={update} resources={snapshot.resources.filter(item=>item.threadId===request.threadId)} onExplain={(optionId,kind)=>detail(kind,optionId)} onMoreOptions={()=>detail('more-options')} onSubmit={()=>respond()} busy={busy||!ready} error={error||request.detailRequests?.find(detail=>detail.status==="failed")?.error} pending={request.detailRequests?.find(item=>item.status==='pending')} /><button className="quiet" disabled={busy||!ready} onClick={()=>void respond(true)}>Withdraw</button></div>;
+  const receiptShown = Boolean(request.presentation) && (request.status === 'accepted' || Boolean(submitted));
+  useLayoutEffect(() => {
+    const pending = Boolean(request.presentation) && request.status === 'pending' && !submitted;
+    if (pending) wasPending.current = true;
+    if (receiptShown && wasPending.current && root.current?.contains(document.activeElement)) receiptHeading.current?.focus({ preventScroll: true });
+  }, [receiptShown, submitted, request.status, request.presentation]);
+  if(request.presentation){
+    const answerFor = (response: unknown) => {
+      if (typeof response !== 'string' || !response) return null;
+      const option = (request.presentation?.options ?? []).find(option => option.id === response);
+      return option ? option.label : response;
+    };
+    if (request.status === 'accepted') {
+      const answer = answerFor(request.response);
+      return <div ref={root} className="decision"><PlanningAnswerReceipt title={request.title} prompt={request.prompt} answer={answer || null} state="accepted" transition={wasPending.current} headingRef={receiptHeading} /></div>;
+    }
+    if (submitted && submitted.threadId === request.threadId && submitted.id === request.id) {
+      return <div ref={root} className="decision"><PlanningAnswerReceipt title={request.title} prompt={request.prompt} answer={answerFor(submitted.response)} state="submitted" transition headingRef={receiptHeading} />{ackRefreshError && <button className="quiet" type="button" onClick={() => { setAckRefreshError(false); void refresh().catch(() => setAckRefreshError(true)); }}>Refresh status</button>}</div>;
+    }
+    return <div ref={root} className="decision"><PlanningQuestion key={JSON.stringify(request.responseSchema)} id={request.id} revision={request.revision} title={request.title} prompt={request.prompt} {...request.presentation} value={typeof text==='string'?text:''} onChange={update} resources={snapshot.resources.filter(item=>item.threadId===request.threadId)} onExplain={(optionId,kind)=>detail(kind,optionId)} onMoreOptions={()=>detail('more-options')} onSubmit={()=>respond()} busy={busy||!ready} error={error||request.detailRequests?.find(detail=>detail.status==="failed")?.error} pending={request.detailRequests?.find(item=>item.status==='pending')} /><button className="quiet" disabled={busy||!ready} onClick={()=>void respond(true)}>Withdraw</button></div>;
+  }
   return <section className="decision" aria-label={request.title}><header><span className="pending-dot" />{request.title}<span className="badge">Your input</span></header><Markdown text={request.prompt} /><form onSubmit={event => { event.preventDefault(); void respond(); }}><fieldset disabled={busy || !ready}>{objectSchema ? <SchemaFields schema={request.responseSchema} value={values} onChange={update} /> : <SchemaFields schema={{ type: 'object', properties: { response: { ...request.responseSchema, title: 'Response' } }, required: ['response'] }} value={{ response: text }} onChange={value => update(value.response)} />}</fieldset>{error && <p role="status" className="error-text">{error}</p>}<div className="decision-actions"><button type="button" className="quiet" disabled={busy || !ready} onClick={() => void respond(true)}>Withdraw</button><button className="primary" disabled={busy || !ready}>{busy ? 'Submitting…' : 'Continue'}<ArrowUp size={14} /></button></div></form></section>;
 }
 export function OperationDecision({ operation, refresh, owner, onOpenBackgroundWork }: { operation: Operation; refresh: () => Promise<void>; owner?: Thread; onOpenBackgroundWork?: () => Promise<void> }) {

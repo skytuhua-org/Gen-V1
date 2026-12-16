@@ -1,3 +1,4 @@
+import {observeMotionPolicy,readMotionPolicy} from './motion-policy';
 import {useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
 import { drainBoundedBody } from './bounded-stream';
 import { storageKeyFor, readJson, writeJson } from './local-store';
@@ -130,7 +131,21 @@ export function WindowDocument({props,text,deliverySourceReview=false}:{props:Re
  useDesktopCloseGuard(`document-view:${id}`,async()=>rememberView());
  useLayoutEffect(()=>{if(!open){restoredView.current='';return;}if(visibleSource===undefined||restoredView.current===sourceId)return;const node=showEditor?editor.current:prose.current;if(!node)return;restoredView.current=sourceId;const saved=readJson<{sourceId?:string;top?:number}|null>(viewKey,null);if(saved?.sourceId===sourceId&&typeof saved.top==='number'&&Number.isFinite(saved.top)&&saved.top>=0&&saved.top<=10_000_000)node.scrollTop=saved.top;/* A stale layout preference cannot block the document. */},[open,sourceId,visibleSource,viewKey,portalRoot,showEditor]);
  const launch=()=>{setPosition(null);if(controlled)workspace.requestOpenDocument?.(id);else{setLocalPlacement(embedded?'docked':'floating');setLocalOpen(true);}};
- const close=()=>{rememberView();stopDrag.current();controlled?workspace.closeDocument?.(id):setLocalOpen(false);(embedded?(showEditor?editor.current:editToggle.current):opener.current)?.focus({preventScroll:true});};
+ const transferOrigin=useRef<{left:number;top:number;scrollTop:number;selStart:number;selEnd:number;selDir:string}|null>(null),transferAnim=useRef<Animation|null>(null);
+ const cancelTransfer=()=>{transferAnim.current?.cancel();transferAnim.current=null;transferOrigin.current=null;};
+ // Pointer-only dock/float transfer: sample the visible shell rect (incl. any live
+ // transform) and the editor's scroll/selection before committing the placement.
+ const togglePlacement=(viaPointer:boolean)=>{
+  const shell=windowRef.current;
+  cancelTransfer();
+  if(viaPointer&&shell&&open&&!nativeOwner&&innerWidth>700&&readMotionPolicy()==='full'&&document.visibilityState!=='hidden'){
+   const box=shell.getBoundingClientRect(),edit=editor.current;
+   transferOrigin.current={left:box.left,top:box.top,scrollTop:edit?.scrollTop??0,selStart:edit?.selectionStart??0,selEnd:edit?.selectionEnd??0,selDir:edit?.selectionDirection??'none'};
+  }
+  setPosition(null);place(placement==='docked'?'floating':'docked');
+ };
+ useEffect(()=>observeMotionPolicy(policy=>{if(policy!=='full')cancelTransfer();}),[]);
+ const close=()=>{cancelTransfer();rememberView();stopDrag.current();controlled?workspace.closeDocument?.(id):setLocalOpen(false);(embedded?(showEditor?editor.current:editToggle.current):opener.current)?.focus({preventScroll:true});};
  const place=(next:'docked'|'floating')=>{controlled?workspace.placeDocument?.(id,next):setLocalPlacement(next);};
  useEffect(()=>{if(!open||!resourceId||!allowed)return;const controller=new AbortController();let current=true;setReading(true);setLoaded(null);setError('');const timer=setTimeout(()=>controller.abort(),15_000);
   void getResourceContent(resourceId,path,controller.signal).then(readText).then(body=>{if(current)setLoaded({id:sourceId,text:body});}).catch(cause=>{if(current)setError(errorMessage(cause, 'The document could not be read.'));}).finally(()=>{clearTimeout(timer);if(current)setReading(false);});return()=>{current=false;clearTimeout(timer);controller.abort();};
@@ -156,6 +171,22 @@ export function WindowDocument({props,text,deliverySourceReview=false}:{props:Re
   const animation=animateTask(windowRef.current,[{opacity:0,transform:'scale(.95)',transformOrigin:origin},{opacity:1,transform:'scale(1)',transformOrigin:origin}],180,{duration:'--ui-motion-popup-enter',easing:'--ui-ease-enter'});
   return()=>animation?.cancel();
  },[embedded,open,portalRoot]);
+ // After a placement commit, slide the same DOM node from its sampled origin to the
+ // resting rect for 220ms — translate only, never scale or width/height tweens.
+ useLayoutEffect(()=>{
+  const old=transferOrigin.current,shell=windowRef.current;
+  if(!old)return;
+  if(!open||!shell){transferOrigin.current=null;return;}
+  const box=shell.getBoundingClientRect(),dx=old.left-box.left,dy=old.top-box.top;
+  const edit=editor.current;
+  const regionOk=()=>{if(!edit||document.activeElement!==edit)return true;const r=edit.getBoundingClientRect();return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight;};
+  const animation=(dx||dy)&&regionOk()?animateTask(shell,[{transform:`translate(${dx}px,${dy}px)`},{transform:'translate(0,0)'}],220,{duration:'--ui-motion-panel-enter',easing:'--ui-ease-move'}):null;
+  transferAnim.current=animation??null;
+  // The DOM node and editor are kept across the transfer; only restore metrics the
+  // browser itself disturbed (never call saveDraft or replace the value).
+  if(edit&&edit.isConnected){if(edit.scrollTop!==old.scrollTop)edit.scrollTop=old.scrollTop;if(edit.selectionStart!==old.selStart||edit.selectionEnd!==old.selEnd)edit.setSelectionRange(old.selStart,old.selEnd,old.selDir as 'forward'|'backward'|'none');}
+  return()=>{animation?.cancel();};
+ },[placement,open]);
  useEffect(()=>{if(!open)return;const resize=()=>setPosition(before=>before?constrainDocumentPosition(documentFrame(windowRef.current),before.x,before.y):before);window.addEventListener('resize',resize);return()=>window.removeEventListener('resize',resize);},[open]);
  const moveTo=(x:number,y:number)=>{
   const frame=documentFrame(windowRef.current);
@@ -163,16 +194,16 @@ export function WindowDocument({props,text,deliverySourceReview=false}:{props:Re
   setPosition(constrainDocumentPosition(frame,x-frame.left,y-frame.top));
  };
  const move=(event:PointerEvent<HTMLButtonElement>)=>{
-  if(event.button!==0||dragPointer.current!==null)return;event.preventDefault();const box=windowRef.current!.getBoundingClientRect(),origin={x:event.clientX,y:event.clientY},pointerId=event.pointerId;dragPointer.current=pointerId;let started=false;
+  if(event.button!==0||dragPointer.current!==null)return;event.preventDefault();cancelTransfer();const box=windowRef.current!.getBoundingClientRect(),origin={x:event.clientX,y:event.clientY},pointerId=event.pointerId;dragPointer.current=pointerId;let started=false;
   const update=(next:globalThis.PointerEvent)=>{if(next.pointerId!==pointerId)return;if(!started&&Math.hypot(next.clientX-origin.x,next.clientY-origin.y)<4)return;started=true;moveTo(box.left+next.clientX-origin.x,box.top+next.clientY-origin.y);};
   const finish=(ending?:Event)=>{if(ending instanceof globalThis.PointerEvent&&ending.pointerId!==pointerId)return;dragPointer.current=null;window.removeEventListener('pointermove',update);window.removeEventListener('pointerup',finish);window.removeEventListener('pointercancel',finish);window.removeEventListener('blur',finish);};stopDrag.current=finish;window.addEventListener('pointermove',update);window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',finish);window.addEventListener('blur',finish);
  };
  const style:CSSProperties=placement==='floating'&&position?{left:position.x,top:position.y,right:'auto',bottom:'auto'}:{};
  const unavailable=!allowed?'Access to this document is no longer available.':sourceError||error;
  const panel=(open||rendered)&&<section ref={windowRef} role="region" aria-label={`${title} document window`} className="document-text-window" data-escape-scope={placement!=='embedded'?'':undefined} data-placement={placement} data-native-owner={nativeOwner} inert={!open} aria-hidden={!open} style={style} onScrollCapture={rememberView} onKeyDown={event=>{if(placement!=='embedded'&&event.key==='Escape'&&!event.nativeEvent.isComposing&&event.nativeEvent.keyCode!==229){event.stopPropagation();close();}}}>
-  <header>{placement==='embedded'?<div className="document-window-heading"><FileText size={14}/><strong>{title}</strong></div>:<button className="document-window-move" aria-label={`Move ${title}`} onPointerDown={move} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const box=windowRef.current!.getBoundingClientRect();moveTo(box.left+(event.key==='ArrowRight'?12:event.key==='ArrowLeft'?-12:0),box.top+(event.key==='ArrowDown'?12:event.key==='ArrowUp'?-12:0));}}><GripVertical size={14}/><strong>{title}</strong></button>}
+  <header>{placement==='embedded'?<div className="document-window-heading"><FileText size={14}/><strong>{title}</strong></div>:<button className="document-window-move" aria-label={`Move ${title}`} onPointerDown={move} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();cancelTransfer();const box=windowRef.current!.getBoundingClientRect();moveTo(box.left+(event.key==='ArrowRight'?12:event.key==='ArrowLeft'?-12:0),box.top+(event.key==='ArrowDown'?12:event.key==='ArrowUp'?-12:0));}}><GripVertical size={14}/><strong>{title}</strong></button>}
    {embedded&&typeof props.editableStateKey==='string'&&<button ref={editToggle} type="button" className="quiet document-edit-toggle" disabled={!editing&&!canEditDraft} onClick={()=>setEditing(value=>!value)}>{editing?'Preview draft':'Edit draft'}</button>}
-   <button className="icon-button" aria-label={placement==='docked'?'Float document':'Dock document'} onClick={()=>{setPosition(null);if(placement==='embedded')launch();else place(placement==='docked'?'floating':'docked');}}>{placement==='docked'?<PanelRightClose size={15}/>:<PanelRightOpen size={15}/>}</button>
+   <button className="icon-button" aria-label={placement==='docked'?'Float document':'Dock document'} onClick={event=>{if(placement==='embedded')launch();else togglePlacement(event.detail>0);}}>{placement==='docked'?<PanelRightClose size={15}/>:<PanelRightOpen size={15}/>}</button>
    {placement!=='embedded'&&<button className="icon-button document-window-close" aria-label={embedded?'Return to handoff':'Close document'} onClick={close}><X size={15}/></button>}
   </header>
   {unavailable?<ErrorState className="document-window-message" message={unavailable} onRetry={allowed&&resourceId?()=>setRetry(value=>value+1):undefined}/>:visibleSource===undefined?<p className="document-window-message" role="status">{reading?'Reading document…':'Document content is not available.'}</p>:<>
@@ -193,5 +224,5 @@ export function WindowDocument({props,text,deliverySourceReview=false}:{props:Re
   </>}
  </section>;
  if(embedded)return <div className="document-embedded">{panel}</div>;
- return <section className="document document-window-launcher"><div className="document-heading"><FileText size={16}/>{title}</div><button ref={opener} className="secondary" type="button" onClick={launch}>{typeof props.linkLabel==='string'?props.linkLabel:'Open document'}</button>{panel&&<ToolContentPortal target={portalRoot}>{panel}</ToolContentPortal>}</section>;
+ return <section className="document document-window-launcher"><div className="document-heading"><FileText size={16}/>{title}</div>{draft&&<span className="document-window-draft" role="status">{scope?.saveStatus??'Draft retained locally'}</span>}<button ref={opener} className="secondary" type="button" onClick={launch}>{typeof props.linkLabel==='string'?props.linkLabel:'Open document'}</button>{panel&&<ToolContentPortal target={portalRoot}>{panel}</ToolContentPortal>}</section>;
 }

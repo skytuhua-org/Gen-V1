@@ -678,3 +678,147 @@ for (const layout of ['steps', 'centered'] as const) for (const width of [900, 5
   await expect(surface.locator('.document-preview-tools,.document-preview-paging,.document-preview-footer')).toHaveCount(0);
  });
 }
+
+test('explicit page, fit and focus navigation keeps the bound field inside the viewport', async ({ page }) => {
+  test.setTimeout(150_000);
+  await page.addInitScript(() => {
+    const original = Element.prototype.scrollTo;
+    Object.assign(window, { pdfPanCalls: 0 });
+    Element.prototype.scrollTo = function (this: Element, ...args: unknown[]) { if (this.classList.contains('document-preview-scroll')) (window as unknown as { pdfPanCalls: number }).pdfPanCalls++; return (original as (...values: unknown[]) => void).apply(this, args); } as typeof original;
+  });
+  const snapshot = workspace();
+  snapshot.userStates[0].values.name = 'Alex Morgan';
+  snapshot.userStates[0].values.activeField = 'Name';
+  await fixtureHost(page, await createSigningPdfFixture(), { snapshot });
+  const settleScroll = () => page.evaluate(() => new Promise<void>((resolve, reject) => {
+    const state = window as unknown as { pdfPanCalls: number };
+    const started = performance.now(); let previous = state.pdfPanCalls, stableSince = started;
+    const check = () => {
+      const now = performance.now();
+      if (state.pdfPanCalls !== previous) { previous = state.pdfPanCalls; stableSince = now; }
+      if (now - stableSince >= 300) { resolve(); return; }
+      if (now - started >= 6000) { reject(new Error('PDF navigation did not settle.')); return; }
+      requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  }));
+  const measure = () => preview(page).evaluate(region => {
+    const rect = (node: Element | null) => node ? node.getBoundingClientRect().toJSON() : null;
+    const scroller = region.querySelector('.document-preview-scroll')!;
+    const field = region.querySelector('.document-active-field');
+    return {
+      canvas: rect(region.querySelector('canvas')), paper: rect(region.querySelector('.document-preview-page')),
+      viewport: rect(scroller), field: rect(field), toolbar: rect(region.querySelector('.document-preview-toolbar')),
+      scrollLeft: scroller.scrollLeft, scrollTop: scroller.scrollTop, scrollWidth: scroller.scrollWidth, scrollHeight: scroller.scrollHeight,
+      clientWidth: scroller.clientWidth, clientHeight: scroller.clientHeight,
+      active: field?.getAttribute('class') ?? '', fit: region.getAttribute('data-fit'),
+    };
+  });
+  for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
+    for (const order of [['Next PDF page', 'Previous PDF page', 'Fit PDF page', 'Focus active PDF field'], ['Fit PDF page', 'Next PDF page', 'Previous PDF page', 'Focus active PDF field']]) {
+      await page.setViewportSize(viewport); await page.goto('/');
+      await expect(preview(page).getByRole('status')).toHaveText('Draft preview · Page 1 of 2', { timeout: 25_000 });
+      await expect(preview(page).locator('.document-active-field')).toBeVisible({ timeout: 25_000 });
+      await settleScroll();
+      const start = await measure();
+      const frames: Record<string, Awaited<ReturnType<typeof measure>>> = { start };
+      for (const name of order) {
+        await preview(page).getByRole('button', { name }).click();
+        if (name === 'Next PDF page') await expect(preview(page).getByRole('status')).toHaveText('Draft preview · Page 2 of 2');
+        if (name === 'Previous PDF page') await expect(preview(page).getByRole('status')).toHaveText('Draft preview · Page 1 of 2');
+        if (name === 'Fit PDF page') await expect(preview(page)).toHaveAttribute('data-fit', 'page');
+        if (name === 'Focus active PDF field') {
+          await expect(preview(page).locator('.document-active-field')).toBeVisible();
+          await expect(preview(page).getByRole('status')).toHaveText('Draft preview · Page 1 of 2');
+        }
+        await settleScroll();
+        frames[name] = await measure();
+      }
+      const final = frames['Focus active PDF field'];
+      const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`ui01-${order[0].slice(0, 3)}-${viewport.width}-${name}.png`) });
+      await shot('final');
+      expect(final.fit).toBe('width');
+      expect(final.field, JSON.stringify({ start, final })).not.toBeNull();
+      const bounds = final.viewport!, field = final.field!;
+      const clearance = 14, tolerance = 1;
+      if (field.width <= final.clientWidth - 28 + tolerance && field.height <= final.clientHeight - 28 + tolerance) {
+        // A field that fits must show all four sides within the viewport minus the 14 px inset.
+        expect(field.left - bounds.left, JSON.stringify(final)).toBeGreaterThanOrEqual(clearance - tolerance);
+        expect(bounds.right - field.right, JSON.stringify(final)).toBeGreaterThanOrEqual(clearance - tolerance);
+        expect(field.top - bounds.top, JSON.stringify(final)).toBeGreaterThanOrEqual(clearance - tolerance);
+        expect(bounds.bottom - field.bottom, JSON.stringify(final)).toBeGreaterThanOrEqual(clearance - tolerance);
+      } else {
+        // Over-wide field: its left prefix and actual ink must remain visible with clearance.
+        expect(field.left - bounds.left, JSON.stringify(final)).toBeGreaterThanOrEqual(clearance - tolerance);
+        expect(final.scrollLeft).toBeGreaterThanOrEqual(0 - tolerance);
+        expect(final.scrollLeft).toBeLessThanOrEqual(final.scrollWidth - final.clientWidth + tolerance);
+        const ink = await preview(page).evaluate(region => {
+          const canvas = region.querySelector('canvas')!, context = canvas.getContext('2d')!;
+          const visible = canvas.getBoundingClientRect(), fieldBox = region.querySelector('.document-active-field')!.getBoundingClientRect();
+          const scale = canvas.width / visible.width;
+          const x0 = Math.max(0, Math.min(canvas.width - 1, Math.round((fieldBox.left - visible.left) * scale)));
+          const w = Math.min(canvas.width - x0, Math.round(33 / 612 * visible.width * scale));
+          if (w <= 0) return { dark: -1, w };
+          let dark = 0;
+          for (const y of [458, 374]) {
+            const y0 = Math.max(0, Math.round((792 - y - 27) / 792 * visible.height * scale));
+            const pixels = context.getImageData(x0, Math.min(canvas.height - 1, y0), w, Math.max(1, Math.min(25, canvas.height - y0))).data;
+            for (let index = 0; index < pixels.length; index += 4) if (pixels[index] < 100 && pixels[index + 1] < 100 && pixels[index + 2] < 100) dark++;
+          }
+          return { dark, w };
+        });
+        expect(ink.dark, JSON.stringify({ final, ink })).toBeGreaterThan(8);
+      }
+    }
+  }
+});
+
+test('draft abort and the hard deadline terminate actual workers while Settings remains usable', async ({ page }) => {
+  test.setTimeout(40_000);
+  const bytes = await createSigningPdfFixture(); await fixtureHost(page, bytes); await page.goto('/');
+  await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
+  await observeDraftWorkers(page);
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/src/pdf-draft.worker.ts*', async route => { await gate; await route.continue().catch(() => {}); });
+  try {
+    const pending = page.evaluate(async original => {
+      const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+      const controller = new AbortController();
+      const aborted = createPdfDraft(new Uint8Array(original), {}, null, undefined, controller.signal).then(() => 'ACCEPTED', (error: Error) => error.name);
+      controller.abort();
+      const started = performance.now();
+      const timedOut = await createPdfDraft(new Uint8Array(original)).then(() => 'ACCEPTED', (error: Error) => error.message);
+      return { aborted: await aborted, timedOut, elapsed: performance.now() - started };
+    }, Array.from(bytes));
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __draftWorkers: unknown[] }).__draftWorkers.length)).toBe(2);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+    const result = await pending;
+    expect(result.aborted).toBe('AbortError'); expect(result.timedOut).toContain('time limit');
+    expect(result.elapsed).toBeGreaterThanOrEqual(14_000); expect(result.elapsed).toBeLessThan(18_000);
+    expect(await page.evaluate(() => (window as unknown as { __draftWorkers: { terminated: boolean }[] }).__draftWorkers.every(worker => worker.terminated))).toBe(true);
+  } finally { release(); await page.unroute('**/src/pdf-draft.worker.ts*'); }
+});
+
+test('replacement state and unmount abort their own pending draft worker', async ({ page }) => {
+  const state = await fixtureHost(page, await createSigningPdfFixture()); await page.goto('/');
+  await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
+  await observeDraftWorkers(page);
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/src/pdf-draft.worker.ts*', async route => { await gate; await route.continue().catch(() => {}); });
+  const workers = () => page.evaluate(() => (window as unknown as { __draftWorkers: { terminated: boolean }[] }).__draftWorkers.map(record => record.terminated));
+  try {
+    await page.getByRole('textbox', { name: 'Full name', exact: true }).fill('Replacement one');
+    await expect.poll(workers).toEqual([false]);
+    await page.getByRole('textbox', { name: 'Full name', exact: true }).fill('Replacement two');
+    await expect.poll(workers).toEqual([true, false]);
+    await page.getByRole('button', { name: 'Other task Ready', exact: true }).click();
+    expect(await workers()).toEqual([true, false]);
+    await page.getByRole('button', { name: 'PDF review Ready', exact: true }).click();
+    await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+    await expect.poll(workers).toEqual([true, true]);
+  } finally { release(); await page.unroute('**/src/pdf-draft.worker.ts*'); }
+  expect(state.commands.at(-1)).toMatchObject({type:'artifact.archive',threadId:'pdf-thread',payload:{artifactId:'pdf-artifact'}});
+  state.snapshot.artifacts[0].lifecycle = 'active'; await page.reload();
+  await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
+});
