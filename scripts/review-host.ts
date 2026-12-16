@@ -97,7 +97,7 @@ export class ReviewRuntime implements RuntimeAdapter {
           const state = accepted.submittedState, signature = state.signature as Record<string, unknown> | undefined;
           if (state.accepted !== true || !signature) throw new Error('Review and add a signature before continuing.');
           const operation = await this.service.tool({ name: 'pdf_prepare', args: { resourceId: grants.pdf, exportResourceId: grants.output, outputPath: 'signed-agreement.pdf', fields: { Name: String(state.name), Title: String(state.title), Email: String(state.email), SignedDate: String(state.signedDate) }, signatures: [{ ...signature, ...SIGNING_BOX }] } }, input) as Operation;
-          const spec = signingSpec(grants.pdf); spec.elements.review = { type: 'Panel', props: { title: 'Prepared local export' }, children: ['ready', 'accept', 'export'] }; spec.elements.export = { type: 'Button', props: { label: 'Review local export', actionId: 'export', tone: 'primary' } };
+          const spec = signingSpec(grants.pdf); spec.elements.review = { type: 'Panel', props: { title: 'Prepared local export' }, children: ['accept', 'export'] }; spec.elements.export = { type: 'Button', props: { label: 'Review local export', actionId: 'export', tone: 'primary' } };
           await this.present(input, spec, 'Service agreement.pdf', { export: { kind: 'operation', operationId: operation.id } });
         } else await this.present(input, signingSpec(grants.pdf), 'Service agreement.pdf', { sign: { kind: 'agent', prompt: 'Prepare the reviewed local PDF export' } });
       } else if (scenario.startsWith('pr-')) {
