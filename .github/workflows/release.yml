@@ -12,7 +12,7 @@ on:
         default: prerelease
         required: true
       signing:
-        description: Signing mode (unsigned-preview is only for the v0.6.5 prerelease)
+        description: Signing mode (unsigned-preview is only for the v0.6.6 prerelease)
         type: choice
         options: [azure, unsigned-preview]
         default: azure
@@ -78,8 +78,8 @@ jobs:
           if ($channel -notin @('stable', 'prerelease')) { throw 'Invalid release channel' }
           if ($channel -eq 'stable' -and $isPrerelease) { throw 'Stable channel requires a version without a semver prerelease' }
           if ($signing -cnotin @('azure', 'unsigned-preview')) { throw 'Invalid signing mode' }
-          if ($signing -ceq 'unsigned-preview' -and ($env:RELEASE_EVENT -cne 'workflow_dispatch' -or $version -cne '0.6.5' -or $channel -cne 'prerelease')) {
-            throw 'Unsigned packaging is limited to a manually dispatched v0.6.5 prerelease'
+          if ($signing -ceq 'unsigned-preview' -and ($env:RELEASE_EVENT -cne 'workflow_dispatch' -or $version -cne '0.6.6' -or $channel -cne 'prerelease')) {
+            throw 'Unsigned packaging is limited to a manually dispatched v0.6.6 prerelease'
           }
           $sha = git rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
