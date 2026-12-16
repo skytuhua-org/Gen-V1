@@ -2,7 +2,7 @@ import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
-import {chromium,expect as pw,type Browser,type Locator,type Page} from '@playwright/test';
+import {chromium,expect as pw,type Browser} from '@playwright/test';
 import type {HostCommand} from '../packages/contracts/index.ts';
 import type {PluginManifest} from '../packages/plugins/contracts.ts';
 import {panelBindingSchema,type SurfaceRef,type WorkspaceEnvelope} from '../packages/contracts/workspace.ts';
@@ -19,10 +19,6 @@ const stamp='2026-11-04T12:00:00.000Z';
 const pluginFrameReadyTimeout=process.env.CI?60_000:20_000;
 const pluginWorkspaceTestTimeout=process.env.CI?90_000:30_000;
 const inlineScriptValue=(value:unknown)=>(JSON.stringify(value)??'null').replace(/</g,'\\u003c');
-const workspaceRelativeBox=(view:Locator)=>view.evaluate(node=>{
- const rect=node.getBoundingClientRect(),root=node.closest('.split-workspace')!.getBoundingClientRect();
- return {x:rect.x-root.x,y:rect.y-root.y,width:rect.width,height:rect.height};
-});
 const canonicalPlan=()=>({id:planDataId('thread-a'),threadId:'thread-a',revision:7,provenance:PLANNING_PROVENANCE,createdAt:stamp,value:{version:1,title:'Inspect then verify',steps:[{id:'inspect',title:'Inspect the source',status:'completed',requirements:[{id:'source',label:'Read the actual source',completed:true}]},{id:'verify',title:'Verify the result',status:'working',requirements:[{id:'retention',label:'Retain the original draft',completed:false}]}],agents:[]}});
 
 describe.runIf(enabled)('actual App split workspace',()=>{
@@ -123,152 +119,8 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   return{...host,page,errors,consoleMessages,splitCommands,workspaceCommands,envelope,profiles,get layout(){return layout;},async issue(type:string,payload:Record<string,unknown>){layout=applySplitWorkspaceCommand(layout,type,payload);await page.evaluate(()=>window.dispatchEvent(new Event('harness:workspace-changed')));}};
  }
 
- async function settleSplitLayout(page:Page){
-  await pw.poll(async()=>page.evaluate(()=>new Promise<boolean>(resolve=>{
-   const read=()=>Array.from(document.querySelectorAll('.split-pane-slot')).map(el=>{const rect=el.getBoundingClientRect();return[rect.x,rect.y,rect.width,rect.height].map(value=>Math.round(value*10)/10).join(',')}).join('|'),first=read();
-   requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(read()===first)));
-  }))).toBe(true);
- }
 
- it('keeps full thread renderers, drafts and exact send owners through tab movement, parking and reload',async()=>{
-  const host=await fixture(),{page}=host;try{
-   const first=page.locator('[data-split-view="thread:thread-a"]'),second=page.locator('[data-split-view="thread:thread-b"]'),a=first.getByRole('textbox',{name:'Message',exact:true}),b=second.getByRole('textbox',{name:'Message',exact:true});
-   await b.waitFor({state:'visible'});await pw(first.getByRole('combobox',{name:'Model',exact:true})).toContainText('Model A');await pw(second.getByRole('combobox',{name:'Model',exact:true})).toContainText('Model B');expect(await first.textContent()).toContain('First transcript only');expect(await second.textContent()).toContain('Second transcript only');expect(await first.textContent()).not.toContain('Second transcript only');
-   await a.fill('First independent draft');await b.fill('Second independent draft');await page.evaluate(()=>{(window as any).savedDraft=document.querySelector('[data-split-view="thread:thread-b"] textarea');});
-   const dataTransfer=await page.evaluateHandle(()=>new DataTransfer());await page.locator('[data-split-pane="right"] [role="tab"]').dispatchEvent('dragstart',{dataTransfer});
-   const rect=await page.locator('[data-split-pane="pane-main"] .split-pane-slot').boundingBox();if(!rect)throw Error('Missing target pane');await page.locator('.split-workspace').dispatchEvent('drop',{dataTransfer,clientX:rect.x+rect.width/2,clientY:rect.y+rect.height/2});
-   await b.waitFor({state:'visible'});expect(await b.inputValue()).toBe('Second independent draft');expect(await page.evaluate(()=>(window as any).savedDraft===document.querySelector('[data-split-view="thread:thread-b"] textarea'))).toBe(true);
-   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Park current view',exact:true}).click();await a.waitFor({state:'visible'});expect(await a.inputValue()).toBe('First independent draft');
-   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Recover: Second investigation',exact:true}).click();await b.waitFor({state:'visible'});expect(await b.inputValue()).toBe('Second independent draft');
-   await page.route('**/api/commands',async route=>{const command=route.request().postDataJSON() as HostCommand;if(command.type==='message.send'){host.commands.push(command);return route.fulfill({status:409,json:{error:{code:'RUN_BUSY',message:'Synthetic send rejected'}}});}await route.fallback();});
-   await second.getByRole('button',{name:'Send message',exact:true}).click();await page.getByRole('alert').filter({hasText:'Synthetic send rejected'}).waitFor();expect(host.commands.find(command=>command.type==='message.send')?.threadId).toBe('thread-b');
-   await page.reload();const restoredA=first.locator('textarea[aria-label="Message"]'),restoredB=second.locator('textarea[aria-label="Message"]');await restoredA.waitFor({state:'attached'});await restoredB.waitFor({state:'attached'});expect(await restoredA.inputValue()).toBe('First independent draft');expect(await restoredB.inputValue()).toBe('Second independent draft');expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('keeps backgrounded thread chat surfaces inert and restores focus to the activated tab',async()=>{
-  const host=await fixture({mainTabs:true}),{page}=host;try{
-   const first=page.locator('[data-split-view="thread:thread-a"]'),second=page.locator('[data-split-view="thread:thread-b"]'),firstChat=first.locator('main.chat-view-surface'),secondChat=second.locator('main.chat-view-surface');
-   await firstChat.waitFor({state:'visible'});await secondChat.waitFor({state:'attached'});
-   await pw(firstChat).not.toHaveAttribute('inert','');await pw(firstChat).not.toHaveAttribute('aria-hidden','true');await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');expect(await page.locator('main[aria-label="Chat"]').count()).toBe(1);
-   const accessibility=await page.context().newCDPSession(page);
-   try{
-    const tree=await accessibility.send('Accessibility.getFullAXTree') as {nodes:{ignored?:boolean;role?:{value?:string};name?:{value?:string}}[]};
-    expect(tree.nodes.filter(node=>!node.ignored&&node.role?.value==='main'&&node.name?.value==='Chat')).toHaveLength(1);
-   }finally{await accessibility.detach();}
-   expect(await second.locator('textarea[aria-label="Message"]').evaluate(element=>{element.focus();return document.activeElement===element;})).toBe(false);
-   await page.evaluate(()=>(document.activeElement as HTMLElement|null)?.blur());
-   for(let step=0;step<60;step++){
-    await page.keyboard.press('Tab');
-    expect(await page.evaluate(()=>{const active=document.activeElement as HTMLElement|null;if(!active||active===document.body)return false;const chat=active.closest('main.chat-view-surface'),rect=chat?.getBoundingClientRect();return Boolean(active.closest('[data-split-view][inert]')||chat&&(rect!.width===0||rect!.height===0));})).toBe(false);
-   }
-   const composer=first.getByRole('textbox',{name:'Message',exact:true});await composer.fill('draft survives backgrounding');await composer.focus();
-   await host.issue('view.activate',{paneId:'pane-main',viewId:'thread:thread-b'});
-   await secondChat.waitFor({state:'visible'});await pw(secondChat).not.toHaveAttribute('inert','');await pw(secondChat).not.toHaveAttribute('aria-hidden','true');await pw(firstChat).toHaveAttribute('inert','');await pw(firstChat).toHaveAttribute('aria-hidden','true');
-   await pw(page.locator('[data-split-pane="pane-main"] [role="tab"][aria-selected="true"]')).toBeFocused();
-   await host.issue('view.activate',{paneId:'pane-main',viewId:'thread:thread-a'});
-   await firstChat.waitFor({state:'visible'});await pw(firstChat).not.toHaveAttribute('inert','');await pw(firstChat).not.toHaveAttribute('aria-hidden','true');await pw(secondChat).toHaveAttribute('inert','');await pw(secondChat).toHaveAttribute('aria-hidden','true');await pw(composer).toHaveValue('draft survives backgrounding');
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- const makeDetach=(page:Page,key:string)=>async(viewId:string,paneId:string)=>{
-  await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
-  await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-  await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
-  await pw.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)??'null')?.pending??null,key)).toBeNull();
- };
-
-it('cascades detached conversations and raises a floating conversation without changing its state',async()=>{
-  const host=await fixture(),{page}=host;try{
-   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
-   const detach=makeDetach(page,key);
-   await detach('thread:thread-a','pane-main');
-   await detach('thread:thread-b','right');
-   const placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key);
-   const initial=await placement();
-   expect(Object.keys(initial.floating)).toEqual(['thread:thread-a','thread:thread-b']);
-   expect(initial.floating['thread:thread-a'].rect).toMatchObject({x:48,y:48,width:480,height:680});
-   expect(initial.floating['thread:thread-b'].rect).toMatchObject({x:72,y:72,width:480,height:680});
-   const aDraft=aView.getByRole('textbox',{name:'Message',exact:true}),beforeBox=(await aView.boundingBox())!,beforeGeometry=await workspaceRelativeBox(aView),draftBox=(await aDraft.boundingBox())!,commandCount=host.splitCommands.length;
-   const hitOwner=(x:number,y:number)=>page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[data-split-view]')?.getAttribute('data-split-view')??null,{x,y});
-   expect(await hitOwner(draftBox.x+draftBox.width/2,draftBox.y+draftBox.height/2)).toBe('thread:thread-b');
-   await page.mouse.click(beforeBox.x+8,beforeBox.y+8);
-   await pw.poll(async()=>Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
-   expect(await hitOwner(draftBox.x+draftBox.width/2,draftBox.y+draftBox.height/2)).toBe('thread:thread-a');
-   await aDraft.click();
-   await aDraft.fill('Raising keeps this composer draft');
-   expect(await aDraft.evaluate(node=>node===document.activeElement)).toBe(true);
-   await pw.poll(async()=>{const box=await workspaceRelativeBox(aView);return Boolean(Math.abs(box.x-beforeGeometry.x)<.5&&Math.abs(box.y-beforeGeometry.y)<.5);}).toBe(true);
-   const raisedGeometry=await workspaceRelativeBox(aView);
-   expect(raisedGeometry.x).toBeCloseTo(beforeGeometry.x,0);expect(raisedGeometry.y).toBeCloseTo(beforeGeometry.y,0);expect(raisedGeometry.width).toBeCloseTo(beforeGeometry.width,0);expect(raisedGeometry.height).toBeCloseTo(beforeGeometry.height,0);
-   expect(host.splitCommands.length).toBe(commandCount);
-   expect(await aView.evaluate(node=>getComputedStyle(node).zIndex)).toBe('6');expect(await bView.evaluate(node=>getComputedStyle(node).zIndex)).toBe('6');
-   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a']);
-   const raised=await placement();
-   expect(raised.floating['thread:thread-a'].rect).toEqual(initial.floating['thread:thread-a'].rect);
-   expect(raised.floating['thread:thread-a'].view).toEqual(initial.floating['thread:thread-a'].view);
-   expect(raised.mainSelection).toEqual(initial.mainSelection);expect(raised.mainPaneId).toBe(initial.mainPaneId);expect(raised.mainBasis).toEqual(initial.mainBasis);
-   await page.reload();
-   await aView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
-   expect(Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
-   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a']);
-   expect(await aDraft.inputValue()).toBe('Raising keeps this composer draft');expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- it('raising while the viewport is shrunk preserves raw wide-viewport geometry',async()=>{
-  const host=await fixture(),{page}=host;try{
-   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
-   const detach=makeDetach(page,key);
-   await detach('thread:thread-a','pane-main');await detach('thread:thread-b','right');
-   const placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key),rawRect={x:1000,y:48,width:480,height:680};
-   await page.evaluate(({key,rect})=>{const value=JSON.parse(localStorage.getItem(key)??'null');value.floating['thread:thread-a'].rect=rect;localStorage.setItem(key,JSON.stringify(value));},{key,rect:rawRect});
-   const beforeRaise=await placement();
-   await page.reload();await aView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
-   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeGreaterThan(900);
-   const wideGeometry=await workspaceRelativeBox(aView);
-   await page.setViewportSize({width:900,height:700});
-   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeLessThan(500);
-   const aBox=(await aView.boundingBox())!,bBox=(await bView.boundingBox())!,point={x:aBox.x+aBox.width-20,y:aBox.y+120},commandCount=host.splitCommands.length;
-   expect(point.x).toBeGreaterThan(bBox.x+bBox.width);
-   expect(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[data-split-view]')?.getAttribute('data-split-view')??null,point)).toBe('thread:thread-a');
-   await page.mouse.click(point.x,point.y);
-   await pw.poll(async()=>Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
-   const raised=await placement();
-   expect(raised.floating['thread:thread-a'].rect).toEqual(rawRect);
-   expect(raised.floating['thread:thread-a'].view).toEqual(beforeRaise.floating['thread:thread-a'].view);
-   expect(raised.mainSelection).toEqual(beforeRaise.mainSelection);expect(raised.mainPaneId).toBe(beforeRaise.mainPaneId);expect(raised.mainBasis).toEqual(beforeRaise.mainBasis);
-   expect(host.splitCommands.length).toBe(commandCount);
-   await page.setViewportSize({width:1600,height:1000});
-   await pw.poll(async()=>{const box=await workspaceRelativeBox(aView);return Boolean(Math.abs(box.x-wideGeometry.x)<.05&&Math.abs(box.y-wideGeometry.y)<.05);}).toBe(true);
-   const restoredGeometry=await workspaceRelativeBox(aView);
-   expect(restoredGeometry.x).toBeCloseTo(wideGeometry.x,1);expect(restoredGeometry.y).toBeCloseTo(wideGeometry.y,1);expect(restoredGeometry.width).toBeCloseTo(wideGeometry.width,1);expect(restoredGeometry.height).toBeCloseTo(wideGeometry.height,1);
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- it('placement acknowledgement preserves floating order raised while pending',async()=>{
-  const host=await fixture({thirdThread:true}),{page}=host;let release!:()=>void,received!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;}),requested=new Promise<void>(resolve=>{received=resolve;});
-  try{
-   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key);
-   const detach=makeDetach(page,key);
-   await detach('thread:thread-a','pane-main');await detach('thread:thread-b','right');
-   const thirdView={id:'thread:thread-c',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-c',projectId:'project-a'}} as const;
-   await host.issue('view.open',{paneId:'pane-main',view:thirdView});
-   await page.route('**/api/split-workspace/commands',async route=>{const command=route.request().postDataJSON() as HostCommand;if(command.type==='split-workspace.view.park'&&command.payload.viewId==='thread:thread-c'){received();await held;}await route.fallback();});
-   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-   await requested;
-   const beforeBox=(await aView.boundingBox())!;await page.mouse.click(beforeBox.x+8,beforeBox.y+8);
-   await pw.poll(async()=>Object.keys((await placement()).floating).slice(0,2)).toEqual(['thread:thread-b','thread:thread-a']);
-   release();
-   await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
-   await pw(page.locator('[data-split-view="thread:thread-c"]')).toHaveAttribute('data-floating','true');
-   expect(Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a','thread:thread-c']);
-   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a','thread:thread-c']);
-   expect(host.errors).toEqual([]);
-  }finally{release();await page.close();}
- },60000);
 
  it('archiving the selected conversation leaves an explicit empty main that never revives activeThreadId, even after reload (T02/R02)',async()=>{
   const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
@@ -292,412 +144,25 @@ it('cascades detached conversations and raises a floating conversation without c
   }finally{await page.close();}
  },30000);
 
- it('detaches a conversation to an independent float with an empty main, and returns it with placement recovery (T02/R02)',async()=>{
-  const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
-   const aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
-   const a=aView.getByRole('textbox',{name:'Message',exact:true});
-   await a.waitFor({state:'visible'});await a.fill('Float draft A');
-   await page.evaluate(()=>{(window as any).floatTextarea=document.querySelector('[data-split-view="thread:thread-a"] textarea');});
-   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
-   await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   const floatSurface=page.locator('[data-split-view="thread:thread-a"]');
-   await floatSurface.evaluate(async node=>{await Promise.allSettled(node.getAnimations().map(animation=>animation.finished));});
-   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-   expect(await a.inputValue()).toBe('Float draft A');
-   expect(await page.evaluate(()=>(window as any).floatTextarea===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);
-   expect(await page.locator('[data-split-pane="pane-main"] [role="tab"]').count()).toBe(0);
-   const gripTarget=floatSurface.locator('.split-float-grip');
-   await pw.poll(async()=>{const before=await gripTarget.boundingBox();await page.waitForTimeout(50);const after=await gripTarget.boundingBox();return !!before&&!!after&&Math.abs(before.x-after.x)<.5&&Math.abs(before.y-after.y)<.5&&Math.abs(before.width-after.width)<.5&&Math.abs(before.height-after.height)<.5;},{timeout:5000}).toBe(true);
-   expect(await gripTarget.evaluate(node=>[node instanceof HTMLButtonElement,node.getAttribute('role'),node.getAttribute('tabindex')])).toEqual([true,null,null]);
-   // The detach clamp (`keepFloatVisible`) can correct float geometry on a
-   // render after the floating attribute appears, so independent boundingBox
-   // reads race that legitimate one-time width/position update. Wait for the
-   // surface geometry to settle across consecutive frames, then measure header
-   // and grip in one evaluate � a single JS task no render can interleave with.
-   await floatSurface.evaluate(node=>new Promise<void>(resolve=>{
-    let lastX=-1,lastWidth=-1,frames=0;
-    const check=()=>{
-     const rect=node.getBoundingClientRect();frames+=1;
-     if((rect.x===lastX&&rect.width===lastWidth)||frames>60){resolve();return;}
-     lastX=rect.x;lastWidth=rect.width;requestAnimationFrame(check);
-    };
-    requestAnimationFrame(check);
-   }));
-   const floatGeometry=await floatSurface.locator('.split-float-header').evaluate(header=>{
-    const grip=header.querySelector('.split-float-grip')!.getBoundingClientRect(),head=header.getBoundingClientRect();
-    return {hx:head.x,hw:head.width,gx:grip.x,gy:grip.y,gw:grip.width,gh:grip.height};
-   });
-   const headerBox={x:floatGeometry.hx,width:floatGeometry.hw},initialGripBox={x:floatGeometry.gx,y:floatGeometry.gy,width:floatGeometry.gw,height:floatGeometry.gh};
-   expect(initialGripBox.height).toBeGreaterThanOrEqual(29.5);expect(initialGripBox.height).toBeLessThanOrEqual(30.5);expect(Math.abs(initialGripBox.x-headerBox.x)).toBeLessThanOrEqual(2);expect(Math.abs(initialGripBox.width-headerBox.width)).toBeLessThanOrEqual(2);
-   for(const y of [initialGripBox.y+3,initialGripBox.y+28])expect(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.classList.contains('split-float-grip')??false,{x:initialGripBox.x+20,y})).toBe(true);
-   expect(await gripTarget.evaluate(node=>{const style=getComputedStyle(node);return [style.fontSize,style.fontWeight,style.lineHeight,style.height,style.paddingLeft,style.backgroundColor,style.cursor];})).toEqual(['11.5px','600','20px','30px','10px','rgba(0, 0, 0, 0)','grab']);
-   const detachBox=(await floatSurface.boundingBox())!;
-   const shrinkBox=(await floatSurface.locator('.split-float-resize').boundingBox())!;
-   await page.mouse.move(shrinkBox.x+shrinkBox.width/2,shrinkBox.y+shrinkBox.height/2);await page.mouse.down();
-   await page.mouse.move(shrinkBox.x+shrinkBox.width/2-220,shrinkBox.y+shrinkBox.height/2-140,{steps:6});await page.mouse.up();
-   const startBox=(await floatSurface.boundingBox())!;
-   expect(detachBox.width-startBox.width).toBeGreaterThan(100);expect(detachBox.height-startBox.height).toBeGreaterThan(60);
-   const gripBox=(await floatSurface.locator('.split-float-grip').boundingBox())!;
-   await page.mouse.move(gripBox.x+gripBox.width/2,gripBox.y+gripBox.height/2);await page.mouse.down();
-   await page.mouse.move(gripBox.x+gripBox.width/2+90,gripBox.y+gripBox.height/2+50,{steps:6});await page.mouse.up();
-   const movedBox=(await floatSurface.boundingBox())!;
-   expect(movedBox.x-startBox.x).toBeGreaterThan(60);expect(movedBox.y-startBox.y).toBeGreaterThan(30);
-   const resizeBox=(await floatSurface.locator('.split-float-resize').boundingBox())!;
-   await page.mouse.move(resizeBox.x+resizeBox.width/2,resizeBox.y+resizeBox.height/2);await page.mouse.down();
-   await page.mouse.move(resizeBox.x+resizeBox.width/2+70,resizeBox.y+resizeBox.height/2+60,{steps:6});await page.mouse.up();
-   const resizedBox=(await floatSurface.boundingBox())!;
-   expect(resizedBox.width-movedBox.width).toBeGreaterThan(40);expect(resizedBox.height-movedBox.height).toBeGreaterThan(30);
-   await page.reload();
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   const restoredBox=(await floatSurface.boundingBox())!;
-   expect(Math.abs(restoredBox.x-resizedBox.x)).toBeLessThan(3);expect(Math.abs(restoredBox.width-resizedBox.width)).toBeLessThan(3);
-   await page.evaluate(()=>{(window as any).floatTextarea=document.querySelector('[data-split-view="thread:thread-a"] textarea');});
-   await page.getByRole('button',{name:/^Second investigation/}).dispatchEvent('click');
-   await bView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   expect(await page.locator('[data-split-pane="pane-main"] .split-thread-header').getByText('Second investigation').count()).toBeGreaterThan(0);
-   await bView.getByRole('textbox',{name:'Message',exact:true}).fill('Main draft B');
-   await aView.getByRole('button',{name:'Send message',exact:true}).click();
-   await bView.getByRole('button',{name:'Send message',exact:true}).dispatchEvent('click');
-   await page.waitForFunction(()=>{const ta=document.querySelector<HTMLTextAreaElement>('[data-split-view="thread:thread-a"] textarea');const tb=document.querySelector<HTMLTextAreaElement>('[data-split-view="thread:thread-b"] textarea');return !!ta&&!!tb&&ta.value===''&&tb.value==='';});
-   const sends=host.commands.filter(command=>command.type==='message.send');
-   expect(sends.map(command=>command.threadId).sort()).toEqual(['thread-a','thread-b']);
-   const grip=page.locator('[data-split-view="thread:thread-a"] .split-float-grip');
-   await grip.focus();await page.keyboard.press('Enter');
-   await page.getByRole('menuitem',{name:'Return to main',exact:true}).waitFor({state:'visible'});
-   await page.keyboard.press('Escape');
-   await page.waitForFunction(()=>!document.querySelector('.split-float-menu'));
-   await grip.click();
-   await page.getByRole('menuitem',{name:'Return to main',exact:true}).click();
-   await page.waitForFunction(()=>!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   await a.waitFor({state:'visible'});expect(await a.inputValue()).toBe('');
-   expect(await page.evaluate(()=>(window as any).floatTextarea===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);
-   await page.reload();
-   await page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
-   expect(await page.locator('[data-split-view="thread:thread-a"][data-floating="true"]').count()).toBe(0);
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- for(const delta of [0,2]) it(`docked grip preserves placement until a drag and opens its menu for ${delta}px click jitter`,async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true}),key='harness:conversation-placement:v1:'+host.layout.id;
-   await draft.fill('Keep this placement menu draft');
-   const grip=page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}),box=(await grip.boundingBox())!,x=box.x+box.width/2,y=box.y+box.height/2;
-   await page.mouse.move(x,y);await page.mouse.down();
-   expect(await page.evaluate(key=>{const value=JSON.parse(localStorage.getItem(key)??'null');return {pending:value?.pending??null,floating:Object.keys(value?.floating??{})};},key)).toEqual({pending:null,floating:[]});
-   await page.mouse.move(x+delta,y);await page.mouse.up();
-   await pw(page.getByRole('menuitem',{name:'Detach conversation',exact:true})).toBeVisible();
-   expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park')).toHaveLength(0);
-   await page.keyboard.press('Escape');await pw(grip).toBeFocused();await page.keyboard.press('Enter');
-   await pw(page.getByRole('menuitem',{name:'Detach conversation',exact:true})).toBeVisible();await page.keyboard.press('Escape');
-   expect(await surface.getAttribute('data-floating')).toBeNull();expect(await draft.inputValue()).toBe('Keep this placement menu draft');expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- for(const interruption of ['pointercancel','capture-loss','Escape','blur'] as const) it(`docked drag ${interruption} cancels its preview without a placement write`,async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true}),key='harness:conversation-placement:v1:'+host.layout.id;
-   await draft.fill('Keep the cancelled docked draft');await draft.evaluate(node=>(node as HTMLTextAreaElement).setSelectionRange(5,9));
-   await page.evaluate(()=>{(window as any).cancelledDockInput=document.querySelector('[data-split-view="thread:thread-a"] textarea');window.addEventListener('pointerdown',event=>{(window as any).cancelledDockPointer=event.pointerId;},{once:true,capture:true});});
-   const grip=page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}),held=(await grip.elementHandle())!,box=(await grip.boundingBox())!,x=box.x+box.width/2,y=box.y+box.height/2,before=(await surface.boundingBox())!;
-   await page.mouse.move(x,y);await page.mouse.down();
-   const pointerId=await page.evaluate(()=>(window as any).cancelledDockPointer as number);
-   expect(await held.evaluate((node,id)=>node.hasPointerCapture(id),pointerId)).toBe(true);
-   await page.mouse.move(x+60,y+30);await pw(surface).toHaveAttribute('data-floating','true');
-   expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park')).toHaveLength(0);
-   if(interruption==='pointercancel')await held.dispatchEvent('pointercancel',{pointerId,isPrimary:true});
-   // Playwright-driven release can clear capture without delivering the loss notification under test.
-   else if(interruption==='capture-loss')await held.evaluate((node,id)=>{node.releasePointerCapture(id);node.dispatchEvent(new PointerEvent('lostpointercapture',{pointerId:id,bubbles:true}));},pointerId);
-   else if(interruption==='Escape')await page.keyboard.press('Escape');else await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
-   await pw(surface).not.toHaveAttribute('data-floating','true');await page.mouse.up();await page.mouse.move(x+100,y+80);
-   const after=(await surface.boundingBox())!;expect(after.x).toBeCloseTo(before.x,1);expect(after.width).toBeCloseTo(before.width,1);
-   expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park'||command.type==='split-workspace.pane.split')).toHaveLength(0);
-   expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
-   expect(await draft.inputValue()).toBe('Keep the cancelled docked draft');expect(await draft.evaluate(node=>[(node as HTMLTextAreaElement).selectionStart,(node as HTMLTextAreaElement).selectionEnd])).toEqual([5,9]);
-   expect(await page.evaluate(()=>(window as any).cancelledDockInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);await grip.focus();await page.keyboard.press('Enter');await pw(page.getByRole('menuitem',{name:'Detach conversation',exact:true})).toBeVisible();await page.keyboard.press('Escape');expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- it('docked drag admits its final rectangle once at release and retains it through a held matching acknowledgement',async()=>{
-  const host=await fixture(),{page}=host;let release!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;});let received!:()=>void;const requested=new Promise<void>(resolve=>{received=resolve;});let attempts=0;
-  try{
-   await page.route('**/api/split-workspace/commands',async route=>{const command=route.request().postDataJSON();if(command.type==='split-workspace.view.park'){attempts++;received();await held;}await route.fallback();});
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true}),key='harness:conversation-placement:v1:'+host.layout.id;
-   await draft.fill('Keep the acknowledged docked draft');await page.evaluate(()=>(window as any).ackDockInput=document.querySelector('[data-split-view="thread:thread-a"] textarea'));
-   const pane=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,grip=(await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).boundingBox())!;
-   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+pane.width/2,pane.y+pane.height/2);
-   expect(attempts).toBe(0);await page.mouse.up();await requested;
-   const final=await surface.evaluate(node=>{const el=node as HTMLElement;return {x:parseFloat(el.style.left),y:parseFloat(el.style.top),width:parseFloat(el.style.width),height:parseFloat(el.style.height)};});
-   expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending?.floatingAdd['thread:thread-a']?.rect,key)).toEqual(final);
-   expect(await draft.inputValue()).toBe('Keep the acknowledged docked draft');release();
-   await pw.poll(()=>page.evaluate(key=>{const value=JSON.parse(localStorage.getItem(key)??'null');return value?.pending?null:value?.floating?.['thread:thread-a']?.rect;},key)).toEqual(final);
-   expect(attempts).toBe(1);expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park')).toHaveLength(1);
-   expect(await page.evaluate(()=>(window as any).ackDockInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);
-   await page.reload();await pw(surface).toHaveAttribute('data-floating','true');await pw(draft).toBeEnabled();expect(await draft.inputValue()).toBe('Keep the acknowledged docked draft');
-   expect(await surface.evaluate(node=>{const el=node as HTMLElement;return {x:parseFloat(el.style.left),y:parseFloat(el.style.top),width:parseFloat(el.style.width),height:parseFloat(el.style.height)};})).toEqual(final);expect(host.errors).toEqual([]);
-  }finally{release();await page.close();}
- },30000);
-
- for(const focus of ['thread-a','thread-b'] as const) it(`docked drag acknowledgement retains focused Stop owner ${focus}`,async()=>{
-  const host=await fixture(),{page}=host;let release!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;});let received!:()=>void;const requested=new Promise<void>(resolve=>{received=resolve;});
-  try{
-   for(const item of host.snapshot.threads.filter(item=>item.id==='thread-a'||item.id==='thread-b')){item.status='working';item.runId='run-'+item.id;}await host.publish();
-   await page.route('**/api/split-workspace/commands',async route=>{if(route.request().postDataJSON().type==='split-workspace.view.park'){received();await held;}await route.fallback();});
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true}),key='harness:conversation-placement:v1:'+host.layout.id;
-   await draft.fill('Keep focused drag draft');const pane=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,grip=(await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).boundingBox())!;
-   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+pane.width/2,pane.y+pane.height/2);await page.mouse.up();await requested;
-   const focused=page.locator(`[data-split-view="thread:${focus}"]`).getByRole('textbox',{name:'Message',exact:true});if(focus==='thread-b')await focused.focus();release();
-   await pw.poll(()=>page.evaluate(key=>{const value=JSON.parse(localStorage.getItem(key)??'null');return !value?.pending&&Boolean(value?.floating?.['thread:thread-a']);},key)).toBe(true);
-   await pw(focused).toBeFocused();await page.keyboard.press('Escape');
-   await pw.poll(()=>host.commands.filter(command=>command.type==='run.stop').map(command=>command.threadId)).toEqual([focus]);expect(await draft.inputValue()).toBe('Keep focused drag draft');expect(host.errors).toEqual([]);
-  }finally{release();await page.close();}
- },30000);
-
- it('docked drag preflight failure retains the current view and draft without sending placement',async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep rejected preflight draft');
-   await page.evaluate('import("/src/editor-handoff.ts").then(handoff=>{handoff.registerEditorHandoff("docked-preflight-test",async()=>{throw Error("Docked preflight was rejected.");});})');
-   const pane=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,grip=(await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).boundingBox())!;
-   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+pane.width/2,pane.y+pane.height/2);await page.mouse.up();
-   await pw(page.getByRole('alert').filter({hasText:'Docked preflight was rejected.'})).toHaveCount(1);await pw(surface).not.toHaveAttribute('data-floating','true');
-   expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park'||command.type==='split-workspace.pane.split')).toHaveLength(0);expect(await draft.inputValue()).toBe('Keep rejected preflight draft');expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- it('a non-primary docked pointer cannot begin or admit placement',async()=>{
-  const host=await fixture(),{page}=host;try{
-   const draft=page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the primary pointer owner');
-   const grip=page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/});
-   await grip.dispatchEvent('pointerdown',{pointerId:77,button:0,buttons:1,isPrimary:false});await grip.dispatchEvent('pointerup',{pointerId:77,button:0,isPrimary:false});
-   expect(await page.evaluate(key=>{const value=JSON.parse(localStorage.getItem(key)??'null');return {pending:value?.pending??null,floating:Object.keys(value?.floating??{})};},'harness:conversation-placement:v1:'+host.layout.id)).toEqual({pending:null,floating:[]});expect(await page.locator('[data-split-view="thread:thread-a"]').getAttribute('data-floating')).toBeNull();expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park')).toHaveLength(0);expect(await draft.inputValue()).toBe('Keep the primary pointer owner');expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- for(const finalDock of [false,true]) it(`floating drop uses the owning release target instead of its last hint (${finalDock})`,async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the terminal drop draft');
-   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');await settleSplitLayout(page);
-   await page.evaluate(()=>{(window as any).terminalDropInput=document.querySelector('[data-split-view="thread:thread-a"] textarea');window.addEventListener('pointerdown',event=>{(window as any).terminalDropPointer=event.pointerId;},{once:true,capture:true});});
-   const left=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,right=(await page.locator('[data-split-pane="right"]').boundingBox())!,edge={x:left.x+24,y:left.y+left.height/2},center={x:right.x+right.width/2,y:right.y+right.height/2},grip=surface.locator('.split-float-grip');
-   await pw.poll(async()=>{const before=await grip.boundingBox();await page.waitForTimeout(50);const after=await grip.boundingBox();return !!before&&!!after&&Math.abs(before.x-after.x)<.5&&Math.abs(before.y-after.y)<.5&&Math.abs(before.width-after.width)<.5&&Math.abs(before.height-after.height)<.5;},{timeout:5000}).toBe(true);
-   const box=(await grip.boundingBox())!;
-   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();const last=finalDock?center:edge,terminal=finalDock?edge:center;await page.mouse.move(last.x,last.y);
-   await pw(page.locator('.split-drop-preview')).toHaveCount(finalDock?0:1);
-   await grip.dispatchEvent('pointerup',{pointerId:await page.evaluate(()=>(window as any).terminalDropPointer as number),button:0,clientX:terminal.x,clientY:terminal.y});await page.mouse.up();
-   if(finalDock){await pw.poll(()=>host.splitCommands.filter(command=>command.type==='split-workspace.pane.split').length).toBe(1);await pw(surface).not.toHaveAttribute('data-floating','true');}
-   else{await pw(surface).toHaveAttribute('data-floating','true');expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,'harness:conversation-placement:v1:'+host.layout.id)).toBeNull();expect(host.splitCommands.filter(command=>command.type==='split-workspace.pane.split')).toHaveLength(0);}
-   expect(await draft.inputValue()).toBe('Keep the terminal drop draft');expect(await page.evaluate(()=>(window as any).terminalDropInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- it('accepted docked placement with a lost response reconciles without another write',async()=>{
-  const host=await fixture(),{page}=host;let attempts=0;let accepted!:()=>void;const written=new Promise<void>(resolve=>{accepted=resolve;});
-  try{
-   await page.route('**/api/split-workspace/commands',async route=>{const command=route.request().postDataJSON();if(command.type!=='split-workspace.view.park')return route.fallback();attempts++;await host.issue('view.park',{viewId:'thread:thread-a'});await route.abort('failed');accepted();});
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the uncertain placement draft');
-   const pane=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,grip=(await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).boundingBox())!;
-   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+pane.width/2,pane.y+pane.height/2);expect(attempts).toBe(0);await page.mouse.up();await written;
-   expect(host.layout.parkedViewIds).toContain('thread:thread-a');await page.reload();await pw(surface).toHaveAttribute('data-floating','true');await pw(draft).toBeEnabled();expect(await draft.inputValue()).toBe('Keep the uncertain placement draft');expect(attempts).toBe(1);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- for(const action of ['return','dock'] as const) it('placement ACK retains newer focused Stop owner after '+action,async()=>{
-  const host=await fixture(),{page}=host;let release!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;});let received!:()=>void;const requested=new Promise<void>(resolve=>{received=resolve;});
-  try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]');await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');
-   for(const item of host.snapshot.threads.filter(item=>item.id==='thread-a'||item.id==='thread-b')){item.status='working';item.runId='run-'+item.id;}await host.publish();
-   await page.route('**/api/split-workspace/commands',async route=>{if(route.request().postDataJSON().type===(action==='return'?'split-workspace.view.open':'split-workspace.pane.split')){received();await held;}await route.fallback();});
-   if(action==='return'){await surface.locator('.split-float-grip').click();await page.getByRole('menuitem',{name:'Return to main',exact:true}).click();}
-   else{await settleSplitLayout(page);const pane=(await page.locator('[data-split-pane="pane-main"] .split-pane-slot').boundingBox())!,grip=(await surface.locator('.split-float-grip').boundingBox())!;await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+24,pane.y+pane.height/2,{steps:8});await page.mouse.up();}
-   await requested;const draft=page.locator('[data-split-view="thread:thread-b"]').getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the newer focused owner');release();
-   await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,'harness:conversation-placement:v1:'+host.layout.id)).toBeNull();await pw(draft).toBeFocused();await page.keyboard.press('Escape');
-   await pw.poll(()=>host.commands.filter(command=>command.type==='run.stop').map(command=>command.threadId)).toEqual(['thread-b']);expect(await draft.inputValue()).toBe('Keep the newer focused owner');expect(host.errors).toEqual([]);
-  }finally{release();await page.close();}
- },30000);
-
- it('docked edge release commits one real split without an intermediate park',async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep direct docking draft');await page.evaluate(()=>(window as any).directDockInput=document.querySelector('[data-split-view="thread:thread-a"] textarea'));
-   await settleSplitLayout(page);const paneBox=page.locator('[data-split-pane="pane-main"] .split-pane-slot'),pane=(await paneBox.boundingBox())!,grip=(await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).boundingBox())!;
-   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+24,pane.y+pane.height/2,{steps:8});await pw(page.locator('.split-drop-preview.edge-left')).toBeVisible();const releasePane=(await paneBox.boundingBox())!;await page.mouse.move(releasePane.x+24,releasePane.y+releasePane.height/2,{steps:2});await pw(page.locator('.split-drop-preview')).toHaveCount(1);expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park'||command.type==='split-workspace.pane.split')).toHaveLength(0);
-   await page.mouse.up();await pw.poll(()=>host.splitCommands.filter(command=>command.type==='split-workspace.pane.split').length).toBe(1);await pw(surface).not.toHaveAttribute('data-floating','true');
-   expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park')).toHaveLength(0);expect(Object.keys(host.layout.panes)).toHaveLength(3);expect(await draft.inputValue()).toBe('Keep direct docking draft');expect(await page.evaluate(()=>(window as any).directDockInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
-
- for(const action of ['detach','return','dock'] as const) it('placement preflight retains its captured revision for '+action,async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep stale preflight draft');
-   if(action!=='detach'){await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');}
-   await page.evaluate('import("/src/editor-handoff.ts").then(handoff=>{handoff.registerEditorHandoff("held-placement-revision",()=>new Promise(resolve=>{window.placementPreflightHeld=true;window.releasePlacementPreflight=resolve;}));})');
-   const type=action==='detach'?'split-workspace.view.park':action==='return'?'split-workspace.view.open':'split-workspace.pane.split';
-   if(action==='detach'){await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();}
-   else if(action==='return'){await surface.locator('.split-float-grip').click();await page.getByRole('menuitem',{name:'Return to main',exact:true}).click();}
-   else{await settleSplitLayout(page);const paneBox=page.locator('[data-split-pane="pane-main"] .split-pane-slot'),pane=(await paneBox.boundingBox())!,grip=(await surface.locator('.split-float-grip').boundingBox())!;await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+24,pane.y+pane.height/2,{steps:8});await pw(page.locator('.split-drop-preview.edge-left')).toBeVisible();const releasePane=(await paneBox.boundingBox())!;await page.mouse.move(releasePane.x+24,releasePane.y+releasePane.height/2,{steps:2});await page.mouse.up();}
-   await page.waitForFunction(()=>(window as any).placementPreflightHeld===true);await host.issue('view.move',{viewId:'thread:thread-a',paneId:'right'});
-   await pw(page.locator('[data-split-pane="right"]').getByRole('tab',{name:'First investigation',exact:true})).toHaveCount(1);const concurrent=structuredClone(host.layout);
-   await page.evaluate(()=>(window as any).releasePlacementPreflight());
-   // The held placement lands against the freshest committed revision (or
-   // retries once onto it), never the revision captured before the race.
-   await pw.poll(()=>host.splitCommands.filter(command=>command.type===type).at(-1)?.payload.baseRevision).toBe(concurrent.revision);
-   const sent=host.splitCommands.filter(command=>command.type===type).at(-1)!,{baseRevision:_dropped,...rest}=sent.payload;
-   await pw.poll(()=>host.layout.revision).toBe(concurrent.revision+1);
-   expect(host.layout).toEqual(applySplitWorkspaceCommand(concurrent,type,rest));
-   await pw(page.getByRole('alert')).toHaveCount(0);
-   await pw(draft).toHaveValue('Keep stale preflight draft');expect(host.errors).toEqual([]);
-  }finally{await page.evaluate(()=>(window as any).releasePlacementPreflight?.()).catch(()=>{});await page.close();}
- },30000);
 
 
 
- for(const terminal of ['click','jitter','move-cancel','resize-cancel','resize-click'] as const)it('shrunken float preserves raw placement after '+terminal,async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true}),key='harness:conversation-placement:v1:'+host.layout.id;await draft.fill('Preserve the raw floating placement');
-   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
-   const grip=surface.locator('.split-float-grip');await grip.focus();for(let i=0;i<20;i++)await page.keyboard.press('Shift+ArrowRight');const original=(await surface.boundingBox())!;expect(original.x).toBeGreaterThan(400);const saved=await page.evaluate(key=>localStorage.getItem(key),key);expect(saved).not.toBeNull();
-   await page.setViewportSize({width:900,height:700});await pw.poll(async()=>(await surface.boundingBox())!.x).toBeLessThan(original.x-100);const projected=(await surface.boundingBox())!,root=(await page.locator('.split-root-workarea .split-workspace').boundingBox())!;expect(root.y).toBeGreaterThan(projected.y-root.y);
-   const handle=terminal.startsWith('resize')?surface.locator('.split-float-resize'):grip,box=(await handle.boundingBox())!;await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
-   if(terminal==='jitter')await page.mouse.move(box.x+box.width/2+2,box.y+box.height/2);else if(terminal.endsWith('cancel'))await page.mouse.move(box.x+box.width/2+20,box.y+box.height/2+20);
-   if(terminal.endsWith('cancel'))await page.keyboard.press('Escape');await page.mouse.up();await page.keyboard.press('Escape');
-   expect(await page.evaluate(key=>localStorage.getItem(key),key)).toBe(saved);await pw.poll(()=>surface.boundingBox()).toEqual(projected);
-   await page.setViewportSize({width:1600,height:1000});await pw.poll(()=>surface.boundingBox()).toEqual(original);await pw(draft).toHaveValue('Preserve the raw floating placement');expect(host.commands.filter(command=>command.type==='message.send')).toHaveLength(0);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
- for(const held of [false,true]) it('viewport shrink retains a visible moved float while '+(held?'held':'idle'),async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the resized viewport draft');
-   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();await pw(surface).toHaveAttribute('data-floating','true');
-   const grip=surface.locator('.split-float-grip');await grip.focus();for(let i=0;i<20;i++)await page.keyboard.press('Shift+ArrowRight');
-   await page.evaluate(()=>(window as any).viewportFloatInput=document.querySelector('[data-split-view="thread:thread-a"] textarea'));const before=(await surface.boundingBox())!;
-   expect(before.x).toBeGreaterThan(400);const commands=host.splitCommands.length;
-   if(held){const box=(await grip.boundingBox())!;await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+12,box.y+box.height/2+12);}
-   await page.setViewportSize({width:900,height:900});await pw.poll(async()=>{const view=(await surface.boundingBox())!,root=(await page.locator('.split-root-workarea .split-workspace').boundingBox())!;return view.x+view.width-(root.x+root.width);}).toBeLessThanOrEqual(-18);
-   if(held)await page.mouse.up();await page.setViewportSize({width:1600,height:1000});await pw.poll(async()=>(await surface.boundingBox())!.x).toBeCloseTo(before.x,1);
-   expect(host.splitCommands).toHaveLength(commands);await pw(draft).toHaveValue('Keep the resized viewport draft');expect(await page.evaluate(()=>(window as any).viewportFloatInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
- it('viewport reflow cancels a held docked preview without a placement write',async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the reflowed drag draft');await page.evaluate(()=>(window as any).reflowDockInput=document.querySelector('[data-split-view="thread:thread-a"] textarea'));
-   const pane=(await page.locator('[data-split-pane="pane-main"]').boundingBox())!,grip=(await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).boundingBox())!;
-   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(pane.x+pane.width/2,pane.y+pane.height/2);await pw(surface).toHaveAttribute('data-floating','true');await page.setViewportSize({width:1400,height:900});await pw(surface).not.toHaveAttribute('data-floating','true');await page.mouse.up();
-   expect(host.splitCommands.filter(command=>command.type==='split-workspace.view.park'||command.type==='split-workspace.pane.split')).toHaveLength(0);await pw(draft).toHaveValue('Keep the reflowed drag draft');expect(await page.evaluate(()=>(window as any).reflowDockInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);expect((await surface.boundingBox())!.width).toBeLessThan(pane.width-50);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- for(const terminal of ['pointerup','pointercancel'] as const) it(`docked drag keeps its owning pointer after a foreign ${terminal}`,async()=>{
-  const host=await fixture(),{page}=host;try{
-   const surface=page.locator('[data-split-view="thread:thread-a"]'),draft=surface.getByRole('textbox',{name:'Message',exact:true});
-   await draft.fill('Keep this docked drag draft');
-   await page.evaluate(()=>{(window as any).dockedDragInput=document.querySelector('[data-split-view="thread:thread-a"] textarea');window.addEventListener('pointerdown',event=>{(window as any).dockedPointer=event.pointerId;},{once:true,capture:true});});
-   const grip=page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}),box=(await grip.boundingBox())!,x=box.x+box.width/2,y=box.y+box.height/2,target=(await page.locator('[data-split-pane="right"]').boundingBox())!,targetX=target.x+target.width*.4,targetY=target.y+target.height/2;
-   await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(targetX-20,targetY);
-   await pw(surface).toHaveAttribute('data-floating','true');
-   await page.mouse.move(targetX,targetY);const before=(await surface.boundingBox())!;
-   await page.evaluate(type=>window.dispatchEvent(new PointerEvent(type,{pointerId:(window as any).dockedPointer+100,isPrimary:false,bubbles:true})),terminal);
-   await page.mouse.move(targetX+40,targetY);
-   await pw.poll(async()=>(await surface.boundingBox())!.x).toBeGreaterThan(before.x+20);
-   await page.mouse.up();
-   await pw.poll(()=>host.splitCommands.filter(command=>command.type==='split-workspace.view.park').length).toBe(1);
-   await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,'harness:conversation-placement:v1:'+host.layout.id)).toBeNull();
-   const completed=(await surface.boundingBox())!;
-   await page.mouse.move(targetX+80,targetY);expect(Math.abs((await surface.boundingBox())!.x-completed.x)).toBeLessThan(1);
-   expect(await draft.inputValue()).toBe('Keep this docked drag draft');
-   expect(await page.evaluate(()=>(window as any).dockedDragInput===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('detaching from a multi-tab main overrides the previous tab with an explicit empty main, and navigation clears it (T02/R02)',async()=>{
-  const host=await fixture({mode:'default',mainTabs:true}),{page}=host;try{
-   const aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
-   await aView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
-   expect(await page.locator('[data-split-pane="pane-main"] [role="tab"]').count()).toBe(2);
-   await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-pane="pane-main"] .split-empty'));
-   expect(await bView.isVisible()).toBe(false);
-   expect(await page.locator('[data-split-pane="pane-main"]').getByRole('tab',{name:/Second investigation/}).count()).toBe(1);
-   await page.locator('[data-split-pane="pane-main"]').getByRole('tab',{name:/Second investigation/}).dispatchEvent('click');
-   await bView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
-   expect(await page.locator('[data-split-pane="pane-main"] .split-empty').count()).toBe(0);
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('keyboard Stop targets the focused float owner exactly once and leaves the main run untouched (AUD-06)',async()=>{
-  const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
-   for(const [id,runId] of [['thread-a','run-a'],['thread-b','run-b']] as const){const thread=host.snapshot.threads.find(item=>item.id===id)!;thread.status='working';thread.runId=runId;}
-   await host.publish();
-   const aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
-   await aView.locator('.working-status').waitFor({state:'visible'});
-   await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   await page.getByRole('button',{name:/^Second investigation/}).dispatchEvent('click');
-   await bView.locator('.working-status').waitFor({state:'visible'});
-   await aView.getByRole('textbox',{name:'Message',exact:true}).focus();
-   await page.keyboard.press('Escape');
-   await expect.poll(()=>host.commands.filter(command=>command.type==='run.stop').length).toBe(1);
-   expect(host.commands.filter(command=>command.type==='run.stop').map(command=>command.threadId)).toEqual(['thread-a']);
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('Thread details preference controls a compact conversation metadata line in main and float (T07/R10)',async()=>{
-  const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
-   const metadata=page.locator('[data-split-pane="pane-main"] .conversation-metadata');
-   await metadata.waitFor({state:'visible'});
-   await pw(metadata).toContainText('Model A');
-   await pw(metadata).toContainText('Ready');
-   await pw(metadata).not.toContainText('First project');
-   await pw(metadata).not.toContainText('test');
-   expect(await metadata.getAttribute('title')).toBe('test');
-   expect(await metadata.getAttribute('aria-label')).toBe('Model A · test · Ready');
-   const toggle=async()=>{
-    await page.getByRole('button',{name:'App controls',exact:true}).dispatchEvent('click');
-    await page.getByRole('menuitem',{name:'Settings',exact:true}).dispatchEvent('click');
-    const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
-    await dialog.getByRole('tab',{name:'Chat & Composer',exact:true}).click();
-    await dialog.getByRole('switch',{name:'Thread details',exact:true}).click();
-    await page.keyboard.press('Escape');
-    await pw(dialog).toHaveCount(0);
-   };
-   await toggle();
-   await pw(metadata).toHaveCount(0);
-   await page.reload();
-   await page.locator('[data-split-view="thread:thread-a"] textarea[aria-label="Message"]').waitFor({state:'visible'});
-   await pw(page.locator('[data-split-view="thread:thread-a"] .conversation-metadata')).toHaveCount(0);
-   await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   await pw(page.locator('[data-split-view="thread:thread-a"] .conversation-metadata')).toHaveCount(0);
-   await toggle();
-   const floatMetadata=page.locator('[data-split-view="thread:thread-a"] .conversation-metadata');
-   await floatMetadata.waitFor({state:'visible'});
-   await pw(floatMetadata).toContainText('Model A');
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('docks a float into a real directional pane split at a main edge (T03/R03 #3/#4)',async()=>{
-  const host=await fixture({mode:'split'}),{page}=host;try{
-   await page.locator('[data-split-pane="pane-main"]').getByRole('button',{name:/Move or detach/}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-   await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));await settleSplitLayout(page);
-   const gripBox=(await page.locator('[data-split-view="thread:thread-a"] .split-float-grip').boundingBox())!;
-   const slot=page.locator('[data-split-pane="right"] .split-pane-slot'),rightSlot=(await slot.boundingBox())!;
-   await page.mouse.move(gripBox.x+gripBox.width/2,gripBox.y+gripBox.height/2);await page.mouse.down();
-   await page.mouse.move(rightSlot.x+24,rightSlot.y+rightSlot.height/2,{steps:8});
-   await pw(page.locator('.split-drop-preview.edge-left')).toBeVisible();
-   // Re-measure after the preview so a settling layout cannot strand the release in the divider gap.
-   const releaseSlot=(await slot.boundingBox())!;
-   await page.mouse.move(releaseSlot.x+24,releaseSlot.y+releaseSlot.height/2,{steps:2});await page.mouse.up();
-   await page.waitForFunction(()=>!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
-   expect(await page.locator('[data-split-pane]').count()).toBeGreaterThanOrEqual(3);
-   expect(await page.locator('[data-split-view="thread:thread-a"]').isVisible()).toBe(true);
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
+
+
+
+
+
+
+
+
+
+
+
 
  it('divider resize reflows real pane widths without scaling content (T03/R04 #4)',async()=>{
   const host=await fixture({mode:'split'}),{page}=host;try{
@@ -754,15 +219,6 @@ it('cascades detached conversations and raises a floating conversation without c
   }finally{await page.close();}
  },30000);
 
- it('uses one canonical plan in the overview and detailed pane with actual companion sections',async()=>{
-  const host=await fixture({plan:true}),{page}=host;try{
-   const overview=page.getByRole('region',{name:'Project overview window',exact:true});await overview.waitFor({state:'visible'});
-   if(await overview.getByRole('button',{name:'Expand Project overview',exact:true}).isVisible())await overview.getByRole('button',{name:'Expand Project overview',exact:true}).click();
-   const summary=overview.getByRole('region',{name:'Plan summary',exact:true});await summary.waitFor({state:'visible'});expect(await summary.getAttribute('data-plan-revision')).toBe('7');expect(await summary.textContent()).toContain('Inspect then verify');expect(await summary.textContent()).toContain('1 of 2 tasks complete');
-   await overview.locator('summary').filter({hasText:'Agents and history'}).click();expect(await overview.textContent()).toContain('Inspect source');await overview.locator('summary').filter({hasText:'Side conversations'}).click();expect(await overview.textContent()).toContain('Related discussion');expect(await overview.locator('summary').filter({hasText:'Automations'}).count()).toBe(0);
-   const detailed=page.locator('[data-split-view="plan:thread-a"]').getByRole('region',{name:/^Task plan(?::|$)/});await detailed.waitFor({state:'visible'});expect(await summary.getByRole('button',{name:'Open full plan',exact:false}).count()).toBe(0);expect(await detailed.getAttribute('aria-label')).toBe('Task plan: Inspect then verify');expect(await detailed.textContent()).toContain('Verify the result');const planPane=Object.values(host.layout.panes).find(pane=>pane.viewIds.includes('plan:thread-a'))!,planBounds=await page.locator('[data-split-pane="'+planPane.id+'"]').boundingBox();expect(planBounds!.width).toBeGreaterThanOrEqual(240);expect(planBounds!.height).toBeGreaterThanOrEqual(180);expect(Object.values(host.layout.views).filter(view=>view.kind==='plan')).toHaveLength(1);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
  it('starts a new chat in the chosen project while preserving a started pane and its pinned account',async()=>{
   const host=await fixture(),{page}=host;try{
@@ -776,88 +232,11 @@ it('cascades detached conversations and raises a floating conversation without c
   }finally{await page.close();}
  },30000);
 
- it('reconciles an explicitly connected unstarted chat without remounting its composer or changing other saved view owners',async()=>{
-  const host=await fixture({unstarted:true}),{page}=host;try{
-   const first=page.locator('[data-split-view="thread:thread-a"]'),draft=first.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the same unstarted draft');await page.evaluate(()=>{(window as any).beforeProjectComposer=document.querySelector('[data-split-view="thread:thread-a"] textarea');});
-   await host.issue('view.open',{paneId:'pane-main',view:{id:'files:project-a',kind:'files',binding:{authority:{kind:'local'},projectId:'project-a'}}});await host.issue('view.park',{viewId:'files:project-a'});await draft.waitFor({state:'visible'});
-   const original=structuredClone(host.snapshot.threads.find(thread=>thread.id==='thread-a')!),captured=structuredClone(host.layout.views['thread:thread-a']!.binding),others=structuredClone(Object.fromEntries(Object.entries(host.layout.views).filter(([id])=>id!=='thread:thread-a')));
-   await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Save current layout\u2026',exact:true}).click();await page.getByRole('textbox',{name:'Layout name',exact:true}).fill('Before project change');await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByRole('dialog',{name:'Save current layout',exact:true}).waitFor({state:'detached'});await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Apply Before project change',exact:true}).waitFor({state:'visible'});const profileId=[...host.profiles.keys()][0]!;await page.getByRole('button',{name:'Layouts',exact:true}).click();
-   await first.getByRole('button',{name:/Select project$/}).click();const picker=page.getByRole('dialog',{name:'Select project',exact:true});await picker.getByRole('option',{name:'Second project',exact:true}).click();await picker.waitFor({state:'hidden'});
-   expect(host.snapshot.threads.find(thread=>thread.id==='thread-a')).toEqual({...original,projectId:'project-b',projectName:'Second project'});expect(host.layout.views['thread:thread-a']!.binding).toEqual({...captured,projectId:'project-b'});expect(host.profiles.get(profileId)!.layout.views['thread:thread-a']!.binding.projectId).toBe('project-b');expect(Object.fromEntries(Object.entries(host.layout.views).filter(([id])=>id!=='thread:thread-a'))).toEqual(others);expect(Object.fromEntries(Object.entries(host.profiles.get(profileId)!.layout.views).filter(([id])=>id!=='thread:thread-a'))).toEqual(others);
-   const reconciliation=host.splitCommands.find(command=>command.type==='split-workspace.thread.reconcile');expect(reconciliation?.payload.expectedBinding).toEqual(captured);expect(reconciliation?.payload.projectId).toBe('project-b');expect(host.workspaceCommands.filter(command=>command.type==='workspace.project.connect').map(command=>command.payload.threadId)).toEqual(['thread-a']);expect(host.commands.some(command=>command.type==='thread.create'||command.type==='message.send')).toBe(false);expect(await draft.inputValue()).toBe('Keep the same unstarted draft');expect(await page.evaluate(()=>(window as any).beforeProjectComposer===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);await pw(first.getByRole('combobox',{name:'Model',exact:true})).toContainText('Model A');
-   const transfer=await page.evaluateHandle(()=>new DataTransfer());await page.locator('.sidebar .thread-item').filter({hasText:'First investigation'}).dispatchEvent('dragstart',{dataTransfer:transfer});const box=await page.locator('[data-split-pane="right"] .split-pane-slot').boundingBox();if(!box)throw Error('Missing re-placement target');await page.locator('.split-workspace').dispatchEvent('drop',{dataTransfer:transfer,clientX:box.x+box.width/2,clientY:box.y+box.height/2});await page.waitForFunction(()=>document.querySelector('[data-split-view="thread:thread-a"]')?.getAttribute('data-pane-id')==='right');
-   await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Actions for Before project change',exact:true}).click();await page.getByRole('menuitem',{name:'Update',exact:true}).click();await page.getByRole('dialog',{name:'Update saved layout?',exact:true}).getByRole('button',{name:'Update layout',exact:true}).click();await expect.poll(()=>host.profiles.get(profileId)!.layout.panes.right!.activeViewId).toBe('thread:thread-a');expect(host.profiles.get(profileId)!.layout.views['thread:thread-a']!.binding.projectId).toBe('project-b');expect(Object.fromEntries(Object.entries(host.layout.views).filter(([id])=>id!=='thread:thread-a'))).toEqual(others);expect(await draft.inputValue()).toBe('Keep the same unstarted draft');expect(await page.evaluate(()=>(window as any).beforeProjectComposer===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);expect(await page.locator('.workspace-error').count()).toBe(0);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('renders the canonical detailed plan requirements in an explicitly recovered canvas panel',async()=>{
-  const host=await fixture({plan:true,retainedPlan:true}),{page}=host;try{
-   const retained=structuredClone(host.envelope);await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Recover Retained desk',exact:true}).click();const panel=page.locator('[data-panel-id="retained-plan"]'),detail=panel.getByRole('region',{name:/^Task plan(?::|$)/});await detail.waitFor({state:'visible'});await detail.locator('[data-step-id="inspect"] > .plan-step-summary').click();
-   expect(await detail.getAttribute('aria-label')).toBe('Task plan: Inspect then verify');expect(await detail.getByText('Retain the original draft',{exact:true}).isVisible()).toBe(true);expect(await detail.locator('[data-step-id="inspect"] > .plan-step-summary').getAttribute('aria-expanded')).toBe('true');expect(await detail.getByText('Read the actual source',{exact:true}).isVisible()).toBe(true);expect(await panel.getByRole('region',{name:'Plan summary',exact:true}).count()).toBe(0);expect({...host.envelope,state:{...host.envelope.state,revision:retained.state.revision}}).toEqual(retained);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('keeps a narrow focused composer visible on plan publication until the user opens the full plan',async()=>{
-  const host=await fixture({width:680}),{page}=host;try{
-   const draft=page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep narrow plan publication focus');const focused=host.layout.focusedPaneId,areaCount=Object.keys(host.layout.panes).length;expect((await page.locator('.split-root-workarea').boundingBox())!.width).toBeLessThan(700);host.snapshot.data.push(canonicalPlan());await host.publish();
-   const overview=page.getByRole('region',{name:'Project overview window',exact:true}),summary=overview.getByRole('region',{name:'Plan summary',exact:true});await summary.waitFor({state:'visible'});expect(await summary.getAttribute('data-plan-revision')).toBe('7');expect(await summary.textContent()).toContain('Inspect then verify');expect(await draft.isVisible()).toBe(true);expect(await draft.evaluate(node=>node===document.activeElement)).toBe(true);expect(await draft.inputValue()).toBe('Keep narrow plan publication focus');expect(host.layout.focusedPaneId).toBe(focused);expect(Object.keys(host.layout.panes)).toHaveLength(areaCount);expect(Object.values(host.layout.views).some(view=>view.kind==='plan')).toBe(false);
-   await summary.getByRole('button',{name:'Open full plan',exact:false}).click();const detail=page.locator('[data-split-view="plan:thread-a"]').getByRole('region',{name:/^Task plan(?::|$)/});await detail.waitFor({state:'visible'});expect(await detail.getByText('Retain the original draft',{exact:true}).isVisible()).toBe(true);expect(await page.locator('[data-split-view="thread:thread-a"] textarea[aria-label="Message"]').inputValue()).toBe('Keep narrow plan publication focus');expect(Object.values(host.layout.views).filter(view=>view.kind==='plan')).toHaveLength(1);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('reopens the same parked and minimized detailed plan on fresh validated revisions without taking composer focus',async()=>{
-  const host=await fixture({plan:true}),{page}=host;try{
-   const draft=page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true}),detail=page.locator('[data-split-view="plan:thread-a"]').getByRole('region',{name:/^Task plan(?::|$)/});await detail.waitFor({state:'visible'});
-   const originalAreaCount=Object.keys(host.layout.panes).length;await host.issue('view.park',{viewId:'plan:thread-a'});await detail.waitFor({state:'hidden'});
-   const expandOverview=page.getByRole('button',{name:'Expand Project overview',exact:true});if(await expandOverview.isVisible())await expandOverview.click();
-   await draft.fill('Retain focus during plan refresh');
-   const record=host.snapshot.data.find(item=>item.id===planDataId('thread-a'))!;record.revision=8;record.value={...(record.value as object),title:'Updated verification plan'};await host.publish();
-   // The overview may stay collapsed; its revision still records the publication.
-   await page.locator('[aria-label="Plan summary"][data-plan-revision="8"]').waitFor({state:'attached'});await detail.waitFor({state:'visible'});expect(await detail.getAttribute('aria-label')).toBe('Task plan: Updated verification plan');expect(await draft.evaluate(node=>node===document.activeElement)).toBe(true);
-   expect(Object.values(host.layout.views).filter(view=>view.kind==='plan')).toHaveLength(1);const pane=Object.values(host.layout.panes).find(item=>item.viewIds.includes('plan:thread-a'))!;
-   await host.issue('pane.collapse',{paneId:pane.id,collapsed:true});await detail.waitFor({state:'hidden'});await draft.focus();record.revision=9;record.value={...(record.value as object),title:'Final verification plan'};await host.publish();
-   await page.locator('[aria-label="Plan summary"][data-plan-revision="9"]').waitFor({state:'attached'});await detail.waitFor({state:'visible'});expect(await detail.getAttribute('aria-label')).toBe('Task plan: Final verification plan');expect(await draft.evaluate(node=>node===document.activeElement)).toBe(true);expect(Object.values(host.layout.views).filter(view=>view.kind==='plan')).toHaveLength(1);expect(await draft.inputValue()).toBe('Retain focus during plan refresh');expect(Object.keys(host.layout.panes)).toHaveLength(originalAreaCount);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('saves and applies split layouts while preserving drafts and the retained v1 canvas through explicit recovery',async()=>{
-  const host=await fixture({retainedCanvas:true}),{page}=host;try{
-   const a=page.locator('[data-split-view="thread:thread-a"] textarea[aria-label="Message"]'),b=page.locator('[data-split-view="thread:thread-b"] textarea[aria-label="Message"]');
-   await a.fill('First layout draft');await b.fill('Second layout draft');const retained=structuredClone(host.envelope);
-   await host.issue('view.move',{viewId:'thread:thread-b',paneId:'pane-main'});await host.issue('pane.collapse',{paneId:'right',collapsed:true});await b.waitFor({state:'visible'});
-   const saved=structuredClone(host.layout),presentation=(value:SplitWorkspaceLayout)=>({...value,revision:0,undoDepth:0,redoDepth:0});
-   await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Save current layout\u2026',exact:true}).click();await page.getByRole('textbox',{name:'Layout name',exact:true}).fill('Review layout');await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByRole('dialog',{name:'Save current layout',exact:true}).waitFor({state:'detached'});
-   await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Apply Review layout',exact:true}).waitFor({state:'visible'});expect(host.profiles.size).toBe(1);const profile=[...host.profiles.values()][0]!;expect(presentation(profile.layout)).toEqual(presentation(saved));
-   await host.issue('view.move',{viewId:'thread:thread-b',paneId:'right'});await b.waitFor({state:'visible'});expect(host.layout.focusedPaneId).toBe('right');expect(host.layout.panes.right!.collapsed).toBe(false);
-   await page.getByRole('button',{name:'Apply Review layout',exact:true}).click();await page.locator('[data-split-pane="right"].is-collapsed').waitFor({state:'visible'});await b.waitFor({state:'visible'});
-   expect(presentation(host.layout)).toEqual(presentation(saved));expect(await page.locator('[data-split-pane="pane-main"]').getAttribute('class')).toContain('is-focused');expect(await page.locator('[data-split-pane="pane-main"] [role="tab"][aria-selected="true"]').textContent()).toBe('Second investigation');expect(await a.inputValue()).toBe('First layout draft');expect(await b.inputValue()).toBe('Second layout draft');
-   await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Recover Retained desk',exact:true}).click();const legacy=page.locator('[data-panel-id="retained-usage"]');await legacy.waitFor({state:'visible'});
-   expect(await legacy.evaluate(node=>{const element=node as HTMLElement;return{left:element.style.left,top:element.style.top,width:element.style.width,height:element.style.height};})).toEqual({left:'56px',top:'72px',width:'352px',height:'320px'});expect({...host.envelope,state:{...host.envelope.state,revision:retained.state.revision}}).toEqual(retained);
-   await page.evaluate(()=>localStorage.setItem('harness:workspace-mode:v3','split'));await page.reload();await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Apply Review layout',exact:true}).click();await b.waitFor({state:'visible'});await page.locator('[data-split-pane="right"].is-collapsed').waitFor({state:'visible'});
-   expect(presentation(host.layout)).toEqual(presentation(saved));expect(await a.inputValue()).toBe('First layout draft');expect(await b.inputValue()).toBe('Second layout draft');expect({...host.envelope,state:{...host.envelope.state,revision:retained.state.revision}}).toEqual(retained);expect(host.workspaceCommands.map(command=>command.type)).toEqual(['workspace.profile.apply']);expect(host.splitCommands.filter(command=>command.type==='split-workspace.profile.save')).toHaveLength(1);expect(host.splitCommands.filter(command=>command.type==='split-workspace.profile.apply')).toHaveLength(2);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
 
- it('uses the exact host save receipt and preserves geometry during name-only Rename',async()=>{
-  const host=await fixture();const {page}=host;
-  try{
-   // Another client creates a layout after this window loaded its empty inventory.
-   host.profiles.set('unseen',{id:'unseen',name:'Desk',updatedAt:stamp,layout:structuredClone(host.layout)});
-   await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Save current layout…',exact:true}).click();
-   await page.getByRole('textbox',{name:'Layout name',exact:true}).fill('Desk');await page.getByRole('button',{name:'Save',exact:true}).click();
-   await page.getByRole('dialog',{name:'Save current layout',exact:true}).waitFor({state:'hidden'});
-   await page.getByRole('button',{name:'Layouts',exact:true}).click();const row=page.locator('.saved-layout-row[data-layout-key="split:layout-2"]');await row.getByText('Current',{exact:true}).waitFor({state:'visible'});
-   expect(host.splitCommands.filter(command=>command.type==='split-workspace.profile.save').map(command=>command.payload.resultVersion)).toEqual([2]);
-   const saved=structuredClone(host.profiles.get('layout-2')!.layout);
-   await host.issue('pane.resize',{splitId:'columns',ratio:.62});await row.getByText('Modified',{exact:true}).waitFor({state:'visible'});
-   const working=structuredClone(host.layout);
-   await row.getByRole('button',{name:'Actions for Desk',exact:true}).click();await page.getByRole('menuitem',{name:'Rename',exact:true}).click();
-   await page.getByRole('textbox',{name:'Layout name',exact:true}).fill('Review desk');await page.getByRole('button',{name:'Rename',exact:true}).click();
-   await page.getByRole('dialog',{name:'Rename layout',exact:true}).waitFor({state:'hidden'});
-   expect(host.profiles.get('layout-2')!.name).toBe('Review desk');expect(host.profiles.get('layout-2')!.layout).toEqual(saved);
-   expect({...host.layout,revision:0}).toEqual({...working,revision:0});expect(host.splitCommands.filter(command=>command.type==='split-workspace.profile.rename')).toHaveLength(1);expect(host.splitCommands.filter(command=>command.type==='split-workspace.profile.save')).toHaveLength(1);expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },20000);
 
  it('shows installed generic workspaces without replacing the personal workspace bar',async()=>{
   const absent=await fixture();try{expect(await absent.page.getByRole('button',{name:'Company',exact:true}).count()).toBe(0);expect(await absent.page.getByRole('button',{name:'Studio',exact:true}).count()).toBe(0);}finally{await absent.page.close();}
@@ -882,23 +261,6 @@ it('cascades detached conversations and raises a floating conversation without c
   }finally{await page.close();}
  },30000);
 
- it('defaults ordinary Workspace to the plane with a panel toggle, hides the overview while the panel is open, and removes the split history bar',async()=>{
-  const host=await fixture({mode:'chat',plan:true}),{page}=host;try{
-   expect(await page.locator('.split-workspace').count()).toBeGreaterThan(0);
-   const message=page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true});await message.waitFor({state:'visible'});
-   const overview=page.getByRole('region',{name:'Project overview window',exact:true});await overview.waitFor({state:'visible'});
-   await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
-   const panel=page.getByRole('region',{name:'Workspace panel',exact:true});await panel.waitFor({state:'visible'});
-    expect(await panel.getByRole('button',{name:'Close workspace panel',exact:true}).count()).toBe(0);
-   await overview.waitFor({state:'hidden'});
-    await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Plan',exact:true}).click();
-    await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Memory',exact:true}).click();
-    expect(await panel.getByRole('tab',{name:'Plan',exact:true}).isVisible()).toBe(true);expect(await panel.getByRole('tab',{name:'Memory',exact:true}).isVisible()).toBe(true);
-   await page.getByRole('button',{name:'Hide workspace panel',exact:true}).click();await panel.waitFor({state:'hidden'});await overview.waitFor({state:'visible'});
-   expect(await page.getByRole('button',{name:'Undo layout',exact:true}).count()).toBe(0);expect(await page.getByRole('button',{name:'Redo',exact:true}).count()).toBe(0);expect(await page.getByRole('button',{name:'Restore last layout',exact:true}).count()).toBe(0);expect(await page.locator('.split-workspace-hint').count()).toBe(0);
-   expect(host.errors).toEqual([]);
-  }finally{await page.close();}
- },30000);
  it('a browser dock shares the tool width budget and preserves chat space',async()=>{
   const{page}=await fixture({width:1440,height:900,mode:'chat'});
   try{

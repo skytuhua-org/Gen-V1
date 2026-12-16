@@ -262,6 +262,12 @@
 
 /* Finished effects stay inspectable without competing with the working artifact. */
 .decision.operation-outcome {padding:0;}
+.sidebar-footer { flex:none; margin-top:auto; padding:8px 0 10px; border-top:1px solid var(--border); }
+.sidebar-settings-button { width:100%; display:flex; align-items:center; gap:8px; padding:7px 10px; border:0; border-radius:8px; background:transparent; color:var(--muted); font:inherit; font-size:12.5px; font-weight:500; cursor:pointer; text-align:left; transition:background var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move); }
+.sidebar-settings-button:hover { background:var(--hover); color:var(--text); }
+.sidebar-settings-button:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:-2px; color:var(--text); }
+.sidebar-settings-shortcut { margin-left:auto; font-family:inherit; font-size:11px; color:var(--muted); opacity:.72; }
+.floating-task-plan { z-index:40; }
 .decision.operation-outcome>.operation-receipt {margin:0;color:var(--text);}
 .operation-receipt>summary {display:flex;align-items:center;gap:8px;min-height:48px;padding:12px 14px;list-style:none;cursor:pointer;}
 .operation-receipt>summary::-webkit-details-marker {display:none;}

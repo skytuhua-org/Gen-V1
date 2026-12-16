@@ -325,16 +325,13 @@ test('chat header omits retired controls while sidebar rename and archive remain
  await expect(page.getByRole('menuitem',{name:'Detach thread',exact:true})).toHaveCount(0);
 });
 
-test('a ready plan opens automatically and right-side tools can only be minimized',async({page})=>{
+test('a ready plan opens automatically as a floating window and keeps the composer draft',async({page})=>{
  const host=await fixture(page),draft=page.getByRole('textbox',{name:'Message',exact:true});
  await draft.fill('Keep writing while the plan arrives');await draft.focus();
- const context=page.getByRole('region',{name:'Project overview window',exact:true}),overviewTrigger=page.locator('.workspace-overview-trigger');
  host.snapshot.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:'2026-11-04T00:00:00Z',value:{version:1,title:'Review the next steps',steps:[{id:'inspect',title:'Inspect the current draft',status:'working',requirements:[],agentIds:[]}],agents:[]}});
- await host.publish();const rail=page.getByRole('region',{name:'Task plan: Review the next steps',exact:true});await expect(rail).toBeVisible();await expect(rail.getByText('Inspect the current draft',{exact:true})).toBeVisible();await expect(overviewTrigger).toHaveAttribute('aria-expanded','true');await expect(context.getByText('Review the next steps',{exact:true})).toBeVisible();await expect(draft).toHaveValue('Keep writing while the plan arrives');
- await overviewTrigger.click();await expect(overviewTrigger).toHaveAttribute('aria-expanded','false');await expect(page.locator('.project-overview-popover')).toHaveCount(0);
- await overviewTrigger.click();await expect(overviewTrigger).toHaveAttribute('aria-expanded','true');await expect(context.getByText('Review the next steps',{exact:true})).toBeVisible();
- await composerAction(page,'Show live usage');const usage=page.getByRole('region',{name:'Live usage',exact:true});await expect(usage).toBeVisible();await expect(overviewTrigger).toHaveAttribute('aria-expanded','false');
- for(const tool of [context,usage])await expect(tool.getByRole('button',{name:/close |detach|reset .*position|resize|^move /i})).toHaveCount(0);
+ await host.publish();const rail=page.getByRole('region',{name:'Task plan: Review the next steps',exact:true});await expect(rail).toBeVisible();await expect(rail.getByText('Inspect the current draft',{exact:true})).toBeVisible();await expect(page.locator('.floating-task-plan')).toBeVisible();await expect(draft).toHaveValue('Keep writing while the plan arrives');
+ await composerAction(page,'Show live usage');const usage=page.getByRole('region',{name:'Live usage',exact:true});await expect(usage).toBeVisible();
+ await expect(usage.getByRole('button',{name:/close |detach|reset .*position|resize|^move /i})).toHaveCount(0);
  await expect(draft).toHaveValue('Keep writing while the plan arrives');
 });
 
