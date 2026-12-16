@@ -52,7 +52,7 @@ import {Popover} from '../../../packages/ui-shell/Popover';
 import {workspacePanelBounds} from './panel-geometry';
 import {createPlanVisibility, selectPlanRecord} from './plan-visibility';
 import {Composer, type ComposerChangesAvailability, type PrepareThread, type ProjectSelection} from './Composer';
-import {InputDecision,OperationDecision,ResourcePicker,SideThreadComposer,stopConversation} from './ConversationPanels';
+import {visibleInputRequest,InputDecision,OperationDecision,ResourcePicker,SideThreadComposer,stopConversation} from './ConversationPanels';
 import {CanvasThread} from './CanvasThread';
 import {compactionOutcomeText} from './ContextInspector';
 import {LoadingState} from './LoadingState';
@@ -785,7 +785,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const activeHistoryStart=historyStarts.current.get(activeHistoryId)??Math.max(0,activeOlder.length+messages.length-100);
   const activeHistoryControl=useRef<HTMLButtonElement>(null);
   const canLoadActiveHistory=Boolean(thread&&canLoadConversationHistory(activeHistoryStart,snapshot.messagesTruncated?.[activeHistoryId]??0,activeOlder.length));
-  const requests = snapshot.requests.filter(item => item.threadId === thread?.id && item.status === 'pending');
+  const requests = snapshot.requests.filter(item => visibleInputRequest(item,thread?.id));
   useEffect(() => {
     const pending = [
       ...requests.map(item => item.title),
@@ -1355,7 +1355,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         const messages = snapshot.messages.filter(item => item.threadId === thread?.id);
         const artifacts = snapshot.artifacts.filter(item => item.threadId === thread?.id && item.lifecycle === 'active');
         const conversationArtifacts = snapshot.artifacts.filter(item => item.threadId === thread?.id);
-        const requests = snapshot.requests.filter(item => item.threadId === thread?.id && item.status === 'pending');
+        const requests = snapshot.requests.filter(item => visibleInputRequest(item,thread?.id));
         const operations = snapshot.operations.filter(item => item.threadId === thread?.id);
         const historyId = thread?.id ?? 'new';
         const present = new Set(messages.map(message => message.id));
@@ -1387,7 +1387,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
           return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} {...(promptOrdinals.has(message.id)?{'data-prompt-row':'',tabIndex:-1,role:'group','aria-label':`Your prompt ${promptOrdinals.get(message.id)} of ${promptOrdinals.size}`,'aria-describedby':promptNavDescription}:{})} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><span className="sr-only">{roleLabel}</span><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}>{fileRefContext?<FileReferenceProvider value={fileRefContext}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></FileReferenceProvider>:<AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} />}</SourceMessage>:message.role==='user'?<><UserPromptDisclosure text={message.content}/><MessageAttachments attachments={message.attachments}/></>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{hasTime && <div className="message-meta"><MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></div>}{conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
         })}
         {conversationArtifacts.filter(artifact => !allMessages.some(message => message.id === artifact.messageId)).map(renderConversationArtifact)}
-        {requests.map(request => <InputDecision key={request.presentation?`${request.id}:${JSON.stringify(request.responseSchema)}`:`${request.id}:${request.revision}`} request={request} snapshot={snapshot} refresh={refresh} />)}{operations.map(operation => <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={thread} onOpenBackgroundWork={onOpenBackgroundWorkRequest??(()=>openBackgroundWork())} />)}
+        {requests.map(request => <InputDecision key={request.presentation?`${request.threadId}:${request.id}:planning`:`${request.id}:${request.revision}`} request={request} snapshot={snapshot} refresh={refresh} />)}{operations.map(operation => <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={thread} onOpenBackgroundWork={onOpenBackgroundWorkRequest??(()=>openBackgroundWork())} />)}
         {thread?.projectId && <DependencyCheckCard threadId={thread.id} projectId={thread.projectId} />}
         {loaded&&thread&&thread.id===(mainDetached?undefined:(snapshot.threads.find(item=>item.id===selectedId)??snapshot.threads.find(item=>item.id===snapshot.activeThreadId))?.id)&&<><VerificationPanel threadId={thread.id}/><ToolProgramPanel threadId={thread.id} ownerKey={JSON.stringify([thread.id,thread.runId,thread.epoch,thread.accountId??null,thread.projectId??null,thread.workspaceId??null])}/></>}
         {thread?.error && <p className="notice" role="status">{thread.error}</p>}
