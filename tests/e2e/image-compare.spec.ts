@@ -915,17 +915,20 @@ test('changing either source clears prior pixels while loading and a denied repl
   await expect(page.locator('.image-compare').getByRole('status')).toContainText('Loading images');
   await expect(page.locator('.image-compare-stage')).toHaveAttribute('data-ready', 'false');
   await expect(slider).toBeDisabled();
-  await expect.soft(slider).toHaveAttribute('aria-valuetext', '100% Before', { timeout: 1000 });
+  await expect(slider).toHaveAttribute('aria-valuetext', '50% Before');
 
   host.release();
   await expect(page.locator('.image-compare').getByRole('status')).toContainText('After image could not be loaded');
   await expect(page.locator('.image-compare img')).toHaveCount(0);
-  await expect.soft(slider).toHaveAttribute('aria-valuetext', '100% Before', { timeout: 1000 });
+  await expect(slider).toHaveAttribute('aria-valuetext', '50% Before');
   await expect(page.getByRole('button', { name: 'Retry images', exact: true })).toBeVisible();
   host.allow();
   await page.getByRole('button', { name: 'Retry images', exact: true }).click();
   await ready(page);
   await expect(page.getByRole('img', { name: 'After', exact: true })).toHaveAttribute('src', '/api/resources/replacement/content');
+  // A replacement grant starts a new pair and must not inherit the old endpoint.
+  await expect(slider).toHaveValue('50');
+  await slider.press('End');
   await expect(slider).toHaveValue('100');
   await expect(slider).toHaveAttribute('aria-valuetext', 'Before only');
 });

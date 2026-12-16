@@ -340,12 +340,13 @@ function ComparisonPair({ props, view, change }: { props: ImageCompareProps; vie
     drag.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
   const different = ready && (sizes[0]!.width !== sizes[1]!.width || sizes[0]!.height !== sizes[1]!.height);
+  const endpoint = ready && view.mode === 'overlay' ? view.percent === 0 ? 'after' : view.percent === 100 ? 'before' : undefined : undefined;
   return <>
     <div className="image-compare-modes" role="group" aria-label="Comparison view">
       <button type="button" aria-pressed={view.mode === 'overlay'} onClick={event => { origin.current = event.detail > 0 ? 'pointer' : 'keyboard'; if (view.mode !== 'overlay') change({ mode: 'overlay' }); }}>Overlay</button>
       <button type="button" aria-pressed={view.mode === 'split'} onClick={event => { origin.current = event.detail > 0 ? 'pointer' : 'keyboard'; if (view.mode !== 'split') change({ mode: 'split' }); }}>Side by side</button>
     </div>
-    <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} aria-busy={!ready && !error} style={{ '--image-compare-position': `${view.percent}%` } as React.CSSProperties}
+    <div ref={stage} className="image-compare-stage" data-mode={view.mode} data-ready={ready} data-overlay-endpoint={endpoint} aria-busy={!ready && !error} style={{ '--image-compare-position': `${view.percent}%` } as React.CSSProperties}
       onPointerDown={start} onPointerMove={event => { if (drag.current === event.pointerId) position(event); }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={event => { if (drag.current === event.pointerId) drag.current = null; }}>
       {!error && <div className="image-compare-images" style={{ visibility: ready ? 'visible' : 'hidden' }} key={retry}>
         <div className="image-compare-after"><img src={resourceContentUrl(props.afterResourceId)} alt={afterLabel} draggable={false} onLoad={event => loaded(1, event.currentTarget)} onError={() => setError(`${afterLabel} image could not be loaded. Check access and retry.`)} /></div>
@@ -355,7 +356,7 @@ function ComparisonPair({ props, view, change }: { props: ImageCompareProps; vie
       {!ready && !error && <p className="image-compare-message" role="status">Loading images…</p>}
       {error && <div className="image-compare-message"><p role="status">{error}</p><button type="button" onClick={() => { setSizes([null, null]); setError(''); setRetry(value => value + 1); }}>Retry images</button></div>}
     </div>
-    {view.mode === 'overlay' && <div className="image-compare-position"><input ref={slider} type="range" min="0" max="100" step="1" value={view.percent} aria-label="Comparison position" aria-valuetext={`${Math.round(view.percent)}% ${beforeLabel}`} disabled={!ready} onChange={event => change({ percent: Number(event.target.value) })} /><output aria-hidden="true">{Math.round(view.percent)}%</output></div>}
+    {view.mode === 'overlay' && <div className="image-compare-position"><input ref={slider} type="range" min="0" max="100" step="1" value={view.percent} aria-label="Comparison position" aria-valuetext={endpoint ? `${endpoint === 'before' ? beforeLabel : afterLabel} only` : `${Math.round(view.percent)}% ${beforeLabel}`} disabled={!ready} onChange={event => change({ percent: Number(event.target.value) })} /><output aria-hidden="true">{Math.round(view.percent)}%</output></div>}
     {different && <p className="image-compare-size-note">Different image sizes</p>}
   </>;
 }
