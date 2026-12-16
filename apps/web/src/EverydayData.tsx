@@ -38,7 +38,7 @@ function Trend({metric,compact=false}:{metric:StatsData['metrics'][number];compa
     <div className="everyday-trend-labels" aria-hidden="true"><span>{series[0].label}</span><span>{series.at(-1)?.label}</span></div>
     <details className="everyday-source-values"><summary>View source values</summary><TableScroll label={`${metric.label} source values`}><table><caption>{metric.label} source values</caption><thead><tr><th scope="col">Period</th><th scope="col" className="number">Value{metric.unit?` (${metric.unit})`:''}</th></tr></thead><tbody>{series.map((point,index)=><tr key={index}><th scope="row">{point.label}</th><td className="number">{metricValue(metric,point.value)}</td></tr>)}</tbody></table></TableScroll></details></>;
 }
-export function Stats({element:{props}}:ComponentRenderProps){
+function Stats({element:{props}}:ComponentRenderProps){
   return <StatsView {...EVERYDAY_SCHEMAS.Stats.parse(props)}/>;
 }
 function StatsView({dataBinding,stateKey,compact=false,measurementReadings=false}:{dataBinding:string;stateKey:string;compact?:boolean;measurementReadings?:boolean}){

@@ -243,3 +243,11 @@
  .architecture-canvas[data-inline-question] .work-inspector-heading {grid-template-columns:minmax(0,1fr);}
  .architecture-canvas[data-inline-question] .work-inspector-heading .work-inspector-question {justify-self:start;}
 }
+
+.workflow-lane-count{position:relative}
+
+.workflow-count-underline{position:absolute;left:50%;bottom:-3px;width:16px;height:1px;margin-left:-8px;background:var(--accent);transform-origin:center;display:block}
+
+.architecture-entry-arrow{fill:var(--muted)}
+
+.trace-entry-tick{position:absolute;top:0;width:1px;height:8px;background:var(--accent);transform-origin:top;display:block}

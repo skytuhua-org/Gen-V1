@@ -14,7 +14,7 @@ import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {Select} from '../../../packages/ui-shell/Select';
 import './exploration-tools.css';
 
-const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
+import {object,accent,useEntryOrnament} from './artifact-shared';
 const clamp=(value:number)=>Math.max(0,Math.min(1,value));
 function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="exploration-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Heading({title,detail}:{title?:string;detail?:string}){const outer=useContext(ArtifactTitle);return title&&title!==outer||detail?<header className="exploration-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{detail&&<span>{detail}</span>}</header>:null;}
@@ -30,6 +30,7 @@ function AnnotationCanvas({p,value,read,change,workbench}:{p:AnnotatorProps;valu
  const patch=(update:Partial<AnnotationState['annotations'][number]>)=>{const current=read();if(current.selectedId)change({...current,annotations:current.annotations.map(pin=>pin.id===current.selectedId?{...pin,...update}:pin)});};
  const move=(event:KeyboardEvent<HTMLButtonElement>)=>{const current=read(),pin=current.annotations.find(item=>item.id===current.selectedId);if(!pin||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key))return;event.preventDefault();const delta=event.shiftKey ? .05 : .01;patch({x:clamp(pin.x+(event.key==='ArrowRight'?delta:event.key==='ArrowLeft'?-delta:0)),y:clamp(pin.y+(event.key==='ArrowDown'?delta:event.key==='ArrowUp'?-delta:0))});};
  const submit=()=>{const current=read();if(!p.actionId||!current.annotations.length)return;if(current.annotations.some(pin=>!pin.text.trim())){setError('Add feedback to every pin before sending.');return;}setError('');void action.run(p.actionId,{resourceId:p.resourceId,annotations:current.annotations});};
+ useEntryOrnament(stage,ready,element=>{const mark=document.createElement('span');mark.className='annotation-entry-mark';mark.setAttribute('aria-hidden','true');mark.innerHTML='<i class="i-top"></i><i class="i-side"></i>';element.append(mark);return [animateTask(mark.querySelector('.i-top'),[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],140),animateTask(mark.querySelector('.i-side'),[{transform:'scaleY(0)'},{transform:'scaleY(1)'}],140)].filter((item):item is Animation=>Boolean(item));});
  const canvas=<div ref={stage} className="annotation-image" data-ready={ready}>
    <button type="button" className="annotation-image-button" aria-label="Add pin to image" disabled={!ready||count>=32} onClick={event=>{if(event.detail===0){add();return;}const bounds=event.currentTarget.getBoundingClientRect();if(bounds.width&&bounds.height)add((event.clientX-bounds.left)/bounds.width,(event.clientY-bounds.top)/bounds.height);}}>
    {!workbench&&<img key={retry} src={`/api/resources/${encodeURIComponent(p.resourceId)}/content`} alt={p.alt} draggable={false} onLoad={event=>{if(!event.currentTarget.naturalWidth||!event.currentTarget.naturalHeight){setError('This resource is not a readable image.');return;}setError('');setReady(true);}} onError={()=>{setReady(false);setError('The image is unavailable. Check its grant and retry.');}}/>}
@@ -48,7 +49,7 @@ function AnnotationCanvas({p,value,read,change,workbench}:{p:AnnotatorProps;valu
   {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!ready||!count} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send feedback'}</button></footer>}
  </>;
 }
-export function ImageAnnotator({element:{props}}:ComponentRenderProps){
+function ImageAnnotator({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.ImageAnnotator.parse(props),store=useStateStore(),evidence=useDocumentEvidence(),workbench=useContext(ImageFeedbackTarget);
  const grant=evidence?.resources.find(item=>item.id===p.resourceId&&item.threadId===evidence.threadId&&['file','attachment'].includes(item.kind));
  const identity=grant?JSON.stringify([grant.id,grant.path,grant.identity?.dev??null,grant.identity?.ino??null]):null;
@@ -102,7 +103,7 @@ function visitPlace(raw:unknown,selectedId:unknown) {
  const parsed=mapData.safeParse(raw);
  return parsed.success?parsed.data.points.find(point=>point.id===selectedId):undefined;
 }
-export function SchedulePicker({element:{props}}:ComponentRenderProps){
+function SchedulePicker({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.SchedulePicker.parse(props),store=useStateStore(),id=useId(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState('');
  const artifact=useSecureArtifact();
  const linkedVisit=useContext(LinkedVisit)&&Boolean(p.visit);
@@ -142,6 +143,8 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   const motion=animateTask(receipt.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   return ()=>motion?.cancel();
  },[showReceipt,linkedVisit,selectionKey]);
+ const list=useRef<HTMLDivElement>(null);
+ useEntryOrnament(list,Boolean(data),element=>{const mark=element.querySelector<HTMLElement>('.schedule-interval:not(.is-unavailable) .schedule-interval-band');return mark?[animateTask(mark,[{opacity:.55},{opacity:1}],120)!].filter(Boolean):[];});
  if(!data)return <p className="exploration-empty" role="status">Time slots are unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');store.set(statePath(p.stateKey),{...object(store.get(statePath(p.stateKey))),...patch});};
  const choose=(slot:ScheduleData['slots'][number],target?:HTMLElement|null)=>{
@@ -149,7 +152,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   save({selectedId:slot.id,visibleDate:datesById.get(slot.id)});
   slotCue.current?.cancel();
   const marker=target?.querySelector(p.visit?'.schedule-choice':'.schedule-interval-band');
-  slotCue.current=animateTask(marker??null,[{opacity:.56},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
+  slotCue.current=accent(marker??null,[{opacity:.56},{opacity:1}],160);
  };
  const slotKeyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{if(isComposing(event)||!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const available=slots.filter(slot=>slot.availability!=='unavailable');if(!available.length)return;const current=available.findIndex(slot=>slot.id===slots[index].id),next=event.key==='Home'?0:event.key==='End'?available.length-1:(current+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+available.length)%available.length;const target=event.currentTarget.closest('.schedule-slots')?.querySelector<HTMLButtonElement>(`[data-slot-index="${slots.indexOf(available[next])}"]`);choose(available[next],target);target?.focus();};
  const {date:dateFormat,time:timeFormat,range:rangeDateFormat}=formatsFor(data.timeZone);
@@ -183,7 +186,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
  const proposalLabels={ready:p.actionLabel??'Propose this time',sending:'Sending…',sent:p.visit?'Visit proposed':'Time proposed'};
  const proposalDisabled=action.busy||!eligible||proposed||offerScope===null;
  return <section className="exploration-tools schedule-picker" data-visit={Boolean(p.visit)} data-visit-proposal={linkedVisit||undefined} data-offer-proposal={offeredProposal||undefined} aria-label={p.visit?'Choose a visit window':data.title??'Choose a time'}><Heading title={p.visit?'Choose a visit window':data.title} detail={data.timeZone}/>
-  {!slots.length?<p className="exploration-empty">{place?'No time windows were supplied for this place.':'No time windows were supplied.'}</p>:<div className="schedule-slots" role="listbox" aria-label="Time windows">{days.map(({date,group,start},dayIndex)=>{
+  {!slots.length?<p className="exploration-empty">{place?'No time windows were supplied for this place.':'No time windows were supplied.'}</p>:<div ref={list} className="schedule-slots" role="listbox" aria-label="Time windows">{days.map(({date,group,start},dayIndex)=>{
    const first=group[0],end=start+span;
    return <section key={date} className="schedule-day" role="group" aria-labelledby={`${id}-day-${dayIndex}`}>
     <div className="schedule-day-heading">
@@ -282,7 +285,7 @@ function IncidentNeighbors({event,neighbors,showHeading=true}:{event:LogEvent;ne
   </section>;
 }
 
-export function LogExplorer({element:{props}}:ComponentRenderProps){
+function LogExplorer({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline),artifact=useSecureArtifact();
  const p=EXPLORATION_SCHEMAS.LogExplorer.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding)),scroll=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedExplorationData('LogExplorer',raw)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
@@ -327,6 +330,7 @@ export function LogExplorer({element:{props}}:ComponentRenderProps){
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');store.set(statePath(p.stateKey),{...object(store.get(statePath(p.stateKey))),...patch});};
  useLayoutEffect(()=>{if(follow&&scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[follow,filtered.length,filtered.at(-1)?.id]);
  useEffect(()=>()=>evidenceMotion.current?.cancel(),[]);
+ useEntryOrnament(scroll,Boolean(data?.events.length),element=>{const mark=document.createElement('span');mark.className='log-entry-mark';mark.setAttribute('aria-hidden','true');element.querySelector('.log-entry')?.append(mark);return [animateTask(mark,[{transform:'scaleY(0)'},{transform:'scaleY(1)'}],100)!].filter(Boolean);});
  if(!data)return <p className="exploration-empty" role="status">Logs are unavailable from the connected source.</p>;
  const select=(index:number,focus=false)=>{
   const item=filtered[index];if(!item)return;

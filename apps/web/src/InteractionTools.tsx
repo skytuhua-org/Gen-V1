@@ -124,7 +124,7 @@ function ReviewMaterial({item,index,count}:{item:ReviewQueueData['items'][number
   <ReviewExcerpts item={item}/>
  </article></div>;
 }
-export function ReviewQueue({element:{props}}:ComponentRenderProps){
+function ReviewQueue({element:{props}}:ComponentRenderProps){
  const p=INTERACTION_SCHEMAS.ReviewQueue.parse(props),store=useStateStore(),artifact=useSecureArtifact(),group=useId(),raw=store.get(inputPath(p.dataBinding));
  const parsed=useMemo(()=>boundedInteractionData('ReviewQueue',raw)?INTERACTION_DATA_SCHEMAS.ReviewQueue.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null;
@@ -348,7 +348,7 @@ function editableReviewKey(scope:string,changes:readonly EditableChange[]){
   JSON.stringify([rowId,columnId,value,previous,error??null])).sort()]);
 }
 
-export function EditableTable({element:{props}}:ComponentRenderProps){
+function EditableTable({element:{props}}:ComponentRenderProps){
  const outerTitle=useContext(ArtifactTitle),inline=useContext(ArtifactInline),p=INTERACTION_SCHEMAS.EditableTable.parse(props),store=useStateStore(),action=useTaskAction();
  const raw=store.get(inputPath(p.dataBinding)),artifact=useSecureArtifact();
  const [error,setError]=useState(''),[checked,setChecked]=useState(false),[receipt,setReceipt]=useState<string|null>(null);
@@ -502,7 +502,7 @@ function readParameterValues(data:ParameterControlsData,edits:Record<string,unkn
  }
  return {values,error:''};
 }
-export function ParameterControls({element:{props}}:ComponentRenderProps){
+function ParameterControls({element:{props}}:ComponentRenderProps){
  const p=INTERACTION_SCHEMAS.ParameterControls.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
  const artifact=useSecureArtifact(),exportSource=useContext(ImageExportSource);
  const [error,setError]=useState(''),[checked,setChecked]=useState(false),[receipt,setReceipt]=useState<string|null>(null);

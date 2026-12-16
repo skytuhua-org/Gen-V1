@@ -175,7 +175,7 @@ function ImageWorkbench({ props, view, change, sourceKey, original, children }: 
   </div>;
 }
 
-export function ImageCompare({ children, ...props }: ImageCompareProps & { children?: ReactNode }) {
+function ImageCompare({ children, ...props }: ImageCompareProps & { children?: ReactNode }) {
   const store = useStateStore(), title = useContext(ArtifactTitle), evidence = useDocumentEvidence();
   const originalSlot = useContext(ImageOriginalInspection);
   const parsed = IMAGE_COMPARE_SCHEMAS.ImageCompare.safeParse(props);

@@ -13,7 +13,7 @@ import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
 import {Select} from '../../../packages/ui-shell/Select';
 import './work-objects.css';
 
-const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
+import {object,useEntryOrnament} from './artifact-shared';
 function Heading({title,caption}:{title?:string;caption?:string}){
  const outer=useContext(ArtifactTitle);
  return <header className="work-object-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{caption!==undefined&&<span>{caption}</span>}</header>;
@@ -119,7 +119,7 @@ function boardMoveRows(data:WorkflowData,proposal:NonNullable<ReturnType<typeof 
  }));
 }
 
-export function WorkflowBoard({element:{props}}:ComponentRenderProps){
+function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline),linkedTraceLayout=useContext(LinkedWorkflowTrace),artifact=useSecureArtifact();
  const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState('');
  const inlineProposal=linkedTraceLayout&&p.actionId!==undefined&&artifact?.agentActionIds?.includes(p.actionId)===true;
@@ -155,6 +155,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
   return ()=>motion?.cancel();
  },[proposed]);
  useBoardMotion(stage,JSON.stringify([data?.revision,saved?.placements]));
+ useEntryOrnament(stage,Boolean(data),element=>{const lane=[...element.querySelectorAll<HTMLElement>('.workflow-lane')].find(item=>item.querySelector('.workflow-card'));const count=lane?.querySelector<HTMLElement>('.workflow-lane-count');if(!count)return[];const mark=document.createElement('i');mark.className='workflow-count-underline';mark.setAttribute('aria-hidden','true');count.append(mark);return [animateTask(mark,[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],120)!].filter(Boolean);});
  if(!data||!saved)return <p role="status" className="work-object-empty">Workflow data is unavailable from the connected source.</p>;
  const current=()=>readBoardDraft(store.get(statePath(p.stateKey)),data);
  const save=(value:ReturnType<typeof current>)=>{setSelectionError('');store.set(statePath(p.stateKey),value);};
@@ -260,7 +261,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
    {data.lanes.map((lane,index)=>{
     const cards=data.cards.filter(card=>placements.get(card.id)===lane.id);
     return <section key={lane.id} role="region" aria-label={lane.label} className="workflow-lane" data-drop-target={dropLane===lane.id} onDragOver={event=>{if(!dragged.current||stale)return;event.preventDefault();event.dataTransfer.dropEffect='move';setDropLane(lane.id);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setDropLane(null);}} onDrop={event=>{event.preventDefault();const cardId=dragged.current;dragged.current=null;setDropLane(null);if(cardId)move(cardId,lane.id);}}>
-     <header><span className={`workflow-lane-mark mark-${index%3}`} aria-hidden="true"/><h4>{lane.label}</h4>{' '}<span>{cards.length}</span></header>{lane.detail&&<p className="workflow-lane-description">{lane.detail}</p>}
+     <header><span className={`workflow-lane-mark mark-${index%3}`} aria-hidden="true"/><h4>{lane.label}</h4>{' '}<span className="workflow-lane-count">{cards.length}</span></header>{lane.detail&&<p className="workflow-lane-description">{lane.detail}</p>}
      <div className="workflow-lane-cards">{cards.map(card=><article key={card.id} className="workflow-card" data-work-card={card.id} data-selected={selected?.id===card.id} draggable={!stale} onDragStart={event=>{if(stale){event.preventDefault();return;}dragged.current=card.id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);select(card.id);}} onDragEnd={()=>{dragged.current=null;setDropLane(null);}}>
       <button type="button" className="workflow-card-select" data-card-select={card.id} aria-label={card.title} aria-pressed={selected?.id===card.id} onClick={()=>select(card.id)} onKeyDown={event=>keyboard(event,card)}><span className="workflow-card-tag">{card.tag??'Work item'}<GripVertical size={12} aria-hidden="true"/></span><strong>{card.title}</strong><span className="workflow-card-owner">{card.owner?<><span className="workflow-avatar" aria-hidden="true">{card.owner.slice(0,1).toUpperCase()}</span>{card.owner}</>:<span>Unassigned</span>}{placements.get(card.id)!==card.laneId&&<span className="workflow-local">Moved locally</span>}</span></button>
      </article>)}{!cards.length&&<p className="workflow-lane-empty">Drop a card here</p>}</div>
@@ -311,7 +312,7 @@ function architectureLayout(data:ArchitectureData,availableWidth?:number,compact
  const positions=new Map<string,{x:number;y:number}>();groups.forEach((nodes,index)=>nodes.forEach((node,row)=>positions.set(node.id,{x:30+index*190,y:nodeTop+row*rowStep})));
  return {width,height,positions,labels:new Map(data.layers.map((layer,index)=>[layer.id,{x:30+index*190,y:layerTop}]))};
 }
-export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
+function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline),workflowLinked=useContext(LinkedWorkflowArchitecture),viewport=useRef<HTMLDivElement>(null),[availableWidth,setAvailableWidth]=useState(360);
  const p=WORK_OBJECT_SCHEMAS.ArchitectureCanvas.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding)),markerId=useId().replace(/[^a-zA-Z0-9_-]/g,''),stage=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
@@ -320,6 +321,7 @@ export function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  const selected=data?.nodes.find(node=>node.id===saved.selectedId),focus=saved.neighborsOnly===true,neighbors=new Set(selected?[selected.id,...data!.edges.flatMap(edge=>edge.from===selected.id?[edge.to]:edge.to===selected.id?[edge.from]:[])]:[]),layout=useMemo(()=>data?architectureLayout(data,inline?availableWidth:undefined,compact):null,[data,inline,availableWidth,compact]);
  const question=useInspectorQuestion(p,workflowLinked,'node',data&&selected&&saved.sourceRevision===data.revision?{revision:data.revision,id:selected.id}:undefined);
  useLayoutEffect(()=>{const area=viewport.current;if(!inline||!area)return;const measure=()=>{if(area.clientWidth)setAvailableWidth(area.clientWidth);};measure();const observer=new ResizeObserver(measure);observer.observe(area);return()=>observer.disconnect();},[inline,Boolean(data)]);
+ useEntryOrnament(stage,Boolean(data&&layout&&data.edges.length),element=>{const edge=data!.edges[0],positions=layout!.positions,from=positions.get(edge.from)!,to=positions.get(edge.to)!,forward=to.x>from.x,vertical=inline&&Math.abs(to.x-from.x)<1,tip=vertical?{x:to.x+72,y:to.y+(to.y>from.y?0:66)}:{x:forward?to.x:to.x+144,y:to.y+33},angle=vertical?(to.y>from.y?90:-90):forward?0:180;const head=document.createElementNS('http://www.w3.org/2000/svg','path');head.setAttribute('d','M0 0 L6 3 L0 6 Z');head.setAttribute('transform',`translate(${tip.x} ${tip.y}) rotate(${angle}) translate(-5 -3)`);head.setAttribute('class','architecture-entry-arrow');element.querySelector('svg')?.append(head);return [animateTask(head,[{opacity:.55},{opacity:1}],140)!].filter(Boolean);});
  if(!data||!layout)return <p role="status" className="work-object-empty">Architecture data is unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
@@ -394,7 +396,7 @@ function traceLayout(spans:Span[],query:string,status:string,collapsed:Set<strin
 }
 const durationFormat=new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
 const milliseconds=(value:number)=>`${durationFormat.format(value)} ms`;
-export function TraceWaterfall({element:{props}}:ComponentRenderProps){
+function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const selectionHalo=useSelectionHalo();
  const inline=useContext(ArtifactInline),workflowLinked=useContext(LinkedWorkflowTrace);
  const sharedInventory=useContext(SharedTraceLogs)==='trace';
@@ -409,6 +411,7 @@ export function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const events=useMemo(()=>boundedExplorationData('LogExplorer',rawEvents)?EXPLORATION_DATA_SCHEMAS.LogExplorer.safeParse(rawEvents).data?.events:undefined,[rawEvents]);
  useLayoutEffect(()=>{const node=scroll.current;if(!node||compactEvidence)return;const measure=()=>setViewportWidth(node.clientWidth);measure();const observer=new ResizeObserver(measure);observer.observe(node);return()=>observer.disconnect();},[Boolean(data),compactEvidence]);
  useLayoutEffect(()=>()=>evidenceMotion.current?.cancel(),[]);
+ useEntryOrnament(scroll,Boolean(layout?.timed),element=>{const first=data!.spans.find(span=>span.startMs!==undefined&&span.durationMs!==undefined);if(!first)return[];const range=layout!.end>layout!.start?layout!.end-layout!.start:1,tick=document.createElement('i');tick.className='trace-entry-tick';tick.setAttribute('aria-hidden','true');tick.style.left=`${(first.startMs!-layout!.start)/range*100}%`;element.querySelector('.trace-ruler>div')?.append(tick);return [animateTask(tick,[{transform:'scaleY(0)'},{transform:'scaleY(1)'}],120)!].filter(Boolean);});
  if(!data||!layout)return <p role="status" className="work-object-empty">Trace data is unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
  const toggle=(spanId:string)=>{
