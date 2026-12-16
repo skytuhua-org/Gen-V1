@@ -33,6 +33,15 @@ async function openProjectOverview(page: Page) {
   await expect(panel).toBeVisible();
   return panel;
 }
+async function closeReviewForThreadChange(page: Page) {
+  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  await expect(review(page)).toHaveCount(0);
+  const picker = page.getByRole('dialog', {name: 'Select project', exact: true});
+  if (await picker.isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+  }
+}
 async function openReview(page: Page) {
   await openProjectOverview(page);
   await page.getByRole('button', { name: 'Project memory', exact: true }).click();
@@ -1204,7 +1213,7 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
   await row.getByRole('button', {name: memoryAction('Edit'), exact: true}).click();
   const ownerOneDraft = 'Owner one unsent correction draft.';
   await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(ownerOneDraft);
-  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  await closeReviewForThreadChange(page);
 
   await page.getByRole('button', {name: 'New thread', exact: true}).click();
   await page.getByRole('dialog', {name: 'Select project', exact: true}).getByRole('option', {name: 'Memory lifecycle project', exact: true}).click();
@@ -1221,7 +1230,7 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
   await expect(editor).not.toHaveValue(ownerOneDraft);
   const ownerTwoDraft = 'Owner two separate unsent correction draft.';
   await editor.fill(ownerTwoDraft);
-  await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+  await closeReviewForThreadChange(page);
 
   await page.locator(`[data-thread-id="${thread.id}"] .thread-item`).click();
   await openReview(page);
@@ -1266,7 +1275,7 @@ test('R10-M05 a late owner response cannot populate a foreign owner review', asy
   try {
     await review(page).getByRole('button', {name: 'Refresh', exact: true}).click();
     await expect.poll(() => memoryHost.memoryResponseHoldEntered).toBe(1);
-    await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+    await closeReviewForThreadChange(page);
 
     await page.locator(`[data-thread-id="${foreignThread.id}"] .thread-item`).click();
     await openReview(page);
@@ -1313,7 +1322,7 @@ test('R10-M05 a late owner export cannot complete in a foreign owner review', as
   try {
     await review(page).getByRole('button', {name: 'Export redacted JSON', exact: true}).click();
     await expect.poll(() => memoryHost.memoryExportHoldEntered).toBe(1);
-    await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
+    await closeReviewForThreadChange(page);
     await page.locator(`[data-thread-id="${foreignThread.id}"] .thread-item`).click();
     await openReview(page);
     await expect(review(page)).toContainText('Foreign export memory project');
