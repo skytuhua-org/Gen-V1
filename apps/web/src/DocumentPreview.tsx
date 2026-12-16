@@ -330,10 +330,10 @@ export function DocumentPreview(props: DocumentPreviewProps) {
   if (frame && !waitingForExport) committedView.current = { factor, fit: displayedFit };
   if (!awaitingPage) displayedFactor.current = factor;
   const [geometry, setGeometry] = useState<{ highlight: Rectangle | null; signature: Rectangle | null }>({ highlight: null, signature: null });
-  const navigationIntent = JSON.stringify([sourceUrl, selectedPage, activeName, focusField, displayedZoom, navTick]);
+  const navigationIntent = JSON.stringify([sourceUrl, selectedPage, activeName, focusField, displayedZoom, displayedFit, navTick, focusField ? frame?.width : null]);
   // Suppress the paper tween only for explicit page/fit/focus intents — source
   // and export-handoff commits keep their animated reframe.
-  const explicitIntent = JSON.stringify([selectedPage, activeName, focusField, displayedZoom, navTick]);
+  const explicitIntent = JSON.stringify([selectedPage, activeName, focusField, displayedZoom, displayedFit, navTick, focusField ? frame?.width : null]);
   const appliedNavigation = useRef(''), appliedExplicit = useRef('');
   useLayoutEffect(() => {
     const view = scroll.current; if (!view) return; const controller = documentNavigation(view); navigation.current = controller;
@@ -360,7 +360,7 @@ export function DocumentPreview(props: DocumentPreviewProps) {
       const paperTop = sheet.getBoundingClientRect().top - target.getBoundingClientRect().top + target.scrollTop;
       const aimX = !highlight ? 0 : highlight.width <= target.clientWidth - 28 ? paperLeft + highlight.left + highlight.width / 2 - target.clientWidth / 2 : paperLeft + highlight.left - 14;
       const aimY = !highlight ? 0 : highlight.height <= target.clientHeight - 28 ? paperTop + highlight.top + highlight.height / 2 - target.clientHeight / 2 : paperTop + highlight.top - 14;
-      const left = Math.max(0, Math.min(aimX, target.scrollWidth - target.clientWidth)), top = Math.max(0, Math.min(aimY, target.scrollHeight - target.clientHeight));
+      const left = Math.max(0, aimX), top = Math.max(0, aimY);
       // Edits, regenerated drafts, and layout updates refresh geometry without
       // taking viewport ownership again. Only an explicit navigation may pan.
       if (appliedNavigation.current !== navigationIntent) {
@@ -405,7 +405,7 @@ export function DocumentPreview(props: DocumentPreviewProps) {
       <button type="button" aria-label="Zoom out PDF" title="Zoom out" disabled={displayedZoom <= .5 || !frame} onClick={event => navActivate(event, () => setZoom(Math.max(.5, displayedZoom - .25)))}><Minus size={14} /></button><button type="button" aria-label="Zoom in PDF" title={inline ? 'Expand the preview for closer zoom' : 'Zoom in'} disabled={displayedZoom >= (inline ? 1 : 3) || !frame} onClick={event => navActivate(event, () => setZoom(Math.min(inline ? 1 : 3, displayedZoom + .25)))}><Plus size={14} /></button>
       {sourceUrl && <><a href={sourceUrl} target="_blank" rel="noopener noreferrer" aria-label="Open source PDF" title="Open source PDF"><ExternalLink size={14} /></a><a href={sourceUrl} download aria-label="Download source PDF" title="Download source PDF"><Download size={14} /></a></>}
     </div>}</div>
-    <div className="document-preview-scroll" ref={scroll} tabIndex={0} role="region" aria-label="Document viewport" hidden={!frame && Boolean(error)}><div className="document-preview-page" ref={paper} style={{ width: frame ? frame.width * factor : 1, height: frame ? frame.height * factor : 1, transition: frameVisible && !navChange ? undefined : 'none' }}><canvas ref={canvas} role="img" aria-label={`${title}, page ${frame?.page ?? currentPage}. Form values and visual marks are a draft preview.`} />{geometry.highlight && <span key={`${frame?.page}:${activeName}`} className="document-active-field" aria-hidden="true" style={overlay(geometry.highlight)} />}
+    <div className="document-preview-scroll" ref={scroll} tabIndex={0} role="region" aria-label="Document viewport" hidden={!frame && Boolean(error)}><div className="document-preview-page" ref={paper} style={{ width: frame ? frame.width * factor : 1, height: frame ? frame.height * factor : 1, transition: frameVisible && !navChange ? undefined : 'none' }}><canvas ref={canvas} role="img" aria-label={`${title}, page ${frame?.page ?? currentPage}. Form values and visual marks are a draft preview.`} />
       {signatureMask && <svg className="document-signature-overlay" data-revoked-signature aria-hidden="true" viewBox="0 0 1 1" preserveAspectRatio="none"
         style={{ left: `calc(${signatureMask.left * 100}% - 1px)`, top: `calc(${signatureMask.top * 100}% - 1px)`,
           width: `calc(${signatureMask.width * 100}% + 2px)`, height: `calc(${signatureMask.height * 100}% + 2px)` }}><rect width="1" height="1" fill="white" /></svg>}
