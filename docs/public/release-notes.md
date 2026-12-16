@@ -4,6 +4,12 @@ Gen is a Windows x64 preview. Source features, published downloads and acceptanc
 
 [Get started](getting-started.md) · [Feature tour](features.md) · [Changelog](../../CHANGELOG.md)
 
+## Preparing v0.7.0
+
+The next Windows x64 preview focuses on the workspace. You can follow the task plan while working, inspect related places on a map, and keep your draft as you move a document between docked and floating views. PDF controls and image comparisons support keyboard navigation and reduced motion.
+
+The v0.6.5 updater follows the stable channel. To try v0.7.0 after publication, download its installer from the [release list](https://github.com/skytuhua-org/Gen-V1/releases).
+
 ## What you can download
 
 The [v0.6.5 prerelease](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.5) is the current published preview, published 2026-12-05. It includes an unsigned Windows x64 installer. It is not a stable release.

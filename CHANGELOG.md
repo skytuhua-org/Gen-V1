@@ -2,6 +2,17 @@
 
 Changes are grouped by release. Verification scopes are recorded separately from feature availability.
 
+## 0.7.0 — Prerelease candidate
+
+Changes since v0.6.5 for Windows x64 include the following.
+
+- Simplified startup and sidebar controls and moved the task plan into a floating view.
+- Added task-specific layouts for reviewing changes, comparing places, inspecting incidents and working with documents.
+- Improved PDF navigation, draft retention during docking, graph updates, image comparison and planning receipts.
+- Added a reusable save dialog for generated images. Its availability depends on the host renderer and enabled image capabilities.
+
+See the [preview release notes](docs/public/release-notes.md) for download and update guidance.
+
 ## 0.6.5 — 2026-12-05
 
 Published unsigned prerelease covering changes since v0.6.1, including the 0.6.4 source preview.
