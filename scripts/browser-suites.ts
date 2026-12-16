@@ -106,7 +106,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('app-core-flow',['plan-presentation.spec.ts','history-menu.spec.ts','resume-interruption.spec.ts','network-proxy-settings.spec.ts']),
   suite('app-core-media',['graph-fidelity.spec.ts','signing-fidelity.spec.ts','planning-ui.spec.ts','operational-smoothness.spec.ts','image-compare.spec.ts','t3-centered.spec.ts']),
   suite('app-core-shell',['frontend.spec.ts']),
-  suite('app-core-tasks',['document-preview.spec.ts','everyday-ui.spec.ts','task-interface.spec.ts']),
+  suite('app-core-tasks',['document-preview.spec.ts','everyday-ui.spec.ts','task-interface.spec.ts','delivery-handoff-placement.spec.ts','task-layout-clarity.spec.ts']),
   suite('model-picker', ['composer-reference.spec.ts', 'model-picker.spec.ts']),
   suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts', 'code-intelligence.spec.ts']),
   suite('pasted-text'),

@@ -82,7 +82,7 @@ it('pairs image annotation with the export composition as distinct arrangements'
  expect(feedback.spec.root).toBe('pins');
  const types=(spec:typeof feedback.spec)=>Object.values(spec.elements).map(node=>node.type);
  expect(types(feedback.spec)).toEqual(['ImageAnnotator']);
- expect(types(exp.spec)).toContain('Split');expect(types(exp.spec)).toContain('Image');expect(types(exp.spec)).toContain('ParameterControls');
+ expect(exp.spec.elements.image).toMatchObject({type:'ImageCompare',props:{presentation:'export-workbench'}});expect(types(exp.spec)).toContain('ImageAnnotator');expect(types(exp.spec)).toContain('ParameterControls');
  const mechanics=new Set(CAPABILITIES.map(item=>item.name));
  for(const id of ['document-edit','preferences-single','image-feedback'])for(const component of examples[id].components)expect(mechanics.has(component)).toBe(true);
 });
@@ -93,4 +93,52 @@ it('returns the new examples within the two-entry discovery bound',async()=>{
   expect(detail.compositionExamples.some(example=>example.id===id)).toBe(true);
  }
  expect(await discoverCapabilities({query:'Document'})).not.toHaveProperty('compositionExamples');
+
+});
+it('offers each approved task composition to capability discovery',async()=>{
+ const approved=[
+  ['time-offered','SchedulePicker'],['time-visits','SchedulePicker'],['review-copy','ReviewQueue'],['review-patch','ReviewQueue'],
+  ['investigation-failure','Diagnostics'],['investigation-latency','TraceWaterfall'],['software-release','Pipeline'],['image-export','ImageCompare'],
+  ['measurements','Comparison'],['private-entry','CredentialEntry'],['document-signing','DocumentPreview'],['questions','Disclosure'],
+  ['migration','RelationshipGraph'],['work-objects','WorkflowBoard'],['delivery','Document'],['records','EditableTable'],
+  ['place-comparison','MapView'],['log-incident','LogExplorer'],
+ ];
+ for(const [id,capability] of approved){
+  const detail=await discoverCapabilities({query:capability,details:true});
+  const examples=(detail as typeof detail & {compositionExamples?:typeof COMPOSITION_EXAMPLES}).compositionExamples;
+  expect((examples??[]).map(example=>example.id),capability).toContain(id);
+ }
+});
+
+it('keeps the working object outside the inspector tabs for release and workflow reviews',()=>{
+ for(const [id,anchor] of [['software-release','Pipeline'],['work-objects','WorkflowBoard']]){
+  const spec=COMPOSITION_EXAMPLES.find(example=>example.id===id)?.spec;
+  expect(spec,id).toBeDefined();
+  const root=spec!.elements[spec!.root];
+  expect(root.type).toBe('Stack');
+  expect(root.children?.map(child=>spec!.elements[child].type)).toContain(anchor);
+  expect(root.children?.map(child=>spec!.elements[child].type)).toContain('Tabs');
+ }
+});
+
+it('discovers a migration review with full-width records before its compact schema and supplied SQL',async()=>{
+ const result=await discoverCapabilities({query:'RelationshipGraph',details:true});
+ const migration=result.compositionExamples?.find(example=>example.id==='migration');
+ expect(migration).toBeDefined();
+ const {elements,root}=migration!.spec;
+ expect(elements[root]).toMatchObject({type:'Stack',children:['tables','schema','sqlDetails']});
+ expect(elements.tables).toMatchObject({type:'Tabs',props:{stateKey:'table'},children:['workspaces','users']});
+ expect(elements.schema).toMatchObject({type:'RelationshipGraph',props:{stateKey:'table',orientation:'horizontal',highlightSelection:true}});
+ expect(elements.sqlDetails).toMatchObject({type:'Disclosure',props:{title:'Inspect SQL'},children:['sql']});
+ expect(elements.sql).toMatchObject({type:'Code',props:{dataBinding:'migrationSql',language:'sql'}});
+ expect(migration!.components).not.toContain('Split');
+});
+
+it('prefers a composition covering the requested tools and offers a distinct alternative',async()=>{
+ const ids=async(query:string)=>{
+  const detail=await discoverCapabilities({query,details:true});
+  return (detail.compositionExamples??[]).map(example=>example.id);
+ };
+ expect((await ids('MapView Comparison'))[0]).toBe('place-comparison');
+ expect(await ids('LogExplorer TraceWaterfall')).toEqual(['investigation-latency','log-incident']);
 });

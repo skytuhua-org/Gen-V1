@@ -40,3 +40,12 @@ it('shows text longer than eighty characters immediately',()=>{
  expect(html).not.toContain('decode-text-overlay');
  expect(html).toContain(`<span class="decode-text-real">${text}</span>`);
 });
+
+it('restricts an artifact reveal to the requested title tail',()=>{
+ setMotion('system');
+ const html=renderToStaticMarkup(createElement(DecodeText,{
+  text:'Compare supplied sources',animateOnMount:true,tailCharacters:4,maxDuration:150,animateOnChange:false,
+ }));
+ expect(html).toMatch(/data-text="Compare supplied sou[^"]{4}"/);
+ expect(html).toContain('<span class="decode-text-real">Compare supplied sources</span>');
+});

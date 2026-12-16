@@ -46,9 +46,7 @@ export function useArtifactEntrance(ref: RefObject<HTMLElement | null>, animateE
     const element = ref.current, content = contentRef.current;
     if (!animateEntry || played.current || !element || !content) return;
     played.current = true;
-    if (readMotionPolicy() !== 'full' || element.contains(document.activeElement)) { element.dataset.entryPhase = 'settled'; return; }
-    // Keep the body in normal flow: the shell occupies its final geometry from
-    // the first frame. Only this inner layer moves; no height handoff is needed.
+    if (readMotionPolicy() !== 'full' || element.contains(document.activeElement) || element.closest('[data-panel-animations="false"]')) { element.dataset.entryPhase = 'settled'; return; }
     element.dataset.entryPhase = 'entering';
     let finished = false;
     const animation = animateTask(content, [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'translateY(0)' }], 220, { duration: '--ui-motion-panel-enter', easing: '--ui-ease-enter' });

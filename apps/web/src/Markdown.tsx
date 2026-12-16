@@ -283,14 +283,14 @@ function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],anim
   }
   return nodes;
 }
-export const Markdown = memo(function Markdown({ text,animate=false,initialReveal=false,policy,streaming=false }: { text: string;animate?:boolean;initialReveal?:boolean;policy?:MarkdownPolicy;streaming?:boolean }) {
+export const Markdown = memo(function Markdown({ text,children,animate=false,initialReveal=false,policy,streaming=false }: { text: string;children?:ReactNode;animate?:boolean;initialReveal?:boolean;policy?:MarkdownPolicy;streaming?:boolean }) {
   const math=useMarkdownMath(text);
   // R6: reference verification gates on the explicit streaming/completion signal,
   // never the visual arrival-animation flag - a live-arriving message keeps its
   // initialReveal flag after the run ends, but references must linkify then.
   const referenceContext = useContext(FileReferenceContext);
   const fileRefs = Boolean(referenceContext) && !streaming;
-  const rendered = useMemo(() => { REF_BUDGET.count = 0; return blocks(text,policy,undefined,animate,mathContextOf(math),fileRefs); }, [text,policy,animate,fileRefs,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
+  const rendered = useMemo(() => { REF_BUDGET.count = 0; return children ?? blocks(text,policy,undefined,animate,mathContextOf(math),fileRefs); }, [text,children,policy,animate,fileRefs,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
   return <SentenceReveal className="markdown" text={text} animate={animate} initialReveal={initialReveal}>{rendered}</SentenceReveal>;
 });
 
