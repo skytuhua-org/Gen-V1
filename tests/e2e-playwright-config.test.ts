@@ -83,7 +83,7 @@ it('preserves the original per-spec contracts inside consolidated core lanes', a
   expect(tasks.projects).toEqual([
     expect.objectContaining({ name: 'pdf', testMatch: 'document-preview.spec.ts', timeout: 45000, expect: { timeout: 15000 } }),
     expect.objectContaining({ name: 'everyday', testMatch: 'everyday-ui.spec.ts', timeout: 45000, expect: { timeout: 15000 } }),
-    expect.objectContaining({ name: 'task-interface', testMatch: ['task-interface.spec.ts', 'artifact-style.spec.ts'], expect: { timeout: 15000 } }),
+    expect.objectContaining({ name: 'task-interface', testMatch: ['task-interface.spec.ts', 'artifact-style.spec.ts', 'delivery-handoff-placement.spec.ts', 'task-layout-clarity.spec.ts'], expect: { timeout: 15000 } }),
   ]);
   expect(tasks.projects![2]).not.toHaveProperty('timeout');
 
@@ -115,10 +115,10 @@ it('keeps consolidated core suite coverage split across scheduled shards', () =>
   expect(assigned.get('ui-shell-core-interaction')).not.toBe(assigned.get('ui-shell-core-pickers'));
   const groupedSpecs = browserSuites.filter(suite => suite.name.startsWith('app-core-') || suite.name.startsWith('ui-shell-core-')).flatMap(suite => suite.specs).sort();
   expect(groupedSpecs).toEqual([
-    'document-preview.spec.ts', 'everyday-ui.spec.ts', 'frontend.spec.ts', 'graph-fidelity.spec.ts',
+    'delivery-handoff-placement.spec.ts', 'document-preview.spec.ts', 'everyday-ui.spec.ts', 'frontend.spec.ts', 'graph-fidelity.spec.ts',
     'history-menu.spec.ts', 'image-compare.spec.ts', 'network-proxy-settings.spec.ts', 'operational-smoothness.spec.ts',
     'plan-presentation.spec.ts', 'planning-ui.spec.ts', 'project-picker.spec.ts', 'resume-interruption.spec.ts',
-    'saved-layout-chooser.spec.ts', 'signing-fidelity.spec.ts', 't3-centered.spec.ts', 'task-interface.spec.ts',
+    'saved-layout-chooser.spec.ts', 'signing-fidelity.spec.ts', 't3-centered.spec.ts', 'task-interface.spec.ts', 'task-layout-clarity.spec.ts',
     'ui-shell-controls.spec.ts', 'ui-shell-overlays.spec.ts',
   ].sort());
 });
