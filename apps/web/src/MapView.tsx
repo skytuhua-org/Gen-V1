@@ -109,7 +109,7 @@ export function MapView({ element: { props } }: ComponentRenderProps) {
     else if (['PageUp', 'PageDown', ' '].includes(event.key)) userScrolling.current = true;
   };
   return <section ref={section} className="task-map" data-map-theme={theme} aria-label={String(props.label ?? 'Places and route')}>
-    <header className="task-map-heading">{props.label && props.label !== title ? <h4>{String(props.label)}</h4> : <span>Places along the route</span>}<div className="task-map-themes" role="group" aria-label="Map style">{['paper', 'terrain', 'night'].map(value => <button type="button" key={value} aria-pressed={theme === value} onClick={() => props.themeStateKey ? store.set(statePath(props.themeStateKey), value) : setLocalTheme(value)}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></header>
+    <header className="task-map-heading">{props.label && props.label !== title ? <h4>{String(props.label)}</h4> : <span>Places along the route</span>}<div className="task-map-themes" role="group" aria-label="Map style">{['paper', 'terrain', 'night'].map(value => <button type="button" key={value} aria-pressed={theme === value} onClick={() => { if (props.themeStateKey) store.set(statePath(props.themeStateKey), value); else setLocalTheme(value); setFeedback(`Map style ${value[0].toUpperCase() + value.slice(1)}`); }}>{value[0].toUpperCase() + value.slice(1)}</button>)}</div></header>
     <div className="task-map-plan">
       <svg viewBox="0 0 1000 520" preserveAspectRatio="none" aria-hidden="true" className="task-map-vector">
         <rect width="1000" height="520" className="map-land" />

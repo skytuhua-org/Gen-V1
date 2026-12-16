@@ -121,7 +121,7 @@
 @keyframes task-title-in { from { opacity:.75; filter:blur(2px); } to { opacity:1; filter:blur(0); } }
 @keyframes task-checks-out { from { opacity:1; } to { opacity:0; } }
 @media(max-width:600px) { .task-node-author,.task-node-time { display:none; } .task-node-meta { gap:6px; } .task-node-hash { font-size:10px; } .task-graph-footer-row { gap:8px; } .task-graph-summary { font-size:12px; } .task-graph-summary small { max-width:36ch; } .task-graph-footer-actions button { padding:5px 9px; } }
-@media(prefers-reduced-motion:reduce) { .task-graph .graph-edge[data-reveal],.task-graph .graph-edge[data-prospective][data-reveal],.task-graph-check[data-check-new],.task-node-title[data-title-reveal],.task-node[data-pulse],.task-node[data-pulse] .task-graph-dot,.task-node[data-pulse] .task-node-endpoint-label,.graph-edge[data-pulse],.task-graph-summary[data-pulse],.task-node-popover,.task-graph-checks.is-leaving { animation:none; } .task-graph * { transition:none!important; } }
+@media(prefers-reduced-motion:reduce) { .task-graph .graph-edge[data-reveal],.task-graph .graph-edge[data-prospective][data-reveal],.task-graph-check[data-check-new],.task-node-title[data-title-reveal],.task-node[data-pulse],.task-node[data-pulse] .task-graph-dot,.task-node[data-pulse] .task-node-endpoint-label,.graph-edge[data-pulse],.task-graph-summary[data-pulse],.task-graph-checks.is-leaving { animation:none; } .task-graph * { transition:none!important; } }
 
 .task-node-popover[data-side="below"] { transform-origin:top left; }
 .task-node-popover[data-side="above"] { transform-origin:bottom left; }

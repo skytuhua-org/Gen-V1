@@ -10,7 +10,7 @@ const sourceCheck = z.strictObject({ label, status: workflowStatus, detail });
 const sourceSummary = z.strictObject({ label, status: workflowStatus, detail });
 // Source-bound records are validated again at render time; their status is never inferred
 // from a label, an action click, or elapsed time.
-export const relationshipProgress = z.discriminatedUnion('mode', [
+const relationshipProgress = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('indeterminate'), label: z.string().min(1).max(200) }),
   z.strictObject({ mode: z.literal('determinate'), label: z.string().min(1).max(200), completed: z.number().int().nonnegative(), total: z.number().int().positive() }),
 ]).superRefine((progress, ctx) => {
