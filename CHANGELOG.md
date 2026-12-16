@@ -2,7 +2,7 @@
 
 Changes are grouped by release. Verification scopes are recorded separately from feature availability.
 
-## 0.7.0 — Prerelease candidate
+## 0.6.6 — Prerelease candidate
 
 Changes since v0.6.5 for Windows x64 include the following.
 
