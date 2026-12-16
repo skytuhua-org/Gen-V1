@@ -3,7 +3,7 @@ export default e2ePlaywrightConfig({
   projects:[
     {name:'pdf',testMatch:'document-preview.spec.ts',timeout:45000,expect:{timeout:15000}},
     {name:'everyday',testMatch:'everyday-ui.spec.ts',timeout:45000,expect:{timeout:15000}},
-    {name:'task-interface',testMatch:['task-interface.spec.ts','artifact-style.spec.ts'],expect:{timeout:15000}},
+    {name:'task-interface',testMatch:['task-interface.spec.ts','artifact-style.spec.ts','delivery-handoff-placement.spec.ts','task-layout-clarity.spec.ts'],expect:{timeout:15000}},
   ],
   expectTimeout:null,
   output:{dir:'../../test-results'},

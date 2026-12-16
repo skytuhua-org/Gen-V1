@@ -93,7 +93,7 @@ export const COMPOSITION_EXAMPLES:CompositionExample[]=[
  {id:'log-incident',purpose:'Investigate log-only incidents by keeping the selected event beside source events with the exact same correlation ID.',components:['LogExplorer'],spec:{root:'incident',elements:{
   incident:node('LogExplorer',{dataBinding:'logs',stateKey:'incidentLog',actionId:'investigateEvent',presentation:'incident'}),
  }}},
- {id:'document-signing',purpose:'Pair the granted PDF with bound editable details and one signature. Omit routine banners and the whole source/signature explanation section. Replace example resource/field names and signature coordinates only from the actual granted document; preparing review never saves or delivers it.',components:['DocumentPreview','SignaturePad','Steps','Form','Input','Split','Text'],spec:{root:'signing',elements:{
+ {id:'document-signing',purpose:'Pair the granted PDF with bound editable details and one signature. Omit routine banners and the whole source/signature explanation section. Replace example resource/field names and signature coordinates only from the actual granted document; preparing review never saves or delivers it.',components:['DocumentPreview','SignaturePad','Steps','Form','Input','Split'],spec:{root:'signing',elements:{
   signing:node('Split',{ratio:.55,gap:'md'},['pdf','details']),
   pdf:node('DocumentPreview',{resourceId:'granted-agreement',fieldStateKeys:{Name:'name',Title:'title',Email:'email',SignedDate:'signedDate'},activeFieldStateKey:'agreementField',signatureStateKey:'signature',signatureBox:{page:1,x:72,y:120,width:180,height:40}}),
   details:node('Steps',{stateKey:'agreementField',presentation:'field-rail',steps:[
@@ -101,8 +101,7 @@ export const COMPOSITION_EXAMPLES:CompositionExample[]=[
    {key:'Email',label:'Notices email',valueStateKey:'email'},{key:'SignedDate',label:'Signed date',valueStateKey:'signedDate'},
    {key:'signature',label:'Signature',valueStateKey:'signature'},{key:'review',label:'Review'},
   ]},['name','title','email','date','signature','review']),
-  review:node('Form',{actionId:'reviewAgreement',submitLabel:'Review agreement',payloadFromState:{name:'name',title:'title',email:'email',signedDate:'signedDate',signature:'signature'}},['reviewNote']),
-  reviewNote:node('Text',{text:'Review the prepared agreement.'}),
+  review:node('Form',{actionId:'reviewAgreement',submitLabel:'Review agreement',payloadFromState:{name:'name',title:'title',email:'email',signedDate:'signedDate',signature:'signature'}}),
   name:node('Input',{label:'Signer',stateKey:'name'}),title:node('Input',{label:'Title',stateKey:'title'}),
   email:node('Input',{label:'Notices email',stateKey:'email'}),date:node('Input',{label:'Signed date',stateKey:'signedDate'}),
   signature:node('SignaturePad',{stateKey:'signature',nameStateKey:'name',label:'Signature'}),

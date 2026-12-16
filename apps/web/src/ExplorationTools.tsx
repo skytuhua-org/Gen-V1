@@ -143,7 +143,7 @@ function SchedulePicker({element:{props}}:ComponentRenderProps){
   const motion=animateTask(receipt.current,[{opacity:.45},{opacity:1}],160,{duration:'--ui-motion-status',easing:'--ui-ease-enter'});
   return ()=>motion?.cancel();
  },[showReceipt,linkedVisit,selectionKey]);
- const list=useRef<HTMLDivElement>(null);
+ const list=useRef<HTMLElement>(null);
  useEntryOrnament(list,Boolean(data),element=>{const mark=element.querySelector<HTMLElement>('.schedule-interval:not(.is-unavailable) .schedule-interval-band');return mark?[animateTask(mark,[{opacity:.55},{opacity:1}],120)!].filter(Boolean):[];});
  if(!data)return <p className="exploration-empty" role="status">Time slots are unavailable from the connected source.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');store.set(statePath(p.stateKey),{...object(store.get(statePath(p.stateKey))),...patch});};
@@ -185,8 +185,8 @@ function SchedulePicker({element:{props}}:ComponentRenderProps){
  const phase=action.busy?'sending':showReceipt?'sent':'ready';
  const proposalLabels={ready:p.actionLabel??'Propose this time',sending:'Sending…',sent:p.visit?'Visit proposed':'Time proposed'};
  const proposalDisabled=action.busy||!eligible||proposed||offerScope===null;
- return <section className="exploration-tools schedule-picker" data-visit={Boolean(p.visit)} data-visit-proposal={linkedVisit||undefined} data-offer-proposal={offeredProposal||undefined} aria-label={p.visit?'Choose a visit window':data.title??'Choose a time'}><Heading title={p.visit?'Choose a visit window':data.title} detail={data.timeZone}/>
-  {!slots.length?<p className="exploration-empty">{place?'No time windows were supplied for this place.':'No time windows were supplied.'}</p>:<div ref={list} className="schedule-slots" role="listbox" aria-label="Time windows">{days.map(({date,group,start},dayIndex)=>{
+ return <section ref={list} className="exploration-tools schedule-picker" data-visit={Boolean(p.visit)} data-visit-proposal={linkedVisit||undefined} data-offer-proposal={offeredProposal||undefined} aria-label={p.visit?'Choose a visit window':data.title??'Choose a time'}><Heading title={p.visit?'Choose a visit window':data.title} detail={data.timeZone}/>
+  {!slots.length?<p className="exploration-empty">{place?'No time windows were supplied for this place.':'No time windows were supplied.'}</p>:<div className="schedule-slots" role="listbox" aria-label="Time windows">{days.map(({date,group,start},dayIndex)=>{
    const first=group[0],end=start+span;
    return <section key={date} className="schedule-day" role="group" aria-labelledby={`${id}-day-${dayIndex}`}>
     <div className="schedule-day-heading">

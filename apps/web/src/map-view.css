@@ -83,7 +83,7 @@
 .task-map-place-chooser { color:var(--muted); }
 .task-map-place-options { display:flex; flex-wrap:wrap; align-items:start; gap:4px; max-block-size:min(240px,34dvh); margin:5px 0 0; padding:3px; overflow:auto; scrollbar-width:thin; list-style:none; }
 .task-map-place-options>li { min-width:0; max-width:100%; }
-.task-map-place-options button { display:grid; gap:2px; max-width:100%; padding:5px 8px; border:1px solid var(--border); color:var(--text); font-size:11px; white-space:normal; text-align:start; overflow-wrap:anywhere; }
+.task-map-place-options button { display:grid; gap:2px; max-width:100%; padding:5px 8px; border:1px solid var(--control-border); color:var(--text); font-size:11px; white-space:normal; text-align:start; overflow-wrap:anywhere; }
 .task-map-place-options button[aria-pressed=true] { background:var(--subtle); border-color:var(--control-border); }
 .task-map-place-options button small { color:var(--muted); }
 .task-map-route-list { display:grid; gap:7px; margin:6px 0 0; padding:6px 3px 0; border-top:1px solid var(--border); list-style:none; color:var(--text); }

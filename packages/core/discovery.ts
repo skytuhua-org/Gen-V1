@@ -35,6 +35,12 @@ export async function discoverCapabilities(args: Record<string, unknown>) {
   } : {};
   const pageNames=new Set(componentPage.map(component=>component.name));
   const matchingExamples=details?COMPOSITION_EXAMPLES.filter(example=>example.components.some(name=>pageNames.has(name))):[];
+  // Keep a direct follow-up and a fact-led answer discoverable before
+  // examples that use Disclosure only as secondary layout.
+  if(pageNames.size===1&&pageNames.has('Disclosure')){
+    const primary=new Set(['questions','visit-facts']);
+    matchingExamples.sort((a,b)=>Number(primary.has(b.id))-Number(primary.has(a.id)));
+  }
   const compositionExamples=matchingExamples.slice(0,2);
   if(exact&&exact.size>1&&matchingExamples.length>1){
     const coverage=(example:typeof matchingExamples[number],names:Set<string>)=>example.components.filter(name=>names.has(name)).length;
