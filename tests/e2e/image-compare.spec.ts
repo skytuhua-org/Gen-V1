@@ -102,6 +102,7 @@ async function sampleComparisonMode(page: Page, button: Locator, target: 'split'
 }
 
 for (const motion of ['full', 'reduced', 'off'] as const) test(`desktop image comparison names the visible authored image at exact overlay limits (${motion})`, async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const host = await fixture(page, false, true);
   if (motion !== 'full') host.snapshot.settings.preferences = { motion };
