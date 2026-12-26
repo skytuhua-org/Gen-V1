@@ -2,6 +2,15 @@
 
 Changes are grouped by release. Verification scopes are recorded separately from feature availability.
 
+## Unreleased
+
+- New front end: a thread list, one conversation and one message box. Terminal, Files, Diff, Browser, Pull request, Plan and Notes open in one side panel.
+- Finished work folds into one line, and a running turn shows one status line and one Stop button.
+- Settings went from twelve sections to five, and changes save at once.
+- A small model menu with favourites first replaces the large picker.
+- Removed split panes, saved layouts, the All Agents workspace, floating and detached windows, quick ask, side chat, prompt snippets, next-message prediction and the plug-in interface. Saved data is kept.
+- Removed 17 generated views that were unreliable or duplicated another view. Saved conversations that use them still open and show the data.
+
 ## 0.6.6 — Unsigned Windows prerelease candidate
 
 Changes since v0.6.5 for Windows x64 include the following.
