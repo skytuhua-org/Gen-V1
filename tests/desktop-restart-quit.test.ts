@@ -470,9 +470,11 @@ it('opens only the main window on upgrade while ignoring and retaining saved det
   expect(fixture.window.initialBounds).toMatchObject({ x: 52, y: 44 });
   const listed = await fixture.invoke(channels.list) as Array<{ surface: { kind: string } }>;
   expect(listed.map(item => item.surface)).toEqual([{ kind: 'main' }]);
-  const context = await fixture.invoke(channels.context) as { layoutError?: string; dockedBrowser?: { browserId: string } };
-  expect(context.layoutError).toBeUndefined();
-  expect(context.dockedBrowser?.browserId).toBe('docked-main-browser');
+  await eventually(async () => {
+    const context = await fixture.invoke(channels.context) as { layoutError?: string; dockedBrowser?: { browserId: string } };
+    expect(context.layoutError).toBeUndefined();
+    expect(context.dockedBrowser?.browserId).toBe('docked-main-browser');
+  });
 
   fixture.window.moveTo({ x: 70, y: 60, width: 960, height: 700 });
   await eventually(async () => {

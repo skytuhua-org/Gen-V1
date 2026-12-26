@@ -37,7 +37,7 @@ function exportOwnerCurrent(entry: Pick<ExportPermit, 'owner' | 'frame'>): boole
   } catch {return false;}
 }
 
-export function surfaceOwnsThread(surface: DesktopSurface, _threadId: string): boolean {
+export function surfaceIsMain(surface: DesktopSurface): boolean {
   return surface.kind === 'main';
 }
 

@@ -1,4 +1,4 @@
-import {describe,expect,it,vi} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {requestNativeClose,type NativeCloseOwner} from '../apps/desktop/layout-transaction.ts';
 
 it('treats a failed native close delivery as a refusal and allows a fresh request',async()=>{

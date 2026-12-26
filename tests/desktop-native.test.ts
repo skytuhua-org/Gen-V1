@@ -2,7 +2,6 @@ import {describe,it,expect,beforeEach,afterEach,vi} from 'vitest';
 import {EventEmitter} from 'node:events';
 import {parseDesktopSurface} from '../packages/desktop-contract/index.ts';
 import {allowRemoteBrowserUrl,clampDesktopBounds,externalLinkUrl,isTrustedDesktopSender,parseBrowserCommand,publicAddress,remoteBrowserUrl,trustedDesktopUrl} from '../apps/desktop/window-policy.ts';
-import {DESKTOP_CHANNELS} from '../packages/desktop-contract/index.ts';
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
@@ -263,7 +262,7 @@ describe('isolated built-in browser',()=>{
   expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'});
   for(const preset of [390,768])expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset});
  });
- it('parses bookmark and overlay commands strictly',()=>{
+ it('parses bookmark commands strictly',()=>{
   const id='1c9a3f2e-4b5d-4e6f-8a0b-1c2d3e4f5a6b',bookmark={id,url:'https://example.org/guide',title:'Guide',createdAt:'2026-11-21T22:00:00.000Z',updatedAt:'2026-11-21T22:00:00.000Z'};
   expect(parseBrowserCommand({type:'bookmark-add'})).toEqual({type:'bookmark-add'});
   expect(parseBrowserCommand({type:'bookmark-add',keepQuery:true})).toEqual({type:'bookmark-add',keepQuery:true});
@@ -273,7 +272,6 @@ describe('isolated built-in browser',()=>{
   expect(parseBrowserCommand({type:'bookmark-open',id})).toEqual({type:'bookmark-open',id});
   expect(parseBrowserCommand({type:'bookmark-restore',bookmark})).toEqual({type:'bookmark-restore',bookmark});
   expect(parseBrowserCommand({type:'bookmark-notice-dismiss'})).toEqual({type:'bookmark-notice-dismiss'});
-  expect(parseBrowserCommand({type:'overlay',open:true})).toEqual({type:'overlay',open:true});
   for(const value of [
    {type:'bookmark-add',url:'https://example.org'},
    {type:'bookmark-add',keepQuery:'yes'},
@@ -286,8 +284,7 @@ describe('isolated built-in browser',()=>{
    {type:'bookmark-restore',bookmark:{...bookmark,id:'x'}},
    {type:'bookmark-restore',bookmark:{...bookmark,extra:true}},
    {type:'bookmark-notice-dismiss',id},
-   {type:'overlay',open:'yes'},
-   {type:'overlay'},
+   {type:'overlay',open:true},
   ])expect(()=>parseBrowserCommand(value)).toThrow();
  });
  it('rejects unknown preview presets without relaxing legacy bounds validation',()=>{

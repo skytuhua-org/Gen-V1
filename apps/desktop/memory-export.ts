@@ -5,7 +5,7 @@ import type {DesktopMemoryExportResult} from '../../packages/desktop-contract/in
 import {memoryExportSchema, type MemoryExport} from '../../packages/contracts/project-memory.ts';
 import {memoryContainsSecret} from '../../packages/core/memory-publication.ts';
 import {readBoundFile} from '../../packages/core/file-access.ts';
-import {attachExportDownloadGuard,runExportDownload,surfaceOwnsThread,type ExportPermit,type ExportOwner,type DownloadPermit} from './export-download-lane.ts';
+import {attachExportDownloadGuard,runExportDownload,surfaceIsMain,type ExportPermit,type ExportOwner,type DownloadPermit} from './export-download-lane.ts';
 
 // JSON escaping can expand each of the 500 permitted 2 KiB texts sixfold.
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -43,7 +43,7 @@ export function createMemoryExportDownloads() {
     return runExportDownload<typeof prepared, DesktopMemoryExportResult>(owner, prepared, {
       world: WORLD,
       error,
-      ownsSurface: surfaceOwnsThread(owner.surface, prepared.value.scope.threadId),
+      ownsSurface: surfaceIsMain(owner.surface),
       ownershipError: 'the native surface does not own this project review.',
       urlPrefix: 'data:application/json;charset=utf-8;harness-memory-export=',
       dialog: {title: 'Export project memory', filters: [{name: 'JSON', extensions: ['json']}], properties: ['showOverwriteConfirmation']},

@@ -1,6 +1,6 @@
 import {isIP} from 'node:net';
 import {lookup} from 'node:dns/promises';
-import {DESKTOP_BROWSER_FIND_QUERY_LIMIT,parseDesktopSurface,type DesktopSurface,type DesktopBrowserCommand,type DesktopBrowserWidthPreset,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
+import {DESKTOP_BROWSER_FIND_QUERY_LIMIT,type DesktopBrowserCommand,type DesktopBrowserWidthPreset,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
 export type { DesktopBounds } from '../../packages/desktop-contract/index.ts';
 import type { DesktopBounds } from '../../packages/desktop-contract/index.ts';
 export function clampDesktopBounds(value:Partial<DesktopBounds>|undefined,areas:DesktopBounds[],size={width:1000,height:740}):DesktopBounds {
@@ -13,7 +13,7 @@ export function clampDesktopBounds(value:Partial<DesktopBounds>|undefined,areas:
 }
 export function trustedDesktopUrl(origin:string,id:string,launchToken?:string):string {const url=new URL('/?desktopWindow='+encodeURIComponent(id),origin);if(launchToken)url.hash='launch='+encodeURIComponent(launchToken);return url.href;}
 /** Only the separate generated-widget shell can enter native subframes. */
-export function trustedDesktopSubframe(raw:string,_origin:string,widgetOrigin:string):boolean {
+export function trustedDesktopSubframe(raw:string,widgetOrigin:string):boolean {
  try{
   const url=new URL(raw);if(url.username||url.password)return false;
   if(url.origin===widgetOrigin)return /^\/widget\/[^/]+\/[1-9]\d*$/.test(url.pathname);
@@ -37,7 +37,6 @@ export function parseBrowserCommand(raw:unknown):DesktopBrowserCommand {
  if((value.type==='bookmark-remove'||value.type==='bookmark-open')&&keys.length===2&&uuid)return {type:value.type,id:value.id as string};
  if(value.type==='bookmark-restore'&&keys.length===2&&value.bookmark&&typeof value.bookmark==='object'&&!Array.isArray(value.bookmark)){const bookmark=value.bookmark as Record<string,unknown>;if(Object.keys(bookmark).length===5&&/^[0-9a-f-]{36}$/i.test(String(bookmark.id))&&typeof bookmark.url==='string'&&typeof bookmark.title==='string'&&bookmark.title.trim().length>=1&&bookmark.title.trim().length<=120&&typeof bookmark.createdAt==='string'&&!Number.isNaN(Date.parse(bookmark.createdAt))&&typeof bookmark.updatedAt==='string'&&!Number.isNaN(Date.parse(bookmark.updatedAt)))try{remoteBrowserUrl(bookmark.url);return {type:'bookmark-restore',bookmark:bookmark as unknown as DesktopBrowserBookmark};}catch{}}
  if(value.type==='bookmark-notice-dismiss'&&keys.length===1)return {type:'bookmark-notice-dismiss'};
- if(value.type==='overlay'&&keys.length===2&&typeof value.open==='boolean')return {type:'overlay',open:value.open};
  throw Error('Invalid browser command');
 }
 export function publicAddress(address:string):boolean {
@@ -62,4 +61,4 @@ export function remoteBrowserUrl(raw:string):URL {
 export async function allowRemoteBrowserUrl(raw:string,resolver:(hostname:string)=>Promise<{address:string}[]>=hostname=>lookup(hostname,{all:true,verbatim:true})):Promise<boolean>{
  try{const url=remoteBrowserUrl(raw),host=url.hostname.replace(/^\[|\]$/g,'');if(isIP(host))return publicAddress(host);let timer:ReturnType<typeof setTimeout>|undefined;try{const addresses=await Promise.race([resolver(host),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Lookup timed out')),2500);})]);return addresses.length>0&&addresses.length<=32&&addresses.every(item=>publicAddress(item.address));}finally{clearTimeout(timer);}}catch{return false;}
 }
-export function surfaceSize(surface:DesktopSurface){parseDesktopSurface(surface);return {width:1440,height:960};}
+export const MAIN_WINDOW_SIZE={width:1440,height:960};

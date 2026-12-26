@@ -82,13 +82,8 @@ export function createNativeExportFixture<Result>(
 }
 
 export function nativeExportContractTests<Result extends {status: string}>(fixture: (surface?: DesktopSurface) => Promise<NativeExportFixture<Result>>, label: string, admission: {filename: string; dialog: Record<string, unknown>; verifyText: (text: string) => void; url?: RegExp}) {
-  it.each<DesktopSurface>([{kind: 'thread', threadId: 'thread-a'}, {kind: 'plan', threadId: 'thread-a'}, {kind: 'workspace', threadId: 'thread-a', tab: 'context'}])('allows the owning detached %j surface', async surface => {
-    const f = await fixture(surface), pending = f.request(); await Promise.resolve(); const {item, event} = f.download();
-    expect(event.preventDefault).not.toHaveBeenCalled(); item.emit('done', {}, 'cancelled'); expect((await pending).result?.status).toBe('cancelled');
-  });
-
-  it.each<DesktopSurface>([{kind: 'plugin', pluginId: 'plugin-a', scopeId: 'scope-a', surfaceId: 'view-a'}, {kind: 'browser', browserId: 'browser-a'}, {kind: 'navigation'}, {kind: 'usage', threadId: 'thread-a'}, {kind: 'thread', threadId: 'foreign'}, {kind: 'plan', threadId: 'foreign'}, {kind: 'workspace', threadId: 'foreign', tab: 'context'}, {kind: 'workspace', tab: 'context'}])('refuses a surface without this export authority: %j', async surface => {
-    const f = await fixture(surface); expect((await f.request()).error).toBeInstanceOf(Error); expect(f.contents.requests).toHaveLength(0);
+  it.each([{kind: 'plugin', pluginId: 'plugin-a', scopeId: 'scope-a', surfaceId: 'view-a'}, {kind: 'browser', browserId: 'browser-a'}, {kind: 'navigation'}, {kind: 'usage', threadId: 'thread-a'}, {kind: 'thread', threadId: 'thread-a'}, {kind: 'plan', threadId: 'thread-a'}, {kind: 'workspace', threadId: 'thread-a', tab: 'context'}])('refuses a surface without this export authority: %j', async surface => {
+    const f = await fixture(surface as DesktopSurface); expect((await f.request()).error).toBeInstanceOf(Error); expect(f.contents.requests).toHaveLength(0);
   });
 
   it('refuses a changed live owner before a pending native download is admitted', async () => {
