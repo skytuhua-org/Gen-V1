@@ -12,7 +12,7 @@ describe('surface boundary isolation and diagnostics',()=>{
   const consoleMessages:ConsoleMessage[]=[];
   const page=await openBundledPage(browser,script,{beforeScript:page=>{page.on('console',message=>consoleMessages.push(message));}});
   try{
-   await expect.poll(()=>page.getByText('This test surface could not be displayed.',{exact:false}).isVisible()).toBe(true);
+   await expect.poll(()=>page.getByText('This test surface could not be shown.',{exact:false}).isVisible()).toBe(true);
    await page.getByRole('button',{name:'Shell control'}).click();expect(await page.evaluate(()=>(window as unknown as {shellClicks:number}).shellClicks)).toBe(1);
    const notifications=await page.evaluate(()=>(window as unknown as {notificationStore:{getSnapshot():{message:string;title?:string;key:string}[]}}).notificationStore.getSnapshot().map((entry:{message:string;title?:string;key:string})=>({message:entry.message,title:entry.title,key:entry.key})));
    expect(notifications).toEqual([{message:'This test surface could not be displayed. Retry rendering or reload the workspace.',title:'Surface error',key:'surface-boundary:test surface:fixture'}]);

@@ -6,7 +6,7 @@ import {CheckpointHistoryUnavailable} from '../apps/web/src/FileCheckpoints.tsx'
 it('explains why checkpoint history is unavailable and offers Retry after a failed check',()=>{
   const markup = renderToStaticMarkup(createElement(CheckpointHistoryUnavailable,{support:'unavailable'}));
   expect(markup).toContain('<strong>Checkpoint history unavailable</strong>');
-  expect(markup).toContain('No checkpoint service is connected, so earlier versions can&#x27;t be listed here.');
+  expect(markup).toContain('Earlier versions are not available here.');
   expect(markup).not.toContain('Retry');
   expect(renderToStaticMarkup(createElement(CheckpointHistoryUnavailable,{support:'unavailable',onRetry:()=>{}}))).toContain('Retry');
 });

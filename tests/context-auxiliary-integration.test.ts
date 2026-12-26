@@ -55,7 +55,7 @@ function auxiliaryServiceFixture(prefix: string, runtime: RuntimeAdapter, approv
 it('runs one approved shadow observer through the Service context.request path without foreground mutation', async () => {
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [], toolCalls: unknown[] = [];
   const { store, service } = auxiliaryServiceFixture('m04-aux-service-', outerRuntime(outer), purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 2 } : null,
-    auxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts, toolCalls));
+    auxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1198}', starts, toolCalls));
   __setCapabilityFlagForTests('context.compilerV1', true);
   const ctx = { threadId: 'thread', runId: 'run', epoch: 2 };
   store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
@@ -72,7 +72,7 @@ it('runs one approved shadow observer through the Service context.request path w
   expect(starts[0]).toMatchObject({ modelId: 'openai/gpt-test', accountId: null, sessionPath: null, resources: [] });
   expect(starts[0].prompt).not.toContain('ui_discover');
   expect(toolCalls).toEqual([]);
-  expect(usage()).toMatchObject({ sequence: 4, promptBytes: 104, relevance: { shadow: { status: 'COMPLETED', candidateIds: ['host-result:1'], estimatedSavingsBytes: 1216, measurement: 'BYTE_ONLY', requestObservationRef: expect.stringMatching(/^contextAuxiliaryRequest:/) } } });
+  expect(usage()).toMatchObject({ sequence: 4, promptBytes: 104, relevance: { shadow: { status: 'COMPLETED', candidateIds: ['host-result:1'], estimatedSavingsBytes: 1198, measurement: 'BYTE_ONLY', requestObservationRef: expect.stringMatching(/^contextAuxiliaryRequest:/) } } });
   const records = store.all<any>('contextAuxiliaryRequest', ctx.threadId);
   expect(records).toHaveLength(1);
   expect(records[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true, inputBytes: expect.any(Number), outputBytes: expect.any(Number) });
@@ -196,7 +196,7 @@ it.each([
   ['suppresses', 'context.compilerV1 is disabled', 'm04-aux-flag-off-', 'flag'],
 ] as const)('%s shadow publication when %s during await while retaining late usage', async (_action, _condition, prefix, invalidation) => {
   const outer: { callbacks?: RuntimeCallbacks } = {}, starts: StartRun[] = [];
-  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1216}', starts);
+  const deferred = deferredAuxiliaryRuntime('{"candidateIds":["host-result:1"],"estimatedSavingsBytes":1198}', starts);
   cleanup.push(async () => { deferred.release(); });
   const { store, service } = auxiliaryServiceFixture(prefix, outerRuntime(outer), purpose => purpose === 'shadow-relevance' ? { modelId: 'openai/gpt-test', accountId: null, budgetCalls: 1 } : null, deferred.factory);
   __setCapabilityFlagForTests('context.compilerV1', true);

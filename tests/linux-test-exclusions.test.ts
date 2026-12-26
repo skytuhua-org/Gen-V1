@@ -24,7 +24,7 @@ describe("Linux test exclusion manifest and CI lane contract (#3757)", () => {
     }
     expect(byCategory.get("native-dependency")).toBe(43);
     expect(byCategory.get("test-assumption")).toBe(7);
-    expect(byCategory.get("compatibility-defect")).toBe(7);
+    expect(byCategory.get("compatibility-defect")).toBe(6);
   });
 
   it("keeps .github/workflows/ci.yml wired to vitest.linux.config.ts and duration reporting", () => {

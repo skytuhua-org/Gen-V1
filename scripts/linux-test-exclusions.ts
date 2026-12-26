@@ -21,9 +21,9 @@ const VALID_CATEGORIES = new Set<LinuxExclusionCategory>([
 
 const PLACEHOLDER_RATIONALE = /^(triage|todo|tbd|wip|broken|fails|unknown|misc|other)\.?$/i;
 
-// Ratchet cap from #3757 reconciliation on main@420361fa8564 (58 files), minus one retired since.
+// Ratchet cap from #3757 reconciliation on main@420361fa8564 (58 files), minus two retired since.
 // Shrink this number as Linux exclusions are retired; never grow it ad hoc.
-export const HISTORICAL_LINUX_EXCLUSION_MAX = 57;
+export const HISTORICAL_LINUX_EXCLUSION_MAX = 56;
 
 const linuxBroker = (path: string, rationale?: string): LinuxTestExclusion => ({
   path,

@@ -29,7 +29,7 @@ describe('settings registry search', () => {
     }
   });
   it('requires every token to match (AND semantics)', () => {
-    expect(ids('diff colours')).toContain('diff-color-scheme');
+    expect(ids('diff colors')).toContain('diff-color-scheme');
     expect(ids('diff nonexistenttoken')).toEqual([]);
   });
   it('returns no results for an unknown phrase', () => {

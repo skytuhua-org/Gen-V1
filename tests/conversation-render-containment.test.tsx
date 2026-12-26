@@ -26,7 +26,7 @@ describe('conversation render containment (M10a)',()=>{
 
   it('the recovery affordance copy preserves conversation state (boundary contract)',()=>{
     const boundary=readFileSync('apps/web/src/SurfaceBoundary.tsx','utf8');
-    expect(boundary).toContain('Your conversation and saved state are retained.');
+    expect(boundary).toContain('Nothing was lost.');
     expect(boundary).toContain('Retry rendering');
     expect(boundary).toContain('role="alert"');
   });

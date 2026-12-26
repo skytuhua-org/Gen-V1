@@ -98,9 +98,9 @@ describe('createHostTools',()=>{
   expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
   expect(bytes(legacy)).toBe(30105);
   expect(bytes(legacy)-bytes(full)).toBe(625);
-  expect(bytes(full)).toBe(29519);
+  expect(bytes(full)).toBe(29480);
   expect(bytes(child)).toBe(5063);
-  expect(bytes(full)-bytes(child)).toBe(24456);
+  expect(bytes(full)-bytes(child)).toBe(24417);
  });
  it('uses an authority-matching side profile with only the completion tool',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
@@ -207,6 +207,6 @@ describe('hostSystemPrompt',()=>{
   expect(profileSystemPrompt('planning_child','remember this')).toContain('remember this');
   expect(profileSystemPrompt('side','remember this')).toContain('Saved thread notes');
   expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(9307);
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(10480);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(9390);
  });
 });

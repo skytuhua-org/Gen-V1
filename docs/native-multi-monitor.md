@@ -21,13 +21,7 @@ The [geometry regression tests](../tests/desktop-display-layout.test.ts) exercis
 
 Historical runs of v0.3, v0.4.1 and v0.5.1 reported 15 checks each on one physical display at 150% scaling. See the [acceptance summary](archive/acceptance.md) for release context. Those runs covered native menu placement, independent minimization, cold restart, reattachment and cleanup. Their raw receipts are not included in this checkout. They are not evidence for the current package or for live-provider authentication.
 
-The [physical-display verification script](../scripts/verify-physical-displays.ts) records the package version and executable hash, attached displays, and the scope of each new run. Run it against a built package from the repository root:
-
-```powershell
-node --import tsx scripts/verify-physical-displays.ts <packaged-exe> <evidence-root> [--no-hotplug]
-```
-
-The runner now seeds only deterministic local fixture data, launches the real packaged Electron host, attempts every detachable surface the fixture can authorize, moves each surface with the native display menu and Ctrl+Alt shortcuts, captures per-scale screenshots, triggers one real attention popup, verifies cold-restart placement, and emits matrix rows R1-R6 in `verification.json`. On multi-display hardware it pauses twice for up to five minutes: disconnect one non-primary display, press Enter, reconnect it, then press Enter. `--no-hotplug` skips that operator sequence and must leave row R5 unverified. The script never emulates displays or changes OS display settings.
+The verification script for this was removed with the detached tool windows (#4598). The main window and the chat windows still use the display menu and the placement rules above.
 
 Multiple physical displays, negative-coordinate transitions, mixed-DPI transitions and hotplug remain unverified until a new physical receipt says otherwise. Simulated geometry and one physical display do not establish those hardware behaviors. Native bounds can be further adjusted by Windows window-management policies.
 
