@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { drainBoundedBody } from '../bounded-stream';
-import { Folder } from "lucide-react";
 import type { Snapshot } from "../../../../packages/contracts";
 import { Select } from "../../../../packages/ui-shell/Select";
 import { getResourceContent, getResourceTree } from "../api";

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, Plus, Trash2 } from 'lucide-react';
+import { Check, Plus, Trash2 } from 'lucide-react';
 import type { Snapshot, TaskMemory as Note } from '../../../packages/contracts';
 import { command } from './api';
 import { journalRead, journalWrite, journalCompareAndSwap, journalGeneration } from './journal';
