@@ -41,6 +41,7 @@ export function ShellSidebarChrome({
   create,
   settings,
   onOpenPullRequests,
+  onOpenBackgroundWork,
   onOpenUsage,
   onConnectProject,
   filter,
@@ -71,6 +72,7 @@ export function ShellSidebarChrome({
   create: () => void;
   settings: () => void;
   onOpenPullRequests?: () => void;
+  onOpenBackgroundWork?: () => void;
   onOpenUsage?: () => void;
   onConnectProject?: () => void;
   filter: SidebarThreadFilter;
@@ -102,6 +104,7 @@ export function ShellSidebarChrome({
           <ActionMenu label="App controls" icon={<Settings2 size={16}/>} iconOnly open={appMenuOpen} onOpenChange={setAppMenuOpen} items={[
             {id:'settings',label:'Settings',accessibleLabel:'Settings',shortcut:shortcutKeys(preferences.keybindings.openSettings),onSelect:settings},
             {id:'pull-requests',label:'Pull requests',icon:<GitPullRequest size={15}/>,onSelect:onOpenPullRequests??(()=>workspace.setActiveTab('linked-pull-requests'))},
+            ...(onOpenBackgroundWork?[{id:'background-work',label:'Background work',onSelect:onOpenBackgroundWork}]:[]),
             {id:'usage',label:'Usage',icon:<BarChart3 size={15}/>,onSelect:onOpenUsage??(()=>workspace.setActiveTab('usage'))},
             {id:'updates',label:update.ready?'Restart to update':'Check for updates',icon:<Download size={15}/>,title:update.message,disabled:update.disabled,onSelect:()=>void update.run()},
           ]}/>

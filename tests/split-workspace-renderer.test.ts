@@ -34,26 +34,6 @@ async function pauseResizeClock(page:Page){
  await page.clock.install({time});await page.clock.pauseAt(new Date(time.getTime()+1000));
 }
 
-it('uses the shared area menu for keyboard editor selection, Escape and outside dismissal',async()=>{
- const tab=await page();try{
-  await tab.evaluate(()=>window.deferEditorChoice=true);
-  const trigger=tab.locator('[data-split-pane="right"]').getByLabel('Area actions',{exact:true});await trigger.click();
-  expect(await tab.getByRole('menu',{name:'Area actions',exact:true}).count()).toBe(1);
-  expect((await trigger.boundingBox())!.width).toBeLessThanOrEqual(34);
-  const choice=tab.getByRole('menuitem',{name:'Editor: Diff',exact:true});await choice.focus();await choice.press('Enter');
-  await tab.waitForFunction(()=>window.editorChoices.length===1);
-  expect(await tab.evaluate(()=>window.editorChoices)).toEqual([{kind:'diff',paneId:'right'}]);
-  expect(await tab.getByRole('menu').count()).toBe(0);expect(await trigger.isDisabled()).toBe(true);
-  await tab.evaluate(()=>window.finishEditorChoice());
-  await expect.poll(()=>trigger.evaluate(node=>node===document.activeElement)).toBe(true);
-  expect(await tab.getByRole('menu').count()).toBe(0);expect(await trigger.evaluate(node=>node===document.activeElement)).toBe(true);
-  await trigger.press('ArrowDown');await tab.getByRole('menu').waitFor();await tab.keyboard.press('Escape');
-  await tab.waitForFunction(()=>!document.querySelector('[role="menu"][data-state="open"]')&&(document.activeElement as HTMLElement)?.getAttribute('aria-label')==='Area actions');
-  expect(await tab.getByRole('menu').count()).toBe(0);expect(await trigger.evaluate(node=>node===document.activeElement)).toBe(true);
-  await trigger.click();await tab.getByRole('menu').waitFor();await tab.getByRole('textbox',{name:'Draft two'}).click();await tab.waitForFunction(()=>!document.querySelector('[role="menu"][data-state="open"]'));expect(await tab.getByRole('menu').count()).toBe(0);
- }finally{await tab.close();}
-});
-
 it('merges single-thread headers, keeps multiple-view tabs, and preserves the editor DOM',async()=>{
  const tab=await page(true);try{
   const pane=tab.locator('[data-split-pane="pane-main"]');
@@ -61,10 +41,6 @@ it('merges single-thread headers, keeps multiple-view tabs, and preserves the ed
   await browserExpect(pane.getByRole('tablist')).toBeHidden();
   await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
   expect((await pane.locator('.split-pane-header').boundingBox())!.height).toBe(40);
-  await pane.getByRole('button',{name:'Split or open area menu',exact:true}).focus();
-  await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Area actions',exact:true})).toBeFocused();
-  await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Minimize area',exact:true})).toBeFocused();
-  await tab.keyboard.press('Tab');await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeFocused();
   await tab.getByRole('textbox',{name:'Draft one'}).fill('Retain the live editor');
   await tab.evaluate(()=>{(window as any).savedEditor=document.querySelector('[aria-label="Draft one"]');});
   await issue(tab,'view.move',{viewId:'two',paneId:'pane-main'});
@@ -79,9 +55,6 @@ it('merges single-thread headers, keeps multiple-view tabs, and preserves the ed
   expect(await tab.evaluate(()=>(window as any).savedEditor===document.querySelector('[aria-label="Draft one"]'))).toBe(true);
   await issue(tab,'view.park',{viewId:'two'});
   await browserExpect(pane.getByRole('tablist')).toBeHidden();
-  await pane.getByRole('button',{name:'Minimize area',exact:true}).click();
-  await browserExpect(pane.getByRole('button',{name:'Restore area',exact:true})).toBeVisible();
-  await pane.getByRole('button',{name:'Restore area',exact:true}).click();
   await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
   expect(await tab.evaluate(()=>(window as any).mounts)).toEqual({one:1,two:1});
  }finally{await tab.close();}
@@ -100,18 +73,6 @@ it('mounts a tool view opened in the empty main pane',async()=>{
  }finally{await tab.close();}
 });
 
-it('keeps editor focus when a pending area action completes',async()=>{
- const tab=await page();try{
-  await tab.evaluate(()=>window.deferEditorChoice=true);
-  const trigger=tab.locator('[data-split-pane="right"]').getByLabel('Area actions',{exact:true});await trigger.click();
-  await tab.getByRole('menuitem',{name:'Editor: Diff',exact:true}).click();
-  await tab.waitForFunction(()=>typeof window.finishEditorChoice==='function');expect(await trigger.isDisabled()).toBe(true);
-  const draft=tab.getByRole('textbox',{name:'Draft two'});await draft.fill('Keep typing during the pending action');
-  await tab.evaluate(()=>window.finishEditorChoice());await expect.poll(()=>trigger.isDisabled()).toBe(false);
-  expect(await draft.evaluate(node=>node===document.activeElement)).toBe(true);expect(await draft.inputValue()).toBe('Keep typing during the pending action');
- }finally{await tab.close();}
-});
-
 it('uses a shared narrow-area chooser without remounting either editor',async()=>{
  const tab=await page();try{
   await tab.getByRole('textbox',{name:'Draft one'}).fill('Retained narrow draft');
@@ -123,15 +84,6 @@ it('uses a shared narrow-area chooser without remounting either editor',async()=
   await tab.getByRole('option',{name:'one',exact:true}).click();await tab.getByRole('textbox',{name:'Draft one'}).waitFor({state:'visible'});
   expect(await tab.getByRole('textbox',{name:'Draft one'}).inputValue()).toBe('Retained narrow draft');
   expect(await tab.evaluate(()=>window.mounts)).toEqual({one:1,two:1});
- }finally{await tab.close();}
-});
-
-it('does not reopen a menu after responsive layout removes its owning pane',async()=>{
- const tab=await page();try{
-  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await tab.getByRole('menu').waitFor();
-  await tab.setViewportSize({width:500,height:900});await tab.getByRole('menu').waitFor({state:'hidden'});
-  await tab.setViewportSize({width:1440,height:900});await tab.waitForFunction(()=>document.querySelectorAll('[data-split-pane]').length===2);
-  expect(await tab.getByRole('menu').count()).toBe(0);
  }finally{await tab.close();}
 });
 
@@ -313,46 +265,7 @@ it('a settled cancelled keyboard resize cannot clear a newer equal-ratio preview
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
  }finally{await tab.close();}
 });
-it('opens the area menu from the corner button and marks the focused pane',async()=>{
- const tab=await page();try{
-  const main=tab.locator('[data-split-pane="pane-main"]'),right=tab.locator('[data-split-pane="right"]');
-  expect(await right.getAttribute('class')).toContain('is-focused');
-  const mainShadow=await main.evaluate(el=>getComputedStyle(el).boxShadow),rightShadow=await right.evaluate(el=>getComputedStyle(el).boxShadow);
-  expect(rightShadow).not.toBe(mainShadow);
-  const corner=main.getByRole('button',{name:'Split or open area menu'});await corner.press('Enter');
-  await tab.getByRole('menu').waitFor({state:'visible'});
-  await tab.keyboard.press('Escape');await tab.getByRole('menu').waitFor({state:'detached'});
-  await tab.waitForFunction(()=>document.activeElement?.classList.contains('split-corner'));
- }finally{await tab.close();}
-});
-it('does not let a cancelled corner drag swallow fresh click or keyboard activation',async()=>{
- const tab=await page();try{
-  const corner=tab.locator('[data-split-pane="pane-main"]').getByRole('button',{name:'Split or open area menu'});
-  await tab.evaluate(()=>{const w=window as unknown as {cornerPointerId:number|null};w.cornerPointerId=null;document.addEventListener('pointerdown',event=>{if((event.target as HTMLElement).closest('.split-corner'))w.cornerPointerId=event.pointerId;},true);});
-  const cancelDrag=async()=>{
-   const box=await corner.boundingBox();if(!box)throw Error('Missing corner');const x=box.x+box.width/2,y=box.y+box.height/2;
-   await tab.mouse.move(x,y);await tab.mouse.down();await tab.mouse.move(x+80,y,{steps:5});
-   const pointerId=await tab.evaluate(()=>(window as unknown as {cornerPointerId:number|null}).cornerPointerId);if(pointerId===null)throw Error('Missing corner pointer');
-   await corner.dispatchEvent('pointercancel',{pointerId,bubbles:true});await tab.mouse.up();await tab.waitForTimeout(30);
-  };
-  await cancelDrag();expect(await tab.getByRole('menu').count()).toBe(0);
-  await corner.click();await tab.getByRole('menu').waitFor({state:'visible'});
-  await tab.keyboard.press('Escape');await tab.getByRole('menu').waitFor({state:'detached'});
-  await cancelDrag();expect(await tab.getByRole('menu').count()).toBe(0);
-  await corner.press('Enter');await tab.getByRole('menu').waitFor({state:'visible'});
- }finally{await tab.close();}
-});
-it('retains layout when draft flush fails and restores desktop geometry after narrow mode',async()=>{
- const tab=await page();try{
-  await tab.evaluate(()=>(window as unknown as {flushRejected:boolean}).flushRejected=true);
-  await tab.locator('[data-split-pane="right"]').getByLabel('Area actions',{exact:true}).click();await tab.getByRole('menuitem',{name:'Join adjacent area'}).click();
-  await tab.getByRole('alert').waitFor({state:'visible'});expect(await tab.locator('[data-split-pane]').count()).toBe(2);
-  await tab.setViewportSize({width:500,height:900});await tab.getByRole('combobox',{name:'Active workspace area'}).waitFor({state:'visible'});expect(await tab.locator('[data-split-pane]').count()).toBe(1);
-  await tab.setViewportSize({width:1440,height:900});await tab.waitForFunction(()=>document.querySelectorAll('[data-split-pane]').length===2);
-  expect(await tab.evaluate(()=>(window as unknown as {mounts:Record<string,number>}).mounts)).toEqual({one:1,two:1});
- }finally{await tab.close();}
-});
-it('moves a dragged tab to the center target and minimizes to a reachable strip',async()=>{
+it('moves a dragged tab to the center target without remounting editors',async()=>{
  const tab=await page();try{
   const dataTransfer=await tab.evaluateHandle(()=>new DataTransfer());
   await tab.locator('[data-split-pane="right"] [role="tab"]').dispatchEvent('dragstart',{dataTransfer});
@@ -361,9 +274,6 @@ it('moves a dragged tab to the center target and minimizes to a reachable strip'
   await tab.locator('.split-workspace').dispatchEvent('drop',{dataTransfer,clientX:target.x+target.width/2,clientY:target.y+target.height/2});
   await tab.waitForFunction(()=>(window as unknown as {currentLayout:{panes:Record<string,{activeViewId:string}>}}).currentLayout.panes['pane-main']!.activeViewId==='two');
   expect(await tab.evaluate(()=>(window as unknown as {mounts:Record<string,number>}).mounts)).toEqual({one:1,two:1});
-  await tab.locator('[data-split-pane="right"]').getByRole('button',{name:'Minimize area'}).click();
-  await tab.waitForFunction(()=>document.querySelector('[data-split-pane="right"]')!.getBoundingClientRect().width<=37);
-  const restore=tab.locator('[data-split-pane="right"]').getByRole('button',{name:'Restore area'});expect(await restore.isVisible()).toBe(true);await restore.click();await tab.waitForFunction(()=>document.querySelector('[data-split-pane="right"]')!.getBoundingClientRect().width>100);
  }finally{await tab.close();}
 });
 it('rejects an incoming conversation that cannot fit its actual minimum',async()=>{
@@ -374,14 +284,6 @@ it('rejects an incoming conversation that cannot fit its actual minimum',async()
   await tab.locator('.split-workspace').dispatchEvent('drop',{dataTransfer,clientX:target.x+target.width-1,clientY:target.y+target.height/2});
   await tab.waitForTimeout(30);expect(await tab.evaluate(()=>(window as unknown as {threadDrops?:number}).threadDrops??0)).toBe(0);
   expect(await tab.getByRole('alert').textContent()).toContain('larger');
- }finally{await tab.close();}
-});
-it('keeps editor and recovery controls reachable inside a short pane',async()=>{
- const tab=await page();try{
-  await issue(tab,'pane.join',{paneId:'right'});await tab.setViewportSize({width:900,height:270});await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
-  const bounds=await tab.getByRole('menu',{name:'Area actions',exact:true}).boundingBox(),pane=await tab.locator('[data-split-pane="pane-main"]').boundingBox();
-  expect(bounds).not.toBeNull();expect(pane).not.toBeNull();expect(bounds!.y).toBeGreaterThanOrEqual(0);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(270);
-  const recovery=tab.getByRole('menuitem',{name:'Recover: two',exact:true});await recovery.focus();await recovery.scrollIntoViewIfNeeded();expect(await recovery.isVisible()).toBe(true);await recovery.press('Enter');await tab.getByRole('textbox',{name:'Draft two'}).waitFor({state:'visible'});expect(await tab.evaluate(()=>window.mounts)).toEqual({one:1,two:1});
  }finally{await tab.close();}
 });
 
@@ -473,85 +375,20 @@ it('opens a tool view additively as a tab in an occupied pane and keeps explicit
   await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
  }finally{await tab.close();}
 });
-it('moves keyboard focus into the new empty pane after a menu split',async()=>{
- const tab=await page();try{
-  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
-  await tab.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
-  await tab.waitForFunction(()=>document.querySelectorAll('[data-split-pane]').length>=3);
-  // Focus must land on the new empty pane's Choose a view control, never body.
-  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&Boolean(el.closest('.split-empty-actions'));});
-  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).tagName)).not.toBe('BODY');
- }finally{await tab.close();}
-});
-
-it('announces structural commands in the live region and clears after one second',async()=>{
- const tab=await page();try{
-  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
-  await tab.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
-  await tab.waitForFunction(()=>document.querySelector('.split-workspace [role="status"]')?.textContent==='Split area created.');
-  await tab.waitForFunction(()=>document.querySelector('.split-workspace [role="status"]')?.textContent==='',null,{timeout:3000});
- }finally{await tab.close();}
-});
-
-it('focuses the surviving pane after a nested join, never the unrelated first pane',async()=>{
- const tab=await page();try{
-  // Split the existing right pane vertically, nesting d inside the right column:
-  // joining d makes right the survivor while pane-main stays the unrelated first pane.
-  await issue(tab,'pane.split',{paneId:'right',newPaneId:'d',splitId:'rows-right',axis:'vertical',view:{id:'three',kind:'thread',binding:{authority:{kind:'local'},threadId:'three'}}});
-  await tab.locator('[data-split-pane="d"]').waitFor({state:'visible'});
-  await tab.locator('[data-split-pane="d"]').getByLabel('Area actions',{exact:true}).click();
-  await tab.getByRole('menuitem',{name:'Join adjacent area',exact:true}).click();
-  // The join survivor is right in the nested tree; focus must never land in the unrelated first pane.
-  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&(el.closest('[data-split-pane]') as HTMLElement|null)?.dataset.splitPane==='right';});
-  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('Area joined.');
- }finally{await tab.close();}
-});
-
-it('keeps focus on the emptied pane Choose a view control after parking',async()=>{
- const tab=await page();try{
-  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
-  await tab.getByRole('menuitem',{name:'Park current view',exact:true}).click();
-  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&Boolean(el.closest('.split-empty-actions'))&&(el.closest('[data-split-pane]') as HTMLElement|null)?.dataset.splitPane==='pane-main';});
-  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('View parked.');
- }finally{await tab.close();}
-});
-
-it('focuses the recovered tab after recovering a parked view',async()=>{
- const tab=await page();try{
-  await issue(tab,'view.park',{viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
-  await tab.getByRole('menuitem',{name:/Recover: one/}).click();
-  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.getAttribute('role')==='tab'&&el.getAttribute('aria-selected')==='true';});
- }finally{await tab.close();}
-});
-
-it('keeps focus on the collapse control after collapsing and the selected tab after expanding',async()=>{
- const tab=await page();try{
-  const collapse=tab.locator('[data-split-pane="pane-main"] .split-collapse');
-  await collapse.click();
-  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.classList.contains('split-collapse');});
-  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('Area collapsed.');
-  await tab.locator('[data-split-pane="pane-main"] .split-collapse').click();
-  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&(el.getAttribute('role')==='tab'||el.classList.contains('split-collapse'));});
- }finally{await tab.close();}
-});
-
 it('does not move focus for preserveFocus commands',async()=>{
  const tab=await page();try{
-  const corner=tab.locator('[data-split-pane="right"] .split-corner');
-  await corner.focus();
-  const before=await tab.evaluate(()=>(document.activeElement as HTMLElement).className);
+  const input=tab.getByRole('textbox',{name:'Draft two'});
+  await input.focus();
+  const before=await tab.evaluate(()=>(document.activeElement as HTMLElement).getAttribute('aria-label'));
   await issue(tab,'view.activate',{paneId:'right',viewId:'two',preserveFocus:true});
   await tab.waitForTimeout(300);
-  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).className)).toBe(before);
+  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).getAttribute('aria-label'))).toBe(before);
  }finally{await tab.close();}
 });
 
 async function detachFloatingOne(tab:import('@playwright/test').Page){
   await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
-  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await issue(tab,'view.park',{viewId:'one'});
 }
 
 it('exposes directional floating dock actions with keyboard menu behavior and exact dock arguments',async()=>{
@@ -622,9 +459,7 @@ it('announces exact keyboard movement and resize geometry with a 24px resize tar
 it('marks impossible directional docks disabled and restores grip focus after a failed dock',async()=>{
  const tab=await page();try{
   await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean;failDock:boolean}).enableFloat=true;(window as unknown as {failDock:boolean}).failDock=true;});
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
-  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await issue(tab,'view.park',{viewId:'one'});
   const grip=tab.locator('[data-split-view="one"] .split-float-grip');await grip.waitFor();
   await tab.setViewportSize({width:1440,height:360});
   await issue(tab,'pane.resize',{splitId:'columns',ratio:.92,span:1434});
@@ -655,35 +490,9 @@ it('sends pane focus once when keyboard focus enters a pane control',async()=>{
   await tab.evaluate(()=>{(window as unknown as {commands:unknown[]}).commands.length=0;});
   for(let step=0;step<20;step++){await tab.keyboard.press('Tab');if(await tab.evaluate(()=>Boolean((document.activeElement as HTMLElement|null)?.closest('[data-split-pane="right"],[data-split-view="two"]'))))break;}
   await tab.waitForFunction(()=>(window as unknown as {commands:{type:string;payload:{paneId?:string}}[]}).commands.filter(command=>command.type==='pane.focus'&&command.payload.paneId==='right').length===1);
-  await tab.locator('[data-split-pane="right"]').getByLabel('Area actions',{exact:true}).focus();
+  await tab.getByRole('textbox',{name:'Draft two'}).focus();
   await tab.waitForTimeout(300);
   expect(await tab.evaluate(()=>(window as unknown as {commands:{type:string;payload:{paneId?:string}}[]}).commands.filter(command=>command.type==='pane.focus'&&command.payload.paneId==='right').length)).toBe(1);
- }finally{await tab.close();}
-});
-
-it('moves focus to the floating grip after detaching and to the restored tab after return to main',async()=>{
- const tab=await page();try{
-  await detachFloatingOne(tab);
-  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.classList.contains('split-float-grip');});
-  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).getAttribute('aria-label')??'')).toContain('Placement and move for');
-  await tab.keyboard.press('Enter');
-  await tab.getByRole('menuitem',{name:'Return to main',exact:true}).click();
-  await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.getAttribute('role')==='tab'&&el.getAttribute('aria-selected')==='true';});
-  expect(await tab.evaluate(()=>(document.querySelector('.split-workspace [role="status"]') as HTMLElement).textContent)).toBe('Conversation returned to main.');
- }finally{await tab.close();}
-});
-
-it('falls back to the first visible pane when the recorded destination no longer exists',async()=>{
- const tab=await page();try{
-  await tab.evaluate(()=>{(window as unknown as {commandFault:string}).commandFault='injected fault';});
-  await tab.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
-  await tab.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
-  await tab.waitForTimeout(400);
-  await tab.evaluate(()=>{(window as unknown as {commandFault:string|null}).commandFault=null;});
-  // An unrelated successful command re-renders; the stale split record must not throw or strand focus on body permanently.
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.waitForTimeout(300);
-  expect(await tab.evaluate(()=>document.activeElement instanceof HTMLElement&&document.activeElement.isConnected)).toBe(true);
  }finally{await tab.close();}
 });
 

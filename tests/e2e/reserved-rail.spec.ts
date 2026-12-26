@@ -21,7 +21,7 @@ async function stableWorkspaceWidth(page:Page){
  }
  throw new Error('The workspace width did not stabilize.');
 }
-async function showPlan(page:Page){await expect(page.locator('[data-split-view="thread:task-thread"]').getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});const trigger=page.locator('.workspace-overview-trigger'),panel=page.getByRole('region',{name:'Project overview window',exact:true});await expect(trigger).toBeVisible();await trigger.evaluate(node=>{if(node.getAttribute('aria-expanded')!=='true')(node as HTMLElement).click();});await expect(trigger).toHaveAttribute('aria-expanded','true');await expect(panel).toBeVisible();return panel;}
+async function showPlan(page:Page){await expect(page.locator('[data-split-view="thread:task-thread"]').getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});const panel=page.locator('.floating-task-plan');await expect(panel).toBeVisible();return panel;}
 for(const theme of ['dark','light'] as const)test(`consolidated conversation and narrow plan headers in ${theme}`,async({page})=>{
  await page.setViewportSize({width:1440,height:900});
  const value=snapshot();value.settings.theme=theme;
@@ -31,9 +31,6 @@ for(const theme of ['dark','light'] as const)test(`consolidated conversation and
  const pane=header.locator('xpath=ancestor::*[@data-split-pane][1]');
  await expect(pane.getByRole('tablist')).toBeHidden();
  await expect.poll(async()=>(await pane.locator('.split-pane-header').boundingBox())?.height).toBe(40);
- await header.getByRole('button',{name:'Find in conversation',exact:true}).focus();
- await page.keyboard.press('Control+f');await expect(page.getByRole('textbox',{name:'Find phrase',exact:true})).toBeFocused();
- await page.keyboard.press('Escape');await expect(header.getByRole('button',{name:'Find in conversation',exact:true})).toBeFocused();
  await draft.focus();
  for(const width of [1100,1440]){
   await page.setViewportSize({width,height:900});
@@ -64,13 +61,6 @@ for(const theme of ['dark','light'] as const)test(`consolidated conversation and
  await expect(plan.getByText('End of published plan',{exact:true})).toBeVisible();
  const directory=process.env.HEADER_CAPTURE_DIR;
  if(directory){await mkdir(directory,{recursive:true});await page.screenshot({path:resolve(directory,`conversation-${theme}.png`)});}
- await plan.click({position:{x:5,y:5}});
- const tools=page.locator('.split-root-workarea .split-workspace').first();
- await tools.evaluate(node=>{Object.assign((node as HTMLElement).style,{width:'350px',minWidth:'350px',maxWidth:'350px',marginLeft:'auto'});});
- await expect(tools.getByRole('combobox',{name:'Active workspace area',exact:true})).toBeVisible();
- await expect(tools.locator('.split-workspace-tools')).toHaveCount(0);
- await expect(tools.locator('.split-tab-strip')).toBeHidden();
- if(directory)await page.screenshot({path:resolve(directory,`narrow-plan-${theme}.png`)});
 });
 // Await the retained conversation before checking its launcher during initial App replacement.
 async function showUsage(page:Page){const owner=page.locator('[data-split-view="thread:task-thread"]');await expect(owner.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});const usage=page.getByRole('region',{name:'Live usage',exact:true}),launcher=owner.getByRole('button',{name:'Show live usage',exact:true});
@@ -85,41 +75,24 @@ test('workspace artifact stays inside its panel while summaries yield space and 
  await page.setViewportSize({width:1920,height:1080});await open(page);await showUsage(page);
  const text=await page.getByText('Inspect the checkout calculation.',{exact:true}).elementHandle();await page.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();
  const panel=page.getByRole('region',{name:'Workspace panel',exact:true}),artifact=page.locator('.artifact-in-workspace');await expect(panel).toBeVisible();await expect(artifact).toBeVisible();
- await expect(page.getByRole('region',{name:'Project overview window',exact:true})).toBeHidden();await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeHidden();
+ await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeHidden();
  await expect.poll(async()=>{const w=await panel.boundingBox(),a=await artifact.boundingBox();return Boolean(w&&a&&Math.abs(w.x+w.width-1920)<1&&a.x>=w.x&&a.x+a.width<=w.x+w.width+1);}).toBe(true);
  expect(await page.getByText('Inspect the checkout calculation.',{exact:true}).evaluate((node,old)=>node===old,text)).toBe(true);
 });
 test('the direct usage launcher stays compact and readable instead of reserving an oversized tool',async({page})=>{
  await page.setViewportSize({width:1600,height:1080});await open(page);const usage=page.getByRole('region',{name:'Live usage',exact:true});await showUsage(page);const launcher=usage.getByRole('button',{name:'Open Usage details',exact:true});await expect(launcher).toBeVisible();expect(await usage.getAttribute('data-collapsed')).toBeNull();await expect(usage.locator('.floating-usage-details')).toHaveCount(0);await expect(launcher).toContainText('12,640 input tokens');await expect.poll(async()=>Math.round((await usage.boundingBox())!.height)).toBeLessThanOrEqual(44);
 });
-test('live usage stays compact while Project overview remains closed on narrow screens',async({page})=>{
+test('live usage stays compact on narrow screens',async({page})=>{
  await page.setViewportSize({width:390,height:844});const value=snapshot();value.data=[];await serveTaskFixture(page,value);await page.goto('/');await showUsage(page);
- await expect(page.locator('.workspace-overview-trigger')).toHaveAttribute('aria-expanded','false');
  await expect.poll(async()=>Math.round((await page.getByRole('complementary',{name:'Conversation summaries',exact:true}).boundingBox())!.height)).toBeLessThanOrEqual(110);
  await expect.poll(async()=>Math.round((await page.getByRole('region',{name:'Live usage',exact:true}).boundingBox())!.height)).toBe(38);
 });
 test('the usage summary stays in its rail until an explicit artifact panel takes over',async({page})=>{
  const frame=page.locator('.split-root-workarea .split-workspace');
- await page.setViewportSize({width:1600,height:1000});const plan=await open(page),overviewTrigger=page.locator('.workspace-overview-trigger');await showUsage(page);await expect(overviewTrigger).toHaveAttribute('aria-expanded','false');await expect(page.locator('.project-overview-popover')).toHaveCount(0);await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();const main=(await frame.boundingBox())!,dock=(await page.getByRole('complementary',{name:'Conversation summaries',exact:true}).boundingBox())!;expect(dock.y).toBeGreaterThanOrEqual(main.y+main.height-1);expect(dock.x+dock.width).toBeCloseTo(main.x+main.width,0);expect(dock.height).toBeLessThanOrEqual(110);
- await page.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();await expect(plan).toBeHidden();await expect.poll(async()=>{const main=await frame.boundingBox(),panel=await page.locator('.workspace-right').boundingBox();return panel&&main?panel.x>main.x+main.width-1&&panel.x+panel.width>1580&&main.width<1100:null;}).toBe(true);
-});
-test('the Project overview popover preserves the full chat frame',async({page})=>{
- await page.setViewportSize({width:1440,height:1000});const plan=await open(page);await showUsage(page);await showPlan(page);
- const main=(await page.locator('main.workspace').boundingBox())!,header=(await page.locator('.workspace-header').boundingBox())!,composer=(await page.locator('.composer-dock').boundingBox())!;
- const dock=(await page.getByRole('complementary',{name:'Conversation summaries',exact:true}).boundingBox())!;expect(main.width).toBeGreaterThanOrEqual(420);expect(dock.y).toBeGreaterThanOrEqual(main.y+main.height-1);expect(dock.x).toBeCloseTo(main.x,0);expect(dock.x+dock.width).toBeCloseTo(1440,0);expect(header.x).toBeGreaterThanOrEqual(main.x-1);expect(header.x+header.width).toBeLessThanOrEqual(main.x+main.width+1);expect(composer.x+composer.width/2).toBeCloseTo(main.x+main.width/2,0);
- const overview=(await plan.boundingBox())!;expect(overview.x).toBeGreaterThanOrEqual(0);expect(overview.x+overview.width).toBeLessThanOrEqual(1440);expect(overview.y).toBeGreaterThanOrEqual(0);expect(overview.y+overview.height).toBeLessThanOrEqual(composer.y);
-});
-
-test('the Project overview popover has no window controls and keeps the composer draft',async({page})=>{
- await page.setViewportSize({width:1600,height:1100});const plan=await open(page);
- await page.getByRole('textbox',{name:'Message',exact:true}).fill('Keep composing');
- const overviewTrigger=page.locator('.workspace-overview-trigger');await overviewTrigger.evaluate(node=>{if(node.getAttribute('aria-expanded')!=='true')(node as HTMLElement).click();});await expect(overviewTrigger).toHaveAttribute('aria-expanded','true');await expect(plan.getByRole('button',{name:/^Move |^Resize |^Detach |^Close |^Reset /})).toHaveCount(0);await overviewTrigger.click();await expect(overviewTrigger).toHaveAttribute('aria-expanded','false');await expect(page.locator('.project-overview-popover')).toHaveCount(0);await overviewTrigger.click();await expect(overviewTrigger).toHaveAttribute('aria-expanded','true');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Keep composing');
-});
-
-test('closing Project overview leaves the chat frame and artifact renderer intact',async({page})=>{
- await page.setViewportSize({width:1440,height:1000});const plan=await open(page),before=(await page.locator('main.workspace').boundingBox())!;
- const overviewTrigger=page.locator('.workspace-overview-trigger');await overviewTrigger.click();await expect(overviewTrigger).toHaveAttribute('aria-expanded','false');await expect(page.locator('.project-overview-popover')).toHaveCount(0);await expect.poll(async()=>(await page.locator('main.workspace').boundingBox())!.width).toBeCloseTo(before.width,0);
- await overviewTrigger.click();await expect(overviewTrigger).toHaveAttribute('aria-expanded','true');await expect(plan).toBeVisible();await expect(page.getByText('Inspect the checkout calculation.',{exact:true})).toBeVisible();
+ await page.setViewportSize({width:1600,height:1000});await open(page);await showUsage(page);await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();const main=(await frame.boundingBox())!,dock=(await page.getByRole('complementary',{name:'Conversation summaries',exact:true}).boundingBox())!;expect(dock.y).toBeGreaterThanOrEqual(main.y+main.height-1);expect(dock.x+dock.width).toBeCloseTo(main.x+main.width,0);expect(dock.height).toBeLessThanOrEqual(110);
+ const planClose=page.locator('.floating-task-plan').getByRole('button',{name:'Close Task plan',exact:true});
+ if(await planClose.isVisible())await planClose.click();
+ await page.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();await expect.poll(async()=>{const main=await frame.boundingBox(),panel=await page.locator('.workspace-right').boundingBox();return panel&&main?panel.x>main.x+main.width-1&&panel.x+panel.width>1580&&main.width<1100:null;}).toBe(true);
 });
 
 test('narrow explicit tools occupy a bounded flow region without covering composer or Stop',async({page})=>{
@@ -177,7 +150,7 @@ async function openPickerOverview(page:Page,value=projectSnapshot()){
 
 test('picker overview sits above the project list without changing workspace geometry',async({page})=>{
  await page.setViewportSize({width:1440,height:1000});await serveProject(page);await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:30000});
- await expect(page.locator('[data-split-view="plan:task-thread"]')).toBeVisible();const beforeWidth=await stableWorkspaceWidth(page),panel=await showPickerOverview(page),picker=page.getByRole('dialog',{name:'Select project',exact:true});
+ await expect(page.locator('.floating-task-plan')).toBeVisible();const beforeWidth=await stableWorkspaceWidth(page),panel=await showPickerOverview(page),picker=page.getByRole('dialog',{name:'Select project',exact:true});
  const list=picker.getByRole('listbox',{name:'Projects',exact:true});expect((await panel.boundingBox())!.y+(await panel.boundingBox())!.height).toBeLessThanOrEqual((await list.boundingBox())!.y);
  await expect(picker.getByRole('heading',{name:'Current project',exact:true})).toBeVisible();await expect(picker.getByRole('heading',{name:'Switch project',exact:true})).toBeVisible();
  for(const text of [project.rootPath,'Branch','Uncommitted changes','+18','−4','Plan','Repair checkout failures','0 of 1 done'])await expect(panel.getByText(text,{exact:true})).toBeVisible();

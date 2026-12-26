@@ -84,12 +84,9 @@ describe('proven duplicate removals',()=>{
   expect(app).toContain('const overviewThread=snapshot.threads.find(value=>value.id===projectPicker?.threadId)');
   expect(app).toContain('overview={projectOverview}');
  });
- it('opts the unified top-bar summary owner into the retained composer Changes route',()=>{
+ it('removes the top-bar overview trigger while keeping composer Changes route',()=>{
   const app=readFileSync(new URL('../apps/web/src/App.tsx',import.meta.url),'utf8'),composer=readFileSync(new URL('../apps/web/src/Composer.tsx',import.meta.url),'utf8');
-  const summaries=app.split('<ProjectContextSurface').slice(1).filter(value=>/key=\{(thread|candidateThread)\?\.id\?\?'new'\}/.test(value));
-  expect(summaries).toHaveLength(1);
-  for(const summary of summaries)expect(summary.split('/>')[0]).toContain('composerChangesAvailable={composerChangesAvailable}');
-  expect(app).toContain('overviewControl={overviewControl}');
+  expect(app).toContain('const overviewControl=null;');
   expect(composer).toContain('ready&&!busy');
   expect(app).toContain('available&&embeddedActive&&!threadHeld');
  });

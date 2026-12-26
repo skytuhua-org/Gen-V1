@@ -37,8 +37,8 @@ function patchThread(host: HostFixture, threadId: string, patch: Partial<Thread>
 async function openBackgroundWork(page: Page, threadTitle = 'M10 human handoff'): Promise<Locator> {
   await openHost(page);
   await page.getByRole('button', { name: new RegExp(threadTitle) }).first().click();
-  await page.getByRole('button', { name: 'Area actions', exact: true }).first().click();
-  await page.getByRole('menuitem', { name: 'Editor: Background work', exact: true }).click();
+  await page.getByRole('button', { name: 'App controls', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Background work', exact: true }).click();
   const surface = page.locator('.background-work');
   await expect(surface).toBeVisible();
   return surface;
@@ -337,11 +337,10 @@ test('actual App dismissal neither submits nor approves human work', async ({ pa
   await openBackgroundWork(page);
   const owned = card(page, seeded.work.workId);
   await owned.getByLabel('Answer').fill('draft dismissed before answer');
-  await page.getByRole('button', { name: 'Area actions', exact: true }).first().click();
-  await page.getByRole('menuitem', { name: 'Park current view', exact: true }).click();
-  await expect(page.getByRole('tab', { name: 'Background work', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Area actions', exact: true }).first().click();
-  await page.getByRole('menuitem', { name: 'Recover: Background work', exact: true }).click();
+  await page.getByRole('button', { name: /M10 human handoff/ }).first().click();
+  await expect(page.locator('.background-work')).toBeHidden();
+  await page.getByRole('button', { name: 'App controls', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Background work', exact: true }).click();
   await expect(card(page, seeded.work.workId).locator('.background-state').first()).toHaveText('Waiting for you');
   expect(humanCommands(host, 'background.human.respond')).toHaveLength(0);
   expect(host.store.all('outbox')).toHaveLength(0);
