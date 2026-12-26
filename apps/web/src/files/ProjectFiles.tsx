@@ -1,7 +1,6 @@
 import {
 	useCallback,
 	useEffect,
-	useId,
 	useRef,
 	useState,
 	type ReactNode,
@@ -14,7 +13,7 @@ import { Spinner } from "../../../../packages/ui-shell/Feedback";
 import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import { matchesShortcut } from "../shell-layout";
 import { chordFor } from "../keyboard-bindings";
-import { FilesView, displayFilePath, type FilesEntry } from "./FilesView";
+import { FilesView, type FilesEntry } from "./FilesView";
 import type { FileMenuAction } from "./FileContextMenu";
 import { FilesMarkdownPreview } from "./MarkdownPreview";
 import { isMarkdownFileName } from "./markdown-references";
@@ -31,27 +30,12 @@ import {
 	readProjectImage,
 	type ProjectImage,
 } from "./project-image";
-import { Link2 } from "lucide-react";
-import { CopyButton } from "../CopyButton";
-import type { GitHubFileLink } from "../../../../packages/contracts/github-file-link.ts";
-import { useGitHubFileLink } from "./useGitHubFileLink";
-import { ProjectSearch } from "./ProjectSearch";
 import { referenceFolder, referenceName } from "../file-references";
 import type { FileRevealRequest } from "./file-reveal";
 import {
 	DEFAULT_PREFERENCES,
 	type UiPreferences,
 } from "../../../../packages/contracts/preferences";
-import {
-	unavailableProjectSearch,
-	type ProjectSearchAdapter,
-	type ProjectSearchMatch,
-} from "./project-search-api";
-import {
-	lookupLineAttribution,
-	useLineAttribution,
-} from "./line-attribution";
-import { lineAttributionTextLineCount } from "../../../../packages/contracts/file-line-attribution.ts";
 import { useFilesRead } from "./useFilesRead";
 import { readEditCapability } from "./manual-edit-api";
 import { editDisabledReason } from "./manual-edit-state";
@@ -62,12 +46,6 @@ import {
 	type EditorApi,
 	type EditorUiState,
 } from "./ProjectFileEditor";
-import {
-	emptySlots,
-	transitionSlots,
-	PIN_LIMIT,
-	type PreviewSlots,
-} from "./pinned-previews";
 
 type ProjectFile = ProjectFileResponse;
 type ProjectPreview =
@@ -80,7 +58,6 @@ interface ProjectFilesProps {
 	query: string;
 	active: boolean;
 	fallback: ReactNode;
-	searchAdapter?: ProjectSearchAdapter;
 	preferences?: UiPreferences;
 	/** One-shot host reveal request; consumed exactly once via onRevealHandled. */
 	reveal?: FileRevealRequest | null;
@@ -105,13 +82,12 @@ function ProjectFilesReader({
 	active,
 	fallback,
 	onOpenTerminalIn,
-	searchAdapter = unavailableProjectSearch,
 	preferences = DEFAULT_PREFERENCES,
 	reveal = null,
 	onRevealHandled,
 }: ProjectFilesProps) {
 	const [path, setPath] = useState(""),
-		[slots, setSlots] = useState<PreviewSlots>(emptySlots),
+		[selected, setSelected] = useState<FilesEntry | null>(null),
 		[bindingId, setBindingId] = useState<string | undefined>(),
 		[launching, setLaunching] = useState(false),
 		[launchError, setLaunchError] = useState<string | null>(null),
@@ -119,18 +95,11 @@ function ProjectFilesReader({
 			path: string;
 			proof: string;
 		} | null>(null),
-		[selectedMatch, setSelectedMatch] = useState<ProjectSearchMatch | null>(
-			null,
-		),
 		[wrapOverride, setWrapOverride] = useState<boolean | null>(null),
 		[matchSeq, setMatchSeq] = useState(0),
 		[revealLine, setRevealLine] = useState<number>(),
 		[revealVersion, setRevealVersion] = useState(0),
 		[imageMode, setImageMode] = useState<FilesMode>("fit"),
-		[capReason, setCapReason] = useState(false),
-		[slotStatus, setSlotStatus] = useState(""),
-		[searchRefresh, setSearchRefresh] = useState(0),
-		[attributionLine, setAttributionLine] = useState<number | null>(null),
 		[editing, setEditing] = useState(false),
 		[editorUi, setEditorUi] = useState<EditorUiState | null>(null),
 		[moreOpen, setMoreOpen] = useState(false),
@@ -149,11 +118,6 @@ function ProjectFilesReader({
 		} | null>(null),
 		[previewFocusNonce, setPreviewFocusNonce] = useState(0);
 	const wrap = wrapOverride ?? preferences.wordWrap;
-	const activeEntry =
-		slots.transient?.path === slots.activePath
-			? slots.transient
-			: (slots.pins.find((entry) => entry.path === slots.activePath) ?? null);
-	const selected = activeEntry;
 	const imageKind = selected ? imageKindFor(selected.name) : null,
 		useImage = imageKind !== null && imageMode !== "source";
 	const bindingRef = useRef(bindingId);
@@ -169,8 +133,7 @@ function ProjectFilesReader({
 			if (bindingRef.current !== observed) {
 				bindingRef.current = observed;
 				setBindingId(observed);
-				setSlots(emptySlots());
-				setSelectedMatch(null);
+				setSelected(null);
 				setEditing(false);
 				setEditorUi(null);
 				setConfirm(null);
@@ -315,207 +278,13 @@ function ProjectFilesReader({
 			active,
 			readCapability,
 		);
-	const apply = useCallback(
-		(transition: Parameters<typeof transitionSlots>[1]) => {
-			const result = transitionSlots(slots, transition);
-			setSlots(result.state);
-			setCapReason(result.capped);
-			if (result.refresh && result.state.activePath === slots.activePath)
-				preview.refresh();
-			return result;
-		},
-		[slots, preview],
-	);
-	const announce = useCallback(
-		(transition: Parameters<typeof transitionSlots>[1], verb: string, path: string) => {
-			const result = apply(transition);
-			setSlotStatus(
-				result.capped
-					? "Six files are pinned. Unpin or close one to pin another."
-					: verb + " " + displayFilePath(path),
-			);
-			return result;
-		},
-		[apply],
-	);
 	const previewValue = preview.value,
 		file = previewValue?.kind === "text" ? previewValue.file : null;
 	const canEdit = capability.value?.available === true;
-	const [note, setNote] = useState<
-		| {
-				kind: "success" | "unavailable" | "check-failed" | "copy-failed";
-				link?: GitHubFileLink;
-				leaving?: boolean;
-		  }
-		| null
-	>(null);
-	const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null),
-		noteId = useId();
-	// The note belongs to the selected file: a new selection replaces it.
-	useEffect(() => {
-		setNote(null);
-		if (noteTimer.current) {
-			clearTimeout(noteTimer.current);
-			noteTimer.current = null;
-		}
-	}, [selected?.path, path]);
-	const dismissNote = () => {
-		setNote((current) => (current ? { ...current, leaving: true } : null));
-		noteTimer.current = setTimeout(() => {
-			noteTimer.current = null;
-			setNote(null);
-		}, 140);
-	};
-	const editorLinkClean = !!(
-		!editing ||
-		(editorUi &&
-			!editorUi.dirty &&
-			!editorUi.saving &&
-			!editorUi.conflict &&
-			!editorUi.unavailable)
-	);
-	const linkSha256 = editing ? editorUi?.sha256 : file?.sha256;
-	const accepted = !!(
-		selected &&
-		file &&
-		linkSha256 &&
-		editorLinkClean &&
-		!file.binary &&
-		!preview.pending &&
-		!preview.error
-	);
-	const link = useGitHubFileLink(
-		base,
-		query,
-		accepted && selected
-			? {
-					projectId: owner.projectId,
-					threadId: owner.threadId,
-					path: selected.path,
-					sha256: linkSha256!,
-				}
-			: null,
-	);
-	const checking = accepted && link.pending,
-		ready = link.value?.state === "ready" ? link.value : null,
-		unavailable = link.value?.state === "unavailable" ? link.value : null,
-		checkFailed = !!link.error,
-		hiddenReason = !!unavailable &&
-			["no-origin", "origin-not-github"].includes(unavailable.reason);
-	const reasonText = (
-		data: Extract<GitHubFileLink, { state: "unavailable" }>,
-	): string => {
-		switch (data.reason) {
-			case "detached-head":
-				return "No GitHub link: HEAD is detached. Check out a branch.";
-			case "unborn-head":
-				return "No GitHub link: this branch has no commits yet.";
-			case "no-upstream":
-				return `No GitHub link: no fetched origin branch for ${data.detail?.branch ?? ""}.`;
-			case "upstream-not-origin":
-				return "No GitHub link: this branch tracks a remote other than origin.";
-			case "not-on-upstream":
-				return `No GitHub link: commit ${(data.detail?.commit ?? "").slice(0, 7)} isn’t on ${data.detail?.upstream ?? ""} yet. Push, then fetch.`;
-			case "untracked":
-				return "No GitHub link: this file isn’t committed.";
-			case "not-regular-file":
-				return "No GitHub link: links are only available for regular files.";
-			case "changed":
-				return "No GitHub link: this file differs from the committed version.";
-			case "binary":
-			case "not-utf8":
-				return "No GitHub link: only text files can be linked.";
-			case "preview-stale":
-			case "changed-during-check":
-				return "No GitHub link: the file changed. Refresh and try again.";
-			default:
-				return "Couldn’t check the GitHub link.";
-		}
-	};
-	const showSuccessNote = (data: GitHubFileLink) => {
-		setNote({ kind: "success", link: data });
-		if (noteTimer.current) clearTimeout(noteTimer.current);
-		noteTimer.current = setTimeout(() => {
-			noteTimer.current = null;
-			dismissNote();
-		}, 6000);
-	};
-	const reasonNote = (data: Extract<GitHubFileLink, { state: "unavailable" }>) => {
-		switch (data.reason) {
-			case "detached-head":
-				return "No GitHub link: HEAD is detached. Check out a branch.";
-			case "unborn-head":
-				return "No GitHub link: this branch has no commits yet.";
-			case "no-upstream":
-				return (
-					<>
-						No GitHub link: no fetched origin branch for{" "}
-						<code>{data.detail?.branch ?? ""}</code>.
-					</>
-				);
-			case "upstream-not-origin":
-				return "No GitHub link: this branch tracks a remote other than origin.";
-			case "not-on-upstream":
-				return (
-					<>
-						No GitHub link: commit{" "}
-						<code>{(data.detail?.commit ?? "").slice(0, 7)}</code> isn’t on{" "}
-						<code>{data.detail?.upstream ?? ""}</code> yet. Push, then
-						fetch.
-					</>
-				);
-			case "untracked":
-				return "No GitHub link: this file isn’t committed.";
-			case "not-regular-file":
-				return "No GitHub link: links are only available for regular files.";
-			case "changed":
-				return "No GitHub link: this file differs from the committed version.";
-			case "binary":
-			case "not-utf8":
-				return "No GitHub link: only text files can be linked.";
-			case "preview-stale":
-			case "changed-during-check":
-				return "No GitHub link: the file changed. Refresh and try again.";
-			default:
-				return "Couldn’t check the GitHub link.";
-		}
-	};
-	const stale = !!(
-		selectedMatch &&
-		file &&
-		file.sha256.toLowerCase() !== selectedMatch.sha256.toLowerCase()
-	);
 	const line =
-		selectedMatch?.kind === "text" && !stale
-			? selectedMatch.line
-			// R8: binary, unreadable AND EMPTY text files show their existing preview
-			// messages and ignore the line - an empty file has no line 1 to highlight.
-			: file?.binary || file?.text === null || file?.text === "" ? undefined : revealLine;
-	const attribution = file?.lineAttribution,
-		logicalLines = file?.text != null ? lineAttributionTextLineCount(file.text) : 0,
-		attributionEligible = attribution?.kind === "eligible" && attribution.lineCount === logicalLines,
-		attributionProof = attribution?.kind === "eligible" ? attribution.previewProof : "";
-	const attributionControl = useLineAttribution({
-		eligible: attributionEligible,
-		reason: attribution?.kind === "unavailable" ? attribution.reason : "unavailable",
-		lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0,
-		fence: [active, owner.projectId, owner.threadId, bindingId, selected?.path, file?.sha256, attributionProof, preview.pending].join("|"),
-		preferredLine: line ?? undefined,
-		lookup: (selectedLine, signal) =>
-			lookupLineAttribution(
-				base,
-				owner.threadId,
-				{
-					path: selected!.path,
-					previewSha256: file!.sha256,
-					previewProof: attributionProof,
-					line: selectedLine,
-				},
-				signal,
-			),
-		onLine: setAttributionLine,
-		onRefreshPreview: preview.refresh,
-	});
+		// R8: binary, unreadable AND EMPTY text files show their existing preview
+		// messages and ignore the line - an empty file has no line 1 to highlight.
+		file?.binary || file?.text === null || file?.text === "" ? undefined : revealLine;
 	// Leaving edit mode clears the header toolbar copy for the next open.
 	useEffect(() => {
 		if (!editing) setEditorUi(null);
@@ -545,18 +314,17 @@ function ProjectFilesReader({
 	}, [selected?.path]);
 	const markdown = !!selected && isMarkdownFileName(selected.name),
 		effectiveMode: "preview" | "source" =
-			selectedMatch?.kind === "text" || revealLine !== undefined
+			revealLine !== undefined
 				? "source"
 				: (modeOverride ?? (markdown ? "preview" : "source"));
 	const changeMode = (next: "preview" | "source") => {
-		if (next === "preview") { setSelectedMatch(null); setRevealLine(undefined); }
+		if (next === "preview") setRevealLine(undefined);
 		setModeOverride(next);
 	};
 	// Markdown links navigate through the same Files selection path; the target
 	// keeps the existing read authority, and a fragment resolves after render.
 	const navigateMarkdown = useCallback(
 		(target: string, fragment: string | null) => {
-			setSelectedMatch(null);
 			setRevealLine(undefined);
 			setPendingFragment(fragment ? { path: target, fragment } : null);
 			if (target !== selected?.path) {
@@ -565,13 +333,10 @@ function ProjectFilesReader({
 					// heading target, request the host focus handoff so keyboard
 					// users land in the preview instead of losing their place.
 					if (!fragment) setPreviewFocusNonce((nonce) => nonce + 1);
-					apply({
-						kind: "open",
-						entry: {
-							name: target.split("/").at(-1)!,
-							path: target,
-							kind: "file",
-						},
+					setSelected({
+						name: target.split("/").at(-1)!,
+						path: target,
+						kind: "file",
 					});
 				};
 				if (editing && editorApi.current?.isDirty())
@@ -579,7 +344,7 @@ function ProjectFilesReader({
 				else open();
 			}
 		},
-		[selected?.path, apply, editing],
+		[selected?.path, editing],
 	);
 	// Reveal requests arrive from assistant file references; one-shot per id.
 	useEffect(() => {
@@ -590,7 +355,6 @@ function ProjectFilesReader({
 			(reveal.threadId !== null && reveal.threadId !== owner.threadId)
 		)
 			return;
-		setSelectedMatch(null);
 		setPendingFragment(null);
 		setPath(referenceFolder(reveal.path));
 		const entry = {
@@ -600,10 +364,10 @@ function ProjectFilesReader({
 		};
 		if (selected?.path === reveal.path) preview.refresh();
 		else if (editing && editorApi.current?.isDirty())
-			setConfirm({ name: selected?.name ?? "file", action: () => apply({ kind: "open", entry }) });
+			setConfirm({ name: selected?.name ?? "file", action: () => { setEditing(false); setSelected(entry); } });
 		else {
 			if (selected?.path !== entry.path) setEditing(false);
-			apply({ kind: "open", entry });
+			setSelected(entry);
 		}
 		setRevealLine(reveal.line);
 		setRevealVersion((value) => value + 1);
@@ -619,7 +383,6 @@ function ProjectFilesReader({
 		selected &&
 		file &&
 		!editing &&
-		!stale &&
 		!preview.pending &&
 		!preview.error &&
 		!file.binary &&
@@ -633,18 +396,7 @@ function ProjectFilesReader({
 		!preview.pending &&
 		!preview.error &&
 		copyablePath(selected.path)
-			? selectedMatch?.kind === "text" &&
-				selectedMatch.path === selected.path &&
-				!stale &&
-				!file.binary &&
-				!!file.text &&
-				line &&
-				!missing
-				? {
-						text: `${selected.path}:${line}`,
-						label: "Copy file reference",
-					}
-				: { text: selected.path, label: "Copy relative path" }
+			? { text: selected.path, label: "Copy relative path" }
 			: undefined;
 	/** R13: run an action now when clean, or after the unsaved-changes dialog. */
 	const guarded = (action: () => void) => {
@@ -756,8 +508,7 @@ function ProjectFilesReader({
 			preferences={preferences}
 			targetLine={missing ? undefined : line ?? undefined}
 			targetSeq={matchSeq}
-			attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
-			targetPulse={revealLine !== undefined && selectedMatch === null}
+			targetPulse={revealLine !== undefined}
 		/>
 	);
 	const previewBody =
@@ -801,22 +552,14 @@ function ProjectFilesReader({
 						/>
 					</div>
 				)}
-				{stale && (
-					<p className="files-message" role="status">
-						This file changed since the search. Showing current content;
-						refresh search results before using the matching line.
-					</p>
-				)}
 				{missing && (
 					<p className="files-message" role="status">
-						{referenceTarget
-							? `Line ${line} is past the end of this file.`
-							: "The matching line is no longer available. Refresh the search."}
+						{`Line ${line} is past the end of this file.`}
 					</p>
 				)}
 				{line !== undefined && !missing && (
 					<p className="files-message files-limit" role={referenceTarget ? "status" : undefined}>
-						{referenceTarget ? `Line ${line}` : `Matching line ${line}`}
+						{`Line ${line}`}
 					</p>
 				)}
 				{file.binary || file.text === null ? (
@@ -860,40 +603,19 @@ function ProjectFilesReader({
 			</div>
 		)
 	) : null;
-	const openEntry = (entry: FilesEntry, match: ProjectSearchMatch | null = null) => {
+	const openEntry = (entry: FilesEntry) => {
 		const open = () => {
-			setSelectedMatch(match);
 			setRevealLine(undefined);
-			if (match) setPendingFragment(null);
-			if (match) setMatchSeq((value) => value + 1);
-			setImageMode(
-				match?.kind === "text" && imageKindFor(entry.name) === "svg"
-					? "source"
-					: "fit",
-			);
-			if (selected?.path !== entry.path) setEditing(false);
-			apply({ kind: "open", entry });
+			setImageMode("fit");
+			if (selected?.path === entry.path) {
+				preview.refresh();
+			} else {
+				setEditing(false);
+				setSelected(entry);
+			}
 		};
 		if (selected?.path === entry.path) open();
 		else guarded(open);
-	};
-	const closeEntry = (entry: FilesEntry) => {
-		const action = () => {
-			if (entry.path === selected?.path) {
-				setEditing(false);
-				setSelectedMatch(null);
-			}
-			return announce({ kind: "close", path: entry.path }, "Closed", entry.path)
-				.focus;
-		};
-		if (editing && editorApi.current?.isDirty() && entry.path === selected?.path) {
-			setConfirm({
-				name: selected?.name ?? "file",
-				action: () => void action(),
-			});
-			return null;
-		}
-		return action();
 	};
 	return (
 		<>
@@ -906,32 +628,8 @@ function ProjectFilesReader({
 				folder={folder}
 				selected={selected}
 				headerActions={headerActions}
-				lineAttribution={attribution && selected ? { action: attributionControl.action, inspector: attributionControl.inspector } : undefined}
 				dirtyPath={editing && editorUi?.dirty ? selected?.path : undefined}
 				onPreviewKeyDown={previewKeyDown}
-				projectSearch={{
-					available: searchAdapter.available,
-					body: (openPreview) => (
-						<ProjectSearch
-							adapter={searchAdapter}
-							owner={owner}
-							active={active}
-							refreshVersion={searchRefresh}
-							selected={selectedMatch}
-							onSelect={(match) => {
-								openEntry(
-									{
-										name: match.path.split("/").at(-1)!,
-										path: match.path,
-										kind: "file",
-									},
-									match,
-								);
-								openPreview();
-							}}
-						/>
-					),
-				}}
 				preview={{
 					...preview,
 					controls:
@@ -962,84 +660,6 @@ function ProjectFilesReader({
 				copyTarget={copyTarget}
 				revealVersion={revealVersion}
 				contentCopy={contentCopy}
-				previewActions={
-					accepted && !link.hidden && !hiddenReason ? (
-						<span
-							className={`files-permalink-wrap${
-								checking
-									? " files-permalink-checking"
-									: !ready
-										? " files-permalink-unavailable"
-										: ""
-							}`}
-						>
-						<CopyButton
-							text={ready?.url ?? ""}
-							label="Copy GitHub permalink"
-							icon={Link2}
-							copiedLabel="Copied GitHub link"
-							srLabel=""
-							failureMessage="Copy failed. Try again."
-							disabled={!ready}
-							busy={checking}
-							tooltip={
-								checking
-									? "Checking GitHub link…"
-									: unavailable
-										? reasonText(unavailable)
-										: checkFailed
-											? "Couldn’t check the GitHub link."
-											: undefined
-							}
-							describedBy={note ? noteId : undefined}
-							onCopied={() => ready && showSuccessNote(ready)}
-							onFailure={() => setNote({ kind: "copy-failed" })}
-							onDisabledPress={() => {
-								if (checking) return;
-								if (checkFailed || unavailable?.reason === "check-failed")
-									setNote({ kind: "check-failed", link: link.value! });
-								else if (unavailable) setNote({ kind: "unavailable", link: unavailable });
-							}}
-						/>
-						</span>
-					) : null
-				}
-				previewNote={
-					note ? (
-						<p
-							id={noteId}
-							className={`files-permalink-note${note.kind === "check-failed" || note.kind === "copy-failed" ? " files-permalink-danger" : ""}${note.leaving ? " files-permalink-leaving" : ""}`}
-							role="status"
-						>
-							{note.kind === "success" && note.link?.state === "ready" ? (
-								<>
-									Copied link to <code>{note.link.commit.slice(0, 7)}</code>{" "}
-									on <code>{note.link.upstream}</code> (last fetch). People
-									need access to <code>{note.link.repository}</code> to open
-									it.
-								</>
-							) : note.kind === "unavailable" && note.link?.state === "unavailable" ? (
-								reasonNote(note.link)
-							) : note.kind === "check-failed" ? (
-								<>
-									Couldn’t check the GitHub link.{" "}
-									<button
-										type="button"
-										className="files-permalink-retry"
-										onClick={() => {
-											setNote(null);
-											link.refresh();
-										}}
-									>
-										Retry
-									</button>
-								</>
-							) : (
-								"Copy failed. Try again."
-							)}
-						</p>
-					) : null
-				}
 				fileActions={fileActions}
 			limitNote={
 					(folder.value?.entries.length ?? 0) >= 500
@@ -1048,32 +668,14 @@ function ProjectFilesReader({
 				}
 				onDirectory={(next) => {
 					guarded(() => {
-						setSelectedMatch(null);
 						setImageMode("fit");
 						setEditing(false);
 						setPath(next);
-						apply({ kind: "directory" });
+						setSelected(null);
 					});
 				}}
 				onSelect={openEntry}
-				projectPreviews={{
-					slots,
-					busy: preview.pending,
-					failed: !!preview.error,
-					status: slotStatus,
-					capped: capReason,
-					capLimit: PIN_LIMIT,
-					onActivate: openEntry,
-					onPinActive: (entry) => {
-						announce({ kind: "pin", entry }, "Pinned", entry.path);
-					},
-					onUnpinActive: (entry) => {
-						announce({ kind: "unpin", path: entry.path }, "Unpinned", entry.path);
-					},
-					onClose: closeEntry,
-				}}
 				onRefresh={() => {
-					setSearchRefresh((value) => value + 1);
 					folder.refresh();
 					if (!editing) preview.refresh();
 				}}

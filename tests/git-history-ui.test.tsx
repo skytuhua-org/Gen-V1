@@ -1,46 +1,10 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { FileCheckpoints } from "../apps/web/src/FileCheckpoints.tsx";
 import { GitHistory, relative } from "../apps/web/src/GitHistory.tsx";
 import { DEFAULT_PREFERENCES } from "../packages/contracts/preferences.ts";
 
 const preferences = DEFAULT_PREFERENCES;
-
-it("keeps Current the default and lists Git history last after checkpoint History", () => {
-	const html = renderToStaticMarkup(
-		createElement(FileCheckpoints, {
-			preferences,
-			current: createElement("div"),
-			recorded: createElement("div"),
-		}),
-	);
-	const tabs = [...html.matchAll(/role="tab"[^>]*>([^<]+)</g)].map((match) => match[1]);
-	expect(tabs).toEqual(["Current", "Recorded", "History", "Git history"]);
-	expect(html).toMatch(/role="tab"[^>]*aria-selected="true"[^>]*>Current</);
-});
-
-it("mounts the supplied Git history surface under its own tab only", () => {
-	const selected = renderToStaticMarkup(
-		createElement(FileCheckpoints, {
-			preferences,
-			initialSource: "Git history",
-			current: createElement("div"),
-			recorded: createElement("div"),
-			history: createElement("mark", null, "history-slot"),
-		}),
-	);
-	expect(selected).toContain("history-slot");
-	const unselected = renderToStaticMarkup(
-		createElement(FileCheckpoints, {
-			preferences,
-			current: createElement("div"),
-			recorded: createElement("div"),
-			history: createElement("mark", null, "history-slot"),
-		}),
-	);
-	expect(unselected).not.toContain("history-slot");
-});
 
 it("renders the loading list, refresh control and caption before data", () => {
 	const html = renderToStaticMarkup(

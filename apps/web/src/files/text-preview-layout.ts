@@ -16,11 +16,6 @@ export function parseSourceLines(text: string): SourceLine[] {
 	return lines;
 }
 
-/** Rows outside the host logical-line model, including the preview's phantom trailing row, are not attribution picks. */
-export function canPickLineAttributionRow(row: number, lineCount: number): boolean {
-	return Number.isInteger(row) && row >= 1 && row <= lineCount;
-}
-
 /** Strict whole-number parse: optional whitespace, optional sign, base-10 digits only; null rejects fractions, exponents, letters and unsafe integers. */
 export function parseGoToLine(raw: string): number | null {
 	const trimmed = raw.trim();

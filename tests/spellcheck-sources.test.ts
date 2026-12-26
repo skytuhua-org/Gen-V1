@@ -11,7 +11,7 @@ test('every prompt textarea takes the composer spellcheck preference', () => {
 });
 
 test('the six non-prose inputs keep spellCheck={false}', () => {
-  for (const path of ['apps/web/src/ModelPicker.tsx', 'apps/web/src/EnvironmentSettings.tsx', 'apps/web/src/ConversationFind.tsx', 'apps/web/src/ProjectPicker.tsx', 'apps/web/src/files/ProjectSearch.tsx', 'apps/web/src/CredentialEntry.tsx'])
+  for (const path of ['apps/web/src/ModelPicker.tsx', 'apps/web/src/EnvironmentSettings.tsx', 'apps/web/src/ConversationFind.tsx', 'apps/web/src/ProjectPicker.tsx', 'apps/web/src/CredentialEntry.tsx'])
     expect(read(path), path).toContain('spellCheck={false}');
 });
 

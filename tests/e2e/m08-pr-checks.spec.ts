@@ -21,12 +21,12 @@ for(const [label,checks] of Object.entries(rollups))test(`pull-request panel ren
  await page.route('**/api/projects/project-one/pull-requests/*?*',route=>route.fulfill({json:{item:{number:12,title:'PR 12',headRefOid:'b'.repeat(40),state:'OPEN',files:[],statusCheckRollup:checks},head:'a'.repeat(40),revision:'c'.repeat(64),canReview:true}}));
  await page.goto('/shared-panels-check?project=1&pr-panels=pull-request');
  const panel=page.getByRole('region',{name:'first PR panel'});
- await panel.getByRole('button',{name:'#12 PR 12',exact:true}).click();
+ await expect(panel.locator('.pr-review')).toContainText('#12 PR 12');
  const prChecks=panel.locator('.pr-checks');
  await expect(prChecks).toBeVisible();
  await expect(prChecks.locator('.pr-checks-stale')).toContainText(label==='empty'?'Your local copy is on a different version of this pull request.':'These checks ran on the pull request’s latest version.');
  await expect(prChecks.locator('.pr-checks-stale')).toHaveAttribute('title',/Pull request: b{10}[\s\S]*Your copy: a{10}/);
- await expect(panel.locator('.pr-compose')).toContainText('To send a review, switch your local copy to this pull request’s latest version');
+ await expect(panel.locator('.pr-compose-note')).toContainText('To send a review, switch your local copy to this pull request’s latest version');
  await expect(panel.getByRole('button',{name:'Move it to the latest version'})).toHaveCount(0);
  if(label==='empty'){await expect(prChecks).toContainText('No checks have reported for this pull request’s latest version yet.');await expect(prChecks.locator('.pr-check-list li')).toHaveCount(0);}
  else{

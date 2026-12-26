@@ -221,7 +221,6 @@ describe('appearance theme contrast audit', () => {
     for (const [path, selector] of [
       ['files/files.css', '.files-filter input'],
       ['files/files.css', '.files-error button'],
-      ['files/files.css', '.project-search-more'],
       ['model-picker.css', '.model-picker-search'],
       ['map-view.css', '.task-map-themes'],
       ['relationship-graph.css', '.task-graph-check'],
@@ -284,7 +283,7 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/appearance-settings.css': ['.appearance-settings .color-swatch'],
       'apps/web/src/terminal-excerpts.css': ['.terminal-excerpt-chip'],
       'apps/web/src/map-view.css': ['.task-map-point', '.task-map-themes'],
-      'apps/web/src/files/files.css': ['.files-filter input', '.files-error button', '.project-search-more'],
+      'apps/web/src/files/files.css': ['.files-filter input', '.files-error button'],
       'apps/web/src/relationship-graph.css': ['.task-graph-check'],
       'apps/web/src/styles.css': ['.jump-latest'],
     };

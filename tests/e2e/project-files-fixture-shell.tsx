@@ -1,37 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import type {
-	ProjectSearchPage,
-	ProjectSearchRequest,
-} from "../../apps/web/src/files/project-search-api";
 
 const params = new URLSearchParams(location.search);
-
-export function projectSearchPage(
-	request: ProjectSearchRequest,
-	matches: ProjectSearchPage["matches"],
-): ProjectSearchPage {
-	return {
-		owner: {
-			...request.owner,
-			workingCopyId: `copy-${request.owner.projectId}`,
-			binding: "b".repeat(64),
-		},
-		matches,
-		nextCursor: null,
-		complete: true,
-		exclusions: [],
-		limits: {
-			files: 10000,
-			bytes: 33554432,
-			matches: 1000,
-			timeoutMs: 2000,
-			fileBytes: 1048576,
-		},
-		issues: [],
-		issuesTruncated: false,
-	};
-}
 
 type OwnerState = {
 	projectId: string;

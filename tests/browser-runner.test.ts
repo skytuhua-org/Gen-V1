@@ -114,7 +114,7 @@ it('QA #130 passes the actual overridden Playwright output to its fixture server
 it('QA #130 every WO-5 fixture derives its cache from the runner output override',async()=>{
  const output=resolve('/tmp','wo5-runner-override','artifacts');vi.stubEnv('GEN_BROWSER_OUTPUT_DIR',output);vi.resetModules();
  try{
-  for(const name of ['vite','file-checkpoints','terminal-excerpts','conversation-find','project-search']){
+  for(const name of ['vite','file-checkpoints','terminal-excerpts','conversation-find']){
    const path=name==='vite'?'../tests/e2e/vite.config.ts':`../tests/e2e/${name}.vite.config.ts`;
    const config=(await import(path)).default;
    expect(String(config.cacheDir).startsWith(output+sep),name).toBe(true);
