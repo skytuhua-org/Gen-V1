@@ -41,11 +41,6 @@ import {
 	DEFAULT_PREFERENCES,
 	type UiPreferences,
 } from "../../../../packages/contracts/preferences";
-import {
-	lookupLineAttribution,
-	useLineAttribution,
-} from "./line-attribution";
-import { lineAttributionTextLineCount } from "../../../../packages/contracts/file-line-attribution.ts";
 import { useFilesRead } from "./useFilesRead";
 import { readEditCapability } from "./manual-edit-api";
 import { editDisabledReason } from "./manual-edit-state";
@@ -110,7 +105,6 @@ function ProjectFilesReader({
 		[revealLine, setRevealLine] = useState<number>(),
 		[revealVersion, setRevealVersion] = useState(0),
 		[imageMode, setImageMode] = useState<FilesMode>("fit"),
-		[attributionLine, setAttributionLine] = useState<number | null>(null),
 		[editing, setEditing] = useState(false),
 		[editorUi, setEditorUi] = useState<EditorUiState | null>(null),
 		[moreOpen, setMoreOpen] = useState(false),
@@ -435,31 +429,6 @@ function ProjectFilesReader({
 		// R8: binary, unreadable AND EMPTY text files show their existing preview
 		// messages and ignore the line - an empty file has no line 1 to highlight.
 		file?.binary || file?.text === null || file?.text === "" ? undefined : revealLine;
-	const attribution = file?.lineAttribution,
-		logicalLines = file?.text != null ? lineAttributionTextLineCount(file.text) : 0,
-		attributionEligible = attribution?.kind === "eligible" && attribution.lineCount === logicalLines,
-		attributionProof = attribution?.kind === "eligible" ? attribution.previewProof : "";
-	const attributionControl = useLineAttribution({
-		eligible: attributionEligible,
-		reason: attribution?.kind === "unavailable" ? attribution.reason : "unavailable",
-		lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0,
-		fence: [active, owner.projectId, owner.threadId, bindingId, selected?.path, file?.sha256, attributionProof, preview.pending].join("|"),
-		preferredLine: line ?? undefined,
-		lookup: (selectedLine, signal) =>
-			lookupLineAttribution(
-				base,
-				owner.threadId,
-				{
-					path: selected!.path,
-					previewSha256: file!.sha256,
-					previewProof: attributionProof,
-					line: selectedLine,
-				},
-				signal,
-			),
-		onLine: setAttributionLine,
-		onRefreshPreview: preview.refresh,
-	});
 	// Leaving edit mode clears the header toolbar copy for the next open.
 	useEffect(() => {
 		if (!editing) setEditorUi(null);
@@ -683,7 +652,6 @@ function ProjectFilesReader({
 			preferences={preferences}
 			targetLine={missing ? undefined : line ?? undefined}
 			targetSeq={matchSeq}
-			attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
 			targetPulse={revealLine !== undefined}
 		/>
 	);
@@ -804,7 +772,6 @@ function ProjectFilesReader({
 				folder={folder}
 				selected={selected}
 				headerActions={headerActions}
-				lineAttribution={attribution && selected ? { action: attributionControl.action, inspector: attributionControl.inspector } : undefined}
 				dirtyPath={editing && editorUi?.dirty ? selected?.path : undefined}
 				onPreviewKeyDown={previewKeyDown}
 				preview={{
