@@ -17,7 +17,7 @@ export const EVERYDAY_DATA_SCHEMAS={
 };
 export type ComparisonData=z.infer<typeof EVERYDAY_DATA_SCHEMAS.Comparison>;
 /** Reject impossible collection sizes before schema traversal. */
-export function boundedEverydayData(kind:'Comparison',raw:unknown):boolean{
+export function boundedComparisonData(raw:unknown):boolean{
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return false;const record=raw as Record<string,unknown>;
   return Array.isArray(record.options)&&record.options.length>=2&&record.options.length<=6&&Array.isArray(record.criteria)&&record.criteria.length>0&&record.criteria.length<=16&&record.options.every(item=>Boolean(item&&typeof item==='object'&&'values'in item&&item.values&&typeof item.values==='object'&&!Array.isArray(item.values)&&Object.keys(item.values).length<=16));
 }

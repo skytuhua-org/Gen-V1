@@ -1,7 +1,7 @@
 import {useContext,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowUpRight,Check,Minus} from 'lucide-react';
-import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedEverydayData} from '../../../packages/ui-catalog/everyday';
+import {EVERYDAY_SCHEMAS,EVERYDAY_DATA_SCHEMAS,boundedComparisonData} from '../../../packages/ui-catalog/everyday';
 import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask} from './task-motion';
 import {useTableOverflow} from './use-table-overflow';
@@ -17,7 +17,7 @@ type ComparisonState={selectedId:string;differencesOnly:boolean};
 const comparisonValue=(value:string|number|boolean|null|undefined)=>value==null?'Unavailable':typeof value==='boolean'?(value?'Yes':'No'):typeof value==='number'?number(value):value;
 export function Comparison({element:{props}}:ComponentRenderProps){
   const p=EVERYDAY_SCHEMAS.Comparison.parse(props),store=useStateStore(),outer=useContext(ArtifactTitle),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding));
-  const parsed=useMemo(()=>boundedEverydayData('Comparison',raw)?EVERYDAY_DATA_SCHEMAS.Comparison.safeParse(raw):null,[raw]),options=parsed?.success?parsed.data.options:[];
+  const parsed=useMemo(()=>boundedComparisonData(raw)?EVERYDAY_DATA_SCHEMAS.Comparison.safeParse(raw):null,[raw]),options=parsed?.success?parsed.data.options:[];
   const saved=store.get(statePath(p.stateKey)),record=saved&&typeof saved==='object'?saved as Partial<ComparisonState>:{selectedId:typeof saved==='string'?saved:undefined};
   const selected=options.find(option=>option.id===record.selectedId)??options[0],differencesOnly=record.differencesOnly===true;
   const section=useRef<HTMLElement>(null),cellAnimations=useRef<Animation[]>([]);
