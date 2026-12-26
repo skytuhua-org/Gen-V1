@@ -117,6 +117,7 @@ function ProjectPickerDialog({
           aria-controls={`${id}-list`}
           aria-activedescendant={choices.length ? optionId(activeIndex) : undefined}
           placeholder="Search projects"
+          spellCheck={false}
           value={query}
           onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {

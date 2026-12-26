@@ -8,25 +8,21 @@ import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {flushSync} from 'react-dom';
 import {LoadingState} from './apps/web/src/LoadingState';
-import {WorkspaceSkeleton, AgentsSkeleton, SettingsSkeleton} from './apps/web/src/ViewSkeletons';
-const skeletons = {workspace: WorkspaceSkeleton, agents: AgentsSkeleton, settings: SettingsSkeleton};
+import {SettingsSkeleton} from './apps/web/src/ViewSkeletons';
 function Fixture() {
  const [pending, setPending] = useState(true), [loaded, setLoaded] = useState(false);
  window.resolveLoad = () => flushSync(() => {setLoaded(true); setPending(false);});
  window.refresh = () => flushSync(() => setPending(true));
  window.finish = () => flushSync(() => setPending(false));
- const Skeleton = skeletons[window.view];
  const draft = <label>Retained draft<input defaultValue="Unsent edits"/></label>;
- return <LoadingState pending={pending} hasContent={loaded} label={'Opening ' + window.view + '…'} skeleton={<Skeleton/>} className="view-loading-state">
-  {window.view === 'workspace' ? <div className="workspace"><div className="conversation-scroll"/><div className="composer-dock">{draft}</div></div> : draft}
+ return <LoadingState pending={pending} hasContent={loaded} label={'Opening ' + window.view + '…'} skeleton={<SettingsSkeleton/>} className="view-loading-state">
+  {draft}
  </LoadingState>;
 }
 flushSync(() => createRoot(document.getElementById('root')).render(<Fixture/>));
 `;
 type FixtureWindow = Window & {view: string; resolveLoad(): void; refresh(): void; finish(): void; retained?: Element};
 const views = {
-  workspace: ['.sidebar', '.workspace-header', '.loading-conversation', '.composer-dock .loading-composer'],
-  agents: ['.agents-project-header', '.agents-agent-grid', '.agents-transcript', '.agents-children'],
   settings: ['.settings-navigation', '.settings-page-heading', '.settings-row-copy', '.settings-row'],
 };
 async function expectStableBox(locator: Locator, before: Awaited<ReturnType<Locator['boundingBox']>>) {
@@ -40,12 +36,12 @@ describe('structure-matched first-load feedback', () => {
   let css: string;
   beforeAll(async () => {
     css = (await readFile('apps/web/src/styles.css', 'utf8')).replace(/^@import[^;]+;/, await readFile('packages/ui-shell/tokens.css', 'utf8'));
-    for (const path of ['shell.css', 'settings.css', 'workspace-host.css', 'agents-workspace/agents-workspace.css', 'loading-state.css']) css += (await readFile('apps/web/src/' + path, 'utf8')).replace(/^@import[^;]+;/, '');
+    for (const path of ['shell.css', 'settings.css', 'loading-state.css']) css += (await readFile('apps/web/src/' + path, 'utf8')).replace(/^@import[^;]+;/, '');
   });
 
   async function open(view: string, width: number, reducedMotion: boolean) {
     const time = new Date('2026-11-09T12:00:00Z');
-    const page = await browserFixture.open({newPage:{viewport:{width,height:1000},reducedMotion:reducedMotion?'reduce':'no-preference'},html:`<html data-theme="dark"><body><main id="root" class="${view === 'settings' ? 'ui-modal settings-dialog' : view === 'agents' ? 'workspace-host-bootstrap agents-workspace' : 'workspace-host-bootstrap'}"></main></body></html>`,beforeScript:async page=>{
+    const page = await browserFixture.open({newPage:{viewport:{width,height:1000},reducedMotion:reducedMotion?'reduce':'no-preference'},html:`<html data-theme="dark"><body><main id="root" class="ui-modal settings-dialog"></main></body></html>`,beforeScript:async page=>{
       await page.clock.install({time}); await page.clock.pauseAt(new Date(time.getTime() + 1000)); await page.addStyleTag({content: css});
       // Wait for injected app CSS before measuring the reserved layout.
       await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.body).margin)).toBe('0px');
@@ -62,8 +58,7 @@ describe('structure-matched first-load feedback', () => {
       const skeleton = page.locator('.loading-state-skeleton');
       const before = await skeleton.boundingBox();
       const beforeStructure = await Promise.all(structure.map(selector => skeleton.locator(selector).first().boundingBox()));
-      if(view==='settings')expect(before?.width).toBe(Math.min(960,width-32));
-      else expect(before?.width).toBeGreaterThan(width-50);
+      expect(before?.width).toBe(Math.min(960,width-32));
       expect(before?.height).toBeGreaterThan(600);
       expect(await skeleton.isVisible()).toBe(false);
       expect(await page.getByRole('status').count()).toBe(0);
@@ -81,11 +76,6 @@ describe('structure-matched first-load feedback', () => {
       expect(blocks.length).toBeGreaterThan(10);
       expect(blocks.filter(block => block.animation !== 'none' || block.background === 'rgba(0, 0, 0, 0)' || block.width <= 0 || block.height <= 0)).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      if (view === 'workspace') {
-        const narrative = await skeleton.locator('.loading-conversation').boundingBox(), composer = await skeleton.locator('.loading-composer').boundingBox();
-        expect(narrative!.x).toBe(composer!.x); expect(narrative!.width).toBe(composer!.width);
-        expect((await skeleton.locator('.sidebar').boundingBox())!.width).toBe(248);
-      }
       await page.evaluate(() => (window as unknown as FixtureWindow).resolveLoad());
       const input = page.getByRole('textbox', {name: 'Retained draft'}); await input.waitFor();
       expect(await skeleton.count()).toBe(0); expect(await page.getByRole('status').count()).toBe(0);

@@ -10,34 +10,18 @@ import {readFileSync} from 'node:fs';
 // these tests pin the wiring contract this PR adds: the transcript is inside
 // a conversation-scoped boundary and the composer/draft surface is outside it.
 
-const source=readFileSync('apps/web/src/CanvasThread.tsx','utf8');
-const wrap='<SurfaceBoundary label="conversation" resetKey={thread.id}><div ref={findTranscript}';
+const source=readFileSync('apps/web/src/App.tsx','utf8');
+const wrap=`<SurfaceBoundary label="conversation" resetKey={thread?.id ?? 'new'}>`;
 
 describe('conversation render containment (M10a)',()=>{
-  it('the transcript render path is wrapped in a conversation-scoped SurfaceBoundary',()=>{
-    const at=source.indexOf(wrap);
+  it('wraps the transcript in a boundary that resets when the open thread changes',()=>{
+    const at=source.indexOf(wrap),transcript=source.indexOf('<Transcript',at),close=source.indexOf('</SurfaceBoundary>',at);
     expect(at).toBeGreaterThan(-1);
-    const transcriptClose=source.indexOf('</SurfaceBoundary>}',at);
-    expect(transcriptClose).toBeGreaterThan(at);
-  });
-
-  it('the boundary resets on ownership change, not incidentally',()=>{
-    // resetKey is the owning thread id: the recovery state clears when the
-    // conversation changes owner, never from unrelated parent re-renders.
-    expect(source).toContain('<SurfaceBoundary label="conversation" resetKey={thread.id}>');
-  });
-
-  it('the composer and its draft surface render outside the transcript boundary',()=>{
-    const at=source.indexOf(wrap);
-    expect(at).toBeGreaterThan(-1);
-    const transcriptClose=source.indexOf('</SurfaceBoundary>}',at);
-    expect(transcriptClose).toBeGreaterThan(at);
-    // The composer mount for the owning thread follows the boundary close in
-    // the same CanvasThread render output, so a transcript failure cannot
-    // unmount it or discard the in-progress draft.
-    const composer=source.indexOf('<Composer restoredSurface',transcriptClose);
-    expect(composer).toBeGreaterThan(transcriptClose);
-    expect(composer).toBeLessThan(transcriptClose+3000);
+    expect(transcript).toBeGreaterThan(at);
+    expect(close).toBeGreaterThan(transcript);
+    // The composer and its draft follow the boundary, so a transcript failure cannot unmount them.
+    expect(source.slice(at,close)).not.toContain('<Composer');
+    expect(source.indexOf('<Composer',close)).toBeGreaterThan(close);
   });
 
   it('the recovery affordance copy preserves conversation state (boundary contract)',()=>{

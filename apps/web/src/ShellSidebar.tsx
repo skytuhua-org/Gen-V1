@@ -249,6 +249,17 @@ export function ShellSidebar({
       .finally(() => { exportBusy.current = false; });
   };
 
+  // Pinning moves the row to another group, which remounts it and drops its focus.
+  const movedRow = useRef<string | null>(null);
+  const pinnedKey = pinned.map(item => item.id).join(',');
+  useLayoutEffect(() => {
+    const id = movedRow.current;
+    movedRow.current = null;
+    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
+    const row = navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"] .thread-item`);
+    (row ?? navRef.current?.querySelector<HTMLElement>('h2 button'))?.focus({ preventScroll: true });
+  }, [pinnedKey]);
+
   const renderMenu = (item: Thread) => (
     <span className="sidebar-thread-menu-button">
       <ActionMenu
@@ -267,7 +278,9 @@ export function ShellSidebar({
             icon: <Pin size={13} aria-hidden="true" />,
             onSelect: async () => {
               const next = !item.presentation?.pinned;
+              movedRow.current = item.id;
               if (await presentation(item, { pinned: next })) announceTransition(`"${announcementTitle(item)}" ${next ? 'pinned' : 'unpinned'}`);
+              else movedRow.current = null;
             },
           },
           {

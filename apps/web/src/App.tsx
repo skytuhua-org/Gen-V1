@@ -64,6 +64,7 @@ import { WorkspaceProvider, type WorkspaceContextValue, type WorkspaceTab } from
 import { createWorkspaceNotifications } from './workspace-notifications';
 import { WorkspaceNotificationContext, WorkspaceNotifications } from './WorkspaceNotifications';
 import { ResizeHandle, WorkspacePanel } from './WorkspacePanel';
+import { SurfaceBoundary } from './SurfaceBoundary';
 import { ChatView } from '../../../packages/ui-shell/ChatView';
 import { toast, Toaster } from '../../../packages/ui-shell/Toast';
 import { TooltipLayer } from '../../../packages/ui-shell/Tooltip';
@@ -1137,33 +1138,35 @@ export function App() {
                         </>
                       }
                     >
-                      <Transcript
-                        snapshot={snapshot}
-                        loaded={loaded}
-                        error={error}
-                        thread={thread}
-                        activeThreadId={thread?.id}
-                        dirtyWidgets={dirtyWidgets}
-                        theme={theme}
-                        preferences={preferences}
-                        draftProjectName={draftProjectName}
-                        models={models}
-                        composers={composers}
-                        fileRefContext={fileRefContext}
-                        findScopeRef={findScope}
-                        liveMessages={liveMessages}
-                        liveTurns={liveTurns}
-                        liveEntries={liveEntries}
-                        announcement={announcement}
-                        alert={alert}
-                        onAnnouncement={setAnnouncement}
-                        refresh={refresh}
-                        reportError={reportError}
-                        onDirtyWidget={onDirtyWidget}
-                        onConnectModel={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
-                        onSelectProject={threadId => openProjectSelection(threadId)}
-                        onAddProject={() => openProjectConnect({ threadId: thread?.id, projectId: thread?.projectId })}
-                      />
+                      <SurfaceBoundary label="conversation" resetKey={thread?.id ?? 'new'}>
+                        <Transcript
+                          snapshot={snapshot}
+                          loaded={loaded}
+                          error={error}
+                          thread={thread}
+                          activeThreadId={thread?.id}
+                          dirtyWidgets={dirtyWidgets}
+                          theme={theme}
+                          preferences={preferences}
+                          draftProjectName={draftProjectName}
+                          models={models}
+                          composers={composers}
+                          fileRefContext={fileRefContext}
+                          findScopeRef={findScope}
+                          liveMessages={liveMessages}
+                          liveTurns={liveTurns}
+                          liveEntries={liveEntries}
+                          announcement={announcement}
+                          alert={alert}
+                          onAnnouncement={setAnnouncement}
+                          refresh={refresh}
+                          reportError={reportError}
+                          onDirtyWidget={onDirtyWidget}
+                          onConnectModel={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
+                          onSelectProject={threadId => openProjectSelection(threadId)}
+                          onAddProject={() => openProjectConnect({ threadId: thread?.id, projectId: thread?.projectId })}
+                        />
+                      </SurfaceBoundary>
                       {thread && delegatedThread(thread) ? (
                         <div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>
                       ) : loaded ? (

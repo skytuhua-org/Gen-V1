@@ -7,7 +7,7 @@ describe('overlay entry motion', () => {
   beforeAll(async () => {
     const paths = ['packages/ui-shell/tokens.css', 'packages/ui-shell/popover-motion.css', 'packages/ui-shell/controls.css', 'apps/web/src/styles.css',
       'apps/web/src/shell.css', 'apps/web/src/settings.css', 'apps/web/src/appearance.css',
-      'apps/web/src/thread-hover/thread-hover.css', 'apps/web/src/relationship-graph.css'];
+      'apps/web/src/relationship-graph.css'];
     css = (await Promise.all(paths.map(path => readFile(path, 'utf8')))).map(source => source.replace(/@import[^;]+;/g, '')).join('\n');
     browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
   });
@@ -18,7 +18,7 @@ describe('overlay entry motion', () => {
     try {
       await page.setContent('<html data-theme="dark"><body></body></html>');
       await page.addStyleTag({content: css});
-      const entries = await page.evaluate(() => ['thread-hover-card', 'task-node-popover'].map(className => {
+      const entries = await page.evaluate(() => ['task-node-popover'].map(className => {
         const card = document.createElement('div');
         card.className = className === 'task-node-popover' ? `ui-popover ${className}` : className;
         if (className === 'task-node-popover') card.dataset.popoverMotion = '';
@@ -62,7 +62,7 @@ describe('overlay entry motion', () => {
         }
       }
       await page.emulateMedia({reducedMotion: 'reduce'});
-      const reduced = await page.evaluate(() => ['thread-hover-card', 'task-node-popover'].flatMap(className => ['open', 'closed'].map(state => {
+      const reduced = await page.evaluate(() => ['task-node-popover'].flatMap(className => ['open', 'closed'].map(state => {
         const card = document.createElement('div');
         card.className = className === 'task-node-popover' ? `ui-popover ${className}` : className;
         if (className === 'task-node-popover') card.dataset.popoverMotion = '';

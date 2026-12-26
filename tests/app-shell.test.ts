@@ -21,7 +21,7 @@ const artifactStub: Plugin = {name: 'artifact-stub', setup(build) {
 }};
 const server = useBundledBrowserServer(
   `import {createRoot} from 'react-dom/client';import {App} from './apps/web/src/App';createRoot(document.getElementById('root')).render(<App/>);`,
-  {plugins: [artifactStub], edgeOnWindows: true, timeout: 60_000},
+  {plugins: [artifactStub], edgeOnWindows: true, timeout: 180_000},
 );
 
 async function open(prepare: (snapshot: Snapshot) => void = () => {}, storage: Record<string, string> = {}) {

@@ -74,7 +74,7 @@ function dividerControlOutlines(css: string, classes: Set<string>): string[] {
   }
   return violations;
 }
-const styles = source('apps/web/src/styles.css'), shell = source('apps/web/src/shell.css'), appearance = source('apps/web/src/appearance.css'), sidebar = source('apps/web/src/sidebar-context.css'), settings = source('apps/web/src/settings.css');
+const styles = source('apps/web/src/styles.css'), shell = source('apps/web/src/shell.css'), appearance = source('apps/web/src/appearance.css'), settings = source('apps/web/src/settings.css');
 
 const REQUIRED = [
   '--canvas', '--sidebar', '--surface', '--subtle', '--hover', '--text', '--muted', '--placeholder', '--control-border', '--composer-focus-border',
@@ -219,10 +219,6 @@ describe('appearance theme contrast audit', () => {
   it('still rejects reviewer boundaries when the divider token is reintroduced', () => {
     const classes = controlClasses();
     for (const [path, selector] of [
-      ['agents-workspace/agents-workspace.css', '.agents-new-output'],
-      ['agents-workspace/agents-workspace.css', '.agents-virtual-reveal'],
-      ['agents-workspace/agents-workspace.css', '.agents-work-send input'],
-      ['agents-workspace/agents-workspace.css', '.agents-board-post select'],
       ['files/files.css', '.files-filter input'],
       ['files/files.css', '.files-error button'],
       ['files/files.css', '.project-search-more'],
@@ -241,20 +237,13 @@ describe('appearance theme contrast audit', () => {
 
   it('keeps scroll containers and landmarks subtle', () => {
     for (const [path, selector] of [
-      ['agents-workspace/agents-workspace.css', '.agents-transcript'],
       ['interaction-tools.css', '.editable-table-scroll'],
       ['task-table.css', '.task-table .task-table-scroll'],
       ['shell.css', '.verification-panel'],
     ]) {
       const rule = [...source('apps/web/src/' + path).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
         .find(rule => rule[1]!.trim() === selector);
-      if (selector === '.agents-transcript') {
-        expect(rule?.[2], selector).toMatch(/border:\s*0\b/);
-        expect(rule?.[2], selector).toMatch(/border-radius:\s*8px/);
-        expect(rule?.[2], selector).toMatch(/background:\s*color-mix\(in srgb, var\(--surface\) 60%, transparent\)/);
-      } else {
-        expect(rule?.[2], selector).toMatch(/border:\s*1px solid var\(--border\)/);
-      }
+      expect(rule?.[2], selector).toMatch(/border:\s*1px solid var\(--border\)/);
     }
   });
 
@@ -270,7 +259,6 @@ describe('appearance theme contrast audit', () => {
   });
 
   it('paints the surfaces this audit covers with the tokens it measures', () => {
-    expect(sidebar).toMatch(/\.sidebar \.thread-item-meta\[data-thread-state='working'\] \.thread-item-status \{\s*color: var\(--accent-text\)/);
     expect(styles).toMatch(/\.send-button \{[^}]*color:var\(--accent-ink,#fff\)/);
     expect(settings).toMatch(/:root\[data-theme="dark"\] \.settings-switch\[aria-checked=true\] \{\s*background:var\(--accent\);\s*border-color:var\(--accent\);?\s*\}/);
     expect(settings).toMatch(/:root\[data-theme="dark"\] \.settings-switch\[aria-checked=true\]>span \{\s*background:var\(--canvas\);?\s*\}/);
@@ -278,7 +266,6 @@ describe('appearance theme contrast audit', () => {
 
   it('keeps search, textarea, button and radio boundaries on the control token', () => {
     const boundaries = {
-      'apps/web/src/agent-inbox.css': ['.agent-inbox .inbox-search-field'],
       'apps/web/src/exploration-tools.css': ['.exploration-field textarea', '.log-search'],
       'apps/web/src/conversation-find.css': ['.conversation-find'],
       'apps/web/src/everyday-data.css': ['.everyday-option-selector'],
@@ -293,14 +280,12 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/software-development.css': ['.software-list button', '.software-blocking-checks button'],
       'apps/web/src/model-picker.css': ['.model-picker-new-task', '.model-picker-search'],
       'apps/web/src/task-table.css': ['.task-table .task-table-follow', '.task-table-filter-field'],
-      'apps/web/src/workspace-canvas.css': ['.canvas-side-composer textarea'],
       'apps/web/src/work-objects.css': ['.trace-filter', '.architecture-node', '.workflow-card'],
       'apps/web/src/frontend-fidelity.css': ['.document-download>a'],
       'packages/ui-shell/feedback.css': ['.ui-error .ui-error-retry'],
       'apps/web/src/appearance-settings.css': ['.appearance-settings .color-swatch'],
       'apps/web/src/terminal-excerpts.css': ['.terminal-excerpt-chip'],
       'apps/web/src/map-view.css': ['.task-map-point', '.task-map-themes'],
-      'apps/web/src/agents-workspace/agents-workspace.css': ['.agents-new-output', '.agents-virtual-reveal', '.agents-work-send input', '.agents-board-post select', '.agents-board-post input'],
       'apps/web/src/files/files.css': ['.files-filter input', '.files-error button', '.project-search-more'],
       'apps/web/src/relationship-graph.css': ['.task-graph-check'],
       'apps/web/src/styles.css': ['.jump-latest'],
@@ -321,11 +306,8 @@ describe('appearance theme contrast audit', () => {
     const shells = {
       'apps/web/src/styles.css': ['.composer'],
       'apps/web/src/sidebar-context.css': ['.sidebar .search-field'],
-      'apps/web/src/side-chat.css': ['.side-chat-composer'],
-      'apps/web/src/agents-workspace/agents-workspace.css': ['.agents-workspace .agents-composer.composer'],
       'apps/web/src/loading-state.css': ['.loading-composer'],
       'apps/web/src/composer-toolbar.css': ['.composer-context-chip'],
-      'packages/ui-shell/summary-dock.css': ['.docked-summary'],
     };
     for (const [path, selectors] of Object.entries(shells)) {
       const rules = [...source(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)];

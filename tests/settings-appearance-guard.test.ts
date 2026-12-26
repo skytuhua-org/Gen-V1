@@ -27,10 +27,9 @@ describe('discard appearance dialog (#1728)', () => {
     const html = renderToStaticMarkup(createElement(DiscardAppearanceDialog, { ...base, open: false }));
     expect(html.trim()).toBe('');
   });
-  it('wires the production compact settings host through the leave guard', () => {
-    const source = readFileSync(new URL('../apps/web/src/WorkspaceHost.tsx', import.meta.url), 'utf8');
-    expect(source).toContain('onClose={closeSettingsGuarded}');
-    expect(source).toContain('leaveGuard={settingsLeaveGuard}');
-    expect(source).toContain('guard.confirm(closeSettings)');
+  it('wires the production settings host through the leave guard', () => {
+    const source = readFileSync(new URL('../apps/web/src/app-panels.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('leaveGuard={leaveGuard}');
+    expect(source).toContain('g.confirm(props.close)');
   });
 });

@@ -32,7 +32,7 @@ it('rejects output directories that contain the e2e config and test source direc
 });
 
 it('keeps legacy default-output lanes at the repository-root test-results directory', () => {
-  const lanes = ['clarity-review-parameters', 'clarity-software', 'composer-commands', 'composer-prediction', 'composer-spellcheck', 'conversation-scroll', 'desktop-surfaces', 'inline-surfaces', 'micro-motion', 'model-picker', 'side-chat', 'task-design', 'workbench-app', 'workbench'];
+  const lanes = ['clarity-review-parameters', 'clarity-software', 'composer-commands', 'composer-prediction', 'composer-spellcheck', 'conversation-scroll', 'desktop-surfaces', 'inline-surfaces', 'micro-motion', 'model-picker', 'task-design', 'workbench-app', 'workbench'];
   for (const lane of lanes) {
     const source = readFileSync(resolve(import.meta.dirname, 'e2e', `${lane}.playwright.config.ts`), 'utf8');
     expect(source).toContain("output:{dir:'../../test-results'}");
@@ -97,7 +97,6 @@ it('preserves the original per-spec contracts inside consolidated core lanes', a
   expect(pickers.outputDir).toBe(resolve(import.meta.dirname, '..', '.harness-ui-shell', 'project-picker'));
   expect(pickers.projects).toEqual([
     expect.objectContaining({ name: 'project-picker', timeout: 15000, outputDir: resolve(import.meta.dirname, '..', '.harness-ui-shell', 'project-picker') }),
-    expect.objectContaining({ name: 'saved-layout-chooser', timeout: 15000, outputDir: resolve(import.meta.dirname, '..', '.harness-layout') }),
   ]);
 
   vi.stubEnv('PROJECT_EVIDENCE_DIR', 'custom-picker-output');
@@ -118,7 +117,7 @@ it('keeps consolidated core suite coverage split across scheduled shards', () =>
     'document-preview.spec.ts', 'everyday-ui.spec.ts', 'frontend.spec.ts', 'graph-fidelity.spec.ts',
     'history-menu.spec.ts', 'image-compare.spec.ts', 'network-proxy-settings.spec.ts', 'operational-smoothness.spec.ts',
     'plan-presentation.spec.ts', 'planning-ui.spec.ts', 'project-picker.spec.ts', 'resume-interruption.spec.ts',
-    'saved-layout-chooser.spec.ts', 'signing-fidelity.spec.ts', 't3-centered.spec.ts', 'task-interface.spec.ts',
+    'signing-fidelity.spec.ts', 't3-centered.spec.ts', 'task-interface.spec.ts',
     'ui-shell-controls.spec.ts', 'ui-shell-overlays.spec.ts',
   ].sort());
 });
