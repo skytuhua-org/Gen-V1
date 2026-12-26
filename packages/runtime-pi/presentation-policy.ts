@@ -4,7 +4,7 @@ interface PresentationModules {
 }
 
 const SOFTWARE_EXAMPLES = `Software work can use Diagnostics for failing tests, ChangeSet for focused file review, ApiExplorer for contract examples, and Pipeline for source-backed build/release stages. These are composable views, not executable authority: examples never make HTTP calls, not-run checks stay not-run, and unsupported install/build/deploy actions remain unavailable.`;
-const INTERACTION_EXAMPLES = `ReviewQueue attaches decisions/comments to supplied material; accepting content never approves an operation. EditableTable preserves typed changed-cell drafts; submission proposes changes without writing the source. ParameterControls adjusts supplied bounded values before explicit Apply. Preserve stable item/row/control IDs and acknowledge accepted input concisely, without claiming execution.`;
+const INTERACTION_EXAMPLES = `Preserve stable item, row and control IDs. Local inputs propose changes without writing the source or authorizing operations. Acknowledge accepted input without claiming execution.`;
 
 /** The module-aware candidate carries the authority rules without replaying every detailed workflow example. */
 export function presentationPolicy(modules?: PresentationModules): string {

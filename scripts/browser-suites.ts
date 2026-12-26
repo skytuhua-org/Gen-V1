@@ -99,7 +99,6 @@ export const browserSuites:BrowserSuite[] = [
   suite('changes-remote-sync'),
   suite('patch-export'),
   suite('clarity-software', ['clarity-software.spec.ts', 'software-clarity.spec.ts', 'software-development.spec.ts', 'task-software.spec.ts']),
-  suite('clarity-review-parameters', ['clarity-review-parameters.spec.ts', 'interaction-tools.spec.ts', 'task-reviewing.spec.ts']),
   suite('clarity-schedule-logs', ['clarity-schedule-logs.spec.ts', 'exploration-ui.spec.ts', 'task-scheduling.spec.ts']),
   // The app-core groups sort adjacently, so round-robin shard assignment separates
   // them; their lexicographic order places lighter groups where the ui-shell pairs land.

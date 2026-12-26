@@ -19,7 +19,6 @@ function lazyRegistry(load: () => Promise<ComponentRegistry>, names: string[]): 
 const SOFTWARE_REGISTRY = lazyRegistry(() => import('./SoftwareDevelopment').then(module => module.SOFTWARE_REGISTRY), ['Diagnostics', 'ChangeSet', 'ApiExplorer', 'Pipeline']);
 const IMAGE_COMPARE_REGISTRY = lazyRegistry(() => import('./ImageCompare').then(module => module.IMAGE_COMPARE_REGISTRY), ['ImageCompare']);
 const EVERYDAY_REGISTRY = lazyRegistry(() => import('./EverydayData').then(module => module.EVERYDAY_REGISTRY), ['Comparison']);
-const INTERACTION_REGISTRY = lazyRegistry(() => import('./InteractionTools').then(module => module.INTERACTION_REGISTRY), ['ReviewQueue', 'EditableTable', 'ParameterControls']);
 const EXPLORATION_REGISTRY = lazyRegistry(() => import('./ExplorationTools').then(module => module.EXPLORATION_REGISTRY), ['ImageAnnotator', 'SchedulePicker', 'LogExplorer']);
 const WORK_OBJECT_REGISTRY = lazyRegistry(() => import('./WorkObjects').then(module => module.WORK_OBJECT_REGISTRY), ['WorkflowBoard', 'ArchitectureCanvas', 'TraceWaterfall']);
 
@@ -485,7 +484,6 @@ export const registry: ComponentRegistry = {
   ...SOFTWARE_REGISTRY,
   ...IMAGE_COMPARE_REGISTRY,
   ...EVERYDAY_REGISTRY,
-  ...INTERACTION_REGISTRY,
   ...EXPLORATION_REGISTRY,
   ...WORK_OBJECT_REGISTRY,
   ChoiceList, Steps, RelationshipGraph, Status, MapView,
