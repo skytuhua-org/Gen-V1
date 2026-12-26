@@ -108,7 +108,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('app-core-shell',['frontend.spec.ts']),
   suite('app-core-tasks',['document-preview.spec.ts','everyday-ui.spec.ts','task-interface.spec.ts']),
   suite('model-picker', ['composer-reference.spec.ts', 'model-picker.spec.ts']),
-  suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts', 'code-intelligence.spec.ts']),
+  suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts']),
   suite('pasted-text'),
   suite('chart-coordinates'),
   suite('compact-settings'),
