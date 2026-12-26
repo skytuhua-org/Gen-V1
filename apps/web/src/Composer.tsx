@@ -32,8 +32,8 @@ import {ComposerCommands, ComposerSkillBindings, type ComposerCommandsHandle} fr
 import {usePromptSnippets,PromptSnippetsTrigger,PromptSnippetsOverlay,PromptSnippetsReceipt} from './PromptSnippets';
 import type {ModelPickerHandle} from './ModelPicker';
 import {useComposerSkills, skillDraftKey, readSkillBindings, clearAcceptedSkills} from './composer-skill-drafts';
-import {delegatedThread, threadParent} from './workspace-canvas-layout';
-import {PaneCompactContext} from './WorkspaceSplitLayout';
+import {delegatedThread, threadParent} from './thread-helpers';
+import {PaneCompactContext} from './workspace-context';
 import {PublishReviewSheet} from './PublishReview';
 import {ThreadPullRequestCard} from './ThreadPullRequestCard';
 import {loadPublishDraft} from './publish-api';

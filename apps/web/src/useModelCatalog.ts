@@ -11,7 +11,7 @@ import {projectColor} from './project-colors';
 import {modelChoiceKey,modelSourceLocks,pickWritesGlobalDefault,projectModelDefaultFor,resolveNewThreadModel,thinkingExplicitKey,type ModelSource} from './project-model-defaults';
 import type {ComposerModelResolution} from './Composer';
 import {journalRead} from './journal';
-import {hasPinnedAccount} from './workspace-canvas-layout';
+import {hasPinnedAccount} from './thread-helpers';
 import {messageOf} from './app-panels';
 
 export interface ModelCatalogInput {

@@ -8,11 +8,8 @@ export {React,ReactDOM,ReactDOMClient,JSXRuntime};
 export {ComposerView} from './ComposerView';
 export {ArtifactFrame,ArtifactPresentation} from './ArtifactPresentation';
 export {Markdown} from './Markdown';
-export {InboxView} from './InboxView';
-export {PluginFloatingWindow as FloatingWindow} from './PluginFloatingWindow';
 export * from './plugin-frame-client';
 export {registerPlugin} from '../../../packages/plugins/frontend';
-export {WorkspaceSplitLayout} from './WorkspaceSplitLayout';
 import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from '../../../packages/core/split-workspace-layout';
 import {splitWorkspaceLayoutSchema} from '../../../packages/contracts/split-workspace';
 /** Pure layout presentation only. Private journals retain their own custody. */

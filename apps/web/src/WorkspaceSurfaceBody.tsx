@@ -40,7 +40,7 @@ import type {FileRevealRequest} from './files/file-reveal';
 import {StashPanel} from './StashPanel.tsx';
 import {CodeIntelligencePanel} from './CodeIntelligencePanel';
 import {ConnectFolderNotice,canConnectFolder} from './ConnectFolderNotice';
-import {panelLabels} from './WorkspaceControls';
+import {panelLabels} from './workspace-context';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const get=<T,>(url:string,signal?:AbortSignal)=>getJson<T>(url, signal);

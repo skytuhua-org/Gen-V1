@@ -1,6 +1,5 @@
 import {Skeleton} from './LoadingState';
 import './settings.css';
-import './agents-workspace/agents-workspace.css';
 
 // Use the destination's layout classes so its breakpoints and reserved areas agree.
 export function ConversationSkeleton() {

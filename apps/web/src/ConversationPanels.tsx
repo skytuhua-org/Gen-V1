@@ -12,7 +12,7 @@ import {Select} from '../../../packages/ui-shell/Select';
 import {OperationProjectTrust,OperationProjectTrustStatus,type ProjectTrustReadiness} from './OperationProjectTrust';
 import {OperationExecutionReviewPanel} from './OperationExecutionReview';
 import {acceptedSendUpdateError,type SendErrorPayload} from './Composer';
-import {threadParent} from './workspace-canvas-layout';
+import {threadParent} from './thread-helpers';
 import type {SharedAgentComposers} from './agents-workspace/composer';
 import {displayThreadTitle} from './thread-title';
 

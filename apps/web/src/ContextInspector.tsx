@@ -11,7 +11,7 @@ import {ErrorState,Spinner} from '../../../packages/ui-shell/Feedback';
 import {toast} from '../../../packages/ui-shell/Toast';
 import {memoryItemV1Schema, memoryRecallV1Schema, type MemoryItemV1, type MemoryRecallV1, type MemoryRevisionRef} from '../../../packages/contracts/project-memory';
 import {MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1} from '../../../packages/contracts/model-request';
-import {ModelRequestDetails} from './UsageDialog';
+import {ModelRequestDetails} from './ModelRequestDetails';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 /** Only the owner of a real host-prepared request may supply this adapter. */
