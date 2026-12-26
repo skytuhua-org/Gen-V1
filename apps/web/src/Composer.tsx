@@ -29,7 +29,7 @@ import {changePastedTexts, clearAcceptedPastes, insertDraftText, pasteDraftKey, 
 import {messageOf} from '../../../packages/ui-shell/format-utils';
 
 export type PrepareThread = (id: string) => Promise<unknown>;
-export type SendErrorPayload = { content: string; modelId: string; threadId: string; retry: () => Promise<unknown>; accepted: () => Promise<unknown> };
+type SendErrorPayload = { content: string; modelId: string; threadId: string; retry: () => Promise<unknown>; accepted: () => Promise<unknown> };
 type ComposerFocusRestore={caret:number;origin:Element|null;composing:()=>boolean};
 const composerFocusRestores=new Map<string,ComposerFocusRestore>();
 function trackComposerFocusRestore(key:string,caret:number,origin:Element|null,composing:()=>boolean=()=>false){
@@ -40,7 +40,7 @@ function takeComposerFocusRestore(key:string){
  if(restore)composerFocusRestores.delete(key);
  return restore;
 }
-export const acceptedSendUpdateError = "The message was sent, but the conversation could not finish updating.";
+const acceptedSendUpdateError = "The message was sent, but the conversation could not finish updating.";
 export type ProjectSelection = {threadId?:string;opener:HTMLElement|null;prepare?:PrepareThread;initialActiveProjectId?:string};
 /** Model resolution context handed to composers for provenance and notices (issue #1481). */
 export interface ComposerModelResolution {

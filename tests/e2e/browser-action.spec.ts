@@ -10,7 +10,7 @@ async function count(page:Page,total:number){await expect.poll(()=>page.evaluate
 async function paint(page:Page){await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve())));}
 async function failReload(page:Page){await page.getByRole('button',{name:'Reload browser',exact:true}).click();await count(page,1);await page.evaluate(()=>window.browserActionFixture.finish(0,'error'));await expect(page.getByRole('alert')).toHaveText('Synthetic bridge rejection');}
 
-for(const mode of ['docked','detached'])test.describe(mode,()=>{
+for(const mode of ['docked'])test.describe(mode,()=>{
  test('successful Reload retry clears the action error without replacing page state or address edits',async({page})=>{
   await open(page,mode);await failReload(page);
   await page.getByRole('textbox',{name:'Browser address'}).fill('https://draft.example/kept');

@@ -1,6 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import {DesktopProvider} from '../../../apps/web/src/desktop-context';
-import {DesktopBrowserDock,DesktopBrowserSurface,DesktopBrowserToolbar} from '../../../apps/web/src/DesktopBrowser';
+import {DesktopBrowserDock,DesktopBrowserToolbar} from '../../../apps/web/src/DesktopBrowser';
 import type {DesktopBridge,DesktopBrowserBookmark,DesktopBrowserCommand,DesktopBrowserState,DesktopContext,DesktopState} from '../../../packages/desktop-contract';
 import {Toaster} from '../../../packages/ui-shell/Toast';
 import '../../../apps/web/src/styles.css';
@@ -10,12 +10,12 @@ type Action={command:DesktopBrowserCommand;resolve:()=>void;reject:(cause:unknow
 const mode=new URLSearchParams(location.search).get('mode')??'docked';
 const initial:DesktopBrowserState={url:'https://reading.example/one',title:'Synthetic reading page',canGoBack:false,canGoForward:false,loading:false};
 let bookmarkRevision=0;
-let state:DesktopContext={windowId:'synthetic-browser-owner',surface:mode==='detached'?{kind:'browser',browserId:'synthetic-browser'}:{kind:'main'},windows:[],browserBookmarks:{revision:0,items:[],limit:200},...(mode==='detached'?{browser:initial}:{dockedBrowser:{browserId:'synthetic-browser',state:initial}})};
+let state:DesktopContext={windowId:'synthetic-browser-owner',surface:{kind:'main'},windows:[],browserBookmarks:{revision:0,items:[],limit:200},dockedBrowser:{browserId:'synthetic-browser',state:initial}};
 const listeners=new Set<(state:DesktopState)=>void>(),actions:Action[]=[];
 const fixture={
  actions,subscribed:false,
  page(patch:Partial<DesktopBrowserState>){
-  state=mode==='detached'?{...state,browser:{...state.browser!,...patch}}:{...state,dockedBrowser:{...state.dockedBrowser!,state:{...state.dockedBrowser!.state,...patch}}};
+  state={...state,dockedBrowser:{...state.dockedBrowser!,state:{...state.dockedBrowser!.state,...patch}}};
   listeners.forEach(listener=>listener(state));
  },
  bookmarks(items:DesktopBrowserBookmark[],notice?:string){
@@ -36,5 +36,4 @@ const bridge={
  onState:(listener:(state:DesktopState)=>void)=>{listeners.add(listener);fixture.subscribed=true;return()=>{listeners.delete(listener);};},
  onCloseRequested:()=>()=>{},
 } as unknown as DesktopBridge;
-const content=mode==='detached'?<DesktopBrowserSurface/>:<DesktopBrowserDock/>;
-createRoot(document.getElementById('root')!).render(<><p>Synthetic Browser fixture. No native content or live navigation.</p>{mode==='no-host'?<><DesktopBrowserToolbar/><DesktopBrowserDock/></>:<DesktopProvider bridge={bridge} context={state}><div style={{display:'flex',height:320}}>{content}</div><Toaster/></DesktopProvider>}</>);
+createRoot(document.getElementById('root')!).render(<><p>Synthetic Browser fixture. No native content or live navigation.</p>{mode==='no-host'?<><DesktopBrowserToolbar/><DesktopBrowserDock/></>:<DesktopProvider bridge={bridge} context={state}><div style={{display:'flex',height:320}}><DesktopBrowserDock/></div><Toaster/></DesktopProvider>}</>);

@@ -12,7 +12,7 @@ export const rootBrowserSpecs = [
   'artifact-acknowledgment.spec.ts', 'clarity-data-work.spec.ts', 'dark-default.spec.ts',
   'host-loop.spec.ts', 'journal-reload.spec.ts',
   'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',
-  'plan-timeline.spec.ts', 'review-capture-theme.spec.ts', 'shell-micro-motion.spec.ts',
+  'plan-timeline.spec.ts', 'shell-micro-motion.spec.ts',
   'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
 ];
 

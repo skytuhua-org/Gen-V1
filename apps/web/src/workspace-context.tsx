@@ -1,7 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { WORKSPACE_PANEL_KINDS } from '../../../packages/contracts/workspace.ts';
 
-export const PaneCompactContext = createContext(false);
 export const panelLabels: Record<typeof WORKSPACE_PANEL_KINDS[number], string> = {
   thread: 'Conversation',
   agent: 'Delegated agent',
@@ -23,7 +22,7 @@ export const panelLabels: Record<typeof WORKSPACE_PANEL_KINDS[number], string> =
 
 export type WorkspaceTab = 'artifact' | 'plan' | 'files' | 'diff' | 'notes' | 'output' | 'usage' | 'terminal' | 'pull-request' | 'linked-pull-requests';
 type DocumentWindowPlacement = 'docked' | 'floating';
-export interface OpenDocumentWindow { id:string; placement:DocumentWindowPlacement }
+interface OpenDocumentWindow { id:string; placement:DocumentWindowPlacement }
 export interface WorkspaceContextValue {
   activeArtifactId: string | null;
   requestOpenArtifact: (id: string) => void;

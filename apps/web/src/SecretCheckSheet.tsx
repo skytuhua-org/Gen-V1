@@ -6,7 +6,7 @@ import { approveSecretScan, preflightSecretScan, type SecretScanFinding, type Se
 import { getJson } from './api.ts';
 import './secret-check.css';
 
-export type SecretCheckAction = 'commit' | 'push' | 'publish';
+type SecretCheckAction = 'commit' | 'push' | 'publish';
 
 export interface SecretCheckScan {
   scanId: string | null;

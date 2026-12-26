@@ -37,13 +37,3 @@ export function writeJson(key: string, value: unknown): boolean {
 export function remove(key: string): boolean {
   try { localStorage.removeItem(key); return true; } catch { return false; }
 }
-export function keysWithPrefix(prefix: string): string[] {
-  try {
-    const out: string[] = [];
-    for (let index = 0; index < localStorage.length; index++) {
-      const key = localStorage.key(index);
-      if (key?.startsWith(prefix)) out.push(key);
-    }
-    return out;
-  } catch { return []; }
-}

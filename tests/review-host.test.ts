@@ -1,25 +1,26 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { crc32, inflateSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import { PDFDocument } from 'pdf-lib';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Service } from '../packages/core/service';
 import { Store } from '../packages/storage/store';
 import { openReviewHost, reviewColorStudyPng, type Scenario } from '../scripts/review-host';
 import type { ArtifactRecord, DataRecord, Message, Operation, RunContext, UserStateRecord } from '../packages/contracts';
-import { relationshipData, tableChangesData } from '../packages/ui-catalog/workflow';
+import { tableChangesData } from '../packages/ui-catalog/workflow';
 
 it('closes the fixture store when initialization fails after allocating the services', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'harness-review-startup-'));
   const close = vi.spyOn(Store.prototype, 'close');
+  const recover = vi.spyOn(Service.prototype, 'recover').mockRejectedValueOnce(new Error('Synthetic recovery failure'));
   try {
-    await mkdir(join(folder, 'resources', 'export-panel.svg'), { recursive: true });
-    await expect(openReviewHost(folder, 0)).rejects.toThrow(/export-panel.svg/);
+    await expect(openReviewHost(folder, 0)).rejects.toThrow('Synthetic recovery failure');
     expect(close).toHaveBeenCalledOnce();
   } finally {
-    close.mockRestore();
+    close.mockRestore(); recover.mockRestore();
     await rm(folder, { recursive: true, force: true });
   }
 });
@@ -52,16 +53,15 @@ describe('isolated actual-host recording fixtures', () => {
     const dataRevisions = Object.fromEntries(Object.values(current.bindings).map(binding => binding.mode === 'live' ? [binding.id, host.store.get<DataRecord>('data', binding.id)!.revision] : [binding.ref.id, binding.ref.revision]));
     return command(scenario, 'action.submit', { artifactId: current.id, revision: current.revision, actionId, payload, dataRevisions, baseStateRevision: state.revision, submittedState: { ...state.values, ...patch } });
   }
-  it('serves the actual local HTTP host with nine fixture threads and an honest model label', async () => {
+  it('serves the actual local HTTP host with five fixture threads and an honest model label', async () => {
     const response = await fetch('http://127.0.0.1:4367/api/bootstrap', { headers: { 'x-harness-launch': host.launchToken } });
     expect(response.status).toBe(200);
     const cookie = response.headers.getSetCookie()[0]!.split(';')[0]!;
     const snapshot = await fetch('http://127.0.0.1:4367/api/snapshot', { headers: { cookie } });
-    expect((await snapshot.json() as { threads: unknown[] }).threads).toHaveLength(9);
+    expect((await snapshot.json() as { threads: unknown[] }).threads).toHaveLength(5);
     expect((await host.runtime.models())[0]!.name).toContain('no model inference');
-    expect(host.store.all('resource', thread('signing').id)).toHaveLength(2);
     expect(host.store.all('resource', thread('migration').id)).toHaveLength(1);
-    expect(host.store.all('resource', thread('pr-dark').id)).toHaveLength(0);
+    expect(host.store.all('resource', thread('faq').id)).toHaveLength(0);
   });
   it('emits typed successful manual compaction outcome metadata in the context fixture', async () => {
     await send('context');
@@ -117,24 +117,6 @@ describe('isolated actual-host recording fixtures', () => {
     }
     expect(inflateSync(compressed!).length).toBe((256 * 4 + 1) * 144);
   });
-  it('prepares and exports a real local PDF only after exact native operation approval', async () => {
-    await send('signing');
-    expect(artifact('signing').spec!.elements.steps.children).toHaveLength(4);
-    await action('signing', 'sign', {}, { email: 'alex@studio.example', accepted: true, signature: { kind: 'typed', text: 'Alex Morgan' } });
-    await settled('signing');
-    const operation = host.store.all<Operation>('operation', thread('signing').id)[0]!;
-    expect(operation).toMatchObject({ kind: 'pdf.export', status: 'prepared', approved: false });
-    expect(artifact('signing').spec!.elements.review.children).toContain('export');
-    const request = await action('signing', 'export');
-    expect(request.result).toMatchObject({ approvalRequired: true });
-    expect(host.store.get<Operation>('operation', operation.id)!.status).toBe('prepared');
-    await command('signing', 'operation.approve', { operationId: operation.id, revision: operation.revision });
-    await expect.poll(() => host.service.thread(thread('signing').id).status, { timeout: process.platform === 'win32' ? 30_000 : 12_000, interval: 25 }).toBe('completed');
-    const result = host.store.get<Operation>('operation', operation.id)!.result as { path: string; fieldsFilled: number; signaturesPlaced: number };
-    expect(result.signaturesPlaced).toBe(1);
-    const exported = await PDFDocument.load(await readFile(join(folder, 'resources', 'exports', result.path)));
-    expect(exported.getForm().getTextField('Email').getText()).toBe('alex@studio.example');
-  });
   it('shows actual before/after SQLite rows and valid row-change annotations', async () => {
     await send('migration');
     expect(source('migration', 'workspaces')).toEqual([]);
@@ -162,24 +144,7 @@ describe('isolated actual-host recording fixtures', () => {
     const state = host.store.get<UserStateRecord>('userState', artifact('faq').stateId)!;
     expect(state.values).toMatchObject({ eligibilityOpen: true });
   });
-  it.each(['pr-dark', 'pr-light'] as const)('keeps %s outcomes illustrative and denies a source mutation with a stale original epoch', async scenario => {
-    await send(scenario);
-    expect(artifact(scenario).spec!.elements.graph.props.orientation).toBe('vertical');
-    const initial = source(scenario, 'graph');
-    expect(relationshipData.parse(initial).summary!.label).toContain('3 conflicts');
-    await action(scenario, 'resolve');
-    const running = host.service.thread(thread(scenario).id);
-    const stale: RunContext = { threadId: running.id, runId: running.runId!, epoch: running.epoch - 1 };
-    expect(() => host.runtime.source(stale, 'graph', { forged: true })).toThrow(/no longer has authority/);
-    await settled(scenario);
-    expect(relationshipData.parse(source(scenario, 'graph')).checks![0]!.detail).toContain('42/42');
-    expect(relationshipData.parse(source(scenario, 'graph')).source).toContain('simulated');
-    await action(scenario, 'merge'); await settled(scenario);
-    expect(relationshipData.parse(source(scenario, 'graph')).summary!.status).toBe('merged');
-    expect(host.store.all<Operation>('operation', running.id)).toEqual([]);
-  }, 20_000);
-  it('admits map and catalog through the service instead of production scenario routes', async () => {
-    await send('map'); expect((source('map', 'places') as { points: unknown[] }).points).toHaveLength(3);
+  it('admits the catalog through the service instead of production scenario routes', async () => {
     await send('catalog'); expect(Object.values(artifact('catalog').spec!.elements).some(element => element.type === 'Image')).toBe(true);
   });
 });

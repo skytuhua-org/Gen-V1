@@ -7,7 +7,8 @@ import { bundledAssetPageFixture } from './fixtures/bundled-browser.ts';
 // closes itself if the last message disappears while it is open.
 const entry = `import { createRoot } from 'react-dom/client';
 import { useRef, useState } from 'react';
-import { ConversationFind } from './apps/web/src/ConversationFind';
+import { useConversationFindControls } from './apps/web/src/ConversationFind';
+function ConversationFind(props) { const find = useConversationFindControls(props); return <div className="conversation-find-owner">{find.open ? find.bar : find.trigger}</div>; }
 function App() {
   const transcript = useRef<HTMLDivElement>(null);
   const scope = useRef<HTMLDivElement>(null);
@@ -76,7 +77,8 @@ it('closes the open bar when the last message disappears', async () => {
 // than continuing to observe the discarded one.
 const recoveryEntry = `import { createRoot } from 'react-dom/client';
 import { useRef, useState } from 'react';
-import { ConversationFind } from './apps/web/src/ConversationFind';
+import { useConversationFindControls } from './apps/web/src/ConversationFind';
+function ConversationFind(props) { const find = useConversationFindControls(props); return <div className="conversation-find-owner">{find.open ? find.bar : find.trigger}</div>; }
 import { SurfaceBoundary } from './apps/web/src/SurfaceBoundary';
 function Transcript({ broken, messages, transcript }: { broken: boolean; messages: string[]; transcript: React.RefObject<HTMLDivElement | null> }) {
   if (broken) throw new Error('fixture transcript failure');

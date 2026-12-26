@@ -5,7 +5,7 @@ import { DEFAULT_PREFERENCES } from '../packages/contracts/preferences';
 import type { Snapshot } from '../packages/contracts';
 import type { ThreadNavigationRow } from '../packages/contracts/shell-read-models';
 import { EmptyWorkspace } from '../apps/web/src/EmptyWorkspace';
-import { groupSidebarThreads, ShellSidebar } from '../apps/web/src/ShellSidebar';
+import { ShellSidebar, sidebarThreads } from '../apps/web/src/ShellSidebar';
 import { readShellLayout } from '../apps/web/src/shell-layout';
 import { WorkspacePanel } from '../apps/web/src/WorkspacePanel';
 import { WorkspaceProvider } from '../apps/web/src/workspace-context';
@@ -39,7 +39,7 @@ describe('simplified app shell', () => {
         },
       ),
     );
-    for (const label of ['Changes', 'Files', 'Terminal', 'Pull request', 'Plan', 'Notes']) {
+    for (const label of ['Diff', 'Files', 'Terminal', 'Pull request', 'Plan', 'Notes']) {
       expect(html).toContain(label);
     }
     expect(html).not.toContain('Browser');
@@ -57,18 +57,16 @@ describe('simplified app shell', () => {
     expect(desktopHtml).toContain('Browser');
   });
 
-  it('groups previously settled threads in their project, hides empty Pinned, and caps projects at 6 rows', () => {
-    const rows = Array.from({ length: 8 }, (_, index) =>
-      makeNavRow(`t${index}`, {
-        updatedAt: `2026-11-0${index + 1}T00:00:00Z`,
-        presentation: { order: index, settled: index === 0 },
-      }),
+  it('lists threads newest first and moves week-old ones to a closed Older shelf', () => {
+    const day = 86_400_000, now = Date.now();
+    const rows = [30, 0, 20, 1].map((age, index) =>
+      makeNavRow(`t${age}`, { updatedAt: new Date(now - age * day).toISOString(), presentation: { order: index, settled: age === 0 } }),
     );
-    const grouped = groupSidebarThreads(rows, 'recent');
-    expect(grouped.pinned).toEqual([]);
-    expect(grouped.projects).toHaveLength(1);
-    expect(grouped.projects[0]!.rows).toHaveLength(8);
-    expect(grouped.projects[0]!.rows[0]!.id).toBe('t7');
+    const listed = sidebarThreads(rows, now);
+    expect(listed.pinned).toEqual([]);
+    expect(listed.recent.map(row => row.id)).toEqual(['t0', 't1']);
+    expect(listed.older.map(row => row.id)).toEqual(['t20', 't30']);
+    expect(sidebarThreads(rows, now, 't30').recent.map(row => row.id)).toEqual(['t0', 't1', 't30']);
 
     const html = renderToStaticMarkup(
       createElement(ShellSidebar, {
@@ -97,13 +95,13 @@ describe('simplified app shell', () => {
     expect(html).not.toContain('Pinned');
     expect(html).not.toContain('Settled');
     expect(html).not.toContain('Working');
-    expect(html).toContain('Show 2 more');
-    expect(html).toContain('New thread in Alpha');
+    expect(html).toContain('Older');
+    expect(html).not.toContain('Thread t30');
   });
 
-  it('renders EmptyWorkspace with project picker trigger or Add project and one Connect a model CTA', () => {
+  it('renders EmptyWorkspace with a project picker trigger and one Connect a model CTA', () => {
     const withProject = renderToStaticMarkup(
-      createElement(EmptyWorkspace, { working: false, needsSetup: true, projectName: 'Alpha', onConnect: () => {}, onProject: () => {}, onAddProject: () => {} }),
+      createElement(EmptyWorkspace, { needsSetup: true, projectName: 'Alpha', onConnect: () => {}, onProject: () => {} }),
     );
     expect(withProject).toContain('What should we build in ');
     expect(withProject).toContain('Alpha');
@@ -112,10 +110,9 @@ describe('simplified app shell', () => {
     expect(withProject).not.toContain('empty-workspace-starters');
 
     const noProject = renderToStaticMarkup(
-      createElement(EmptyWorkspace, { working: false, needsSetup: false, onConnect: () => {}, onProject: () => {}, onAddProject: () => {} }),
+      createElement(EmptyWorkspace, { needsSetup: false, onConnect: () => {}, onProject: () => {} }),
     );
     expect(noProject).toContain('What should we build?');
-    expect(noProject).toContain('Add project');
     expect(noProject).not.toContain('Connect a model');
   });
 });
