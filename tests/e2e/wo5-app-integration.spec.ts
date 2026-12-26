@@ -90,7 +90,7 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  await expect(page.getByRole('tab',{name:'History',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Restore selected files'})).toHaveCount(0);
  await panel(page,'Memory');const note=page.getByRole('textbox',{name:'Note content: decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
- await panel(page,'Executor output');await expect(page.getByRole('region',{name:'Thread memory'})).toHaveCount(0);
+ await panel(page,'Executor output');await expect(page.getByRole('region',{name:'Notes'})).toHaveCount(0);
  await panel(page,'Memory');await expect(note).toHaveValue('Retain this unsaved owner note.');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(h.unexpected).toEqual([]);expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
  const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});await page.screenshot({path:`${out}/notes-${width}.png`,fullPage:true});

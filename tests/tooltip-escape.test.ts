@@ -13,6 +13,7 @@ import { TooltipLayer } from '../packages/ui-shell/Tooltip';
 class Anchor {
   isConnected = true;
   textContent = 'Save';
+  matches() { return true; }
   private attributes = new Map([['title', 'Save the current draft']]);
   closest(selector:string) { return selector==='[title],[data-tooltip]'?this:null; }
   getClientRects() { return [{}]; }
@@ -53,7 +54,7 @@ function mount() {
   if (cleanup) cleanups.push(cleanup);
   const target = new Anchor();
   listeners.get('pointerover')!({ pointerType: 'mouse', target });
-  const escape = (input: { isComposing?: boolean; keyCode?: number } = {}) => {
+  const escape = (input: { isComposing?: boolean; keyCode?: number; key?: string; target?: unknown } = {}) => {
     const event = { key: 'Escape', preventDefault: vi.fn(), stopPropagation: vi.fn(), ...input };
     listeners.get('keydown')!(event);
     return event;
@@ -75,6 +76,21 @@ it.each([{ isComposing: true }, { keyCode: 229 }])('leaves IME Escape alone: %j'
   vi.advanceTimersByTime(350);
   expect(escape(input).stopPropagation).not.toHaveBeenCalled();
   expect(escape().stopPropagation).toHaveBeenCalledOnce();
+});
+
+it('closes the hint of a text field on any key and lets the field have it', () => {
+  for (const key of ['Escape', 'b']) {
+    const {escape} = mount();
+    vi.advanceTimersByTime(350);
+    const setShown = setup.setters[0];
+    expect(setShown).toHaveBeenLastCalledWith(expect.objectContaining({leaving:false}));
+    const calls = setShown.mock.calls.length;
+    const event = escape({key, target: new Anchor()});
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(event.stopPropagation).not.toHaveBeenCalled();
+    expect(setShown.mock.calls.length).toBeGreaterThan(calls);
+    setup.effects.length = 0; setup.setters.length = 0;
+  }
 });
 
 it('refreshes the already visible tooltip and accessible description when its title changes', () => {

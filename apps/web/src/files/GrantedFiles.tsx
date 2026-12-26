@@ -44,30 +44,18 @@ function GrantSelection({
 		<label className="files-grant-selector">
 			<span className="sr-only">Granted resource</span>
 			<Select
-				aria-label={`${activeGrant?.label ?? "No granted resources"}, granted resource`}
+				aria-label={`${activeGrant?.label ?? ""}, granted resource`}
 				value={active}
 				onValueChange={setResourceId}
-				disabled={!grants.length}
-				options={
-					grants.length
-						? grants.map((grant) => ({ value: grant.id, label: grant.label }))
-						: [{ value: "", label: "No granted resources" }]
-				}
+				options={grants.map((grant) => ({ value: grant.id, label: grant.label }))}
 			/>
 		</label>
 	);
 	if (!active)
 		return (
-			<div className="files-surface granted-files">
-				<div className="files-toolbar panel-toolbar">{selector}</div>
-				<div className="files-empty">
-					<Folder size={22} />
-					<strong>No granted resources</strong>
-					<p>
-						Use Add resource or attach a file in the composer. Only files
-						explicitly granted to this thread appear here.
-					</p>
-				</div>
+			<div className="panel-empty">
+				<strong>No files yet</strong>
+				<p>Files you attach to this thread appear here.</p>
 			</div>
 		);
 	return <GrantedReader key={active} active={active} selector={selector} />;

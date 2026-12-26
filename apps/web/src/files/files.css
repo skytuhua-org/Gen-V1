@@ -278,12 +278,6 @@
 	max-width: 100%;
 	min-height: 32px;
 }
-.files-empty {
-	padding: 24px var(--files-inset);
-	display: grid;
-	gap: 8px;
-	line-height: 1.6;
-}
 @container files (max-width: 560px) {
 	.files-actions .files-tree-toggle {
 		display: inline-flex;

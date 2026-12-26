@@ -22,8 +22,8 @@ for(const width of [1440,1024,768])test(`History and existing diff review fit ${
 });
 test('Recorded empty state explains what appears there (#2767)',async({page})=>{
  await page.goto('/file-checkpoints?state=empty-recorded');await openView(page,'recorded');
- const empty=page.locator('.panel-empty').filter({hasText:'No recorded diffs'});await expect(empty.getByText('No recorded diffs',{exact:true})).toBeVisible();await expect(empty).toContainText('Diffs the agent records while working in this conversation appear here.');
- expect(await empty.getByText('Diffs the agent records while working in this conversation appear here.',{exact:true}).evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
+ const empty=page.locator('.panel-empty').filter({hasText:'No changes yet'});await expect(empty.getByText('No changes yet',{exact:true})).toBeVisible();await expect(empty).toContainText('Changes the agent makes in this thread appear here.');
+ expect(await empty.getByText('Changes the agent makes in this thread appear here.',{exact:true}).evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
 });
 test('Git history unavailable states are informational while real failures keep Retry (#2773)',async({page})=>{
  let failure={code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'};
@@ -94,7 +94,7 @@ test('binary, missing and renamed files retain provenance',async({page})=>{
   const note={binary:'Binary file, no preview',missing:'Not in your files now',rename:'No preview available'}[state]!;
   await page.goto('/file-checkpoints?state='+state);await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
   await expect(page.getByRole('region',{name:'Checkpoint review'})).toContainText(note);
-  await expect(page.getByRole('region',{name:'Checkpoint review'})).not.toContainText('No recorded diffs');
+  await expect(page.getByRole('region',{name:'Checkpoint review'})).not.toContainText('No changes yet');
   await expect(page.locator('.file-checkpoints-callout')).toContainText('Restoring files isn’t set up');
  }
 });
@@ -282,6 +282,6 @@ for (const [state,copy] of [
   await openView(page,'recorded');
   const panel=page.locator('.file-checkpoints');
   await expect(panel).toContainText(copy);
-  await expect(panel).toContainText('No recorded diffs');
+  await expect(panel).toContainText('No changes yet');
   await expect(panel.locator('details')).toHaveCount(0);
 });

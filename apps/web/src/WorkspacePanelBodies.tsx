@@ -57,12 +57,7 @@ export function snapshotDiffs(snapshot: Snapshot, threadId?: string) {
 }
 export function RecordedDiffPanel({ snapshot, threadId, preferences, active = true }: { snapshot: Snapshot; threadId?: string; preferences: UiPreferences; active?: boolean }) {
   const thread = threadId ? snapshot.threads.find(item => item.id === threadId) : undefined;
-  const owner = thread ? `Changes recorded for “${thread.title}”.` : threadId ? 'Changes recorded for an unavailable conversation.' : undefined;
-  const emptyCaption = thread ? `Nothing recorded for “${thread.title}” yet.` : threadId ? undefined : 'Recorded diffs appear here when a conversation is open.';
-  return <>
-    {owner && <p className="panel-note recorded-diff-owner">{owner}</p>}
-    <RecordedDiffs diffs={thread ? snapshotDiffs(snapshot,thread.id) : snapshotDiffs(snapshot,threadId)} preferences={preferences} emptyCaption={emptyCaption} active={active}/>;
-  </>;
+  return <RecordedDiffs diffs={snapshotDiffs(snapshot,thread?.id ?? threadId)} preferences={preferences} active={active}/>;
 }
 const MAX_ANNOTATED_FILES=16;
 // Render one side of a snapshot comparison: kept source lines in order,
@@ -82,7 +77,7 @@ function UnifiedDiffText({patch,annotation}:{patch:string;annotation:Map<number,
     return <span key={index}>{index>0?'\n':''}{line.slice(0,1)}<DiffText text={line.slice(1)} ranges={ranges} tone={tone}/></span>;
   })}</>;
 }
-export function RecordedDiffs({diffs,preferences,emptyCaption,active=true}:{diffs:ReturnType<typeof snapshotDiffs>;preferences:UiPreferences;emptyCaption?:string;active?:boolean}) {
+export function RecordedDiffs({diffs,preferences,active=true}:{diffs:ReturnType<typeof snapshotDiffs>;preferences:UiPreferences;active?:boolean}) {
   // Enrich the first expanded files in display order, up to the cap.
   let enriched=0;
   const annotations=diffs.map(diff=>{
@@ -90,7 +85,7 @@ export function RecordedDiffs({diffs,preferences,emptyCaption,active=true}:{diff
     enriched++;
     return diff.unified!==undefined?annotateUnified(diff.unified,{hideWhitespace:false}):annotateSnapshot(diff.before??'',diff.after??'',{hideWhitespace:false});
   });
-  return <div className={`workspace-diffs diff-colors-${preferences.diffColors}`}>{diffs.length ? <>{diffs.map((diff,diffIndex) => { const annotation=annotations[diffIndex]; return <details className="workspace-diff" key={diff.id} open><summary>{diff.title}</summary><p className="panel-note">{diff.provenance}</p>{diff.unified !== undefined ? <pre className="unified-diff"><UnifiedDiffText patch={diff.unified} annotation={annotation instanceof Map?annotation:null}/></pre> : <SnapshotPair diff={diff} annotation={annotation as SnapshotAnnotation|null}/>}</details>; })}</> : <div className="panel-empty"><strong>No recorded diffs</strong>{emptyCaption && <p className="panel-note recorded-diff-empty-caption">{emptyCaption}</p>}<p>Diffs the agent records while working in this conversation appear here.</p></div>}</div>;
+  return <div className={`workspace-diffs diff-colors-${preferences.diffColors}`}>{diffs.length ? <>{diffs.map((diff,diffIndex) => { const annotation=annotations[diffIndex]; return <details className="workspace-diff" key={diff.id} open><summary>{diff.title}</summary><p className="panel-note">{diff.provenance}</p>{diff.unified !== undefined ? <pre className="unified-diff"><UnifiedDiffText patch={diff.unified} annotation={annotation instanceof Map?annotation:null}/></pre> : <SnapshotPair diff={diff} annotation={annotation as SnapshotAnnotation|null}/>}</details>; })}</> : <div className="panel-empty"><strong>No changes yet</strong><p>Changes the agent makes in this thread appear here.</p></div>}</div>;
 }
 function SnapshotPair({diff,annotation}:{diff:ReturnType<typeof snapshotDiffs>[number];annotation:SnapshotAnnotation|null}){
   const before=diff.before??'',after=diff.after??'';

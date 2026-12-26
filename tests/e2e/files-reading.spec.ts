@@ -186,23 +186,6 @@ test("the granted-resource combobox name starts with the selected visible grant 
 	expect(mismatches).toEqual([]);
 });
 
-test("an empty granted-resource combobox keeps its visible empty label first", async ({
-	page,
-}) => {
-	const go = await fixture(page, "?granted=1&no-grants=1");
-	await granted(page);
-	await go();
-	const select = page.getByRole("combobox", {
-		name: "No granted resources, granted resource",
-		exact: true,
-	});
-	await expect(select).toBeDisabled();
-	const mismatches = (await new AxeBuilder({ page }).include(".granted-files").analyze()).violations.filter(
-		(violation) => violation.id === "label-content-name-mismatch",
-	);
-	expect(mismatches).toEqual([]);
-});
-
 test("RED source: denied A then successful B clears the project preview error", async ({
 	page,
 }) => {
@@ -425,13 +408,10 @@ test("no project or grants gives a useful scoped empty state", async ({
 	const go = await fixture(page, "?granted=1&no-grants=1");
 	await go();
 	await expect(
-		page.getByText("No granted resources", { exact: true }).last(),
+		page.getByText("No files yet", { exact: true }),
 	).toBeVisible();
 	await expect(
-		page.getByRole("combobox", { name: /granted resource$/ }),
-	).toBeDisabled();
-	await expect(
-		page.getByText(/Only files explicitly granted to this thread/),
+		page.getByText("Files you attach to this thread appear here."),
 	).toBeVisible();
 });
 

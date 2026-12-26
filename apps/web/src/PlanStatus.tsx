@@ -1,5 +1,4 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { GitBranch, TriangleAlert } from "lucide-react";
 import type { Snapshot, Thread } from "../../../packages/contracts";
 import type { AgentJob } from "../../../packages/contracts/planning";
 import {
@@ -159,28 +158,23 @@ export function PlanStatus({ snapshot, threadId, loading, error, onRetry, focusA
 
   if (!record || !projection?.timeline)
     return (
-      <section className="plan-status plan-empty" aria-label="Task plan" aria-busy={loading || undefined}>
+      <section className="plan-status panel-empty" aria-label="Task plan" aria-busy={loading || undefined}>
         {loading ? (
           <LoadingState pending hasContent={false} label="Loading plan">
             {null}
           </LoadingState>
         ) : (
           <>
-            {invalid || error ? (
-              <TriangleAlert size={22} aria-hidden="true" />
-            ) : (
-              <GitBranch size={22} aria-hidden="true" />
-            )}
-            <h3>{invalid || error ? "Plan unavailable" : "No plan yet"}</h3>
+            <strong>{invalid || error ? "Plan unavailable" : "No plan yet"}</strong>
             <p role={invalid || error ? "alert" : undefined}>
               {error ||
                 (invalid
                   ? "Ask the agent to refresh the plan."
                   : "Steps appear here when the agent creates a plan.")}
             </p>
-            {onRetry && (
+            {onRetry && (invalid || error) && (
               <button type="button" className="secondary" onClick={onRetry}>
-                {invalid || error ? "Retry" : "Refresh"}
+                Retry
               </button>
             )}
           </>
