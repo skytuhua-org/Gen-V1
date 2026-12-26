@@ -1,6 +1,4 @@
 import { SUBSCRIPTION_CONNECTIONS } from '../../../packages/contracts/connections';
-import { DEPENDENCY_NOTICES } from './dependency-notices';
-import { EXPLORER_INTEGRATION_TITLE } from './explorer-integration-settings';
 import { PREFERENCE_BINDINGS } from './keyboard-bindings';
 
 // Settings search inventory: current Gen rows plus the pinned upstream comparison catalog.
@@ -39,7 +37,7 @@ const nestedRow = (id: string, title: string, section: string, terms: string, ta
 export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('start-at-sign-in', 'Start at sign-in', 'general', 'windows startup tray login boot launch automatic hidden signin'),
   row('keep-awake-tasks', 'Keep the PC awake for tasks', 'general', 'power sleep battery charge suspend windows'), row('keep-awake-schedules', 'Keep the PC awake for schedules', 'general', 'power sleep wake scheduled runs'),
-  row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'), row('explorer-integration', EXPLORER_INTEGRATION_TITLE, 'general', 'windows file explorer right click context menu folder open project shell verb registry'),
+  row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'),
   row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
   row('chat-width', 'Chat width', 'appearance', '680 760 full comfortable wide message composer'), row('word-wrap', 'Code line wrap', 'appearance'), row('harness-project-colors', 'Project colors', 'appearance', 'palette custom hex'),
 
@@ -59,9 +57,8 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   ...PREFERENCE_BINDINGS.filter(({ preference }) => preference !== 'quickAsk').map(({ preference, label }) => row(`harness-keybinding-${preference}`, label, 'keybindings', `keyboard shortcut ${preference}`)),
   row('harness-keyboard-reference', 'Shortcut reference', 'keybindings', 'all shortcuts cheat sheet kbd keys chords bindings list'),
   row('settings-transfer', 'Settings file', 'maintenance', 'export import backup restore preferences profile transfer move another pc reinstall json'),
-  row('harness-draft-transfer', 'Move browser drafts', 'maintenance', 'import export recovery transfer'), row('archive', 'Archived threads', 'maintenance', 'restore recovery'), row('harness-export-diagnostics', 'Workspace diagnostics', 'maintenance', 'snapshot counts uncertain operations refresh'), row('harness-paired-devices', 'Paired devices', 'maintenance', 'remote sync phone tablet pairing revoke read only'),
-  row('app-version', 'Version & updates', 'about', 'update'), row('harness-licenses', 'T3 Code', 'about', 'copyright MIT license attribution settings account picker'), row('harness-hermes-license', 'Hermes Agent learning', 'about', 'Nous Research MIT license'), row('harness-dependency-notices', 'Dependency notices', 'about', 'licenses'),
-  ...DEPENDENCY_NOTICES.map(([name, installed, license]) => row(`license-${name}`, name, 'about', `dependency ${installed} ${license}`)),
+  row('harness-draft-transfer', 'Move browser drafts', 'maintenance', 'import export recovery transfer'), row('archive', 'Archived threads', 'maintenance', 'restore recovery'), row('harness-export-diagnostics', 'Workspace diagnostics', 'maintenance', 'snapshot counts uncertain operations refresh'),
+  row('app-version', 'Version & updates', 'about', 'update'),
   // Search-only leaf rows keep the primary row ordering stable while making nested labels reachable.
   nestedRow('appearance-preview', 'Preview', 'appearance', 'theme appearance draft preview', 'harness-personalization'),
   nestedRow('appearance-apply', 'Apply', 'appearance', 'apply appearance changes theme draft', 'harness-personalization'),
@@ -134,13 +131,7 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   nestedRow('draft-backup-file', 'Draft backup file', 'maintenance', 'draft backup file import export', 'harness-draft-transfer'),
   nestedRow('maintenance-refresh-settings', 'Refresh settings', 'maintenance', 'refresh settings workspace diagnostics', 'harness-export-diagnostics'),
   nestedRow('maintenance-restore-thread', 'Restore thread', 'maintenance', 'restore archived thread conversation', 'archive'),
-  nestedRow('device-pair', 'Pair a device', 'maintenance', 'pair device remote sync phone tablet', 'harness-paired-devices'),
-  nestedRow('device-approve-read-only', 'Approve read-only access', 'maintenance', 'approve read only access paired device', 'harness-paired-devices'),
-  nestedRow('device-deny', 'Deny', 'maintenance', 'deny paired device access', 'harness-paired-devices'),
-  nestedRow('device-revoke', 'Revoke', 'maintenance', 'revoke paired device access', 'harness-paired-devices'),
-  nestedRow('about-check-updates', 'Check for updates', 'about', 'check for updates gen version', 'app-version'),
   nestedRow('about-restart-update', 'Restart to update', 'about', 'restart to update gen version', 'app-version'),
-  nestedRow('about-package-notice', 'Package notice', 'about', 'package notice dependency license link', 'harness-dependency-notices'),
 ];
 // Registration support only — functional effect evidence lives in the T07 effect inventory, never inferred here.
 export function settingAvailability(item: SettingsInventoryRow): 'Registered' | 'Unavailable' { return SETTINGS_ROWS.some(value => value.id === item.id) ? 'Registered' : 'Unavailable'; }

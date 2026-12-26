@@ -15,13 +15,11 @@ import { PersonalInstructionsCard } from './PersonalInstructionsCard';
 import { APPEARANCE_FIELDS, SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability, type SettingsInventoryRow } from './settings-inventory';
 export { SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability };
 import { buildSupportedSettings, searchSettings, settingVisible, GROUPS, type SupportedSettingRow } from './settings-registry';
-import { EXPLORER_INTEGRATION_TITLE, explorerIntegrationRowModel, explorerIntegrationSurfaceAllowed } from './explorer-integration-settings';
-import type { DesktopBridge, ExplorerIntegrationStatus, QuickAskRegistration } from '../../../packages/desktop-contract/index';
+import type { QuickAskRegistration } from '../../../packages/desktop-contract/index';
 import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, captureKeyForChord, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
 import { matchesShortcut } from './shell-layout';
 import { KeyboardReference } from './KeyboardReference';
 import { SettingsTransfer } from './SettingsTransfer';
-import { DEPENDENCY_NOTICES } from './dependency-notices';
 import { DraftTransfer } from './DraftTransfer';
 import { useDesktop } from './desktop-context';
 import { Connections } from './Connections';
@@ -30,7 +28,6 @@ import { SkillLibrary } from './SkillLibrary';
 import { IntegrationSettings } from './IntegrationSettings';
 import { UpdateControl } from './UpdateControl';
 import { AppearanceSettings, NotificationSettings, DiscardAppearanceDialog, type AppearanceLeaveGuard } from './AppearanceSettings';
-import { PairedDevicesPanel } from './PairedDevicesPanel';
 import { StartupSettings } from './StartupSettings';
 import { NetworkProxySettings } from './NetworkProxySettings';
 import { AgentFileProtection } from './AgentFileProtection';
@@ -86,25 +83,6 @@ function SecretScanControl({ enabled, busy, onChange }: { enabled: boolean; busy
   </>;
 }
 
-function ExplorerIntegrationRow({ api }: { api: NonNullable<DesktopBridge['explorerIntegration']> }) {
-  const [status, setStatus] = useState<ExplorerIntegrationStatus | null>(null), [applying, setApplying] = useState(false), [failure, setFailure] = useState<'read' | 'write' | null>(null);
-  const read = useCallback(async () => { try { setStatus(await api.get()); setFailure(null); } catch { setFailure('read'); } }, [api]);
-  useEffect(() => { void read(); }, [read]);
-  const toggle = async () => {
-    if (applying) return;
-    setApplying(true); setFailure(null);
-    try { setStatus(await api.set(status?.enabled !== true)); }
-    catch {
-      try { setStatus(await api.get()); setFailure('write'); }
-      catch { setFailure('read'); }
-    } finally { setApplying(false); }
-  };
-  const model = explorerIntegrationRowModel({ status, applying, failure });
-  return <section className="settings-row" data-setting-id="explorer-integration">
-    <div className="settings-row-copy"><h2>{EXPLORER_INTEGRATION_TITLE}</h2><p id="explorer-integration-helper" role={applying || failure ? 'status' : undefined} className={model.danger ? 'error-text' : undefined}>{model.helper}{model.retry && <> <button type="button" onClick={() => void (model.retry === 'read' ? read() : toggle())}>Retry</button></>}</p></div>
-    <div className="settings-row-control"><button type="button" role="switch" aria-label={EXPLORER_INTEGRATION_TITLE} aria-checked={model.checked} aria-describedby="explorer-integration-helper" disabled={model.disabled} className="settings-switch" style={applying ? { opacity: .55 } : undefined} onClick={() => void toggle()}><span/></button></div>
-  </section>;
-}
 function ShortcutInput({ action, label, value, bindings, save, busy }: { action: keyof UiPreferences['keybindings']; label: string; value: string; bindings: UiPreferences['keybindings']; save: (key: string, value: string) => void; busy: boolean }) {
   const desktop = useDesktop();
   const [error, setError] = useState(''), [conflict, setConflict] = useState<{chord: string; label: string} | null>(null);
@@ -392,8 +370,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const platform = desktop ? 'desktop' : 'browser';
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   useEffect(() => { let live = true; void getShellSettings().then(value => { if (live) setFlags(value.flags ?? {}); }).catch(() => {}); return () => { live = false; }; }, []);
-  const explorerSurface = explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind);
-  const rows = (searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform))).filter(item => settingVisible(item, flags) && (item.id !== 'explorer-integration' || explorerSurface) && (!searching || item.id !== 'spellcheck-language' || preferences.composerSpellcheck));
+  const rows = (searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform))).filter(item => settingVisible(item, flags) && (!searching || item.id !== 'spellcheck-language' || preferences.composerSpellcheck));
   const matches = (id: string) => rows.some(item => item.id === id);
   const heading = searching ? `Search results (${rows.length})` : visibleSections.find(([id]) => id === section)?.[1];
   const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
@@ -414,7 +391,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
     if (item.id === 'secret-scan') return { description: preferenceRows[item.id]!.description, control: <SecretScanControl enabled={preferences.secretScan} busy={busy} onChange={value => update({ secretScan: value })}/> };
     if (preferenceRows[item.id]) return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy}/> };
     if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={keybindingsForPlatform[action]} bindings={keybindingsForPlatform} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
-    if (item.id.startsWith('license-')) { const notice = DEPENDENCY_NOTICES.find(([name]) => name === item.title)!; return { description: `Version ${notice[1]} · ${notice[2]}. Complete LICENSE and NOTICE files remain in the installed package.`, control: <a href={`https://www.npmjs.com/package/${encodeURIComponent(notice[0])}/v/${notice[1]}`} target="_blank" rel="noreferrer" aria-label={`Package notice for ${notice[0]}`}>Package notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> }; }
 
     switch (item.id) {
       case 'harness-local-models': return { description: `${newTaskModels.length} ${newTaskModels.length === 1 ? 'model' : 'models'} reported by connected runtimes.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => void refreshModels(true)}>Refresh models</button> };
@@ -425,9 +401,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       case 'archive': return { description: 'Restore reopens a saved conversation without resuming its run.', control: data.counts.archivedThreads > 0 ? <span className="settings-value">{data.counts.archivedThreads} archived</span> : null };
       case 'harness-draft-transfer': return { description: '', control: <DraftTransfer references={draftReferences}/> };
       case 'harness-export-diagnostics': return { description: `Accepted event ${data.sequence} · ${data.counts.threads} threads · ${data.counts.artifacts} artifacts · ${data.counts.resources} grants · ${data.counts.uncertainOperations} uncertain operations. Credentials and file contents are excluded.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void withSettingsFocusRetention(() => guardedRefresh()).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Refresh settings</button> };
-      case 'harness-licenses': return { description: 'Settings presentation and account selection adapted from T3 Code, pinned 8760d063. Copyright (c) 2026 T3 Tools Inc. Full MIT notice and selective source ranges/hashes: third-party/t3code.', control: <a href="https://github.com/pingdotgg/t3code/blob/8760d063e903406c8e8f695b0852c0a15fc1e00f/LICENSE" target="_blank" rel="noreferrer" aria-label="T3 Code MIT notice">MIT notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> };
-      case 'harness-hermes-license': return { description: 'Skill learning adapted from Hermes Agent. Copyright (c) 2025 Nous Research. Complete MIT notice retained in third-party/hermes-agent.', control: <a href="https://github.com/NousResearch/hermes-agent/blob/c627ec84664d43e0b18b95d9d86d8963747d56c7/LICENSE" target="_blank" rel="noreferrer" aria-label="Hermes Agent MIT notice">MIT notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> };
-      case 'harness-dependency-notices': return { description: 'Direct package notices are listed below. Full transitive distribution notices are not assembled in this interface.', control: <span className="settings-value">{DEPENDENCY_NOTICES.length} packages</span> };
       default: return { description: '', control: null };
     }
   };
@@ -467,7 +440,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {desktop && matches('keep-awake-tasks') && <section className="settings-row" data-setting-id="keep-awake-tasks"><div className="settings-row-copy"><h2>Keep the PC awake for tasks</h2><p>{preferenceRows['keep-awake-tasks']!.description}</p><p className={`settings-power-status settings-power-${powerState?.state ?? 'off'}`} role="status" aria-live="polite"><span className="settings-power-dot" aria-hidden="true"/>{powerLabel}</p><p>Sleep, lid-close and power-button actions follow your system settings.</p></div><div className="settings-row-control"><PreferenceControl item={SETTINGS_ROWS.find(row => row.id === 'keep-awake-tasks')!} preferences={preferences} update={update} busy={busy}/></div></section>}
       {desktop && matches('keep-awake-schedules') && <section className="settings-row" data-setting-id="keep-awake-schedules"><div className="settings-row-copy"><h2>Keep the PC awake for schedules</h2><p>{preferenceRows['keep-awake-schedules']!.description}</p>{powerScheduleLocked && <p id="settings-power-schedule-help">Task runs already hold this PC awake; the schedule setting can change once they finish.</p>}</div><div className="settings-row-control"><button type="button" role="switch" aria-label="Keep the PC awake for schedules" aria-describedby={powerScheduleLocked ? 'settings-power-schedule-help' : undefined} aria-checked={preferences.keepAwakeSchedules} disabled={busy || powerScheduleLocked} className="settings-switch" onClick={() => void update({ keepAwakeSchedules: !preferences.keepAwakeSchedules })}><span/></button></div></section>}
       {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; if (item.id === 'spellcheck-language') return <div key={item.id} className="settings-row-reveal" data-open={preferences.composerSpellcheck} inert={!preferences.composerSpellcheck}>{row}</div>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
-      {matches('explorer-integration') && explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind) && desktop?.bridge.explorerIntegration && <ExplorerIntegrationRow api={desktop.bridge.explorerIntegration}/>}
       {matches('harness-keyboard-reference') && <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={keybindingsForPlatform} desktop={Boolean(desktop)} quickAskEnabled={preferences.quickAskEnabled}/></div>}
       {matches('harness-notification-controls') && <div data-setting-id="harness-notification-controls"><NotificationSettings preferences={preferences} busy={busy} update={update} desktop={Boolean(desktop)}/></div>}
       {matches('harness-runtime') && <details className="settings-runtime-details" data-setting-id="harness-runtime"><summary>Environment variables and advanced runtime settings</summary>{environmentSettings ?? <p className="settings-card-intro">Environment controls are unavailable in this view.</p>}</details>}
@@ -475,7 +447,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {matches('harness-skills') && <div data-setting-id="harness-skills"><SkillLibrary snapshot={data} preferences={preferences} update={update} refresh={guardedRefresh} busy={busy}/></div>}
       {matches('harness-integrations') && <div data-setting-id="harness-integrations"><IntegrationSettings/></div>}
       {matches('hooks-enabled') && <div data-setting-id="hooks"><HookSettings/></div>}
-      {matches('harness-paired-devices') && <div data-setting-id="harness-paired-devices"><PairedDevicesPanel/></div>}
       {newTaskModelError && rows.some(item => item.section === 'providers') && <p role="status" className="error-text">{newTaskModelError}</p>}
       {matches('agent-file-protection') && <AgentFileProtection projects={data.projects.map(project => ({id: `project:${project.id}`, label: project.name}))} busy={busy}/>}
 
