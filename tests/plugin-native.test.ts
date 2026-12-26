@@ -12,6 +12,6 @@ it('permits only the explicit generated-widget destination in native subframes a
  ])expect(trustedDesktopSubframe(raw,widget),raw).toBe(false);
 });
 it('uses real Windows titlebar overlays and accepts only a bounded theme',()=>{
- expect(nativeTitlebarOptions('win32')).toMatchObject({titleBarStyle:'hidden',titleBarOverlay:{height:42}});expect(nativeTitlebarOptions('linux')).toEqual({});
+ expect(nativeTitlebarOptions('win32')).toMatchObject({titleBarStyle:'hidden',titleBarOverlay:{height:47}});expect(nativeTitlebarOptions('linux')).toEqual({});
  expect(nativeTitlebarTheme('light')).toEqual({color:'#ffffff',symbolColor:'#1f1f1f',height:47});expect(()=>nativeTitlebarTheme('url(secret)')).toThrow();
 });

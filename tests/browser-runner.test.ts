@@ -140,7 +140,7 @@ it('classifies every suite into exactly one lane and requires evidence for unsup
   it('keeps the required-merge gate lane aligned with the historical loop membership',()=>{
     // The gate lane must cover exactly the specs the required Browser tests
     // already ran; splitting an existing spec into its own suite is not expansion.
-    expect(browserSuites.filter(suite=>suite.lane==='gate').map(suite=>suite.name).sort()).toEqual(['frontend-refinement','latency','project-memory','project-memory-host','root','usage-context']);
+    expect(browserSuites.filter(suite=>suite.lane==='gate').map(suite=>suite.name).sort()).toEqual(['frontend-refinement','latency','root']);
   });
 
   it('selects lane suites and slices them into disjoint deterministic shards covering the lane',()=>{

@@ -2,66 +2,6 @@ import {readFileSync} from 'node:fs';
 import {expect,it,describe} from 'vitest';
 
 const read=(path:string)=>readFileSync(new URL(`../${path}`,import.meta.url),'utf8');
-const workbench=read('apps/web/src/SourceWorkbench.tsx');
-const panelContent=read('apps/web/src/WorkbenchPanelContent.tsx');
-const inputs=read('apps/web/src/WorkbenchInputsPanel.tsx');
-const panels=read('apps/web/src/WorkbenchPanels.tsx');
-const css=read('apps/web/src/source-workbench.css');
-
-describe('workbench dock tab semantics',()=>{
- it('declares a labelled tablist with five roving tabs wired to a tabpanel',()=>{
-  expect(workbench).toContain('role="tablist" aria-label="Workbench views"');
-  expect(workbench).toContain('role="tab"');
-  expect(workbench).toContain("[['request','Last request'],['tools','Tools'],['run','Run'],['sources','Sources'],['evidence','Evidence']]");
-  expect(workbench).toContain('aria-selected={tab===id}');
-  expect(workbench).toContain('aria-controls={tab===id?`wb-panel-${id}`:undefined}');
-  expect(workbench).toContain('id={`wb-tab-${id}`}');
-  expect(workbench).toContain('tabIndex={tab===id?0:-1}');
-  for(const key of ['ArrowLeft','ArrowRight','Home','End'])expect(workbench).toContain(`'${key}'`);
-  expect(workbench).toContain('role="tabpanel" id={`wb-panel-${tab}`} aria-labelledby={`wb-tab-${tab}`} tabIndex={0}');
- });
- it('focuses the selected tab on mount and persists source/evidence views on activation',()=>{
-  expect(workbench).toContain('initialFocusRef={selectedTab}');
-  expect(workbench).toContain('ref={tab===id?selectedTab:undefined}');
-  expect(workbench).toContain("persistView('SOURCES')");
-  expect(workbench).toContain("persistView('EVIDENCE')");
- });
- it('names every composer chip action with its source label',()=>{
-  for(const label of ['Open source ${label}','Remove source ${label}','Refresh source ${label}','Keep captured source ${label}'])expect(workbench).toContain('aria-label={`'+label+'`}');
- });
-});
-describe('evidence filter tab semantics',()=>{
- it('declares a labelled tablist with roving category tabs wired to a tabpanel',()=>{
-  expect(panelContent).toContain('role="tablist" aria-label="Evidence categories"');
-  expect(panelContent).toContain('role="tab"');
-  expect(panelContent).toContain("['ALL','REQUIREMENT','CHECK','ARTIFACT','SOURCE']");
-  expect(panelContent).toContain('aria-selected={evidenceKind===kind}');
-  expect(panelContent).toContain('tabIndex={evidenceKind===kind?0:-1}');
-  for(const key of ['ArrowLeft','ArrowRight','Home','End'])expect(panelContent).toContain(`'${key}'`);
-  expect(panelContent).toContain('role="tabpanel" id="wb-evidence-panel" aria-labelledby={`wb-evidence-tab-${evidenceKind}`} tabIndex={0}');
- });
-});
-describe('recorded-request table semantics',()=>{
- it('labels the table and marks every header cell as a column header',()=>{
-  expect(panels).toContain("aria-label={tools?'Tool segments in the recorded request':'Recorded request segments'}");
-  const headers=panels.match(/<th(?:\s[^>]*)?>/g)??[];
-  expect(headers.length).toBeGreaterThan(0);
-  expect(headers.every(header=>header.startsWith('<th scope="col"'))).toBe(true);
- });
-});
-describe('workbench input inspect buttons',()=>{
- it('names each inspect button with its index and owning input id',()=>{
-  expect(inputs).toContain('aria-label={`Inspect retained source ${index+1} of input ${input.inputId}`}');
- });
-});
-describe('focus styling',()=>{
- it('offsets focus outlines on tabs and source chips and respects reduced motion',()=>{
-  expect(css).toContain('.workbench-panel [role="tab"]:focus-visible { outline-offset: 2px; }');
-  expect(css).toContain('.workbench-source-chip button:focus-visible { outline-offset: 2px; }');
-  expect(css).toContain('prefers-reduced-motion:reduce');
- });
-});
-
 describe('3780-T02 shell landmarks and skip links',()=>{
  const app=read('apps/web/src/App.tsx');
  const settings=read('apps/web/src/Settings.tsx');

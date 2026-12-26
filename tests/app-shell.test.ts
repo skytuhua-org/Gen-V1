@@ -31,10 +31,11 @@ async function open(prepare: (snapshot: Snapshot) => void = () => {}, storage: R
     {'harness:selected-thread': 'a', ...storage});
   const snapshot = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Unused'}}}});
   const [base] = snapshot.threads, [message] = snapshot.messages, [artifact] = snapshot.artifacts;
+  const updatedAt = new Date().toISOString();
   snapshot.threads = [
-    {...base!, id: 'a', title: 'First', projectId: 'alpha', projectName: 'Alpha'},
-    {...base!, id: 'b', title: 'Second', projectId: 'bravo', projectName: 'Bravo'},
-    {...base!, id: 'c', title: 'Third', projectId: undefined, projectName: null},
+    {...base!, updatedAt, id: 'a', title: 'First', projectId: 'alpha', projectName: 'Alpha'},
+    {...base!, updatedAt, id: 'b', title: 'Second', projectId: 'bravo', projectName: 'Bravo'},
+    {...base!, updatedAt, id: 'c', title: 'Third', projectId: undefined, projectName: null},
   ];
   snapshot.messages = snapshot.threads.map(thread => ({...message!, id: 'message-' + thread.id, threadId: thread.id, content: 'Reply in ' + thread.id}));
   snapshot.artifacts = [{...artifact!, threadId: 'a', messageId: 'message-a'}];
@@ -52,15 +53,16 @@ it('starts with the side panel closed, then lists its surfaces when opened', asy
   const panel = page.getByRole('region', {name: 'Workspace panel', exact: true});
   await pw(panel).toHaveCount(0);
   await page.getByRole('button', {name: 'Open workspace panel', exact: true}).click();
-  await pw(panel.getByRole('region', {name: 'Side panel surfaces'}).getByRole('button')).toHaveText(['Changes', 'Files', 'Terminal', 'Pull request', 'Plan', 'Notes']);
+  await pw(panel.getByRole('region', {name: 'Side panel surfaces'}).locator('button > span')).toHaveText(['Terminal', 'Files', 'Diff', 'Pull request', 'Plan', 'Notes']);
 });
 
-it('starts a new thread as an empty draft in the current or the chosen project, without a dialog', async () => {
+it('starts a new thread as an empty draft in the project of the open thread, without a dialog', async () => {
   const {page, host} = await open();
   const heading = page.getByRole('heading', {level: 1});
   await page.getByRole('button', {name: 'New thread', exact: true}).click();
   await pw(heading).toHaveText('What should we build in Alpha?');
-  await page.getByRole('button', {name: 'New thread in Bravo', exact: true}).click();
+  await openThread(page, 'Second');
+  await page.getByRole('button', {name: 'New thread', exact: true}).click();
   await pw(heading).toHaveText('What should we build in Bravo?');
   await pw(page.getByRole('dialog')).toHaveCount(0);
   expect(host.commands.filter(command => command.type === 'thread.create')).toEqual([]);
@@ -68,11 +70,8 @@ it('starts a new thread as an empty draft in the current or the chosen project, 
   await openThread(page, 'Third');
   await page.getByRole('button', {name: 'New thread', exact: true}).click();
   await pw(heading).toHaveText('What should we build?');
-  await openThread(page, 'First');
-  await page.getByRole('button', {name: 'New thread in Personal', exact: true}).click();
-  await pw(heading).toHaveText('What should we build?');
-
-  await page.getByRole('button', {name: 'New thread in Bravo', exact: true}).click();
+  await openThread(page, 'Second');
+  await page.getByRole('button', {name: 'New thread', exact: true}).click();
   await page.getByRole('textbox', {name: 'Message', exact: true}).fill('Start here');
   await page.keyboard.press('Enter');
   await expect.poll(() => host.commands.find(command => command.type === 'thread.create')?.payload).toEqual({projectId: 'bravo'});

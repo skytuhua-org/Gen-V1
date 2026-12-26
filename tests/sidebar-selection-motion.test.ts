@@ -24,8 +24,8 @@ const block = (selector: string): string => {
 
 describe("sidebar thread-row selection motion (spec S7)", () => {
 	it("rows carrying the selection indicator transition at the normative status duration", () => {
-		const active = block(".sidebar .sidebar-thread-row.active");
-		expect(active).toContain("transition-duration: var(--ui-motion-status)");
+		const active = block(".sidebar-thread-row.active {");
+		expect(active).toContain("transition-duration:var(--ui-motion-status)");
 	});
 
 	it("the normative status token resolves to 160ms and the hover token to 120ms", () => {
@@ -34,14 +34,16 @@ describe("sidebar thread-row selection motion (spec S7)", () => {
 	});
 
 	it("the base row transition keeps the hover token so unselected-row hover timing is unchanged (C6)", () => {
-		const base = block(".sidebar .sidebar-thread-row {");
+		const base = block(".sidebar-thread-row {");
 		expect(base).toContain(
-			"transition: background-color var(--ui-motion-hover)",
+			"transition:background-color var(--ui-motion-hover)",
 		);
 		expect(base).not.toContain("transition-duration");
 	});
 
-	it("hover styling never applies to active rows, so the two durations never conflict", () => {
-		expect(sidebar).toContain(".sidebar-thread-row:hover:not(.active)");
+	it("the active rule follows the equally specific hover rule, so hover never repaints an active row", () => {
+		const hover = sidebar.indexOf(".sidebar-thread-row:hover {");
+		expect(hover).toBeGreaterThan(-1);
+		expect(sidebar.indexOf(".sidebar-thread-row.active {")).toBeGreaterThan(hover);
 	});
 });

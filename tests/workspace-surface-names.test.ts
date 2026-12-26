@@ -3,13 +3,13 @@ import { readFileSync } from 'node:fs';
 import { panelLabels } from '../apps/web/src/workspace-context.tsx';
 
 describe('canonical workspace surface names', () => {
-  it('panelLabels uses Changes and Notes', () => {
-    expect(panelLabels.diff).toBe('Changes');
+  it('panelLabels uses Diff and Notes', () => {
+    expect(panelLabels.diff).toBe('Diff');
     expect(panelLabels.notes).toBe('Notes');
   });
   it('panel surface labels match the simplified side panel', () => {
     const source = readFileSync('apps/web/src/WorkspacePanel.tsx', 'utf8');
-    expect(source).toContain("label: 'Changes'");
+    expect(source).toContain("label: 'Diff'");
     expect(source).toContain("label: 'Files'");
     expect(source).toContain("label: 'Terminal'");
     expect(source).toContain("label: 'Pull request'");

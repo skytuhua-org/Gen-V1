@@ -8,9 +8,9 @@ const browserFixture=useBundledBrowserServer(sidebarFixtureSource(`
   import {Toaster} from './packages/ui-shell/Toast';
   const longTitle='A thread with a very long display title that exceeds sixty characters total';
   const initial=[
-   {id:'alpha',title:'Alpha',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{order:1}},
-   {id:'beta',title:'Beta',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:01:00Z',updatedAt:'2026-11-04T10:01:00Z',presentation:{order:2}},
-   {id:'long',title:longTitle,projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:02:00Z',updatedAt:'2026-11-04T10:02:00Z',presentation:{order:3}},
+   {id:'alpha',title:'Alpha',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:new Date(Date.now()+0).toISOString(),presentation:{order:1}},
+   {id:'beta',title:'Beta',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:01:00Z',updatedAt:new Date(Date.now()+1).toISOString(),presentation:{order:2}},
+   {id:'long',title:longTitle,projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:02:00Z',updatedAt:new Date(Date.now()+2).toISOString(),presentation:{order:3}},
   ];
  `,`
   const [search,setSearch]=useState(''),[rows,setRows]=useState(initial);

@@ -69,7 +69,7 @@ async function execute(options:Options={}){
 it.each(['draft','closed','superseded'])('cancels a proven %s PR run from a stacked base',async reason=>{
   const pull=makePull();if(reason==='closed'){pull.state='closed';pull.draft=false;}if(reason==='superseded'){pull.draft=false;pull.head.sha=newSha;}
   const result=await execute({pull});expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
-  expect(result.requests.map(request=>request.method)).toEqual([...Array.from({length:12},()=>'list'),'run','pull','run','pull','cancel']);
+  expect(result.requests.map(request=>request.method)).toEqual([...Array.from({length:10},()=>'list'),'run','pull','run','pull','cancel']);
 });
 it.each(automaticWorkflows)('cancels a proven draft run for %s',async(name,file)=>{
   const run=makeRun();run.name=name;run.path='.github/workflows/'+file;
@@ -84,7 +84,7 @@ it.each(automaticWorkflows)('cancels a proven closed run for %s',async(name,file
 });
 it('discovers workflow lanes concurrently within the fixed sweep timeout',async()=>{
   const result=await execute();
-  expect(result.listMaxConcurrent).toBe(12);
+  expect(result.listMaxConcurrent).toBe(10);
 });
 it('interleaves workflow lanes before spending the candidate budget',async()=>{
   const queued=Array.from({length:100},(_,index)=>({...makeRun(),id:1000+index}));
@@ -247,7 +247,7 @@ it.each(['push','schedule','workflow_dispatch'])('paginates the %s discovery bef
   expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'queued',page:1,per_page:100});
   expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'queued',page:2,per_page:100});
   expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'in_progress',page:1,per_page:100});
-  expect(result.requests.filter(request=>request.method==='list')).toHaveLength(13);
+  expect(result.requests.filter(request=>request.method==='list')).toHaveLength(11);
   expect(result.cancelled).toHaveLength(100);expect(new Set(result.cancelled).size).toBe(100);expect(result.result.checked).toBe(100);expect(result.result.limited).toBe(true);
 });
 it('reports a truncated discovery without reading an unbounded backlog',async()=>{
@@ -255,7 +255,7 @@ it('reports a truncated discovery without reading an unbounded backlog',async()=
   const pull=makePull();pull.draft=false;
   const result=await execute({queued,pull});
   const lists=result.requests.filter(request=>request.method==='list');
-  expect(lists).toHaveLength(21);expect(lists.every(request=>request.page!<=10)).toBe(true);
+  expect(lists).toHaveLength(19);expect(lists.every(request=>request.page!<=10)).toBe(true);
   expect(result.result.checked).toBe(100);expect(result.result.limited).toBe(true);expect(result.cancelled).toEqual([]);
 });
 it.each([404,403])('preserves a run when commit proof lookup fails with HTTP %s',async commitStatus=>{
