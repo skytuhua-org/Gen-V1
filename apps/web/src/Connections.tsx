@@ -107,6 +107,8 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, expa
   const [states,setStates]=useState<Record<string,string>>({});
   const updateState=useCallback((id:string,state:string)=>setStates(current=>({...current,[id]:state})),[]);
   const ownedFlow=Object.values(desktop?.flows??{}).find(flow=>['opening','waiting','cancelling','blocked'].includes(flow.state));
+  // A sign-in in progress keeps its own account in view, so it can always be seen, cancelled and retried.
+  useEffect(()=>{if(ownedFlow)setChoices(current=>({[ownedFlow.providerId]:ownedFlow.accountId??LEGACY,...current}));},[ownedFlow?.id]);
   const run: AccountAction = async (type, payload) => {
     if (pending.current) return false;
     pending.current = true; setBusy(type); setError(''); setNotice('');
@@ -125,8 +127,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, expa
     {notice && <p role="status">{notice}</p>}{error && <p role="status" className="error-text">{error}</p>}
     {AVAILABLE_CONNECTIONS.map(connection=>{
       const providerId=connection.id as AccountAuthTarget['providerId'],isOpen=expanded===connection.id,state=states[connection.id]??'checking';
-      // A sign-in in progress keeps its own account in view, so it can always be seen and cancelled.
-      const preferred=choices[connection.id]??(ownedFlow?.providerId===connection.id?ownedFlow.accountId:snapshot.settings.selectedAccounts?.[providerId])??LEGACY;
+      const preferred=choices[connection.id]??snapshot.settings.selectedAccounts?.[providerId]??LEGACY;
       const selectedAccount=snapshot.accounts?.find(account=>account.providerId===connection.id&&account.id===preferred&&(account.enabled||ownedFlow?.accountId===account.id));
       const accountId=selectedAccount?.id??null,key=accountTargetKey(connection.id,accountId);
       const otherFlow=!!ownedFlow&&accountTargetKey(ownedFlow.providerId,ownedFlow.accountId)!==key;
@@ -134,7 +135,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, expa
       const signIn=!!desktop&&!isOpen&&state==='signed-out';
       return <article key={connection.id} className="connection-item" data-provider={connection.id} data-setting-id={`provider-${connection.id}`}>
         <header><button type="button" className="connection-item-toggle" aria-expanded={isOpen} onClick={toggle}><ChevronRight size={14} aria-hidden="true"/><strong>{connection.label}</strong>{selectedAccount&&<small>{selectedAccount.label}</small>}</button>
-          <span className="connection-state" role="status" data-state={state}>{AUTH_LABELS[state]}</span>
+          <span className="connection-status" role="status" data-state={state}>{AUTH_LABELS[state]}</span>
           <button type="button" className="secondary" aria-label={`${signIn?'Sign in to':isOpen?'Close':'Manage'} ${connection.label}`} disabled={signIn&&(!!busy||otherFlow)} onClick={()=>{toggle();if(signIn)void login(connection.id,accountId??undefined);}}>{signIn?'Sign in':isOpen?'Close':'Manage'}</button></header>
         <div className="connection-row" hidden={!isOpen}>
           <AccountReadiness key={key} target={{providerId,accountId}} label={selectedAccount?.label??connection.label} busy={!!busy||otherFlow} flow={desktop?.flows[key]} desktop={desktop} login={()=>void login(connection.id,accountId??undefined)} onAuthChanged={onAuthChanged} onStateChange={updateState}/>

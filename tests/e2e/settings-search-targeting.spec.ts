@@ -38,14 +38,14 @@ test('search opens the Advanced disclosure when a match lives inside it', async 
   const { dialog } = await openSettings(page);
 
   await activateResult(dialog, 'High contrast', 'High contrast');
-  await expect(dialog.locator('details[data-settings-advanced="appearance"]')).toHaveJSProperty('open', true);
+  await expect(dialog.locator('.settings-advanced')).toHaveJSProperty('open', true);
   await expect(dialog.getByRole('switch', { name: 'High contrast', exact: true })).toBeFocused();
 
   await activateResult(dialog, 'Code line wrap', 'Code line wrap');
   await expect(dialog.getByRole('switch', { name: 'Code line wrap', exact: true })).toBeFocused();
 
   await activateResult(dialog, 'Learn from finished tasks', 'Learn from finished tasks');
-  await expect(dialog.locator('details[data-settings-advanced="agent"]')).toHaveJSProperty('open', true);
+  await expect(dialog.locator('.settings-advanced')).toHaveJSProperty('open', true);
   await expect(dialog.getByRole('switch', { name: 'Learn from finished tasks', exact: true })).toBeFocused();
 });
 

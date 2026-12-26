@@ -22,7 +22,7 @@ async function openSettings(page: import('@playwright/test').Page, theme: 'dark'
 test('keep-awake row stays out of the browser build', async ({ page }) => {
   const { dialog, nav, search } = await openSettings(page);
   await nav.getByRole('tab', { name: 'General', exact: true }).click();
-  await dialog.locator('details[data-settings-advanced="general"] summary').click();
+  await dialog.locator('.settings-advanced summary').click();
   await expect(dialog.locator('[data-setting-id="keep-awake-tasks"]')).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: 'Keep the PC awake' })).toHaveCount(0);
   await search.fill('keep the PC awake');
@@ -42,13 +42,13 @@ test('desktop keep-awake switch reflects active power state inside General Advan
   await installPowerFixture(page);
   const { dialog, nav } = await openSettings(page);
   await nav.getByRole('tab', { name: 'General', exact: true }).click();
-  await dialog.locator('details[data-settings-advanced="general"] summary').click();
+  await dialog.locator('.settings-advanced summary').click();
   const tasks = dialog.locator('[data-setting-id="keep-awake-tasks"]');
   const taskSwitch = tasks.getByRole('switch');
   await taskSwitch.click();
   await expect(taskSwitch).toHaveAttribute('aria-checked', 'true');
   await page.evaluate(() => (window as unknown as { setPower: (power: DesktopPowerState) => void }).setPower({ state: 'holding', reason: 'tasks' }));
-  await expect(tasks.getByRole('status')).toContainText('Keeping this PC awake for a running task.');
+  await expect(tasks.getByRole('status')).toContainText('A task is keeping this PC awake.');
   await page.evaluate(() => (window as unknown as { setPower: (power: DesktopPowerState) => void }).setPower({ state: 'unavailable' }));
-  await expect(tasks.getByRole('status')).toContainText('Power status unavailable.');
+  await expect(tasks.getByRole('status')).toContainText('Power status is unavailable.');
 });

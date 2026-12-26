@@ -15,7 +15,8 @@ async function openChatSettings(page: Page) {
   await page.getByRole('button', { name: 'App controls', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'Chat & Composer', exact: true }).click();
+  await dialog.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'General', exact: true }).click();
+  await dialog.locator('.settings-advanced>summary').click();
   return dialog;
 }
 
@@ -64,7 +65,7 @@ test('spellcheck language search never targets the collapsed row', async ({ page
   await expect(dialog.locator('[data-setting-id="spellcheck-language"]')).toBeFocused();
 });
 
-test('Chat & Composer spellcheck rows render in light and dark, switch off and on', async ({ page }) => {
+test('General spellcheck rows render in light and dark, switch off and on', async ({ page }) => {
   for (const theme of ['light', 'dark'] as const) {
     const host = await setup(page);
     await page.evaluate(next => document.documentElement.dataset.theme = next, theme);

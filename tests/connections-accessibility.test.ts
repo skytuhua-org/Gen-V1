@@ -14,7 +14,7 @@ describe('Settings runtime-details accessibility', () => {
   });
   it('checks every account instead of calling an unread one signed out, and lists only usable providers', () => {
     const html = render();
-    expect(html.match(/class="connection-state" role="status" data-state="checking"/g)).toHaveLength(AVAILABLE_CONNECTIONS.length);
+    expect(html.match(/class="connection-status" role="status" data-state="checking"/g)).toHaveLength(AVAILABLE_CONNECTIONS.length);
     expect(html).not.toContain('Not signed in');
     expect(html).not.toContain('Meta / Muse');
   });

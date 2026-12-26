@@ -20,7 +20,7 @@ const row = (id: string, title: string, section: SettingsSectionId, terms = '', 
 export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('default-model', 'Default model', 'general', 'model refresh catalog'),
   row('send-shortcut', 'Send shortcut', 'general', 'enter ctrl shift message composer'),
-  row('composer-spellcheck', 'Check spelling', 'general', 'spelling spellcheck typo dictionary'),
+  row('composer-spellcheck', 'Check spelling', 'general', 'spelling spellcheck typo dictionary language'),
   row('thread-notifications', 'Task notifications', 'general', 'alerts sound popup desktop'),
   row('start-at-sign-in', 'Start at sign-in', 'general', 'startup login boot launch tray hidden windows', true),
   row('keep-awake-tasks', 'Keep the PC awake', 'general', 'power sleep awake battery tasks windows', true),
