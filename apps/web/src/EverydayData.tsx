@@ -46,7 +46,7 @@ export function Comparison({element:{props}}:ComponentRenderProps){
     intent.current++;selectedRef.current=selected?.id;setReceipt(undefined);
   },[selected?.id]);
   useLayoutEffect(()=>{const node=labelRef.current;if(node&&receipt)animateTask(node,[{opacity:.8},{opacity:1}],120);},[receipt]);
-  if(!parsed?.success||!selected)return <p className="everyday-unavailable" role="status">Comparison data is unavailable from the connected source.</p>;
+  if(!parsed?.success||!selected)return <p className="everyday-unavailable" role="status">Nothing to compare yet.</p>;
   const criteria=parsed.data.criteria.filter(criterion=>!differencesOnly||options.some(option=>!Object.is(option.values[criterion.id]??null,options[0].values[criterion.id]??null)));
   const save=(patch:Partial<ComparisonState>)=>store.set(statePath(p.stateKey),{selectedId:selected.id,differencesOnly,...patch});
   const choose=(id:string)=>{if(id!==selected.id)save({selectedId:id});};

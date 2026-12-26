@@ -221,7 +221,7 @@ summary { cursor:pointer; line-height:1.6; }
 .artifact-image-error p { margin:0; }
 @keyframes artifact-image-error-in { from { opacity:0; } to { opacity:1; } }
 @media(prefers-reduced-motion:reduce) { .artifact-image-error { animation:none; } }
-.chart :is(rect,circle) { fill:var(--text); }
+.chart :is(rect,circle) { fill:color-mix(in srgb,var(--text) 62%,transparent); }
 .chart polyline { stroke:var(--text); }
 .surface-metric { display:flex; align-items:baseline; flex-wrap:wrap; justify-content:space-between; gap:8px; font-size:13px; font-variant-numeric:tabular-nums; }
 .surface-metric strong { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; font-size:16px; font-weight:550; color:var(--text); }
@@ -292,7 +292,6 @@ tbody tr:hover { background:var(--subtle); }
 .diff .diff-header,.diff .diff-hunk { color:var(--muted); }
 .diff .added { color:var(--success-fg); background:var(--success-bg); }
 .diff .removed { color:var(--danger-fg); background:var(--danger-bg); }
-.document { border-radius:9px; padding:14px 18px; background:var(--canvas); }
 .document-heading { display:flex; align-items:center; gap:8px; font-size:12px; padding-bottom:14px; margin-bottom:16px; border-bottom:1px solid var(--border); }
 .surface-progress>div { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:8px; font-size:12px; margin-bottom:7px; }
 progress { height:8px; border:0; width:100%; border-radius:4px; background:var(--subtle); overflow:hidden; accent-color:var(--text); }

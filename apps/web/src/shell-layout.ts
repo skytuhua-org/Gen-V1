@@ -12,7 +12,11 @@ export interface ShellLayout {
   openTabs: WorkspaceTab[];
   activeArtifactId: string | null;
   folded: Record<string, boolean>;
+  /** Threads shown beside the main chat. */
+  beside: string[];
 }
+
+export const MAX_BESIDE = 2;
 
 const SIDE_PANEL_TABS: readonly WorkspaceTab[] = ['diff', 'files', 'terminal', 'pull-request', 'plan', 'notes', 'artifact'];
 
@@ -25,6 +29,7 @@ const defaults: ShellLayout = {
   openTabs: [],
   activeArtifactId: null,
   folded: {},
+  beside: [],
 };
 
 export function readShellLayout(): ShellLayout {
@@ -54,6 +59,7 @@ export function readShellLayout(): ShellLayout {
       folded: value.folded && typeof value.folded === 'object'
         ? Object.fromEntries(Object.entries(value.folded).filter(([key, state]) => key.length < 220 && typeof state === 'boolean'))
         : {},
+      beside: Array.isArray(value.beside) ? [...new Set(value.beside.filter(id => typeof id === 'string'))].slice(0, MAX_BESIDE) : [],
     };
   } catch {
     return defaults;
@@ -69,11 +75,11 @@ export function createShellLayoutWriter(write: (layout: ShellLayout) => void) {
   };
 }
 
-export function useShellLayout() {
+export function useShellLayout(persist = true) {
   const [layout, setLayout] = useState(readShellLayout);
   const writer = useMemo(() => createShellLayoutWriter(value => writeJson(storageKeys.shellLayoutV1, value)), []);
-  useEffect(() => { writer.queue(layout); }, [layout, writer]);
-  useEffect(() => () => writer.flush(), [writer]);
+  useEffect(() => { if (persist) writer.queue(layout); }, [layout, writer, persist]);
+  useEffect(() => () => { if (persist) writer.flush(); }, [writer, persist]);
   return [layout, setLayout] as const;
 }
 

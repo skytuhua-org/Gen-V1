@@ -102,7 +102,7 @@ it('renders catalog Timeline status aliases with fixed theme semantics under cus
     const probe=document.createElement('i');probe.style.color=`var(${statuses[index][1]})`;document.body.append(probe);const expected=getComputedStyle(probe).color;probe.remove();
     return {label:row.querySelector('small')?.textContent,title:row.querySelector('strong')?.textContent,color:getComputedStyle(row.querySelector('.timeline-dot')!).backgroundColor,expected};
    }),statuses);
-   expect(result.map(row=>[row.label,row.title])).toEqual(statuses.map(([status])=>[status,'Supplied '+status]));
+   expect(result.map(row=>[row.label,row.title])).toEqual(statuses.map(([status])=>[status[0].toUpperCase()+status.slice(1).replaceAll('_',' '),'Supplied '+status]));
    expect(result.map(row=>row.color),`${theme} accent=${accent}`).toEqual(result.map(row=>row.expected));
   }
  }finally{await browser.close();}

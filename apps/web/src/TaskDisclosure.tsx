@@ -83,7 +83,7 @@ export function Disclosure({ element: { props }, children, bindings }: Component
   useEffect(() => { if (open && !requested.current && !error) request(); }, [open, ready, pending, props.onOpenActionId, active]);
   return <div className="disclosure-node" data-answer-state={error ? 'error' : pending ? 'pending' : ready ? 'ready' : 'idle'}>
     <div className="disclosure">
-      <button type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={`${id}-answer ${id}-branches`} onClick={toggle}><span className="disclosure-question-mark" aria-hidden="true"><svg viewBox="0 0 12 12" width="12" height="12">{Array.from({ length: 9 }, (_, index) => <rect key={index} x={index % 3 * 4} y={Math.floor(index / 3) * 4} width="3" height="3" rx=".45" opacity={.35 + index % 3 * .3} />)}</svg></span><span className="disclosure-question-title">{String(props.title ?? props.label ?? '')}</span><ChevronDown size={14} className={open ? 'rotated' : ''} /></button>
+      <button type="button" className="disclosure-trigger" aria-expanded={open} aria-controls={`${id}-answer ${id}-branches`} onClick={toggle}><span className="disclosure-question-title">{String(props.title ?? props.label ?? '')}</span><ChevronDown size={14} className={open ? 'rotated' : ''} /></button>
       <MotionRegion open={open} id={`${id}-answer`}>
         <div className="disclosure-body">
           <IncomingAnswer text={text} pending={pending} />

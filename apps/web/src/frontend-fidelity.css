@@ -19,7 +19,6 @@
   .artifact[data-artifact-inline=true] .surface-split:has(>.document-preview)>.task-steps { min-height:0; }
 }
 .surface-section-centered { display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; min-height:100%; gap:12px; }
-.disclosure-question-mark>svg { color:var(--accent); fill:currentColor; }
 .task-status-receipt-view { text-align:center; width:100%; }
 .task-status-receipt-view .task-status { align-items:center; flex-direction:column; gap:14px; font-size:16px; padding:16px 0; }
 .task-status-receipt-view .task-status>svg { width:34px; height:34px; padding:7px; border-radius:50%; background:color-mix(in srgb,var(--success) 12%,transparent); }

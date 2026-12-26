@@ -11,7 +11,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { Menu, PanelLeftOpen, PanelRight, WifiOff, X } from 'lucide-react';
+import { AppWindow, Columns2, Menu, PanelLeftOpen, PanelRight, WifiOff, X } from 'lucide-react';
 import type { CompactionOutcomeV1, Snapshot, Thread, WorkspaceEvent } from '../../../packages/contracts';
 import { getPreferences } from '../../../packages/contracts/preferences';
 import type { PanelBinding } from '../../../packages/contracts/workspace.ts';
@@ -41,7 +41,7 @@ import { modelChoiceKey } from './project-model-defaults';
 import { ProjectPicker } from './ProjectPicker';
 import { announcementRegionText, runEventAnnouncements } from './run-announcements';
 import { reconcileRunProgress } from './run-progress';
-import { focusSidebarSearch, useShellLayout } from './shell-layout';
+import { focusSidebarSearch, MAX_BESIDE, useShellLayout } from './shell-layout';
 import { ShellSidebar } from './ShellSidebar';
 import { useSidebarCollapse } from './sidebar-collapse';
 import { defaultSharedSnapshotRegistry, reduceCompactionFeeds, type CompactionFeed, type SharedSnapshotTransportDeps } from './snapshot-events';
@@ -63,6 +63,7 @@ import { createWorkspaceNotifications } from './workspace-notifications';
 import { WorkspaceNotificationContext, WorkspaceNotifications } from './WorkspaceNotifications';
 import { ResizeHandle, WorkspacePanel } from './WorkspacePanel';
 import { SurfaceBoundary } from './SurfaceBoundary';
+import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { ChatView } from '../../../packages/ui-shell/ChatView';
 import { toast, Toaster } from '../../../packages/ui-shell/Toast';
 import { TooltipLayer } from '../../../packages/ui-shell/Tooltip';
@@ -123,7 +124,15 @@ const sharedSnapshotDeps: SharedSnapshotTransportDeps = {
   },
 };
 
-export function App() {
+/** One chat without the thread list: beside the main chat, or in a window of its own. */
+export interface ChatOnly {
+  threadId: string;
+  beside?: { close: () => void; popOut: () => void; onUnsaved: (unsaved: boolean) => void; openFile: (file: FileReference) => void };
+}
+
+const UNSAVED_CHAT = 'Save or discard the edits in this chat first.';
+
+export function App({ chat }: { chat?: ChatOnly }) {
   const desktop = useDesktop();
   const hostPlatform = typeof navigator !== 'undefined' ? navigator.platform : '';
   const projectPathPlaceholder = hostPlatform.startsWith('Win')
@@ -165,6 +174,7 @@ export function App() {
   useEffect(() => () => composers.dispose(), [composers]);
 
   const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (chat) return chat.threadId;
     try { return readString(storageKeys.selectedThread) || null; } catch { return null; }
   });
   const [draftProjectId, setDraftProjectId] = useState<string | undefined>(undefined);
@@ -198,7 +208,7 @@ export function App() {
   const [focusedResource, setFocusedResource] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState('general');
-  const [layout, setLayout] = useShellLayout();
+  const [layout, setLayout] = useShellLayout(!chat);
   const preferences = useMemo(() => getPreferences(snapshot.settings), [snapshot.settings]);
   const isDesktop = Boolean(desktop);
   const keybindingsForPlatform = useMemo(
@@ -310,6 +320,7 @@ export function App() {
   const [title, setTitle] = useState('');
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
 
+  const chatOnly = Boolean(chat);
   const apply = useCallback((value: Snapshot) => {
     if (value.seq >= snapshotRef.current.seq) {
       reconcileRunProgress(value);
@@ -332,9 +343,9 @@ export function App() {
       snapshotRef.current = value;
       setSnapshot(value);
       // First launch on this device: continue the thread the server has open.
-      if (previous.seq === 0 && readString(storageKeys.selectedThread) === null) setSelectedId(value.activeThreadId);
+      if (!chatOnly && previous.seq === 0 && readString(storageKeys.selectedThread) === null) setSelectedId(value.activeThreadId);
     }
-  }, []);
+  }, [chatOnly]);
 
   const snapshotSessionKey = `${typeof location !== 'undefined' ? location.origin : 'local'}|${desktop?.context.windowId ?? 'web'}`;
   const refresh = useCallback(async (value?: Snapshot): Promise<void> => {
@@ -411,7 +422,8 @@ export function App() {
       onEvent: event => { if (active) trackCompactionOutcome(event); },
       onOnline: value => { if (active) setOnline(value); },
       onError: (stage, cause, retry) => {
-        if (!active) return;
+        // The main chat already reports a lost connection for the whole window.
+        if (!active || parentNotifications) return;
         notifications.report(
           messageOf(cause),
           stage === 'startup'
@@ -427,7 +439,7 @@ export function App() {
         if (entry.key === startupKey || entry.key === syncKey) notifications.remove(entry.id);
       }
     };
-  }, [snapshotSessionKey, apply, notifications, notificationOwner, trackCompactionOutcome]);
+  }, [snapshotSessionKey, apply, notifications, notificationOwner, parentNotifications, trackCompactionOutcome]);
 
   useEffect(() => {
     const query = matchMedia('(prefers-color-scheme: dark)');
@@ -502,7 +514,55 @@ export function App() {
     try { await action(); } finally { composerPending.current = false; setComposerBusy(false); }
   };
 
+  // A thread is open in one place at a time, so its draft has one owner.
+  const besideIds = chat || mobile ? [] : layout.beside.filter(id => id !== thread?.id && snapshot.threads.some(item => item.id === id));
+  // The side panel belongs to the chat used last.
+  const [usedChat, setUsedChat] = useState<string | null>(null);
+  const panelThread = besideIds.includes(usedChat ?? '') ? snapshot.threads.find(item => item.id === usedChat) : thread;
+  const besideUnsaved = useRef(new Set<string>());
+  const besideReporters = useRef(new Map<string, (unsaved: boolean) => void>());
+  const besideReporter = (id: string) => {
+    let report = besideReporters.current.get(id);
+    if (!report) besideReporters.current.set(id, report = value => { if (value) besideUnsaved.current.add(id); else besideUnsaved.current.delete(id); });
+    return report;
+  };
+  const [besideMenu, setBesideMenu] = useState(false);
+  const chatWindows = useRef(new Map<string, Window>());
+  const setBeside = (change: (ids: string[]) => string[]) => setLayout(value => ({ ...value, beside: change(value.beside) }));
+  const focusOpenChat = (id: string): boolean => {
+    if (besideIds.includes(id)) {
+      document.querySelector<HTMLElement>(`[data-composer-thread="${CSS.escape(id)}"] textarea[aria-label="Message"]`)?.focus();
+      return true;
+    }
+    const native = desktop?.state.windows.find(item => item.surface.kind === 'thread' && item.surface.threadId === id);
+    if (native) { void desktop!.bridge.focus(native.id).catch(cause => reportError(messageOf(cause))); return true; }
+    const opened = chatWindows.current.get(id);
+    if (!opened || opened.closed) return false;
+    opened.focus();
+    return true;
+  };
+  const openBeside = (id: string) => {
+    if (focusOpenChat(id)) return;
+    if (Object.values(dirtyWidgets).includes(id)) { toast(UNSAVED_CHAT); return; }
+    setSidebarOpen(false);
+    setLayout(value => ({ ...value, rightPanelOpen: false, beside: [...besideIds, id].slice(-MAX_BESIDE) }));
+  };
+  const popOut = async (id: string) => {
+    if (focusOpenChat(id) && !besideIds.includes(id)) return;
+    if (besideUnsaved.current.has(id) || Object.values(dirtyWidgets).includes(id)) { toast(UNSAVED_CHAT); return; }
+    await prepareWorkspace();
+    if (desktop) await desktop.bridge.openThread(id);
+    else {
+      const opened = window.open(`/?thread=${encodeURIComponent(id)}`, `gen-chat-${id}`, 'popup,width=900,height=840');
+      if (!opened) throw Error('The browser blocked the new window. Allow pop-ups for this site and try again.');
+      chatWindows.current.set(id, opened);
+    }
+    if (id === thread?.id) { selectNow(besideIds[0] ?? null); setBeside(ids => ids.filter(item => item !== besideIds[0])); }
+    else setBeside(ids => ids.filter(item => item !== id));
+  };
+
   const selectNow = (id: string | null) => {
+    if (chat) return;
     setSelectedId(id);
     setSidebarOpen(false);
     // An empty value remembers "new thread"; a missing one means nothing was chosen yet.
@@ -511,6 +571,7 @@ export function App() {
   // Flushing the source journal is enough; editor handoff guards must not block
   // or abort a thread switch.
   const select = (id: string | null) => {
+    if (id && focusOpenChat(id)) { setSidebarOpen(false); return; }
     selectNow(id);
     void saveDrafts().catch(cause => reportError(messageOf(cause)));
   };
@@ -565,6 +626,7 @@ export function App() {
   const newThreadRef = useRef(startNewThread);
   newThreadRef.current = startNewThread;
 
+  const chatRoot = useRef<HTMLElement>(null);
   const { sidebarRows } = useConversationKeyboardShortcuts({
     settingsOpen,
     setSettingsOpen,
@@ -586,6 +648,8 @@ export function App() {
     rescuePanelFocus,
     panelFocusOnOpen,
     setSettingsSection,
+    chatRoot: chat?.beside ? chatRoot : undefined,
+    chatOnly,
   });
 
   const [projectPicker, setProjectPicker] = useState<ProjectSelection | null>(null);
@@ -785,9 +849,16 @@ export function App() {
     return desktop.bridge.onOpenProjectRequest(dispatch);
   }, [desktop?.bridge, desktop?.context.surface.kind, loaded, workspaceEnvelope != null]);
 
-  useEffect(() => desktop?.bridge.onAttentionOpen?.(id => selectRef.current(id)), [desktop?.bridge]);
+  useEffect(() => chatOnly ? undefined : desktop?.bridge.onAttentionOpen?.(id => selectRef.current(id)), [desktop?.bridge, chatOnly]);
+
+  const unsaved = Object.keys(dirtyWidgets).length > 0;
+  const reportUnsaved = chat?.beside?.onUnsaved;
+  useEffect(() => { reportUnsaved?.(unsaved); return () => reportUnsaved?.(false); }, [reportUnsaved, unsaved]);
+  const windowTitle = chat && !chat.beside && thread ? displayThreadTitle(thread) : '';
+  useEffect(() => { if (windowTitle) document.title = windowTitle; }, [windowTitle]);
 
   const archive = async (id: string, discard = false, confirmed = false) => {
+    if (besideUnsaved.current.has(id)) { toast(UNSAVED_CHAT); return; }
     if (!discard && Object.values(dirtyWidgets).includes(id)) { setArchiveThread(id); return; }
     if (!discard && !confirmed && preferences.archiveConfirmation) { setConfirmArchive(id); return; }
     const threadTitle = snapshotRef.current.threads.find(item => item.id === id)?.title ?? 'thread';
@@ -823,10 +894,15 @@ export function App() {
     }, 250);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [search, snapshot.messagesTruncated]);
-  const matching = useMemo(
-    () => matchingThreads(snapshot.threads, snapshot.messages, search, preferences.projectOrder, deepMatches),
-    [snapshot.threads, snapshot.messages, search, preferences.projectOrder, deepMatches],
-  );
+  const matching = useMemo(() => {
+    // A pending approval waits for the user even while the thread still counts as working.
+    const waiting = new Set([
+      ...snapshot.requests.filter(item => item.status === 'pending'),
+      ...snapshot.operations.filter(item => item.status === 'unknown' || item.status === 'prepared' && !item.approved),
+    ].map(item => item.threadId));
+    return matchingThreads(snapshot.threads, snapshot.messages, search, preferences.projectOrder, deepMatches)
+      .map(item => waiting.has(item.id) ? { ...item, status: 'awaiting_input' as const } : item);
+  }, [snapshot.threads, snapshot.messages, snapshot.requests, snapshot.operations, search, preferences.projectOrder, deepMatches]);
 
   const updateModel = async (id: string) => {
     setModelId(id);
@@ -883,15 +959,16 @@ export function App() {
   const fileRevealId = useRef(0);
   const handleFileReveal = (id: number) => setFileReveal(value => value?.id === id ? null : value);
   const fileRefsMain = Boolean(thread && thread.projectId && !threadParent(thread) && !delegatedThread(thread));
-  const openFileReference = (ref: FileReference) => {
-    const owner = thread;
+  const openFileReference = (ref: FileReference, owner = thread) => {
+    if (chat?.beside) { chat.beside.openFile(ref); return; }
     if (!owner?.projectId) return;
+    setUsedChat(owner.id);
     setFileReveal({ id: ++fileRevealId.current, projectId: owner.projectId, threadId: owner.id, path: ref.path, line: ref.line ?? undefined, panelId: 'sidebar' });
     revealWorkspaceTool('files');
   };
   const fileRefContext = useFileReferenceContext(
     fileRefsMain && thread ? { projectId: thread.projectId!, threadId: thread.id } : null,
-    openFileReference,
+    ref => openFileReference(ref),
   );
 
   const excerptComposerFor = (owner?: Thread): TerminalExcerptComposer | undefined => {
@@ -977,6 +1054,286 @@ export function App() {
   const projectConnectThread = snapshot.threads.find(item => item.id === projectConnectTarget.current?.threadId);
   const projectConnectStarted = !canConnectFolder(projectConnectThread);
 
+  const openElsewhere = new Set([thread?.id, ...besideIds]);
+  const besideChoices = [...snapshot.threads]
+    .filter(item => !openElsewhere.has(item.id) && !delegatedThread(item))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 8);
+  const chatActions = chat ? chat.beside && (
+    <>
+      <button type="button" className="icon-button" aria-label="Open in new window" title="Open in new window" onClick={() => unsaved ? toast(UNSAVED_CHAT) : chat.beside!.popOut()}>
+        <AppWindow size={16} />
+      </button>
+      <button type="button" className="icon-button" aria-label={`Close ${conversationTitle}`} title="Close this chat" onClick={() => unsaved ? toast(UNSAVED_CHAT) : chat.beside!.close()}>
+        <X size={16} />
+      </button>
+    </>
+  ) : (
+    <>
+      {!mobile && besideChoices.length > 0 && (
+        <ActionMenu
+          label="Open a chat beside this one"
+          title={besideIds.length >= MAX_BESIDE ? 'Close a chat to open another' : 'Open a chat beside this one'}
+          icon={<Columns2 size={16} aria-hidden="true" />}
+          iconOnly
+          open={besideMenu}
+          onOpenChange={setBesideMenu}
+          disabled={besideIds.length >= MAX_BESIDE}
+          items={besideChoices.map(item => ({ id: item.id, label: displayThreadTitle(item), onSelect: () => openBeside(item.id) }))}
+        />
+      )}
+      {thread && !mobile && (
+        <button type="button" className="icon-button" aria-label="Open in new window" title="Open in new window" onClick={() => void popOut(thread.id).catch(cause => reportError(messageOf(cause)))}>
+          <AppWindow size={16} />
+        </button>
+      )}
+    </>
+  );
+
+  const chatView = chat && loaded && !thread ? (
+    <div className="panel-empty">
+      <strong>This chat is no longer open</strong>
+      <p>It was archived. Find it under Settings, About.</p>
+    </div>
+  ) : (
+    <ChatView
+      headerLabel={conversationHeaderLabel}
+      header={
+        <div className="breadcrumb">
+          {projectLabel && (
+            <span className="breadcrumb-project" title={projectLabel}>
+              <span>{projectLabel}</span>
+              <span className="breadcrumb-slash" aria-hidden="true">/</span>
+            </span>
+          )}
+          <strong title={conversationTitle}>{conversationTitle}</strong>
+        </div>
+      }
+      actions={
+        <>
+          {!online && (
+            <span className="connection-state" title="Reconnecting">
+              <WifiOff size={13} />
+              Reconnecting
+            </span>
+          )}
+          {chatActions}
+        </>
+      }
+    >
+      <SurfaceBoundary label="conversation" resetKey={thread?.id ?? 'new'}>
+        <Transcript
+          snapshot={snapshot}
+          loaded={loaded}
+          error={error}
+          thread={thread}
+          activeThreadId={thread?.id}
+          dirtyWidgets={dirtyWidgets}
+          theme={theme}
+          preferences={preferences}
+          draftProjectName={draftProjectName}
+          models={models}
+          fileRefContext={fileRefContext}
+          findScopeRef={findScope}
+          liveMessages={liveMessages}
+          liveTurns={liveTurns}
+          liveEntries={liveEntries}
+          announcement={announcement}
+          alert={alert}
+          onAnnouncement={setAnnouncement}
+          refresh={refresh}
+          reportError={reportError}
+          onDirtyWidget={onDirtyWidget}
+          onConnectModel={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
+          onSelectProject={threadId => openProjectSelection(threadId)}
+        />
+      </SurfaceBoundary>
+      {thread && delegatedThread(thread) ? (
+        <div className="canvas-thread-readonly">Read-only. Continue or stop it in the parent conversation.</div>
+      ) : loaded ? (
+        <Composer
+          starterInput={starterInput}
+          sharedComposers={composers}
+          selectProject={openProjectSelection}
+          predictionBlocked={Boolean(projectPicker || projectConnectOpen || settingsOpen || resourcePicker || rename || (mobile && sidebarOpen))}
+          key={thread?.id ?? 'new'}
+          thread={thread}
+          models={models}
+          modelId={modelId}
+          setModelId={updateModel}
+          modelResolution={modelResolution}
+          compactionOutcome={thread ? compactionFeeds[thread.id]?.outcome : undefined}
+          onCompactionInspectorOpenChange={reportCompactionInspectorOpen}
+          onEditProjectDefaults={modelResolution.projectId ? () => { setSettingsSection('general'); setSettingsOpen(true); } : undefined}
+          snapshot={snapshot}
+          ensureThread={ensureThread}
+          dockRef={registerDockNode}
+          busy={composerBusy || threadCreating}
+          runAction={runComposerAction}
+          refresh={refresh}
+          setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
+          openResource={openResourcePicker}
+          reportError={reportError}
+        />
+      ) : (
+        <div className="composer-dock">
+          <LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton />} />
+        </div>
+      )}
+    </ChatView>
+  );
+
+  const dialogs = (
+    <>
+      {confirmArchive && (
+        <Dialog title="Archive thread?" close={() => setConfirmArchive(null)}>
+          <p>The saved conversation will move to Archive in Settings. Restore it there whenever you need it.</p>
+          <footer className="dialog-actions">
+            <button className="quiet" onClick={() => setConfirmArchive(null)}>Cancel</button>
+            <button className="primary" onClick={() => { const id = confirmArchive; setConfirmArchive(null); void archive(id, false, true); }}>Archive thread</button>
+          </footer>
+        </Dialog>
+      )}
+      {archiveThread && (
+        <Dialog title="Uncheckpointed widget edits" close={() => setArchiveThread(null)}>
+          <p>Checkpoint your widget edits before archiving this thread, or explicitly discard them.</p>
+          {error && <p role="status" className="error-text">{error}</p>}
+          <footer className="dialog-actions">
+            <button className="secondary" onClick={() => { select(archiveThread); setArchiveThread(null); }}>Return to checkpoint</button>
+            <button className="quiet" onClick={() => void archive(archiveThread, true)}>Discard edits and archive</button>
+          </footer>
+        </Dialog>
+      )}
+      {resourcePicker && (
+        <ResourcePicker
+          key={resourcePicker.session}
+          threadId={resourcePicker.threadId}
+          opener={resourcePicker.opener}
+          close={() => setResourcePicker(current => current === resourcePicker ? null : current)}
+          refresh={refresh}
+        />
+      )}
+      {projectPicker && (
+        <ProjectPicker
+          open
+          authority={{ kind: 'local' }}
+          projects={workspaceEnvelope?.projects ?? []}
+          selectedProjectId={projectPicker.threadId ? snapshot.threads.find(value => value.id === projectPicker.threadId)?.projectId : draftProjectId}
+          initialActiveProjectId={projectPicker.initialActiveProjectId}
+          recentProjectIds={[...new Set([...snapshot.threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).flatMap(value => value.projectId ? [value.projectId] : []))]}
+          busy={projectPicking}
+          error={projectPickerError}
+          onClose={closeProjectSelection}
+          onSelect={pickProject}
+          onAddProject={() => { projectConnectPicker.current = projectPicker; setProjectPicker(null); openProjectConnect({}); }}
+        />
+      )}
+      {projectConnectOpen && (
+        <Dialog title="Connect project" close={closeProjectConnect} closeDisabled={projectConnecting} initialFocusRef={projectConnectName}>
+          {projectConnectStarted && <p className="panel-note">Connect a project before starting this thread.</p>}
+          <form aria-busy={projectConnecting} onSubmit={event => { event.preventDefault(); void connectProject(); }}>
+            <label className="field">
+              Project name{' '}
+              <input
+                ref={projectConnectName}
+                required
+                maxLength={100}
+                placeholder="My project"
+                readOnly={projectConnecting}
+                value={projectName}
+                aria-describedby="connect-project-name-hint"
+                onChange={event => setProjectName(event.target.value)}
+              />
+            </label>
+            <small id="connect-project-name-hint" className="field-hint">Shown in the project picker · up to 100 characters</small>
+            <label className="field">
+              Local folder{' '}
+              <input
+                ref={projectConnectPath}
+                required
+                maxLength={4096}
+                readOnly={projectConnecting}
+                value={projectPath}
+                placeholder={projectPathPlaceholder}
+                aria-invalid={Boolean(projectConnectError) || projectPathError}
+                aria-describedby={projectConnectError || projectPathError ? 'connect-project-path-hint connect-project-path-error' : 'connect-project-path-hint'}
+                onBlur={() => setProjectPathTouched(true)}
+                onChange={event => { setProjectPath(event.target.value); setProjectConnectError(''); }}
+              />
+            </label>
+            <p id="connect-project-path-hint" className="field-hint">Absolute path on the host machine</p>
+            {projectConnectFormError && <p role="alert" className="error-text">{projectConnectFormError}</p>}
+            {projectPathError ? (
+              <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path. It must start with / (or a drive letter on Windows).</p>
+            ) : projectConnectError && (
+              <p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>
+            )}
+            <footer className="dialog-actions">
+              <button type="button" className="quiet" disabled={projectConnecting} onClick={closeProjectConnect}>Cancel</button>
+              <button className="primary" disabled={projectConnecting || !projectName.trim() || !projectPath.trim()}>
+                {projectConnecting ? 'Connecting…' : 'Connect project'}
+              </button>
+            </footer>
+          </form>
+        </Dialog>
+      )}
+      {settingsOpen && (
+        <SettingsWindow
+          environmentSettings={<EnvironmentSettings />}
+          initialSection={settingsSection}
+          keybindings={keybindingsForPlatform}
+          snapshot={snapshot}
+          modelError={modelError}
+          refresh={refresh}
+          loadModels={loadModels}
+          close={() => setSettingsOpen(false)}
+          addResource={() => {
+            setSettingsOpen(false);
+            void ensureThread(async id => {
+              if (thread) return;
+              const pending = await journalReadRecord<string>('draft:new');
+              if (pending?.value) {
+                await journalWrite(`draft:${id}`, pending.value);
+                await journalCompareAndSwap('draft:new', pending.generation, '');
+              }
+            }).then(id => openResourcePicker(id)).catch(cause => reportError(messageOf(cause)));
+          }}
+        />
+      )}
+      {rename && thread && (
+        <Dialog title="Rename thread" initialFocusRef={renameInput} close={() => setRename(false)}>
+          <form onSubmit={event => {
+            event.preventDefault();
+            void command('thread.rename', { title: title.trim() }, thread.id)
+              .then(async () => { await refresh(); setRename(false); })
+              .catch(cause => reportError(messageOf(cause)));
+          }}>
+            <label className="field">
+              Thread name{' '}
+              <input
+                ref={el => {
+                  renameInput.current = el;
+                  if (el && !renameSelected.current) { renameSelected.current = true; el.select(); }
+                }}
+                autoFocus
+                required
+                value={title}
+                maxLength={180}
+                onChange={event => setTitle(event.target.value)}
+              />
+            </label>
+            <footer className="dialog-actions">
+              <button type="button" className="quiet" onClick={() => setRename(false)}>Cancel</button>
+              <button className="primary" disabled={!title.trim()}>Save name</button>
+            </footer>
+          </form>
+        </Dialog>
+      )}
+    </>
+  );
+
+  if (chat?.beside) return <section ref={chatRoot} className="chat-beside" data-thread-id={chat.threadId} aria-label={conversationTitle}>{chatView}{dialogs}</section>;
+
   return (
     <WorkspaceNotificationContext.Provider value={notifications}>
       <WorkspaceProvider value={workspaceContext}>
@@ -1004,7 +1361,7 @@ export function App() {
             Skip to main content
           </a>
           {sidebarOpen && <button ref={sidebarScrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
-          <ShellSidebar
+          {!chat && <ShellSidebar
             elementRef={sidebar}
             searchRef={searchRef}
             mobile={mobile}
@@ -1037,6 +1394,8 @@ export function App() {
               }).catch(cause => reportError(messageOf(cause)));
             }}
             archive={id => void archive(id)}
+            openBeside={mobile ? undefined : openBeside}
+            popOut={mobile ? undefined : id => void popOut(id).catch(cause => reportError(messageOf(cause)))}
             presentation={async (item, patch) => {
               if (patch.pinned === false && preferences.unpinConfirmation && !window.confirm('Unpin this thread?')) return false;
               try {
@@ -1048,8 +1407,8 @@ export function App() {
                 return false;
               }
             }}
-          />
-          {!mobile && !layout.sidebarCollapsed && (
+          />}
+          {!chat && !mobile && !layout.sidebarCollapsed && (
             <ResizeHandle
               label="Resize sidebar"
               value={layout.sidebarWidth}
@@ -1060,7 +1419,7 @@ export function App() {
             />
           )}
           <div className="workspace-layout-workarea" ref={workareaErrorsRef} role="main" id="app-main-workarea" tabIndex={-1} aria-label="Conversation workspace">
-            {(layout.sidebarCollapsed || mobile) && (
+            {!chat && (layout.sidebarCollapsed || mobile) && (
               <button
                 type="button"
                 className="icon-button sidebar-recovery"
@@ -1100,92 +1459,26 @@ export function App() {
                 )}
               />
               <div className="shell-workarea" ref={setPanelOwner} data-tool-layout={panelBounds.stacked ? 'stacked' : 'side'}>
-                  <div ref={findScope} style={{ display: 'contents' }}>
-                    <ChatView
-                      headerLabel={conversationHeaderLabel}
-                      header={
-                        <div className="breadcrumb">
-                          {projectLabel && (
-                            <span className="breadcrumb-project" title={projectLabel}>
-                              <span>{projectLabel}</span>
-                              <span className="breadcrumb-slash" aria-hidden="true">/</span>
-                            </span>
-                          )}
-                          <strong title={conversationTitle}>{conversationTitle}</strong>
-                        </div>
-                      }
-                      actions={
-                        <>
-                          {!online && (
-                            <span className="connection-state" title="Reconnecting">
-                              <WifiOff size={13} />
-                              Reconnecting
-                            </span>
-                          )}
-                        </>
-                      }
-                    >
-                      <SurfaceBoundary label="conversation" resetKey={thread?.id ?? 'new'}>
-                        <Transcript
-                          snapshot={snapshot}
-                          loaded={loaded}
-                          error={error}
-                          thread={thread}
-                          activeThreadId={thread?.id}
-                          dirtyWidgets={dirtyWidgets}
-                          theme={theme}
-                          preferences={preferences}
-                          draftProjectName={draftProjectName}
-                          models={models}
-                          composers={composers}
-                          fileRefContext={fileRefContext}
-                          findScopeRef={findScope}
-                          liveMessages={liveMessages}
-                          liveTurns={liveTurns}
-                          liveEntries={liveEntries}
-                          announcement={announcement}
-                          alert={alert}
-                          onAnnouncement={setAnnouncement}
-                          refresh={refresh}
-                          reportError={reportError}
-                          onDirtyWidget={onDirtyWidget}
-                          onConnectModel={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
-                          onSelectProject={threadId => openProjectSelection(threadId)}
-                        />
-                      </SurfaceBoundary>
-                      {thread && delegatedThread(thread) ? (
-                        <div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>
-                      ) : loaded ? (
-                        <Composer
-                          starterInput={starterInput}
-                          sharedComposers={composers}
-                          selectProject={openProjectSelection}
-                          predictionBlocked={Boolean(projectPicker || projectConnectOpen || settingsOpen || resourcePicker || rename || (mobile && sidebarOpen))}
-                          key={thread?.id ?? 'new'}
-                          thread={thread}
-                          models={models}
-                          modelId={modelId}
-                          setModelId={updateModel}
-                          modelResolution={modelResolution}
-                          compactionOutcome={thread ? compactionFeeds[thread.id]?.outcome : undefined}
-                          onCompactionInspectorOpenChange={reportCompactionInspectorOpen}
-                          onEditProjectDefaults={modelResolution.projectId ? () => { setSettingsSection('general'); setSettingsOpen(true); } : undefined}
-                          snapshot={snapshot}
-                          ensureThread={ensureThread}
-                          dockRef={registerDockNode}
-                          busy={composerBusy || threadCreating}
-                          runAction={runComposerAction}
-                          refresh={refresh}
-                          setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
-                          openResource={openResourcePicker}
-                          reportError={reportError}
-                        />
-                      ) : (
-                        <div className="composer-dock">
-                          <LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton />} />
-                        </div>
-                      )}
-                    </ChatView>
+                  <div
+                    className="chat-columns"
+                    data-split={besideIds.length > 0}
+                    onFocusCapture={event => setUsedChat(besideIds.find(id => event.target.closest('.chat-beside')?.getAttribute('data-thread-id') === id) ?? null)}
+                  >
+                    <div ref={findScope} style={{ display: 'contents' }}>{chatView}</div>
+                    {besideIds.map(id => (
+                      <App
+                        key={id}
+                        chat={{
+                          threadId: id,
+                          beside: {
+                            close: () => setBeside(ids => ids.filter(item => item !== id)),
+                            popOut: () => void popOut(id).catch(cause => reportError(messageOf(cause))),
+                            onUnsaved: besideReporter(id),
+                            openFile: file => openFileReference(file, snapshot.threads.find(item => item.id === id)),
+                          },
+                        }}
+                      />
+                    ))}
                   </div>
                 {panelToggle}
                 {(layout.rightPanelOpen || panelLeaving || Boolean(desktop?.state.dockedBrowser)) && (
@@ -1195,18 +1488,18 @@ export function App() {
                         regionRef={panelRegionRef}
                         fileReveal={fileReveal}
                         onFileRevealHandled={handleFileReveal}
-                        excerptComposer={excerptComposerFor(thread)}
+                        excerptComposer={panelThread === thread ? excerptComposerFor(thread) : undefined}
                         refresh={refresh}
                         snapshot={snapshot}
                         preferredResourceId={focusedResource}
-                        threadId={thread?.id}
+                        threadId={panelThread?.id}
                         preferences={preferences}
                         layout={layout}
                         leaving={panelLeaving && !layout.rightPanelOpen}
                         onLeave={() => setPanelLeaving(false)}
                         setWidth={rightPanelWidth => setLayout(value => ({ ...value, rightPanelWidth }))}
                         resizeBounds={panelBounds}
-                        onConnect={() => openProjectConnect({ threadId: thread?.id, projectId: thread?.projectId })}
+                        onConnect={() => openProjectConnect({ threadId: panelThread?.id, projectId: panelThread?.projectId })}
                         onOpenBrowser={desktop?.context.surface.kind === 'main' ? () => { void openManualBrowser('').catch(cause => reportError(messageOf(cause))); } : undefined}
                       />
                     )}
@@ -1218,150 +1511,7 @@ export function App() {
           </div>
           <Toaster dock={dockNode} />
           <TooltipLayer key={layout.sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-open'} />
-          {confirmArchive && (
-            <Dialog title="Archive thread?" close={() => setConfirmArchive(null)}>
-              <p>The saved conversation will move to Archive in Settings. Restore it there whenever you need it.</p>
-              <footer className="dialog-actions">
-                <button className="quiet" onClick={() => setConfirmArchive(null)}>Cancel</button>
-                <button className="primary" onClick={() => { const id = confirmArchive; setConfirmArchive(null); void archive(id, false, true); }}>Archive thread</button>
-              </footer>
-            </Dialog>
-          )}
-          {archiveThread && (
-            <Dialog title="Uncheckpointed widget edits" close={() => setArchiveThread(null)}>
-              <p>Checkpoint your widget edits before archiving this thread, or explicitly discard them.</p>
-              {error && <p role="status" className="error-text">{error}</p>}
-              <footer className="dialog-actions">
-                <button className="secondary" onClick={() => { select(archiveThread); setArchiveThread(null); }}>Return to checkpoint</button>
-                <button className="quiet" onClick={() => void archive(archiveThread, true)}>Discard edits and archive</button>
-              </footer>
-            </Dialog>
-          )}
-          {resourcePicker && (
-            <ResourcePicker
-              key={resourcePicker.session}
-              threadId={resourcePicker.threadId}
-              opener={resourcePicker.opener}
-              close={() => setResourcePicker(current => current === resourcePicker ? null : current)}
-              refresh={refresh}
-            />
-          )}
-          {projectPicker && (
-            <ProjectPicker
-              open
-              authority={{ kind: 'local' }}
-              projects={workspaceEnvelope?.projects ?? []}
-              selectedProjectId={projectPicker.threadId ? snapshot.threads.find(value => value.id === projectPicker.threadId)?.projectId : draftProjectId}
-              initialActiveProjectId={projectPicker.initialActiveProjectId}
-              recentProjectIds={[...new Set([...snapshot.threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).flatMap(value => value.projectId ? [value.projectId] : []))]}
-              busy={projectPicking}
-              error={projectPickerError}
-              onClose={closeProjectSelection}
-              onSelect={pickProject}
-              onAddProject={() => { projectConnectPicker.current = projectPicker; setProjectPicker(null); openProjectConnect({}); }}
-            />
-          )}
-          {projectConnectOpen && (
-            <Dialog title="Connect project" close={closeProjectConnect} closeDisabled={projectConnecting} initialFocusRef={projectConnectName}>
-              {projectConnectStarted && <p className="panel-note">Connect a project before starting this thread.</p>}
-              <form aria-busy={projectConnecting} onSubmit={event => { event.preventDefault(); void connectProject(); }}>
-                <label className="field">
-                  Project name{' '}
-                  <input
-                    ref={projectConnectName}
-                    required
-                    maxLength={100}
-                    placeholder="My project"
-                    readOnly={projectConnecting}
-                    value={projectName}
-                    aria-describedby="connect-project-name-hint"
-                    onChange={event => setProjectName(event.target.value)}
-                  />
-                </label>
-                <small id="connect-project-name-hint" className="field-hint">Shown in the project picker · up to 100 characters</small>
-                <label className="field">
-                  Local folder{' '}
-                  <input
-                    ref={projectConnectPath}
-                    required
-                    maxLength={4096}
-                    readOnly={projectConnecting}
-                    value={projectPath}
-                    placeholder={projectPathPlaceholder}
-                    aria-invalid={Boolean(projectConnectError) || projectPathError}
-                    aria-describedby={projectConnectError || projectPathError ? 'connect-project-path-hint connect-project-path-error' : 'connect-project-path-hint'}
-                    onBlur={() => setProjectPathTouched(true)}
-                    onChange={event => { setProjectPath(event.target.value); setProjectConnectError(''); }}
-                  />
-                </label>
-                <p id="connect-project-path-hint" className="field-hint">Absolute path on the host machine</p>
-                {projectConnectFormError && <p role="alert" className="error-text">{projectConnectFormError}</p>}
-                {projectPathError ? (
-                  <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path. It must start with / (or a drive letter on Windows).</p>
-                ) : projectConnectError && (
-                  <p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>
-                )}
-                <footer className="dialog-actions">
-                  <button type="button" className="quiet" disabled={projectConnecting} onClick={closeProjectConnect}>Cancel</button>
-                  <button className="primary" disabled={projectConnecting || !projectName.trim() || !projectPath.trim()}>
-                    {projectConnecting ? 'Connecting…' : 'Connect project'}
-                  </button>
-                </footer>
-              </form>
-            </Dialog>
-          )}
-          {settingsOpen && (
-            <SettingsWindow
-              environmentSettings={<EnvironmentSettings />}
-              initialSection={settingsSection}
-              keybindings={keybindingsForPlatform}
-              snapshot={snapshot}
-              modelError={modelError}
-              refresh={refresh}
-              loadModels={loadModels}
-              close={() => setSettingsOpen(false)}
-              addResource={() => {
-                setSettingsOpen(false);
-                void ensureThread(async id => {
-                  if (thread) return;
-                  const pending = await journalReadRecord<string>('draft:new');
-                  if (pending?.value) {
-                    await journalWrite(`draft:${id}`, pending.value);
-                    await journalCompareAndSwap('draft:new', pending.generation, '');
-                  }
-                }).then(id => openResourcePicker(id)).catch(cause => reportError(messageOf(cause)));
-              }}
-            />
-          )}
-          {rename && thread && (
-            <Dialog title="Rename thread" initialFocusRef={renameInput} close={() => setRename(false)}>
-              <form onSubmit={event => {
-                event.preventDefault();
-                void command('thread.rename', { title: title.trim() }, thread.id)
-                  .then(async () => { await refresh(); setRename(false); })
-                  .catch(cause => reportError(messageOf(cause)));
-              }}>
-                <label className="field">
-                  Thread name{' '}
-                  <input
-                    ref={el => {
-                      renameInput.current = el;
-                      if (el && !renameSelected.current) { renameSelected.current = true; el.select(); }
-                    }}
-                    autoFocus
-                    required
-                    value={title}
-                    maxLength={180}
-                    onChange={event => setTitle(event.target.value)}
-                  />
-                </label>
-                <footer className="dialog-actions">
-                  <button type="button" className="quiet" onClick={() => setRename(false)}>Cancel</button>
-                  <button className="primary" disabled={!title.trim()}>Save name</button>
-                </footer>
-              </form>
-            </Dialog>
-          )}
+          {dialogs}
         </div>
       </WorkspaceProvider>
     </WorkspaceNotificationContext.Provider>

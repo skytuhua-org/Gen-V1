@@ -3,10 +3,10 @@ import type { Message, Thread } from '../packages/contracts';
 import { matchingThreads, threadSearchTitleParts } from '../apps/web/src/thread-search';
 
 const thread = (id: string, title = id, projectName: string | null = null, updatedAt = '2026-11-01T00:00:00Z'): Thread => ({ id, title, projectName, updatedAt, createdAt: updatedAt, status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null });
-it('empty search never reads messages and excludes side conversations without mutating source order', () => {
+it('empty search never reads messages, keeps old side chats reachable and leaves the source order alone', () => {
   const threads = Object.freeze([thread('old'), { ...thread('side'), sideParentId: 'old' }, thread('new', 'New', null, '2026-11-02T00:00:00Z')]);
   const messages = new Proxy([] as Message[], { get() { throw new Error('Empty search must not inspect message history'); } });
-  expect(matchingThreads(threads, messages, '', 'recent').map(item => item.id)).toEqual(['new', 'old']);
+  expect(matchingThreads(threads, messages, '', 'recent').map(item => item.id)).toEqual(['new', 'old', 'side']);
   expect(threads.map(item => item.id)).toEqual(['old', 'side', 'new']);
 });
 it('matches title, project and cross-message terms case-insensitively with one content read per message', () => {
@@ -42,7 +42,7 @@ it('preserves whitespace-only search and manual ordering with updated-time ties'
 it('only shows historical hits for the current non-empty sidebar query', () => {
   const threads = [thread('historic'), thread('current', 'Second query'), {...thread('side'), sideParentId: 'historic'}];
   const historical = {query: 'first', ids: new Set(['historic', 'side'])};
-  expect(matchingThreads(threads, [], 'first', 'recent', historical).map(item => item.id)).toEqual(['historic']);
+  expect(matchingThreads(threads, [], 'first', 'recent', historical).map(item => item.id)).toEqual(['historic', 'side']);
   expect(matchingThreads(threads, [], 'second', 'recent', historical).map(item => item.id)).toEqual(['current']);
   expect(matchingThreads(threads, [], 'nothing', 'recent', historical)).toEqual([]);
 });

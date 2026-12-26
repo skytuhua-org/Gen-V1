@@ -23,13 +23,14 @@ export function DesktopEntry() {
     });
     return () => { alive = false; };
   }, [bridge]);
-  if (!bridge) return <SurfaceBoundary resetKey="browser-app" label="workspace"><App /></SurfaceBoundary>;
+  const linked = new URLSearchParams(location.search).get('thread');
+  if (!bridge) return <SurfaceBoundary resetKey="browser-app" label="workspace"><App chat={linked ? { threadId: linked } : undefined} /></SurfaceBoundary>;
   if (!context) return <main className="desktop-surface"><p role={error ? 'alert' : 'status'}>{error || 'Opening desktop window…'}</p></main>;
   return (
     <DesktopProvider bridge={bridge} context={context}>
       <ZoomIndicator />
       <SurfaceBoundary resetKey="main" label="workspace">
-        <App />
+        <App chat={context.surface.kind === 'thread' ? { threadId: context.surface.threadId } : undefined} />
       </SurfaceBoundary>
     </DesktopProvider>
   );

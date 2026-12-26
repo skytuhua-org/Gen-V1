@@ -179,7 +179,7 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
     return () => { observer.disconnect(); preference.removeEventListener('change', preferenceChanged); };
   }, [activeRow, following, rowOrderKey, columnKey, sourceIdentity, inline]);
   return <div className="task-table">
-    {(interactive || hasChangeCounts) && <div className="task-table-summary">{interactive && <span>{controls.view.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}</span>}{(Object.keys(changeCounts) as (keyof typeof changeCounts)[]).filter(status => changeCounts[status]).map(status => <span key={status} data-change={status}>{' '}{changeCounts[status]} {status}</span>)}{columns.length > 0 && controls.filter}</div>}
+    {(controls.filter || hasChangeCounts) && <div className="task-table-summary">{controls.filter && <span>{controls.view.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}</span>}{(Object.keys(changeCounts) as (keyof typeof changeCounts)[]).filter(status => changeCounts[status]).map(status => <span key={status} data-change={status}>{' '}{changeCounts[status]} {status}</span>)}{columns.length > 0 && controls.filter}</div>}
     {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the overflow region must be keyboard-scrollable. */}
     <section ref={scroll} className="table-scroll task-table-scroll" tabIndex={overflowing ? 0 : undefined} aria-label={captionText || 'Table records'} data-following={!inline && following} onWheel={takeOver} onTouchStart={takeOver} onPointerDown={takeOver} onScroll={event => { if (following && Math.abs(event.currentTarget.scrollTop - followMotion.current.position) > 1) takeOver(); }} onKeyDown={event => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) takeOver(); }}>
       <table data-numeric={columns.some(column => column.type === 'number') || undefined}>
@@ -195,7 +195,7 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
         </tbody>
       </table>
       <i ref={sweep} className="task-table-sweep" aria-hidden="true" hidden={!activeRow} />
-      {!controls.view.length && <p className="muted table-empty">{rows.length && interactive ? <>No matching rows. <button type="button" className="task-table-clear" onClick={controls.clear}>Clear filter</button></> : String(props.emptyText ?? 'No rows in this data source.')}</p>}
+      {!controls.view.length && <p className="muted table-empty">{rows.length && interactive ? <>No matching rows. <button type="button" className="task-table-clear" onClick={controls.clear}>Clear filter</button></> : String(props.emptyText ?? 'No rows yet.')}</p>}
     </section>
     {controls.live}
     {Boolean(props.changesBinding) && !inline && !following && <button type="button" className="quiet task-table-follow" onClick={() => setFollowing(true)}>Resume following changes</button>}

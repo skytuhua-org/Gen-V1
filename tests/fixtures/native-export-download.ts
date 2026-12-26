@@ -82,7 +82,7 @@ export function createNativeExportFixture<Result>(
 }
 
 export function nativeExportContractTests<Result extends {status: string}>(fixture: (surface?: DesktopSurface) => Promise<NativeExportFixture<Result>>, label: string, admission: {filename: string; dialog: Record<string, unknown>; verifyText: (text: string) => void; url?: RegExp}) {
-  it.each([{kind: 'plugin', pluginId: 'plugin-a', scopeId: 'scope-a', surfaceId: 'view-a'}, {kind: 'browser', browserId: 'browser-a'}, {kind: 'navigation'}, {kind: 'usage', threadId: 'thread-a'}, {kind: 'thread', threadId: 'thread-a'}, {kind: 'plan', threadId: 'thread-a'}, {kind: 'workspace', threadId: 'thread-a', tab: 'context'}])('refuses a surface without this export authority: %j', async surface => {
+  it.each([{kind: 'plugin', pluginId: 'plugin-a', scopeId: 'scope-a', surfaceId: 'view-a'}, {kind: 'browser', browserId: 'browser-a'}, {kind: 'navigation'}, {kind: 'usage', threadId: 'thread-a'}, {kind: 'thread', threadId: 'thread-a'}, {kind: 'plan', threadId: 'thread-a'}, {kind: 'workspace', threadId: 'thread-a', tab: 'context'}].filter(surface => label !== 'Patch save' || surface.kind !== 'thread'))('refuses a surface without this export authority: %j', async surface => {
     const f = await fixture(surface as DesktopSurface); expect((await f.request()).error).toBeInstanceOf(Error); expect(f.contents.requests).toHaveLength(0);
   });
 

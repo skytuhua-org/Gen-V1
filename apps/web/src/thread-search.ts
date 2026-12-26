@@ -63,7 +63,6 @@ export function matchingThreads(threads: readonly Thread[], messages: readonly P
   const historyQuery = search.trim();
   const olderIds = historyQuery && historical?.query === historyQuery ? historical.ids : undefined;
   return threads.filter(item => {
-    if (item.sideParentId) return false;
     if (!queryTokens.length) return true;
     if (olderIds?.has(item.id)) return true;
     const projectLabel = item.projectName || 'Personal';

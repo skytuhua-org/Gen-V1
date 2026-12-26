@@ -12,7 +12,7 @@ it('appends " Unread" to the row accessible name only for unread threads',()=>{
 
 it('keeps the exact prior label shape for read rows and other statuses',()=>{
   const base = row(false);
-  expect(threadRowLabel({...base,status:'awaiting_input'})).toBe('Workspace & settings Your input');
+  expect(threadRowLabel({...base,status:'awaiting_input'})).toBe('Workspace & settings Needs you');
   expect(threadRowLabel({...base,status:'working',runId:'r1'})).toBe('Workspace & settings Working');
   expect(threadRowLabel({...base,presentation:{order:0}})).toBe('Workspace & settings Ready');
 });

@@ -92,7 +92,7 @@ for (const identity of ['missing', 'duplicate'] as const) test(`${identity} ids 
 
 test('empty source retains headers, query and clear control; autofit includes hidden rows', async ({ page }) => {
   const host = await open(page); const filter = page.getByRole('textbox', { name: 'Filter rows' }); await filter.fill('missing');
-  host.setInput('rows', []); await host.publish(); await expect(page.getByText('No rows in this data source.', { exact: true })).toBeVisible();
+  host.setInput('rows', []); await host.publish(); await expect(page.getByText('No rows yet.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Clear filter', exact: true })).toHaveCount(0); await expect(filter).toHaveValue('missing');
   await page.getByRole('button', { name: 'Clear', exact: true }).click(); await separator(page).dblclick(); expect(Number(await separator(page).getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(90);
   expect(Number(await separator(page).getAttribute('aria-valuenow'))).toBeLessThan(140);

@@ -38,7 +38,7 @@ function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  const parsed=useMemo(()=>boundedWorkObjectData('ArchitectureCanvas',raw)?WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
  const selected=data?.nodes.find(node=>node.id===saved.selectedId),focus=saved.neighborsOnly===true,neighbors=new Set(selected?[selected.id,...data!.edges.flatMap(edge=>edge.from===selected.id?[edge.to]:edge.to===selected.id?[edge.from]:[])]:[]),layout=useMemo(()=>data?architectureLayout(data,inline?availableWidth:undefined):null,[data,inline,availableWidth]),detailMotion=useRef(true);
  useLayoutEffect(()=>{const area=viewport.current;if(!inline||!area)return;const measure=()=>{if(area.clientWidth)setAvailableWidth(area.clientWidth);};measure();const observer=new ResizeObserver(measure);observer.observe(area);return()=>observer.disconnect();},[inline,Boolean(data)]);
- if(!data||!layout)return <p role="status" className="work-object-empty">Architecture data is unavailable.</p>;
+ if(!data||!layout)return <p role="status" className="work-object-empty">Nothing to show yet.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
  const select=(nodeId:string,cause:Cause)=>{
   save({selectedId:nodeId});detailMotion.current=cause!=='keyboard';
@@ -101,7 +101,7 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
   for(const row of layout?.rows??[]){next.set(row.span.id,row.span.status);const before=previousStatus.current.get(row.span.id);if(statusBaseline.current&&before&&before!==row.span.status){const label=node.querySelector<HTMLElement>(`[data-trace-span="${CSS.escape(row.span.id)}"] .trace-span-label`);if(label)animateTask(label,[{opacity:.65},{opacity:1}],120);}}
   previousStatus.current=next;statusBaseline.current=true;
  });
- if(!data||!layout)return <p role="status" className="work-object-empty">Trace data is unavailable.</p>;
+ if(!data||!layout)return <p role="status" className="work-object-empty">Nothing to show yet.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
  const toggle=(spanId:string)=>{
   const next=new Set(collapsed);if(next.has(spanId))next.delete(spanId);else next.add(spanId);

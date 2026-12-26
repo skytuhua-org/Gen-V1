@@ -25,7 +25,7 @@ import { CiMessageChip } from './CiFailurePanel';
 import { ControlConsentPanel } from './ControlConsentPanel';
 import { useConversationFindControls } from './ConversationFind';
 import { canLoadConversationHistory } from './conversation-find';
-import { InputDecision, OperationDecision, stopConversation, visibleInputRequest } from './ConversationPanels';
+import { InputDecision, OperationDecision, visibleInputRequest } from './ConversationPanels';
 import { createConversationScroll, createHistoryAnchor } from './conversation-scroll';
 import { CopyButton } from './CopyButton';
 import { EmptyWorkspace } from './EmptyWorkspace';
@@ -36,13 +36,11 @@ import { ConversationDayDivider, dayBreaks, MessageTime, useLocalNow } from './m
 import { MessageAttachments } from './MessageAttachments';
 import { formatMessageTime, messageRoleLabel } from './message-meta';
 import { RunStrip, threadWorking } from './run-progress';
-import { delegatedThread } from './thread-helpers';
 import { SurfaceBoundary } from './SurfaceBoundary';
 import { TurnDuration } from './TurnDuration';
 import { UserPromptDisclosure } from './UserPromptDisclosure';
 import { ConversationSkeleton } from './ViewSkeletons';
 import { groupWorkActivity, WorkActivity } from './WorkActivity';
-import type { SharedAgentComposers } from './agents-workspace/composer';
 import './chat-scroll-indicator.css';
 
 export interface TranscriptProps {
@@ -56,7 +54,6 @@ export interface TranscriptProps {
   preferences: UiPreferences;
   draftProjectName?: string;
   models: ModelInfo[];
-  composers?: SharedAgentComposers;
   fileRefContext: FileReferenceContextValue | null;
   findScopeRef: RefObject<HTMLDivElement | null>;
   liveMessages: MutableRefObject<Set<string>>;
@@ -83,7 +80,6 @@ export function Transcript({
   preferences,
   draftProjectName,
   models,
-  composers,
   fileRefContext,
   findScopeRef,
   liveMessages,
@@ -604,11 +600,7 @@ export function Transcript({
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{alert}</div>
       {loaded && thread && threadWorking(thread) && (
-        <RunStrip
-          thread={thread}
-          snapshot={snapshot}
-          onStop={delegatedThread(thread) ? () => void stopConversation(thread, composers).then(() => refresh()).catch(cause => reportError(messageOf(cause))) : undefined}
-        />
+        <RunStrip thread={thread} snapshot={snapshot} />
       )}
     </>
   );

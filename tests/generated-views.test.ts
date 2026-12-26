@@ -86,7 +86,10 @@ describe('generated views', () => {
     const view = views.Table!, plain = await render(surface('Table', view), { d: view.full });
     expect(plain).not.toMatch(/<button|<input/);
     const interactive = await render(surface('Table', { ...view, props: { ...view.props, stateKey: 's' } }), { d: view.full });
-    for (const label of ['Sort Name', 'Filter rows', 'Select row 1']) expect(interactive).toContain(`aria-label="${label}"`);
+    for (const label of ['Sort Name', 'Select row 1']) expect(interactive).toContain(`aria-label="${label}"`);
+    expect(interactive).not.toContain('Filter rows');
+    const long = Array.from({ length: 9 }, () => (view.full as unknown[])[0]);
+    expect(await render(surface('Table', { ...view, props: { ...view.props, stateKey: 's' } }), { d: long })).toContain('aria-label="Filter rows"');
     expect(interactive).not.toMatch(/Resize|Move Name column/);
   });
 });

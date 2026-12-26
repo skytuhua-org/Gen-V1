@@ -264,7 +264,7 @@ function Chart({ element: { props } }: ComponentRenderProps) {
   const barScale = Math.max(Math.abs(yMin), Math.abs(yMax)) || 1;
   return <figure className="chart">
     {titleText && titleText !== artifactTitle ? <figcaption>{titleText}</figcaption> : null}
-    {!data.length ? <p className="muted">No chart data available.</p> : <>
+    {!data.length ? <p className="muted">No data yet.</p> : <>
       <svg role="img" aria-label={titleText || 'Data chart'} viewBox={`0 0 600 ${line ? 250 : barHeight}`}>
         <title>{titleText || 'Data chart'}</title>
         {line ? <>
@@ -341,11 +341,11 @@ function Progress({ element: { props } }: ComponentRenderProps) {
 const timelineStatusKind:Record<string,StatusKind>={...operationStatusKind,pending:'pending',working:'running',completed:'success',success:'success',error:'error',stopped:'neutral','needs-input':'pending',awaiting_input:'pending'};
 function Timeline({ element: { props } }: ComponentRenderProps) {
   const items = list(useData(props) ?? props.items);
-  if (!items.length) return <p className="muted">No timeline events.</p>;
+  if (!items.length) return <p className="muted">Nothing has happened yet.</p>;
   return <ol className="timeline">{items.map((entry, i) => {
     const item = obj(entry), status = string(item.status), tone = Object.hasOwn(timelineStatusKind, status) ? timelineStatusKind[status] : 'neutral';
     const body = item.description ?? item.detail;
-    return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{body != null && body !== '' ? <p>{display(body)}</p> : null}</div><small>{string(item.time, string(item.status))}</small></li>;
+    return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{body != null && body !== '' ? <p>{display(body)}</p> : null}</div><small>{string(item.time, status.charAt(0).toUpperCase() + status.slice(1).replaceAll('_', ' '))}</small></li>;
   })}</ol>;
 }
 function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) {
@@ -537,8 +537,8 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
   }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={submission.busy}>{children}</FormBusy.Provider><button ref={button} type="submit" className="widget-action-trigger primary" title={label} disabled={disabled} aria-disabled={disabled} aria-busy={submission.busy || undefined} aria-describedby={unmet ? hintId : undefined}>{submission.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{submission.busy ? 'Saving…' : label}</span><ActionIndicator state={submission.busy ? 'idle' : submission.indicator} idleIcon={<CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" />} /></button>{unmet && !submission.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}<SubmissionFeedback submission={submission} retry={retry} errorRef={errorRef} focusSuccessor={button} /></form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
-function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }
-function Image({ element: { props } }: ComponentRenderProps) { if (typeof props.resourceId === 'string') return <ArtifactImage key={props.resourceId} resourceId={props.resourceId} alt={string(props.alt)} />; const src = /^https?:\/\//.test(string(props.src)) ? string(props.src) : undefined; return src ? <img className="surface-image" src={src} alt={string(props.alt)} loading="lazy" referrerPolicy="no-referrer" /> : <p className="muted">No granted image is available.</p>; }
+function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit && value != null ? ` ${string(props.unit)}` : ''}</strong></div>; }
+function Image({ element: { props } }: ComponentRenderProps) { if (typeof props.resourceId === 'string') return <ArtifactImage key={props.resourceId} resourceId={props.resourceId} alt={string(props.alt)} />; const src = /^https?:\/\//.test(string(props.src)) ? string(props.src) : undefined; return src ? <img className="surface-image" src={src} alt={string(props.alt)} loading="lazy" referrerPolicy="no-referrer" /> : <p className="muted">This image is not available.</p>; }
 
 export const registry: ComponentRegistry = {
   ...SOFTWARE_REGISTRY,

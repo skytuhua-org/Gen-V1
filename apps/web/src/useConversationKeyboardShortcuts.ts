@@ -1,6 +1,7 @@
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type MutableRefObject, type RefObject, type SetStateAction } from 'react';
 import type { Snapshot, Thread } from '../../../packages/contracts';
 import type { SharedAgentComposers } from './agents-workspace/composer';
+import { delegatedThread } from './thread-helpers';
 import { messageOf } from './app-panels';
 import { stopConversation } from './ConversationPanels';
 import { chordFor, resolveKeybindingsForPlatform } from './keyboard-bindings';
@@ -39,6 +40,10 @@ export interface ConversationKeyboardShortcutsInput {
   rescuePanelFocus: () => void;
   panelFocusOnOpen: MutableRefObject<boolean>;
   setSettingsSection: Dispatch<SetStateAction<string>>;
+  /** Set for a chat beside the main one. */
+  chatRoot?: RefObject<HTMLElement | null>;
+  /** A chat without the thread list handles only Stop. */
+  chatOnly?: boolean;
 }
 
 export function useConversationKeyboardShortcuts(input: ConversationKeyboardShortcutsInput) {
@@ -63,6 +68,8 @@ export function useConversationKeyboardShortcuts(input: ConversationKeyboardShor
     rescuePanelFocus,
     panelFocusOnOpen,
     setSettingsSection,
+    chatRoot,
+    chatOnly,
   } = input;
   const sidebarRows = useRef<string[]>([]);
 
@@ -78,8 +85,12 @@ export function useConversationKeyboardShortcuts(input: ConversationKeyboardShor
       if (document.querySelector('dialog[open]')) return;
 
       const stopOwner = () => {
+        // Each chat beside the main one stops only itself.
+        const focused = event.target instanceof Element ? event.target.closest('.chat-beside') : null;
+        if (focused !== (chatRoot?.current ?? null)) return false;
         const owner = threadRef.current;
         if (!owner || (!owner.runId && owner.status !== 'working')) return false;
+        if (delegatedThread(owner)) { toast('Stop the parent conversation to stop this agent.'); return true; }
         void stopConversation(owner, composers).then(() => refresh()).catch(error => reportError(messageOf(error)));
         return true;
       };
@@ -87,6 +98,11 @@ export function useConversationKeyboardShortcuts(input: ConversationKeyboardShor
       // Editable targets own every key: only the stop chord is evaluated, and it
       // consumes the event only when a working thread was actually stopped.
       if (editableTarget) {
+        if (matchesShortcut(event, keybindingsForPlatform.stop) && stopOwner()) event.preventDefault();
+        return;
+      }
+
+      if (chatOnly) {
         if (matchesShortcut(event, keybindingsForPlatform.stop) && stopOwner()) event.preventDefault();
         return;
       }
@@ -175,6 +191,8 @@ export function useConversationKeyboardShortcuts(input: ConversationKeyboardShor
     rescuePanelFocus,
     panelFocusOnOpen,
     setSettingsSection,
+    chatRoot,
+    chatOnly,
   ]);
 
   return { sidebarRows };

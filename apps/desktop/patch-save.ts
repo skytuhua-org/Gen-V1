@@ -83,7 +83,7 @@ export function createPatchSaveDownloads() {
   }
   async function savePatch(owner: PatchSaveOwner, payload: unknown): Promise<DesktopPatchSaveResult> {
     const prepared = prepare(payload), frame = owner.contents.mainFrame;
-    if (!surfaceIsMain(owner.surface)) throw error('the native surface does not own this save.');
+    if (!surfaceIsMain(owner.surface) && owner.surface.kind !== 'thread') throw error('the native surface does not own this save.');
     if (!current({owner, frame})) throw error('the native surface does not own this save.');
     if (pending.has(owner.contents) || pending.size >= MAX_PENDING) throw error('another save must finish before opening this dialog.');
     guard(owner.contents.session);

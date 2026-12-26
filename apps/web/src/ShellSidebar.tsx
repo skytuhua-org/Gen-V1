@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
 import {
+  AppWindow,
+  Columns2,
   Archive,
   ChevronRight,
   Circle,
@@ -38,10 +40,10 @@ const threadAge = (value: string, now: number) => {
 };
 
 const threadStatus = (thread: Thread) =>
-  thread.runId || thread.status === 'working'
-    ? 'Working'
-    : thread.status === 'awaiting_input'
-      ? 'Your input'
+  thread.status === 'awaiting_input'
+    ? 'Needs you'
+    : thread.runId || thread.status === 'working'
+      ? 'Working'
       : thread.status === 'failed'
         ? 'Failed'
         : thread.status === 'ready'
@@ -91,6 +93,8 @@ export function ShellSidebar({
   presentation,
   rename,
   archive,
+  openBeside,
+  popOut,
   positionalShortcuts = false,
 }: {
   elementRef: RefObject<HTMLElement | null>;
@@ -115,6 +119,8 @@ export function ShellSidebar({
   presentation: (thread: Thread, value: NonNullable<Thread['presentation']>) => Promise<boolean>;
   rename: (thread: Thread) => void;
   archive: (id: string) => void;
+  openBeside?: (id: string) => void;
+  popOut?: (id: string) => void;
   positionalShortcuts?: boolean;
 }) {
   const update = useUpdateControl();
@@ -226,6 +232,8 @@ export function ShellSidebar({
         menuClassName="sidebar-thread-options"
         triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
+          ...(openBeside && item.id !== selectedId ? [{ id: 'beside', label: 'Open beside', icon: <Columns2 size={13} aria-hidden="true" />, onSelect: () => openBeside(item.id) }] : []),
+          ...(popOut ? [{ id: 'window', label: 'Open in new window', icon: <AppWindow size={13} aria-hidden="true" />, onSelect: () => popOut(item.id) }] : []),
           { id: 'rename', label: 'Rename', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item) },
           {
             id: 'pin',
@@ -262,8 +270,8 @@ export function ShellSidebar({
   );
 
   const renderStatusOrAge = (item: Thread) => {
-    if (isWorking(item)) return <span className="thread-item-status" data-status="working"><i className="thread-run-badge" aria-hidden="true" />Working</span>;
     if (item.status === 'awaiting_input') return <span className="thread-item-status" data-status="input"><CircleAlert size={12} aria-hidden="true" />Needs you</span>;
+    if (isWorking(item)) return <span className="thread-item-status" data-status="working"><i className="thread-run-badge" aria-hidden="true" />Working</span>;
     if (item.status === 'failed') return <span className="thread-item-status" data-status="failed"><CircleX size={12} aria-hidden="true" />Failed</span>;
     if (item.presentation?.unread) return <span className="thread-item-status" data-status="done"><CircleCheck size={12} aria-hidden="true" />Done</span>;
     return <time className="thread-item-status" dateTime={item.updatedAt}>{threadAge(item.updatedAt, now)}</time>;

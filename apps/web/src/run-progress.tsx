@@ -99,7 +99,7 @@ function currentStep(thread: Thread, snapshot: Pick<Snapshot, 'messages'>) {
 
 /** One quiet line while a run works. The composer owns Stop, so `onStop` is
  * only for a read-only conversation that has no composer. */
-export function RunStrip({ thread, snapshot, onStop }: { thread: Thread; snapshot: Snapshot; onStop?: () => void }) {
+export function RunStrip({ thread, snapshot }: { thread: Thread; snapshot: Snapshot }) {
   const progress = useRunProgress(thread, snapshot);
   const fallback = currentStep(thread, snapshot) || 'Thinking';
   return (
@@ -107,7 +107,6 @@ export function RunStrip({ thread, snapshot, onStop }: { thread: Thread; snapsho
       <span className="run-dot" aria-hidden="true" />
       <span className="run-strip-label"><span aria-hidden="true">{progress.stalled || progress.activityLabel && progress.activity !== 'tool' && progress.activity !== 'generating' ? progress.statusText(fallback) : fallback}</span><span className="sr-only">{`Agent is working · ${runProgressSpeechText(progress.stalled, progress.activityLabel, 'Working…')}`}</span></span>
       <span className="run-strip-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</span>
-      {onStop && <button type="button" className="quiet" onClick={onStop}>Stop</button>}
     </div>
   );
 }

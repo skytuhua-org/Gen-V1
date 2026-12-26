@@ -33,7 +33,7 @@ async function nativeBridge(page: Page) {
       list: async () => context.windows,
       onState: () => () => {},
       onCloseRequested: () => () => {},
-      minimize: async () => {}, signIn: async () => {}, resetBounds: async () => {}, focus: async () => {}, browser: async () => {}, zoom: async () => {}, setZoomKeyPassthrough: async () => {},
+      minimize: async () => {}, signIn: async () => {}, resetBounds: async () => {}, focus: async () => {}, openThread: async () => {}, browser: async () => {}, zoom: async () => {}, setZoomKeyPassthrough: async () => {},
     };
   });
 }

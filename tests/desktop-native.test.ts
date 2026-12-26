@@ -177,10 +177,11 @@ describe('native desktop surface authority',()=>{
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
   expect(execFileSync(process.execPath,[...args.slice(0,2),'--eval','process.stdout.write("SIDECAR_LOADER_READY")'],{encoding:'utf8',windowsHide:true,env})).toBe('SIDECAR_LOADER_READY');
  });
- it('admits only the main window surface and rejects detached or malformed descriptors',()=>{
+ it('admits the main window and one chat per window, and rejects other or malformed descriptors',()=>{
   expect(parseDesktopSurface({kind:'main'})).toEqual({kind:'main'});
+  expect(parseDesktopSurface({kind:'thread',threadId:'task-1'})).toEqual({kind:'thread',threadId:'task-1'});
   for(const value of [
-   {kind:'thread',threadId:'task-1'},
+   {kind:'thread'},{kind:'thread',threadId:'../x y'},{kind:'thread',threadId:'task-1',extra:true},
    {kind:'artifact',threadId:'task-1',artifactId:'artifact-1'},
    {kind:'plan',threadId:'task-1'},
    {kind:'usage',threadId:'task-1'},

@@ -62,3 +62,4 @@ export async function allowRemoteBrowserUrl(raw:string,resolver:(hostname:string
  try{const url=remoteBrowserUrl(raw),host=url.hostname.replace(/^\[|\]$/g,'');if(isIP(host))return publicAddress(host);let timer:ReturnType<typeof setTimeout>|undefined;try{const addresses=await Promise.race([resolver(host),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Lookup timed out')),2500);})]);return addresses.length>0&&addresses.length<=32&&addresses.every(item=>publicAddress(item.address));}finally{clearTimeout(timer);}}catch{return false;}
 }
 export const MAIN_WINDOW_SIZE={width:1440,height:960};
+export const CHAT_WINDOW_SIZE={width:900,height:840};

@@ -387,7 +387,6 @@
     "apps/web/src/usage-presentation.ts",
     "apps/web/src/use-table-overflow.ts",
     "apps/web/src/useAppearance.ts",
-    "apps/web/src/useAttention.ts",
     "apps/web/src/useConversationKeyboardShortcuts.ts",
     "apps/web/src/useModelCatalog.ts",
     "apps/web/src/usePolling.ts",

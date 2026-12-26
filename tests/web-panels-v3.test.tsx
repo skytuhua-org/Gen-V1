@@ -14,9 +14,10 @@ const columns: TableColumn[] = [
   {key: 'tokens', label: 'Tokens', type: 'number'},
 ];
 const rows = [{name: 'beta', tokens: 30}, {name: 'alpha', tokens: 5}];
+const manyRows = Array.from({length: 8}, (_, index) => ({name: `row ${index}`, tokens: index}));
 
 function Probe({interactive}: {interactive: boolean}) {
-  const controls = useTableControls(columns, rows, () => {}, interactive);
+  const controls = useTableControls(columns, interactive ? manyRows : rows, () => {}, interactive);
   return <><div data-testid="filter">{controls.filter}</div><table><thead><tr>{controls.headers}</tr></thead></table><span data-testid="view-size">{controls.view.length}</span></>;
 }
 

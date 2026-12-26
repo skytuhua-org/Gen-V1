@@ -270,9 +270,17 @@
 .app-shell .workspace-header .breadcrumb { font-size:13px; }
 .workspace-right-header { height:48px; flex-basis:48px; border-bottom:1px solid var(--border); }
 .app-shell .conversation-scroll { padding-top:4px; }
-.app-shell .composer-toolbar .attach-button.attach-button,.workspace-right-header .ui-action-trigger.ui-action-trigger { width:28px; height:28px; min-height:28px; padding:0; background:transparent; }
+.app-shell .composer-toolbar .attach-button.attach-button,:is(.workspace-right-header,.chat-view-header) .ui-action-trigger.ui-action-trigger { border-color:transparent; width:28px; height:28px; min-height:28px; padding:0; background:transparent; }
 .app-shell .composer-toolbar .attach-button.attach-button:hover:not(:disabled) { background:var(--hover); }
 /* The panel button stays in the top-right corner whether the panel is open or not. */
 .workspace-panel-toggle { position:absolute; top:10px; right:calc(var(--caption-space,0px) + 10px); z-index:29; }
 .app-shell .shell-workarea:not(:has(>.workspace-tools)) .workspace-header.chat-view-header,.app-shell .shell-workarea[data-tool-layout=stacked] .workspace-header.chat-view-header,.workspace-right-header.workspace-right-header { padding-right:calc(var(--caption-space,0px) + 46px); }
 .shell-workarea[data-tool-layout=stacked] .workspace-right-header.workspace-right-header { padding-right:9px; }
+/* Chats side by side share the width equally; below 340px each the row scrolls. */
+.chat-columns { display:contents; }
+.chat-columns[data-split=true] { display:flex; flex:1 1 0; min-width:0; min-height:0; overflow-x:auto; }
+.shell-workarea[data-tool-layout=stacked]>.chat-columns[data-split=true] { flex:1 0 240px; min-height:240px; }
+.chat-columns[data-split=true] .chat-view-slot { flex:1 1 0; min-width:min(340px,100%); }
+.chat-beside { display:flex; flex:1 1 0; min-width:min(340px,100%); min-height:0; border-left:1px solid var(--border); }
+.chat-columns[data-split=true]:not(:has(~ .workspace-tools))>.chat-beside:last-child .chat-view-header.chat-view-header { padding-right:calc(var(--caption-space,0px) + 46px); }
+.app-shell .shell-workarea .chat-columns[data-split=true] .chat-view-header.chat-view-header { padding-right:10px; }

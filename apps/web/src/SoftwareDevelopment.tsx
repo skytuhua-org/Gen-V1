@@ -101,7 +101,7 @@ function Diagnostics({element:{props}}:ComponentRenderProps){
         {selected.code&&<CodeBlock text={selected.code} label="Source context"/>}
         <Action props={p} payload={{diagnosticId:selected.id,file:selected.file,line:selected.line,status:selected.status}} fallback="Investigate"/>
       </div>
-    </div>:<p className="software-empty">No diagnostics reported.</p>}
+    </div>:<p className="software-empty">No checks have run yet.</p>}
   </section>;
 }
 
@@ -232,7 +232,7 @@ function Pipeline({element:{props}}:ComponentRenderProps){
         {selected.log?<details key={selected.id} className="software-log" open={selected.status==='failed'}><summary><span>Stage output</span><span className="software-log-name"> · {selected.name}</span></summary><CodeBlock text={selected.log}/></details>:<p className="software-empty">{selected.status==='not-run'?'This stage has not run.':selected.status==='blocked'?`Waiting for ${waitingOn.length?waitingOn.join(', '):'required checks'}.`:'No stage output supplied.'}</p>}
         <Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage"/>
       </div>
-    </div>:<p className="software-empty">No stages reported.</p>}
+    </div>:<p className="software-empty">No stages have run yet.</p>}
   </section>;
 }
 

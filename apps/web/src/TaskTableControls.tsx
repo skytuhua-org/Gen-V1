@@ -38,7 +38,8 @@ export function useTableControls(sourceColumns: TableColumn[], rows: unknown[], 
       </button> : <span>{column.label}</span>}
     </th>;
   });
-  const filter = interactive ? <div className="task-table-filter"><label className="task-table-filter-field" data-active={Boolean(query.trim())}><Search size={12} aria-hidden="true" /><input ref={input} aria-label="Filter rows" placeholder="Filter rows" value={query} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; setSettledQuery(event.currentTarget.value); }} onChange={event => { takeOver(); setQuery(event.target.value); if (!composing.current) setSettledQuery(event.target.value); }} /></label>{query && <button type="button" className="task-table-clear" onClick={clear}>Clear</button>}</div> : null;
+  // A short table can be read at a glance.
+  const filter = interactive && (rows.length > 7 || query) ? <div className="task-table-filter"><label className="task-table-filter-field" data-active={Boolean(query.trim())}><Search size={12} aria-hidden="true" /><input ref={input} aria-label="Filter rows" placeholder="Filter rows" value={query} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={event => { composing.current = false; setSettledQuery(event.currentTarget.value); }} onChange={event => { takeOver(); setQuery(event.target.value); if (!composing.current) setSettledQuery(event.target.value); }} /></label>{query && <button type="button" className="task-table-clear" onClick={clear}>Clear</button>}</div> : null;
   const live = interactive ? <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span> : null;
   return { columns: sourceColumns, view, headers, filter, live, clear };
 }
