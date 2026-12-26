@@ -7,10 +7,9 @@ import './task-interface.css';
 export { ArtifactTitle } from './task-context';
 import { inputPath, statePath, useChoiceValidation } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
-import { ARTIFACT_STATUS_FLASH, StatusIcon, operationStatusKind, type ArtifactStatusFlash, type StatusKind } from './task-status';
+import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { animateTask, reducedMotion, TASK_MOTION } from './task-motion';
 import './task-motion.css';
-import {createSpringValue} from './motion-spring';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function ChoiceList({ element: { props } }: ComponentRenderProps) {
@@ -164,38 +163,21 @@ export function Steps({ element: { props }, children }: ComponentRenderProps) {
   }, [store, stateKey, initialStep]);
   const panels = Children.toArray(children);
   const content = useRef<HTMLDivElement>(null), previous = useRef(current);
-  const [leaving, setLeaving] = useState<number | null>(null);
-  const height = useRef<ReturnType<typeof createSpringValue> | undefined>(undefined), initialized = useRef(false), opacity = useRef(new Map<number,number>());
   useLayoutEffect(() => {
     const from = previous.current; previous.current = current;
-    const shell=content.current!,outgoing=shell.children[from] as HTMLElement,incoming=shell.children[current] as HTMLElement;
-    if (!outgoing || !incoming) { setLeaving(null); return; }
-    if(!height.current)height.current=createSpringValue(shell.getBoundingClientRect().height,value=>{shell.style.height=`${value}px`;},()=>{shell.dataset.heightPhase='settled';});
-    const measure=()=>{shell.dataset.heightPhase='moving';height.current!.to(incoming.getBoundingClientRect().height,!initialized.current||reducedMotion());initialized.current=true;};
-    measure();const observer=new ResizeObserver(measure);observer.observe(incoming);
-    const preference=matchMedia('(prefers-reduced-motion: reduce)');preference.addEventListener('change',measure);
-    let active=true;const animations:Animation[]=[];
-    if(from!==current){
-      const incomingOpacity=opacity.current.get(current)??0,outgoingOpacity=opacity.current.get(from)??1;opacity.current.clear();
-      incoming.style.opacity='1';outgoing.style.opacity='0';
-      if(reducedMotion())setLeaving(null);
-      else{
-        setLeaving(from);const direction=current>from?1:-1;
-        const enter=animateTask(incoming,[{opacity:incomingOpacity,transform:`translateX(${direction*6}px)`},{opacity:1,transform:'translateX(0)'}],240);
-        const exit=animateTask(outgoing,[{opacity:outgoingOpacity,transform:'translateX(0)'},{opacity:0,transform:`translateX(${-direction*3}px)`}],120);
-        if(enter)animations.push(enter);if(exit)animations.push(exit);
-        void Promise.all(animations.map(animation=>animation.finished)).then(()=>{if(active)setLeaving(null);}).catch(()=>{});
-      }
-    }
-    return()=>{active=false;opacity.current.set(current,Number(getComputedStyle(incoming).opacity));opacity.current.set(from,Number(getComputedStyle(outgoing).opacity));animations.forEach(animation=>animation.cancel());observer.disconnect();preference.removeEventListener('change',measure);};
+    if (from === current) return;
+    const incoming = content.current?.children[current] as HTMLElement | undefined;
+    if (!incoming || reducedMotion()) return;
+    const direction = current > from ? 1 : -1;
+    const enter = animateTask(incoming, [{ opacity: 0, transform: `translateX(${direction * 6}px)` }, { opacity: 1, transform: 'translateX(0)' }], TASK_MOTION.step);
+    return () => { enter?.cancel(); };
   }, [current]);
-  useLayoutEffect(()=>()=>height.current?.dispose(),[]);
   const id = useId();
   const go = (index: number) => store.set(statePath(stateKey), steps[index].key);
   return <section className="task-steps" aria-label="Current task step">
     <div className="task-step-label" id={`${id}-label`}>{steps[current].label}<span>{current + 1} of {steps.length}</span></div>
     {steps[current].description && <p className="task-step-description">{steps[current].description}</p>}
-    <div className="task-step-content" ref={content}>{panels.map((panel, i) => <div key={steps[i]?.key ?? i} hidden={i !== current && i !== leaving} inert={i !== current} aria-hidden={i !== current || undefined} data-phase={i === current ? 'current' : i === leaving ? 'leaving' : 'inactive'} style={{ position:'absolute',left:0,top:0,width:'100%',minWidth:0 }} role="group" aria-label={steps[i]?.label}>{panel}</div>)}</div>
+    <div className="task-step-content" ref={content}>{panels.map((panel, i) => <div key={steps[i]?.key ?? i} hidden={i !== current} inert={i !== current} aria-hidden={i !== current || undefined} data-phase={i === current ? 'current' : 'inactive'} style={{ minWidth: 0 }} role="group" aria-label={steps[i]?.label}>{panel}</div>)}</div>
     <nav className="task-step-navigation" aria-label="Task steps">
       <button type="button" className="quiet task-step-back" aria-label="Previous step" disabled={current === 0} onClick={() => go(current - 1)}><ArrowLeft size={13} />Back</button>
       <div className="task-step-markers">{steps.map((step, index) => <button key={step.key} type="button" aria-label={`Go to ${step.label}`} aria-current={current === index ? 'step' : undefined} onClick={() => go(index)}><span /></button>)}</div>
@@ -227,17 +209,6 @@ function StatusPresentation({ view, receipt, operation, raw }: { view: StatusVie
   const previous = useRef(view), [leaving, setLeaving] = useState<StatusView | null>(null);
   const signature = JSON.stringify([view.status,operation&&raw&&typeof raw==='object'?(raw as {operationId?:unknown}).operationId:null]);
   const currentOpacity=useRef(1);
-  const flashSignature = JSON.stringify([signature, view.label]);
-  const previousFlash = useRef(flashSignature);
-  useLayoutEffect(() => {
-    if (previousFlash.current === flashSignature) return;
-    previousFlash.current = flashSignature;
-    const node = current.current;
-    if (!node?.closest('.task-tab-panel[hidden]')) return;
-    node.dispatchEvent(new CustomEvent<ArtifactStatusFlash>(ARTIFACT_STATUS_FLASH, {
-      bubbles: true, composed: true, detail: { status: view.status, label: view.label.trim() || view.status },
-    }));
-  }, [flashSignature, view.label, view.status]);
   useLayoutEffect(() => {
     const from = previous.current; previous.current = view;
     if (from.status === view.status) return;
