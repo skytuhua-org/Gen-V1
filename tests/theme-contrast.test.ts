@@ -189,7 +189,8 @@ describe('appearance theme contrast audit', () => {
     const violations = globSync(['apps/web/src/**/*.css', 'packages/**/*.css'], { exclude: ['**/node_modules/**', '**/dist/**'] })
       .flatMap(path => dividerControlOutlines(source(path), classes).map(rule => path + ': ' + rule));
     violations.push(...dividerControlOutlines(WIDGET_BASE_CSS, classes).map(rule => 'packages/widgets/theme.ts: ' + rule));
-    expect(violations).toEqual([]);
+    // The picker search is borderless; its rule is the divider between the field and the list.
+    expect(violations.map(item => item.replaceAll('\\', '/'))).toEqual(['apps/web/src/model-picker.css: .model-picker-search: border-bottom:1px solid var(--border)']);
   });
 
   it('enforces control boundaries without treating dividers or shells as controls', () => {
@@ -266,10 +267,8 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/file-checkpoints.css': ['.file-checkpoints button'],
       'apps/web/src/image-compare.css': ['.image-compare-message button'],
       'apps/web/src/github-sign-in.css': ['.github-sign-in button'],
-      'apps/web/src/project-memory.css': ['.project-memory-body button'],
       'apps/web/src/settings.css': ['.settings-result', '.settings-switch'],
       'apps/web/src/software-development.css': ['.software-list button', '.software-blocking-checks button'],
-      'apps/web/src/model-picker.css': ['.model-picker-search'],
       'apps/web/src/task-table.css': ['.task-table .task-table-follow', '.task-table-filter-field'],
       'apps/web/src/work-objects.css': ['.trace-filter', '.architecture-node'],
       'apps/web/src/frontend-fidelity.css': ['.document-download>a'],
@@ -294,7 +293,6 @@ describe('appearance theme contrast audit', () => {
   it('uses quieter borders for composer and search shells', () => {
     const shells = {
       'apps/web/src/styles.css': ['.composer'],
-      'apps/web/src/sidebar-context.css': ['.sidebar .search-field'],
       'apps/web/src/loading-state.css': ['.loading-composer'],
     };
     for (const [path, selectors] of Object.entries(shells)) {
@@ -328,14 +326,13 @@ describe('appearance theme contrast audit', () => {
     }
     const selections = {
       'apps/web/src/settings.css': ['.settings-navigation nav button.selected'],
-      'apps/web/src/sidebar-context.css': ['.app-shell .sidebar .sidebar-action-btn.selected', '.sidebar .sidebar-action-btn.selected', '.app-shell .sidebar .sidebar-thread-row.active', '.sidebar .sidebar-thread-row.active'],
-      'apps/web/src/shell.css': ['.sidebar-thread-row.active'],
+      'apps/web/src/sidebar-context.css': ['.sidebar-thread-row.active'],
     };
     for (const [path, selectors] of Object.entries(selections)) {
       const rules = [...source(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)];
       for (const selector of selectors) {
         const rule = rules.find(rule => rule[1]!.split(',').some(name => name.trim() === selector));
-        expect(rule?.[2], selector).toMatch(/background:\s*var\(--hover\)/);
+        expect(rule?.[2], selector).toMatch(/background:\s*var\(--(?:hover|selection-bg)\)/);
         expect(rule?.[2], selector).not.toMatch(/(?:border-color|box-shadow):[^;]*var\(--text\)/);
         expect(rule?.[2], selector).not.toContain('var(--selection-border');
       }

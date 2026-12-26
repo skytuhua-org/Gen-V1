@@ -95,8 +95,7 @@ describe('simplified app shell', () => {
     expect(html).not.toContain('Pinned');
     expect(html).not.toContain('Settled');
     expect(html).not.toContain('Working');
-    expect(html).toContain('Older');
-    expect(html).not.toContain('Thread t30');
+    expect(html).toMatch(/<button type="button" aria-expanded="false"><span>Older<\/span><small>2<\/small>/);
   });
 
   it('renders EmptyWorkspace with a project picker trigger and one Connect a model CTA', () => {

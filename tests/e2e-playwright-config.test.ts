@@ -94,7 +94,6 @@ it('preserves the original per-spec contracts inside consolidated core lanes', a
   expect(pickers.outputDir).toBe(resolve(import.meta.dirname, '..', '.harness-ui-shell', 'project-picker'));
   expect(pickers.projects).toEqual([
     expect.objectContaining({ name: 'project-picker', timeout: 15000, outputDir: resolve(import.meta.dirname, '..', '.harness-ui-shell', 'project-picker') }),
-    expect.objectContaining({ name: 'saved-layout-chooser', timeout: 15000, outputDir: resolve(import.meta.dirname, '..', '.harness-layout') }),
   ]);
 
   vi.stubEnv('PROJECT_EVIDENCE_DIR', 'custom-picker-output');
@@ -115,7 +114,7 @@ it('keeps consolidated core suite coverage split across scheduled shards', () =>
     'everyday-ui.spec.ts', 'frontend.spec.ts',
     'history-menu.spec.ts', 'image-compare.spec.ts', 'network-proxy-settings.spec.ts', 'operational-smoothness.spec.ts',
     'plan-presentation.spec.ts', 'planning-ui.spec.ts', 'project-picker.spec.ts', 'resume-interruption.spec.ts',
-    'saved-layout-chooser.spec.ts', 't3-centered.spec.ts', 'task-interface.spec.ts',
+    't3-centered.spec.ts', 'task-interface.spec.ts',
     'ui-shell-controls.spec.ts', 'ui-shell-overlays.spec.ts',
   ].sort());
 });

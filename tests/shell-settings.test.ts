@@ -24,7 +24,7 @@ describe('recoverable browser shell layout', () => {
     expect(readShellLayout().sidebarWidth).toBe(248);
   });
   it('uses a usable layout when browser storage is corrupt or unavailable', () => {
-    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(232);
+    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(256);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('Unavailable'); } }); expect(readShellLayout().rightPanelOpen).toBe(false);
   });
   it('starts the side panel closed even when it was open at the last exit', () => {

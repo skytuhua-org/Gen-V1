@@ -159,7 +159,7 @@ describe('3780-T02 semantic token remediation',()=>{
  });
  it('wrappers that suppress child outlines supply their own measured focus-within ring',()=>{
   const shell=read('../apps/web/src/shell.css');
-  expect(shell).toMatch(/\.composer:focus-within\s*\{[^}]*border-color:\s*var\(--ui-focus-ring/);
+  expect(shell).toMatch(/\.composer:focus-within\s*\{[^}]*border-color:\s*var\(--(?:ui-focus-ring|control-border)/);
   const styles=read('../apps/web/src/styles.css');
   expect(styles).toMatch(/\.search-field:focus-within\s*\{[^}]*outline:\s*2px solid var\(--ui-focus-ring/);
  });

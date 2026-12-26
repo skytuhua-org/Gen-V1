@@ -1,5 +1,6 @@
 {
   "test-consumed-exports": [
+    "exports|apps/web/src/WorkspaceSurfaceBody.tsx|ChangesBody",
     "exports|apps/web/src/WorkspaceSurfaceBody.tsx|PullRequestsBody",
     "exports|packages/ui-shell/Popover.tsx|nextNonmodalFocusable"
   ],

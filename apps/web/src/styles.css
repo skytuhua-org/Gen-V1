@@ -116,6 +116,7 @@ summary { cursor:pointer; line-height:1.6; }
 .activity summary { display:inline-flex; align-items:center; gap:5px; margin-left:-3px; border-radius:6px; list-style:none; font-variant-numeric:tabular-nums; }
 .activity summary:hover { color:var(--text); }
 .activity summary svg { transition:transform var(--ui-motion-hover) var(--ui-ease-move); }
+@media(prefers-reduced-motion:reduce) { .activity summary svg { transition:none; } }
 .activity summary::-webkit-details-marker { display:none; }
 .activity[open] summary svg { transform:rotate(90deg); }
 .activity ol { margin:8px 0 0; padding:2px 0 2px 16px; border-left:1px solid var(--border); margin-left:4px; list-style:none; }

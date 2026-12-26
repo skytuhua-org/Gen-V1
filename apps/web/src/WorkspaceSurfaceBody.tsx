@@ -327,7 +327,7 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
   />}
  </div>;
 }
-function ChangesBody({base,projectId,query,active,preferences,onConnect,connectable=true,runActive,onOpenTool}:{base:string;projectId:string;query:URLSearchParams;active:boolean;preferences:UiPreferences;onConnect?:()=>void;connectable?:boolean;runActive?:boolean;onOpenTool?:(kind:WorkspacePanelKind)=>void|Promise<void>}){
+export function ChangesBody({base,projectId,query,active,preferences,onConnect,connectable=true,runActive,onOpenTool}:{base:string;projectId:string;query:URLSearchParams;active:boolean;preferences:UiPreferences;onConnect?:()=>void;connectable?:boolean;runActive?:boolean;onOpenTool?:(kind:WorkspacePanelKind)=>void|Promise<void>}){
  const threadId=query.get('threadId')??undefined;
  const[view,setView]=useState<'changes'|'history'|'checkpoints'>('changes'),back=()=>setView('changes');
  const{value,error,load}=useProjectRequest<{available:boolean;restore:boolean;owner?:CheckpointOwner}>(base+'/checkpoints/capability?'+query,active);
