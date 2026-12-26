@@ -21,13 +21,13 @@ on the prerelease channel on 2026-12-05; later versions follow the same draft-th
 - The workflow never creates or pushes a Git tag. A missing tag is created by
   GitHub when a maintainer publishes the draft, using the checked-out commit.
 
-To stage the unsigned v0.6.5 preview, dispatch the workflow from `main` with
+To stage the unsigned v0.6.6 preview, dispatch the workflow from `main` with
 `channel=prerelease` and `signing=unsigned-preview`. This signing mode is
-limited to v0.6.5. Tag pushes and default dispatches use Azure signing.
+limited to v0.6.6. Tag pushes and default dispatches use Azure signing.
 The workflow runs a clean install against the preview package before staging
 it and saves the receipt in the `unsigned-preview-clean` Actions artifact.
 Match the receipt's installer SHA-256 to the downloaded draft installer
-before using it for the v0.6.1 upgrade test.
+before using it for the v0.6.5 upgrade test.
 
 `HARNESS_RELEASE_CHANNEL=stable` selects `latest.yml`; `prerelease` selects
 `beta.yml`. Unset defaults to the stable feed; other values (including empty)
