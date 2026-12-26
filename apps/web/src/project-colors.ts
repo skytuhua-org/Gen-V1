@@ -16,7 +16,3 @@ export function projectColor(authority: WorkspaceAuthority, projectId?: string, 
   const palette = Object.values(PROJECT_PALETTE);
   return palette[(hash >>> 0) % palette.length];
 }
-
-export function threadDragPayload(thread: { id: string; projectId?: string; title?: string }): string {
-  return JSON.stringify({ threadId: thread.id, binding: { authority: { kind: 'local' }, threadId: thread.id, ...(thread.projectId ? { projectId: thread.projectId } : {}) } });
-}

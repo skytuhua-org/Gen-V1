@@ -73,14 +73,6 @@ describe("plan timeline presentation", () => {
       expect(summaryState(html, marker)).toBe("true");
     expect(html.match(/aria-expanded="true"/g)).toHaveLength(6);
   });
-  it("renders the existing nested delegated transcript from its complete canonical plan", () => {
-    const html = renderToStaticMarkup(createElement(DelegatedAgentTranscript, {snapshot: timelineSnapshot(), threadId: 'thread-a', agentId: 'child'}));
-    expect(html).toContain('Evidence helper');
-    expect(html).toContain('Completed');
-    expect(html).not.toContain('Plan unavailable');
-    expect(html).not.toContain('data-agent-id="core"');
-    expect(html).not.toContain('Read-only delegated transcript');
-  });
   it("keeps completed details closed while active and waiting work stay open", () => {
     const html = render();
     expect(html).toContain("Keep reading position during updates.");

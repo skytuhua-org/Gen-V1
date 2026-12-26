@@ -3,8 +3,9 @@ import {mkdir} from 'node:fs/promises';
 import {EMPTY_USAGE} from '../../packages/contracts';
 import {getPreferences,mergePreferences,type UiPreferences} from '../../packages/contracts/preferences';
 import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell-api';
-import {projectContext} from '../../scripts/capture-ui/browser-data';
 import {serveTaskSplitLayout} from './task-interface-fixture';
+
+const projectContext={project:{id:'capture-project',name:'Audit project',rootPath:'/synthetic/project',authority:{kind:'local'},createdAt:'2026-11-06T00:00:00.000Z'},machineName:'Fixture machine',editor:{available:false,label:'Synthetic editor'},branch:'wo-1/ui-capture',head:'a'.repeat(40),changes:{added:3,removed:1,files:2},lineage:[],scripts:[],capabilities:{git:true,terminal:true,pullRequests:false}};
 
 async function host(page:Page,legacyTitle?:string){
  const snapshot=shellSnapshot(),commands:{type:string;threadId:string;payload:{content?:string}}[]=[],unexpected:string[]=[];

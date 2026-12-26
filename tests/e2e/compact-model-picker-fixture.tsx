@@ -19,10 +19,8 @@ const stubBridge = {
   ready: async () => ({}),
   onState: () => () => {},
   onCloseRequested: () => () => {},
-  detach: async () => ({}),
-  reattach: async () => {},
 } as unknown as DesktopBridge;
-const stubContext = { windowId: 'main', surface: { kind: 'plugin', pluginId: 'fixture', scopeId: 'fixture', surfaceId: 'fixture' }, windows: [] } as DesktopContext;
+const stubContext = { windowId: 'main', surface: { kind: 'main' }, windows: [] } as DesktopContext;
 
 function Fixture() {
   const params = new URLSearchParams(location.search), large = params.has('large');
@@ -40,7 +38,6 @@ function Fixture() {
     <div className="composer-toolbar"><ModelPicker models={models} modelId={model} thinkingLevel={effort}
       disabled={locked} onChange={id => { setModel(id); setEffort(''); }}
       onThinkingChange={params.has('standalone') ? undefined : setEffort}
-      scopeHint={params.has('short') ? 'Changes apply to the current task.' : undefined}
       onOpenSettings={() => {}} /></div>
     <output aria-label="Committed choice">{model}|{effort}</output>
   </>;

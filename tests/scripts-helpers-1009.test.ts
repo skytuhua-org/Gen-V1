@@ -4,9 +4,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {collectGitTools,stageGitTools} from '../scripts/git-assets.ts';
-import {apiResponse} from '../scripts/capture-ui/api.ts';
-import {MOTION_PROBE_SOURCE} from '../scripts/motion-probe.ts';
-import {EXPLORATION_REVIEW_DATA,explorationElements} from '../scripts/exploration-review-data.ts';
 import {vendorIntegrations} from '../scripts/vendor-integrations.ts';
 
 const dirs:string[]=[];
@@ -70,47 +67,6 @@ describe('git-assets collectGitTools/stageGitTools',()=>{
   const root=fresh('git-empty-');mkdirSync(join(root,'.harness-tool-bundles/git'),{recursive:true});
   await expect(collectGitTools(root)).rejects.toThrow();
  });
-});
-
-describe('apiResponse',()=>{
- const url=(path:string)=>new URL('https://host.test'+path);
- it('returns undefined on error or unmatched route',()=>{
-  expect(apiResponse(url('/api/projects/p/files'),true)).toBeUndefined();
-  expect(apiResponse(url('/api/unknown'))).toBeUndefined();
- });
- it('serves bounded file listings and file text',()=>{
-  const list=apiResponse(url('/api/projects/p/files')) as {entries:unknown[];truncated:boolean};
-  expect(list.entries).toHaveLength(1);expect(list.truncated).toBe(false);
-  const empty=apiResponse(url('/api/projects/p/files'),false,true) as {entries:unknown[]};
-  expect(empty.entries).toHaveLength(0);
-  const file=apiResponse(url('/api/projects/p/file?path=src/main.ts')) as {text:string;sha256:string};
-  expect(file.text.split('\n')).toHaveLength(60);expect(file.sha256).toMatch(/^[a-f0-9]{64}$/);
- });
- it('serves comparison fixtures for file and summary routes',()=>{
-  const summary=apiResponse(url('/api/projects/p/comparison')) as {state:string};
-  expect(summary.state).toBe('ready');
-  const file=apiResponse(url('/api/projects/p/comparison/file')) as {state:string;text:string};
-  expect(file.text).toContain('capture fixture value');
- });
-});
-
-describe('MOTION_PROBE_SOURCE',()=>{
- it('is a self-contained recording-only probe with bounded buffers',()=>{
-  expect(MOTION_PROBE_SOURCE).toContain('__motionProbe');
-  expect(MOTION_PROBE_SOURCE).toContain('requestAnimationFrame');
-  expect(MOTION_PROBE_SOURCE).toContain('15000');
-  expect(MOTION_PROBE_SOURCE).toContain('__reviewMotionSink');
-  expect(MOTION_PROBE_SOURCE).not.toMatch(/fetch|XMLHttpRequest|sendBeacon/);
- });
-});
-
-describe('exploration-review-data',()=>{
- it('builds surface elements carrying the resource id',()=>{
-  const elements=explorationElements('res-42');
-  expect(JSON.stringify(elements)).toContain('res-42');
-  expect(Object.keys(elements)).toEqual(expect.arrayContaining(['exploration','annotateImage','chooseSchedule','exploreLogs']));
- });
- it('ships non-empty review data',()=>expect(Object.keys(EXPLORATION_REVIEW_DATA).length).toBeGreaterThan(0));
 });
 
 describe('vendorIntegrations network boundary',()=>{

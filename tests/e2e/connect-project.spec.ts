@@ -1,7 +1,8 @@
 import {test,expect,type Page,type Route} from '@playwright/test';
 import {AxeBuilder} from '@axe-core/playwright';
-import {projectContext} from '../../scripts/capture-ui/browser-data';
 import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture.ts';
+
+const projectContext={project:{id:'capture-project',name:'Audit project',rootPath:'/synthetic/project',authority:{kind:'local'},createdAt:'2026-11-06T00:00:00.000Z'},machineName:'Fixture machine',editor:{available:false,label:'Synthetic editor'},branch:'wo-1/ui-capture',head:'a'.repeat(40),changes:{added:3,removed:1,files:2},lineage:[],scripts:[],capabilities:{git:true,terminal:true,pullRequests:false}};
 
 const p={id:'project-a',name:'Alpha',authority:{kind:'local'},rootPath:'C:/Synthetic/Alpha',createdAt:'2026-01-01T00:00:00.000Z'};
 

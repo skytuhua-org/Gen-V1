@@ -38,18 +38,10 @@ test('active filter shows a visible chip that clears back to all',async({page})=
  await chip.getByRole('button',{name:'Clear thread filter'}).click();
  await expect(chip).toHaveCount(0);
 });
-test('sidebar footer and brand menu invoke supplied actions while plug-in navigation survives',async({page})=>{
+test('sidebar footer opens Settings',async({page})=>{
  const footerSettings=page.locator('.sidebar-footer').getByRole('button',{name:'Settings',exact:true});
  await expect(footerSettings).toBeVisible();await expect(footerSettings).toContainText('Ctrl+,');await footerSettings.click();
  expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['settings']);
- await page.evaluate(()=>{(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls.length=0;});
- for(const name of ['Settings','Pull requests','Usage','Check for updates']){
-  await page.getByRole('button',{name:'App controls',exact:true}).click();
-  await page.getByRole('menuitem',{name,exact:true}).click();
- }
-
- await page.getByRole('navigation',{name:'Installed plug-ins'}).getByRole('button').click();
- expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['settings','pull-requests','usage','update:check','plugin']);
 });
 test('brand menu keeps the settings shortcut and update-ready affordance',async({page})=>{
  await page.goto('/sidebar-compact-check?update=ready');
@@ -112,20 +104,4 @@ test('ready rows show age while working and input states stay announced without 
  await expect(awaiting.locator('.thread-item-status .pending-dot')).toHaveCount(1);
  await expect(awaiting.locator('.thread-item-status')).toHaveText('');
  await expect(awaiting.locator('.thread-item-state')).toHaveText('Your input');
-});
-
-test('detach callbacks expose no entrypoints and ordinary thread menus still work',async({page})=>{
- await page.goto('/sidebar-compact-check?navigation=1');
- await expect(page.getByRole('button',{name:/detach/i})).toHaveCount(0);
- await expect(page.locator('.brand-row .desktop-window-actions')).toHaveCount(0);
- const options=page.locator('.sidebar-thread-row').first().getByRole('button',{name:/Options for/});
- await page.locator('.sidebar-thread-row').first().hover();
- await options.click();
- await expect(page.getByRole('button',{name:/detach/i})).toHaveCount(0);
- await page.getByRole('menuitem',{name:'Rename thread',exact:true}).click();
- await page.locator('.sidebar-thread-row').first().hover();
- await options.click();
- await page.getByRole('menuitem',{name:'Archive thread',exact:true}).click();
- expect(await page.evaluate(()=>(window as unknown as {sidebarCompactCalls:string[]}).sidebarCompactCalls)).toEqual(['rename','archive']);
- await expect(page.getByRole('navigation',{name:'Installed plug-ins'})).toBeVisible();
 });

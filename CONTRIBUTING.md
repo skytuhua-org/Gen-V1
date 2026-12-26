@@ -133,4 +133,4 @@ Maintainers review correctness, simplicity, accessibility, ownership and recover
 
 ## Media and demos
 
-Interface recordings and screenshots live in [docs/public/media](docs/public/media). Reproduce them with `node --import tsx scripts/record-readme-launch.ts <output-dir>` from the repository root (see the [recording notes](docs/public/media/launch-demos.md#recording-notes)). New scenarios belong in that script's `Demo` list with scripted fixture responses, real cursor movement and end-state assertions — never a live model, personal account or external system.
+Interface recordings and screenshots live in [docs/public/media](docs/public/media).

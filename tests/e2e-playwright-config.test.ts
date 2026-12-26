@@ -46,8 +46,6 @@ it('materializes the reviewed output, timeout, and Corepack invocation parity', 
   expect(compact.expect).toEqual({ timeout: 15000 });
   const visual = (await import('./e2e/visual-matrix.playwright.config.ts')).default;
   expect(visual.expect).toBeUndefined();
-  const usage = (await import('./e2e/usage-context.playwright.config.ts')).default;
-  expect(usage.webServer).toMatchObject({ command: 'corepack pnpm exec vite --host 127.0.0.1 --port 5413 --strictPort' });
 });
 
 it('preserves the original per-spec contracts inside consolidated core lanes', async () => {
