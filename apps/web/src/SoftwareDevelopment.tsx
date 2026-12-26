@@ -1,10 +1,8 @@
 import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode,type RefObject} from 'react';
 import {useStateStore,type ComponentRenderProps,type ComponentRegistry} from '@json-render/react';
-import {ArrowRight,ArrowUpRight,Braces,FileCode2,GitBranch,ShieldCheck,Terminal} from 'lucide-react';
+import {ArrowRight,ArrowUpRight,FileCode2,GitBranch,Terminal} from 'lucide-react';
 import {SOFTWARE_DATA_SCHEMAS,SOFTWARE_SCHEMAS,type PipelineData,type SoftwareProps} from '../../../packages/ui-catalog/software-development';
-import {ArtifactDiffPrefs,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
-import {annotateUnified} from './intraline-diff';
-import {DiffText} from './DiffText';
+import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {StatusIcon,type StatusKind} from './task-status';
 import {animateTask} from './task-motion';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
@@ -17,24 +15,17 @@ const duration=(value:number|undefined)=>value===undefined?'':value>=1000?`${(va
 export type SoftwareSelectionCause='pointer'|'keyboard';
 
 function CheckState({status,entityId,statusDurationMs=120}:{status:CheckStatus;entityId?:string;statusDurationMs?:number}){
-  const ref=useRef<HTMLSpanElement>(null),previous=useRef({entityId,status}),handles=useRef<Animation[]>([]),color=useRef<string|undefined>(undefined);
+  const ref=useRef<HTMLSpanElement>(null),previous=useRef({entityId,status}),handles=useRef<Animation[]>([]);
   useLayoutEffect(()=>{
     const before=previous.current;previous.current={entityId,status};
     const node=ref.current;if(!node)return;
-    if(before.entityId!==entityId){handles.current.forEach(handle=>handle.cancel());handles.current=[];color.current=undefined;return;}
+    if(before.entityId!==entityId){handles.current.forEach(handle=>handle.cancel());handles.current=[];return;}
     if(entityId===undefined||before.status===status)return;
-    const style=getComputedStyle(node),start=handles.current.length?Number(style.opacity):.8,to=style.color,from=color.current??to;
-    color.current=to;handles.current.forEach(handle=>handle.cancel());handles.current=[];
+    const start=handles.current.length?Number(getComputedStyle(node).opacity):.65;
+    handles.current.forEach(handle=>handle.cancel());handles.current=[];
     node.style.setProperty('--software-status-duration',`${statusDurationMs}ms`);
-    const frames:Keyframe[]=from!==to?[{opacity:start,color:from},{opacity:1,color:to}]:[{opacity:start},{opacity:1}];
-    const slot=animateTask(node,frames,statusDurationMs,{duration:'--software-status-duration',easing:'--ui-ease-enter'});
+    const slot=animateTask(node,[{opacity:start},{opacity:1}],statusDurationMs,{duration:'--software-status-duration',easing:'--ui-ease-enter'});
     if(slot)handles.current.push(slot);
-    if(status==='passed'&&readMotionPolicy()==='full'){
-      const stroke=node.querySelector<SVGGeometryElement>('svg polyline,svg path');
-      if(stroke){stroke.setAttribute('pathLength','1');stroke.style.strokeDasharray='1';
-        const dash=stroke.animate([{strokeDashoffset:'1'},{strokeDashoffset:'0'}],{duration:90,easing:'cubic-bezier(.16,1,.3,1)'});
-        handles.current.push(dash);}
-    }
   },[status,entityId,statusDurationMs]);
   useLayoutEffect(()=>()=>{handles.current.forEach(handle=>handle.cancel());handles.current=[];},[]);
   return <span ref={ref} className={`software-check-state software-state-${status}`}><StatusIcon status={statusKind[status]}/><span>{statusLabel[status]}</span></span>;
@@ -45,12 +36,6 @@ function useSelected<T extends {id:string}>(items:T[],key:string,preferred?:stri
   useEffect(()=>{if(!selected||saved===selected.id)return;queueMicrotask(()=>{if(!items.some(item=>item.id===store.get(statePath(key))))store.set(statePath(key),selected.id);});},[selected?.id,saved,key,store,items]);
   return {selected,select:(id:string)=>store.set(statePath(key),id)};
 }
-/**
- * Committed-selection opacity handoff: the handler marks {scope,next,cause}
- * before writing selection state; the layout effect runs exactly one opacity
- * transition for a pointer-caused change inside the same scope. Source updates,
- * restores, keyboard and same-identity writes settle with no motion.
- */
 function useSoftwarePanelMotion<T extends HTMLElement>(identity:string|undefined,scope:string|undefined,durationMs:number,startOpacity:number){
   const ref=useRef<T>(null),committed=useRef({identity,scope}),pending=useRef<{scope:string|undefined;identity:string;cause:SoftwareSelectionCause}|undefined>(undefined),animation=useRef<Animation|undefined>(undefined);
   const mark=(nextIdentity:string,cause:SoftwareSelectionCause)=>{if(nextIdentity===identity){pending.current=undefined;return;}pending.current={scope,identity:nextIdentity,cause};};
@@ -80,69 +65,18 @@ function useSoftwarePanelMotion<T extends HTMLElement>(identity:string|undefined
   return {ref,mark};
 }
 const clickCause=(event:{detail:number}):SoftwareSelectionCause=>event.detail>0?'pointer':'keyboard';
-/** One decorative entrance treatment per surface, gated on the host's own
- * first-publication marker and the full effective motion policy. */
-export function usePublicationEntrance(run:(node:HTMLElement)=>Animation[]){
-  const ref=useRef<HTMLElement|null>(null);
-  useLayoutEffect(()=>{
-    const node=ref.current;if(!node)return;
-    let handles:Animation[]=[],artifact:Element|null=null,stopObserving:()=>void=()=>{},disposed=false;
-    const dispose=()=>{if(disposed)return;disposed=true;stopObserving();stopObserving=()=>{};artifact?.removeEventListener('pointerdown',stop,true);artifact?.removeEventListener('focusin',stop);artifact=null;handles.forEach(handle=>handle.cancel());handles=[];};
-    const stop=()=>dispose();
-    queueMicrotask(()=>{
-      if(disposed||!node.isConnected||readMotionPolicy()!=='full'||!node.closest('[data-entry-phase="entering"]'))return;
-      handles=run(node);
-      if(!handles.length)return;
-      artifact=node.closest('[data-entry-phase]');
-      artifact?.addEventListener('pointerdown',stop,{capture:true});
-      artifact?.addEventListener('focusin',stop);
-      stopObserving=observeMotionPolicy(stop);
-      handles[0]?.addEventListener('finish',stop,{once:true});
-    });
-    return()=>dispose();
-  },[]);
-  return ref;
-}
-export function ornament(parent:HTMLElement|SVGSVGElement,className:string,frames:Keyframe[],ms:number){
-  parent.insertAdjacentHTML('beforeend',`<span class="${className}" aria-hidden="true"></span>`);
-  const node=parent.lastElementChild as HTMLElement;
-  const animation=node.animate(frames,{duration:ms,easing:'cubic-bezier(.16,1,.3,1)'});
-  animation.addEventListener('finish',()=>node.remove());
-  animation.addEventListener('cancel',()=>node.remove());
-  return animation;
-}
-function Title({title,children}:{title?:string;children?:ReactNode}){const outer=useContext(ArtifactTitle);return <header className="software-heading">{title&&title!==outer&&<h4>{title}</h4>}{children}</header>;}
-function Unavailable({name}:{name:string}){return <p className="task-unavailable">{name} data is unavailable. Ask the agent to refresh its source.</p>;}
+function Title({title,children}:{title?:string;children?:ReactNode}){const outer=useContext(ArtifactTitle);return (title&&title!==outer)||children?<header className="software-heading">{title&&title!==outer?<h4>{title}</h4>:null}{children}</header>:null;}
+function Unavailable({name}:{name:string}){return <p className="task-unavailable">{name} data is unavailable.</p>;}
 type ListItem={id:string;label:string;ariaLabel?:string;meta?:ReactNode;icon?:ReactNode};
 function SelectList({items,selected,select,label,panelId,className='',orientation='horizontal'}:{items:ListItem[];selected?:string;select:(id:string,cause:SoftwareSelectionCause)=>void;label:string;panelId:string;className?:string;orientation?:'horizontal'|'vertical'}){
   return <div className={`software-list ${className}`} role="tablist" aria-label={label} aria-orientation={orientation}>{items.map((item,index)=><button key={item.id} type="button" role="tab" aria-label={item.ariaLabel??item.label} aria-selected={item.id===selected} tabIndex={item.id===selected?0:-1} aria-controls={panelId} onClick={event=>select(item.id,clickCause(event))} onKeyDown={event=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?items.length-1:(index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+items.length)%items.length;select(items[next].id,'keyboard');(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus({preventScroll:true});}}><span className="software-item-copy">{item.icon}<span>{item.label}</span></span>{Boolean(item.meta)&&<span className="software-item-meta">{item.meta}</span>}</button>)}</div>;
 }
-function Action({props,payload,fallback,unavailable}:{props:SoftwareProps;payload:Record<string,unknown>;fallback:string;unavailable?:string}){
+function Action({props,payload,fallback}:{props:SoftwareProps;payload:Record<string,unknown>;fallback:string}){
   const action=useTaskAction();
-  return <footer className="software-actions">{props.actionId?<button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(props.actionId!,payload)}>{action.busy?'Requesting…':props.actionLabel??fallback}<ArrowUpRight size={13}/></button>:unavailable?<><button type="button" className="secondary" disabled title={unavailable}>{fallback}</button><span className="software-unavailable">{unavailable}</span></>:null}{action.error&&<span role="status" className="error-text">{action.error}</span>}</footer>;
-}
-function useDetailMotion<T extends HTMLElement=HTMLDivElement>(selected:string|undefined,travel=true,scope?:string){
-  const ref=useRef<T>(null),previous=useRef({selected,scope}),animation=useRef<Animation|undefined>(undefined);
-  useLayoutEffect(()=>{
-    const node=ref.current,before=previous.current;previous.current={selected,scope};
-    if(!node)return;
-    // Switching endpoints already moves the parent inspector. Only a local
-    // response selection needs its own transition; source snapshots stay quiet.
-    if(before.scope!==scope){animation.current?.cancel();return;}
-    if(before.selected===selected)return;
-    const style=getComputedStyle(node),opacity=Number(style.opacity),continuing=animation.current?.playState==='running';animation.current?.cancel();
-    animation.current=animateTask(node,travel?[{opacity:continuing?opacity:Math.min(.7,opacity),transform:style.transform==='none'?'translateY(3px)':style.transform},{opacity:1,transform:'translateY(-.35px)',offset:.8},{opacity:1,transform:'translateY(0)'}]:[{opacity:continuing?opacity:Math.min(.55,opacity)},{opacity:1}],travel?220:180);
-  },[selected,travel,scope]);
-  useLayoutEffect(()=>{
-    const settle=()=>animation.current?.cancel(),preference=matchMedia('(prefers-reduced-motion: reduce)');
-    const interact=(event:Event)=>{if(event.target instanceof Node&&ref.current?.contains(event.target))settle();};
-    const theme=new MutationObserver(settle);theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-    document.addEventListener('pointerdown',interact);document.addEventListener('keydown',interact);preference.addEventListener('change',settle);
-    return()=>{settle();theme.disconnect();document.removeEventListener('pointerdown',interact);document.removeEventListener('keydown',interact);preference.removeEventListener('change',settle);};
-  },[]);return ref;
+  if(!props.actionId&&!action.error)return null;
+  return <footer className="software-actions">{props.actionId?<button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(props.actionId!,payload)}>{action.busy?'Requesting…':props.actionLabel??fallback}<ArrowUpRight size={13}/></button>:null}{action.error&&<span role="status" className="error-text">{action.error}</span>}</footer>;
 }
 function CodeBlock({text,label}:{text:string;label?:string}){return <figure className="software-code">{label&&<figcaption>{label}</figcaption>}<pre tabIndex={0} aria-label={label??'Code'}><code>{text}</code></pre></figure>;}
-const responseLabels:Record<number,string>={200:'OK',201:'Created',202:'Accepted',204:'No content',400:'Bad request',401:'Unauthorized',403:'Forbidden',404:'Not found',409:'Conflict',422:'Unprocessable content',429:'Too many requests',500:'Server error',502:'Bad gateway',503:'Unavailable'};
 function Counts({items}:{items:{status:CheckStatus}[]}){
   const order:CheckStatus[]=['failed','running','blocked','passed','not-run','skipped','unknown'];
   return <div className="software-counts" aria-label="Recorded results">{items.length?order.map(status=>{const count=items.filter(item=>item.status===status).length;return count?<span key={status} className={`software-state-${status}`}><i aria-hidden="true"/>{count} {statusLabel[status].toLowerCase()}</span>:null;}):<span>No checks</span>}</div>;
@@ -152,15 +86,10 @@ function Diagnostics({element:{props}}:ComponentRenderProps){
   const p=SOFTWARE_SCHEMAS.Diagnostics.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
   const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {items?:unknown}).items)&&(raw as {items:unknown[]}).items.length<=100?SOFTWARE_DATA_SCHEMAS.Diagnostics.safeParse(raw):null,[raw]);
   const items=parsed?.success?parsed.data.items:[],{selected,select}=useSelected(items,p.stateKey,items.find(item=>item.status==='failed')?.id),panel=useSoftwarePanelMotion<HTMLDivElement>(selected?.id,undefined,140,.8),panelId=useId();
-  const entrance=usePublicationEntrance(node=>{
-    const selectedButton=node.querySelector<HTMLElement>('.software-check-inventory [role="tab"][aria-selected="true"]');
-    if(!selectedButton)return[];
-    return [ornament(selectedButton,'software-entry-accent',[{transform:'scaleY(0)'},{transform:'scaleY(1)'}],140)];
-  });
   if(!parsed?.success)return <Unavailable name="Diagnostic"/>;
   const comparison=selected&&(selected.expected!==undefined||selected.actual!==undefined);
   const choose=(id:string,cause:SoftwareSelectionCause)=>{panel.mark(id,cause);if(id!==selected?.id)select(id);};
-  return <section ref={entrance} className="software-surface software-diagnostics" aria-label={parsed.data.title??'Diagnostics'}>
+  return <section className="software-surface software-diagnostics" aria-label={parsed.data.title??'Diagnostics'}>
     <Title title={parsed.data.title}><Counts items={items}/></Title>
     {selected?<div className="software-inspector software-investigation">
       <SelectList className="software-check-inventory" orientation="vertical" items={items.map(item=>({id:item.id,label:item.title,icon:<span className={`software-diagnostic-node software-state-${item.status}`}><StatusIcon status={statusKind[item.status]}/></span>,meta:<><span>{item.file}{item.line?`:${item.line}`:''}</span><span className={`software-state-${item.status}`}>{statusLabel[item.status]}</span></>}))} selected={selected.id} select={choose} label="Diagnostics" panelId={panelId}/>
@@ -173,123 +102,6 @@ function Diagnostics({element:{props}}:ComponentRenderProps){
         <Action props={p} payload={{diagnosticId:selected.id,file:selected.file,line:selected.line,status:selected.status}} fallback="Investigate"/>
       </div>
     </div>:<p className="software-empty">No diagnostics reported.</p>}
-  </section>;
-}
-
-type PatchLine={text:string;kind:'hunk'|'added'|'removed'|'context'|'metadata';oldLine?:number;newLine?:number};
-function patchLines(patch:string):PatchLine[]{
-  let oldLine:number|undefined,newLine:number|undefined,oldRem=0,newRem=0,inHunk=false;
-  return patch.split('\n').map(text=>{
-    const hunk=/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(text);
-    if(hunk){oldLine=Number(hunk[1]);newLine=Number(hunk[3]);oldRem=hunk[2]===undefined?1:Number(hunk[2]);newRem=hunk[4]===undefined?1:Number(hunk[4]);inHunk=true;return {text,kind:'hunk'};}
-    // Outside a hunk, header/meta rows keep the full text. Inside one, '-'
-    // and '+' always mark content ('-- ' or '++ ' payloads included).
-    if(!inHunk&&/^(?:diff |index |--- |\+\+\+ |\\)/.test(text))return {text,kind:'metadata'};
-    if(text.startsWith('diff ')){inHunk=false;return {text,kind:'metadata'};}
-    // Like parseUnified, an empty row ends the hunk once its declared counts
-    // are satisfied (trailing newline); earlier it is a blank context row.
-    if(inHunk&&text===''&&(oldRem<=0||newRem<=0)){inHunk=false;return {text,kind:'metadata'};}
-    if(inHunk&&text.startsWith('\\'))return {text,kind:'metadata'};
-    if(text.startsWith('-')){if(inHunk)oldRem--;return {text:text.slice(1),kind:'removed',oldLine:oldLine===undefined?undefined:oldLine++};}
-    if(text.startsWith('+')){if(inHunk)newRem--;return {text:text.slice(1),kind:'added',newLine:newLine===undefined?undefined:newLine++};}
-    if(text.startsWith(' ')||inHunk){if(inHunk){oldRem--;newRem--;}return {text:text.startsWith(' ')?text.slice(1):text,kind:'context',oldLine:oldLine===undefined?undefined:oldLine++,newLine:newLine===undefined?undefined:newLine++};}
-    return {text,kind:'metadata'};
-  });
-}
-const patchGutter=(lines:PatchLine[],side:'oldLine'|'newLine')=>{const digits=String(Math.max(1,...lines.map(line=>line[side]??0))).length;return digits<=3?'28px':`calc(28px + ${digits-3}ch)`;};
-function ChangeSet({element:{props}}:ComponentRenderProps){
-  const p=SOFTWARE_SCHEMAS.ChangeSet.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
-  const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {files?:unknown}).files)&&(raw as {files:unknown[]}).files.length<=100?SOFTWARE_DATA_SCHEMAS.ChangeSet.safeParse(raw):null,[raw]);
-  const files=parsed?.success?parsed.data.files:[],{selected,select}=useSelected(files,p.stateKey),panel=useSoftwarePanelMotion<HTMLDivElement>(selected?.id,undefined,120,.85),panelId=useId();
-  const surface=useRef<HTMLElement>(null),patchRef=useRef<HTMLPreElement>(null),scrolls=useRef(new Map<string,{top:number;left:number}>()),listCause=useRef<SoftwareSelectionCause|undefined>(undefined),previousSelection=useRef(selected?.id);
-  const seen=useRef(new Map<string,string>()),[revised,setRevised]=useState<ReadonlySet<string>>(new Set());
-  const entrance=usePublicationEntrance(node=>{
-    const rail=node.querySelector<HTMLElement>('.software-patch [data-line-kind="added"],.software-patch [data-line-kind="removed"]');
-    if(!rail)return[];
-    return [rail.animate([{opacity:.55},{opacity:1}],{duration:120,easing:'cubic-bezier(.16,1,.3,1)'})];
-  });
-  useLayoutEffect(()=>{
-    const next=new Set(revised);
-    for(const file of files){const previous=seen.current.get(file.id);seen.current.set(file.id,file.patch);if(previous!==undefined&&previous!==file.patch)next.add(file.id);}
-    for(const id of [...seen.current.keys()])if(!files.some(file=>file.id===id))seen.current.delete(id);
-    if(next.size!==revised.size)setRevised(next);
-  },[files,revised]);
-  useLayoutEffect(()=>{
-    const previous=previousSelection.current;previousSelection.current=selected?.id;
-    if(previous!==selected?.id){
-      const node=patchRef.current,saved=selected&&scrolls.current.get(selected.id);
-      if(node){node.scrollTop=Math.min(saved?.top??0,Math.max(0,node.scrollHeight-node.clientHeight));node.scrollLeft=Math.min(saved?.left??0,Math.max(0,node.scrollWidth-node.clientWidth));}
-      const cause=listCause.current;listCause.current=undefined;
-      if(cause==='pointer'&&selected){
-        const root=surface.current,next=root?.querySelector<HTMLElement>('.software-file-review .software-list [role="tab"][aria-selected="true"]'),unselected=root?.querySelector<HTMLElement>('.software-file-review .software-list [role="tab"][aria-selected="false"]');
-        if(root&&next&&unselected){
-          const to=getComputedStyle(next),from=getComputedStyle(unselected);
-          next.style.setProperty('--software-panel-duration','120ms');
-          animateTask(next,[{borderColor:from.borderColor,backgroundColor:from.backgroundColor},{borderColor:to.borderColor,backgroundColor:to.backgroundColor}],120,{duration:'--software-panel-duration',easing:'--ui-ease-enter'});
-        }
-      }
-    }else listCause.current=undefined;
-  },[selected?.id]);
-  const diffPrefs=useContext(ArtifactDiffPrefs),patch=selected?.patch??'';
-  const lines=useMemo(()=>patchLines(patch),[patch]),annotation=useMemo(()=>patch?annotateUnified(patch,{hideWhitespace:diffPrefs.hideWhitespace,maxRows:600}):null,[patch,diffPrefs.hideWhitespace]);
-  if(!parsed?.success)return <Unavailable name="Change"/>;
-  const choose=(id:string,cause:SoftwareSelectionCause)=>{listCause.current=cause;panel.mark(id,cause);if(id!==selected?.id)select(id);};
-  const patchVars={'--patch-old':patchGutter(lines,'oldLine'),'--patch-new':patchGutter(lines,'newLine')} as CSSProperties;
-  return <section ref={surface} className="software-surface software-changes" aria-label={parsed.data.title??'Changes'}>
-    <div ref={entrance as RefObject<HTMLDivElement>} className="software-changes-entry">
-    <Title title={parsed.data.title}><span className="software-counts">{files.length} {files.length===1?'file':'files'}</span></Title>
-    {selected?<div className="software-inspector software-file-review">
-      <SelectList items={files.map(file=>{const parts=file.path.split(/[\\/]/);return {id:file.id,label:parts.at(-1)!,ariaLabel:file.path,icon:<FileCode2 size={14}/>,meta:<><span>{parts.length>1?parts.slice(0,-1).join('/') : file.status}</span><span className="software-diff-counts">{file.additions!==undefined&&<b>+{file.additions}</b>}{file.deletions!==undefined&&<i>−{file.deletions}</i>}</span></>};})} selected={selected.id} select={choose} label="Changed files" panelId={panelId}/>
-      <div ref={panel.ref} className="software-detail" role="tabpanel" id={panelId} aria-label={selected.path}>
-        <div className="software-detail-heading"><h4><code>{selected.path}</code></h4><span className="software-file-status">{selected.status}{revised.has(selected.id)&&<PatchUpdatedMark/>}</span></div>
-        {selected.previousPath&&<p className="software-file-location">From <code>{selected.previousPath}</code></p>}{selected.note&&<details className="software-change-note"><summary>Rationale</summary><p>{selected.note}</p></details>}
-        <div className="software-patch-heading" style={patchVars}><span><span aria-hidden="true">Old</span><span className="sr-only">Before</span></span><span><span aria-hidden="true">New</span><span className="sr-only">After</span></span><div className="software-patch-key" aria-label="Patch legend"><span><b aria-hidden="true">−</b>Removed</span><span><b aria-hidden="true">+</b>Added</span></div></div>
-        <pre ref={patchRef} className={`software-patch diff-colors-${diffPrefs.diffColors}`} style={patchVars} aria-label="Selected patch" tabIndex={0} onScroll={()=>{const node=patchRef.current;if(node&&selected)scrolls.current.set(selected.id,{top:node.scrollTop,left:node.scrollLeft});}}><code>{lines.slice(0,600).map((line,index)=><span key={index} className={`patch-${line.kind}`} data-line-kind={line.kind} data-old-line={line.oldLine} data-new-line={line.newLine}><span className="patch-old-line" aria-hidden="true">{line.oldLine??''}</span><span className="patch-new-line" aria-hidden="true">{line.newLine??''}</span><span className="patch-gutter" aria-hidden="true">{line.kind==='added'?'+':line.kind==='removed'?'−':''}</span><span className="patch-code"><DiffText text={line.text||' '} ranges={annotation?.get(index)} tone={line.kind==='removed'?'removed':'added'}/></span></span>)}</code></pre>
-        {lines.length>600&&<details><summary>Full patch ({lines.length} lines)</summary><CodeBlock text={selected.patch}/></details>}
-        <Action props={p} payload={{fileId:selected.id,path:selected.path,status:selected.status}} fallback="Review change"/>
-      </div>
-    </div>:<p className="software-empty">No changed files reported.</p>}
-    </div>
-  </section>;
-}
-function PatchUpdatedMark(){
-  const ref=useRef<HTMLSpanElement>(null);
-  useLayoutEffect(()=>{const node=ref.current;if(node)animateTask(node,[{opacity:.5},{opacity:1}],180);},[]);
-  return <span ref={ref} className="software-patch-updated">Patch updated</span>;
-}
-
-function ApiExplorer({element:{props}}:ComponentRenderProps){
-  const p=SOFTWARE_SCHEMAS.ApiExplorer.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
-  const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {endpoints?:unknown}).endpoints)&&(raw as {endpoints:unknown[]}).endpoints.length<=80?SOFTWARE_DATA_SCHEMAS.ApiExplorer.safeParse(raw):null,[raw]);
-  const endpoints=parsed?.success?parsed.data.endpoints:[],{selected,select}=useSelected(endpoints,p.stateKey),panelId=useId(),responseId=useId();
-  const [responseSelections,setResponseSelections]=useState<Record<string,string>>({});
-  const responses=selected?.responses??[],responseIndex=Math.max(0,responses.findIndex((response,index)=>`${response.status}:${index}`===responseSelections[selected?.id??''])),response=responses[responseIndex];
-  const flow=useSoftwarePanelMotion<HTMLDivElement>(selected?.id,undefined,140,.8),responseMotion=useSoftwarePanelMotion<HTMLDivElement>(response?`${response.status}:${responseIndex}`:undefined,selected?.id,120,.8);
-  const entrance=usePublicationEntrance(node=>{
-    const badge=node.querySelector<HTMLElement>('.software-endpoint-heading .software-method');
-    if(!badge)return[];
-    return [ornament(badge,'software-entry-underline',[{transform:'scaleX(0)'},{transform:'scaleX(1)'}],120)];
-  });
-  if(!parsed?.success)return <Unavailable name="API contract"/>;
-  const choose=(id:string,cause:SoftwareSelectionCause)=>{flow.mark(id,cause);if(id!==selected?.id)select(id);};
-  const selectResponse=(index:number,cause:SoftwareSelectionCause)=>{if(!selected||!responses[index])return;responseMotion.mark(`${responses[index].status}:${index}`,cause);setResponseSelections(current=>({...current,[selected.id]:`${responses[index].status}:${index}`}));};
-  const hasRequestExample=typeof selected?.request==='string'&&selected.request.trim().length>0;
-  return <section ref={entrance} className="software-surface software-api" aria-label={parsed.data.title??'API contract'}>
-    <Title title={parsed.data.title}><span className="software-counts">{endpoints.length} {endpoints.length===1?'endpoint':'endpoints'}</span></Title>
-    {selected?<div className="software-inspector software-contract">
-      <SelectList items={endpoints.map(endpoint=>({id:endpoint.id,label:endpoint.path,ariaLabel:`${endpoint.method} ${endpoint.path}`,icon:<span className={`software-method method-${endpoint.method.toLowerCase()}`}>{endpoint.method}</span>}))} selected={selected.id} select={choose} label="API endpoints" panelId={panelId}/>
-      <div className="software-detail" role="tabpanel" id={panelId} aria-label={`${selected.method} ${selected.path}`}>
-        <div className="software-detail-heading software-endpoint-heading"><h4><span className={`software-method method-${selected.method.toLowerCase()}`}>{selected.method}</span><code>{selected.path}</code></h4><Braces size={16} aria-hidden="true"/></div>
-        {selected.summary&&<p className="software-endpoint-summary">{selected.summary}</p>}
-        {selected.parameters?.length?<details className="software-parameter-details"><summary>Parameters <span>{selected.parameters.length}</span></summary><div className="software-table-scroll"><table className="software-parameters"><thead><tr><th>Name</th><th>Type</th><th>Location</th></tr></thead><tbody>{selected.parameters.map((parameter,index)=><tr key={parameter.location+parameter.name+index}><td><code>{parameter.name}</code>{parameter.required&&<small>required</small>}{parameter.description&&<p>{parameter.description}</p>}</td><td><code>{parameter.type}</code></td><td>{parameter.location}</td></tr>)}</tbody></table></div></details>:null}
-        <div ref={flow.ref} className="software-api-flow" data-has-request={hasRequestExample}>
-          {hasRequestExample&&<><section className="software-request" aria-label="Request example"><header><h5>Request example</h5></header><CodeBlock text={selected.request!}/></section><ArrowRight className="software-flow-arrow" size={17} aria-hidden="true"/></>}
-          {!hasRequestExample&&<p className="software-request-note">No request example supplied</p>}
-          <section className="software-response" aria-label="Response example"><header><h5>Response example</h5>{responses.length>0&&<div className="software-response-tabs" role="tablist" aria-label="Response examples">{responses.map((item,index)=><button key={item.status+':'+index} id={`${responseId}-${index}`} role="tab" type="button" aria-selected={index===responseIndex} aria-controls={responseId} aria-label={`Response ${item.status}`} tabIndex={index===responseIndex?0:-1} onClick={event=>selectResponse(index,clickCause(event))} onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?responses.length-1:(index+(event.key==='ArrowRight'?1:-1)+responses.length)%responses.length;selectResponse(next,'keyboard');(event.currentTarget.parentElement?.children[next] as HTMLButtonElement|undefined)?.focus({preventScroll:true});}}><span>{item.status}</span>{responseLabels[item.status]&&<span className="software-response-label">{responseLabels[item.status]}</span>}<span className="sr-only">Response {item.status}</span></button>)}</div>}</header>{responses.length?<div ref={responseMotion.ref} className="software-response-content" id={responseId} role="tabpanel" aria-labelledby={`${responseId}-${responseIndex}`}>{response?.description&&<p className="software-response-description">{response.description}</p>}{response&&<CodeBlock text={response.body}/>}</div>:<p className="software-no-body">No response example supplied</p>}</section>
-        </div>
-        <Action props={p} payload={{endpointId:selected.id,method:selected.method,path:selected.path}} fallback="Review endpoint" unavailable="No API executor connected"/>
-      </div>
-    </div>:<p className="software-empty">No endpoints in this contract.</p>}
   </section>;
 }
 
@@ -385,25 +197,12 @@ function StageGraph({stages,selected,select,panelId,cause}:{stages:PipelineData[
     const previous=previousSelected.current;previousSelected.current=selected;
     const why=cause.current;cause.current=undefined;
     if(previous===selected||why!=='pointer'||!matchMedia('(pointer:fine)').matches)return;
-    const node=graph.current?.querySelector<HTMLElement>(`[data-stage-id="${CSS.escape(selected)}"]`),unselected=graph.current?.querySelector<HTMLElement>(`.software-stage-rail button[aria-selected="false"]`);
-    if(!node||!unselected)return;
-    const to=getComputedStyle(node),from=getComputedStyle(unselected);
-    node.style.setProperty('--software-panel-duration','120ms');
-    animateTask(node,[{borderColor:from.borderColor},{borderColor:to.borderColor}],120,{duration:'--software-panel-duration',easing:'--ui-ease-enter'});
     graph.current?.querySelectorAll<SVGPathElement>(`.software-stage-connections path[data-from="${CSS.escape(selected)}"],.software-stage-connections path[data-to="${CSS.escape(selected)}"]`).forEach(path=>{path.style.setProperty('--software-panel-duration','120ms');animateTask(path,[{opacity:.3},{opacity:getComputedStyle(path).opacity}],120,{duration:'--software-panel-duration',easing:'--ui-ease-enter'});});
   },[selected,cause]);
-  const entrance=usePublicationEntrance(node=>{
-    const first=stages.find(stage=>(stage.dependsOn??[]).length>0);
-    if(!first)return[];
-    const path=node.querySelector<SVGPathElement>(`.software-stage-connections path[data-to="${CSS.escape(first.id)}"]`);
-    if(!path)return[];
-    path.setAttribute('pathLength','1');
-    return [path.animate([{strokeDasharray:'1',strokeDashoffset:'1'},{strokeDasharray:'1',strokeDashoffset:'0'}],{duration:150,easing:'cubic-bezier(.16,1,.3,1)'})];
-  });
   const point=(id:string)=>{const f=finals.get(id),o=offsets.get(id);return f?{x:f.x+(o?.x??0),y:f.y+(o?.y??0)}:undefined;};
   const orientation=mode==='row'?'horizontal':'vertical';
   const edges=stages.flatMap(stage=>(stage.dependsOn??[]).map(parent=>({from:parent,to:stage.id})));
-  return <div ref={node=>{(graph as React.MutableRefObject<HTMLDivElement|null>).current=node;(entrance as RefObject<HTMLDivElement|null>).current=node;}} className="software-list software-stage-rail software-stage-graph" data-chain={chain?mode:undefined} role="tablist" aria-label="Pipeline stages" aria-orientation={orientation} style={{'--stage-columns':layout.columns,'--stage-rows':layout.rows,'--chain':chain?.length??0} as CSSProperties}>
+  return <div ref={graph} className="software-list software-stage-rail software-stage-graph" data-chain={chain?mode:undefined} role="tablist" aria-label="Pipeline stages" aria-orientation={orientation} style={{'--stage-columns':layout.columns,'--stage-rows':layout.rows,'--chain':chain?.length??0} as CSSProperties}>
     <svg className="software-stage-connections" viewBox={`0 0 ${Math.max(1,box.w)} ${Math.max(1,box.h)}`} preserveAspectRatio="none" aria-hidden="true"><defs><marker id={arrowId} viewBox="0 0 8 8" refX="4" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path className="software-stage-arrow" d="M1 1 L7 4 L1 7 Z"/></marker></defs>{edges.map(edge=>{const from=point(edge.from),to=point(edge.to);if(!from||!to)return null;const mx=(from.x+to.x)/2,my=(from.y+to.y)/2;return <path key={`${edge.from}:${edge.to}`} data-from={edge.from} data-to={edge.to} markerMid={`url(#${arrowId})`} d={`M${from.x} ${from.y} C${mx} ${from.y} ${mx} ${from.y} ${mx} ${my} C${mx} ${to.y} ${mx} ${to.y} ${to.x} ${to.y}`}/>;})}</svg>
     {order.map((stage,index)=>{const position=layout.positions.get(stage.id)!,offset=offsets.get(stage.id);return <button key={stage.id} type="button" role="tab" aria-label={stage.name} aria-selected={stage.id===selected} aria-controls={panelId} tabIndex={stage.id===selected?0:-1} data-stage-id={stage.id} data-depth={position.depth} style={{...(mode!=='column'?{gridColumn:mode==='row'?index+1:position.column+1,gridRow:mode==='row'?1:position.row+1}:{}),...(offset?{transform:`translate(${offset.x}px,${offset.y}px)`}:{})}} onClick={event=>{cause.current=clickCause(event);select(stage.id,cause.current);}} onKeyDown={event=>{if(!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?order.length-1:(index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)+order.length)%order.length;cause.current='keyboard';select(order[next].id,'keyboard');event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>(':scope > button')[next]?.focus({preventScroll:true});}}>
       <span className="software-item-copy"><span className={`software-stage-node software-state-${stage.status}`}><StatusIcon status={statusKind[stage.status]}/></span><span>{stage.name}</span><span className={`software-stage-result software-state-${stage.status}`}>{statusLabel[stage.status]}</span></span>
@@ -431,42 +230,10 @@ function Pipeline({element:{props}}:ComponentRenderProps){
         {selected.detail&&<p className="software-stage-description">{selected.detail}</p>}
         {selected.command&&<div className="software-command"><Terminal size={13}/><span className="software-command-label">Command</span><code>{selected.command}</code></div>}
         {selected.log?<details key={selected.id} className="software-log" open={selected.status==='failed'}><summary><span>Stage output</span><span className="software-log-name"> · {selected.name}</span></summary><CodeBlock text={selected.log}/></details>:<p className="software-empty">{selected.status==='not-run'?'This stage has not run.':selected.status==='blocked'?`Waiting for ${waitingOn.length?waitingOn.join(', '):'required checks'}.`:'No stage output supplied.'}</p>}
-        <Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage" unavailable="No build or release executor connected"/>
+        <Action props={p} payload={{stageId:selected.id,name:selected.name,command:selected.command,status:selected.status}} fallback="Inspect stage"/>
       </div>
     </div>:<p className="software-empty">No stages reported.</p>}
   </section>;
 }
 
-
-const dependencySeverityOrder=['critical','high','medium','low','unknown'];
-const dependencySeverityLabel:Record<string,string>={critical:'Critical',high:'High',medium:'Moderate',low:'Low',unknown:'Unknown'};
-function DependencyCheck({element:{props}}:ComponentRenderProps){
- const p=SOFTWARE_SCHEMAS.DependencyCheck.parse(props),store=useStateStore(),raw=store.get(inputPath(p.dataBinding));
- const parsed=useMemo(()=>raw&&typeof raw==='object'&&Array.isArray((raw as {findings?:unknown}).findings)&&(raw as {findings:unknown[]}).findings.length<=500?SOFTWARE_DATA_SCHEMAS.DependencyCheck.safeParse(raw):null,[raw]);
- const findings=useMemo(()=>parsed?.success?[...parsed.data.findings].sort((a,b)=>dependencySeverityOrder.indexOf(a.severity)-dependencySeverityOrder.indexOf(b.severity)):[],[parsed]);
- const {selected,select}=useSelected(findings,p.stateKey),detail=useDetailMotion(selected?.id),panelId=useId();
- if(!parsed?.success)return <Unavailable name="Dependency check"/>;
- const status=parsed.data.status??'complete';
- return <section className="software-surface software-dependency-check" aria-label={parsed.data.title??'Dependency check'}>
-  <Title title={parsed.data.title}><span className="software-counts">{findings.length} {findings.length===1?'finding':'findings'}</span></Title>
-  {selected?<div className="software-inspector software-dependency-inspector">
-   <SelectList items={findings.map(finding=>({id:finding.id,label:finding.packageName,ariaLabel:`${finding.packageName} ${dependencySeverityLabel[finding.severity]??finding.severity}`,icon:<span className={`software-dependency-severity dependency-severity-${finding.severity}`}><ShieldCheck size={12} aria-hidden="true"/>{dependencySeverityLabel[finding.severity]??finding.severity}</span>}))} selected={selected.id} select={select} label="Dependency findings" panelId={panelId}/>
-   <div ref={detail} className="software-detail" role="tabpanel" id={panelId} aria-label={`${selected.packageName} dependency finding`}>
-    <div className="software-detail-heading"><h4>{selected.packageName}</h4><span className={`software-dependency-severity dependency-severity-${selected.severity}`}><ShieldCheck size={13} aria-hidden="true"/>{dependencySeverityLabel[selected.severity]??selected.severity}</span></div>
-    <div className="software-dependency-version"><span>{selected.installedVersion}</span><ArrowRight size={13} aria-hidden="true"/><span>{selected.fixedVersions?.[0]??'No applicable fixed version reported'}</span></div>
-    <dl className="software-dependency-facts">
-     <div><dt>Ecosystem</dt><dd>{selected.ecosystem}</dd></div>
-     <div><dt>Directness</dt><dd>{selected.directness}</dd></div>
-     <div><dt>Lockfile</dt><dd>{selected.lockPath}</dd></div>
-    </dl>
-    {selected.detail&&<p className="software-stage-description">{selected.detail}</p>}
-    <div className="software-advisories"><span>Advisories</span>{selected.advisoryIds.map(advisory=><a key={advisory} href={`https://osv.dev/vulnerability/${encodeURIComponent(advisory)}`} target="_blank" rel="noreferrer">{advisory}<ArrowUpRight size={11} aria-hidden="true"/></a>)}</div>
-    {selected.fixedVersions?.length?<p className="software-fixed-versions">Fixed in {selected.fixedVersions.join(', ')}</p>:null}
-    <p className="software-empty">Scan status: {status}. Evidence review only; no dependency write is prepared by this component.</p>
-    <Action props={p} payload={{findingId:selected.id,packageName:selected.packageName,severity:selected.severity}} fallback="Review finding" unavailable="No dependency upgrade executor connected"/>
-   </div>
-  </div>:<p className="software-empty">No dependency findings reported.</p>}
- </section>;
-}
-
-export const SOFTWARE_REGISTRY={Diagnostics,ChangeSet,ApiExplorer,Pipeline,DependencyCheck} satisfies ComponentRegistry;
+export const SOFTWARE_REGISTRY={Diagnostics,Pipeline} satisfies ComponentRegistry;

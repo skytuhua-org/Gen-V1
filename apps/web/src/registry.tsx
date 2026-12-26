@@ -16,7 +16,7 @@ function lazyRegistry(load: () => Promise<ComponentRegistry>, names: string[]): 
     return [name, (props: ComponentRenderProps) => <Suspense fallback={<span role="status" className="muted">Loading {name}…</span>}><Component {...props} /></Suspense>];
   }));
 }
-const SOFTWARE_REGISTRY = lazyRegistry(() => import('./SoftwareDevelopment').then(module => module.SOFTWARE_REGISTRY), ['Diagnostics', 'ChangeSet', 'ApiExplorer', 'Pipeline']);
+const SOFTWARE_REGISTRY = lazyRegistry(() => import('./SoftwareDevelopment').then(module => module.SOFTWARE_REGISTRY), ['Diagnostics', 'Pipeline']);
 const IMAGE_COMPARE_REGISTRY = lazyRegistry(() => import('./ImageCompare').then(module => module.IMAGE_COMPARE_REGISTRY), ['ImageCompare']);
 const EVERYDAY_REGISTRY = lazyRegistry(() => import('./EverydayData').then(module => module.EVERYDAY_REGISTRY), ['Comparison']);
 const WORK_OBJECT_REGISTRY = lazyRegistry(() => import('./WorkObjects').then(module => module.WORK_OBJECT_REGISTRY), ['WorkflowBoard', 'ArchitectureCanvas', 'TraceWaterfall']);

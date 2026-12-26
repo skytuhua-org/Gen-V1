@@ -3,7 +3,7 @@ interface PresentationModules {
   readonly interactions: boolean;
 }
 
-const SOFTWARE_EXAMPLES = `Software work can use Diagnostics for failing tests, ChangeSet for focused file review, ApiExplorer for contract examples, and Pipeline for source-backed build/release stages. These are composable views, not executable authority: examples never make HTTP calls, not-run checks stay not-run, and unsupported install/build/deploy actions remain unavailable.`;
+const SOFTWARE_EXAMPLES = `Software work can use Diagnostics for failing tests and Pipeline for source-backed build/release stages. These are composable views, not executable authority: not-run checks stay not-run, and unsupported install/build/deploy actions remain unavailable.`;
 const INTERACTION_EXAMPLES = `Preserve stable item, row and control IDs. Local inputs propose changes without writing the source or authorizing operations. Acknowledge accepted input without claiming execution.`;
 
 /** The module-aware candidate carries the authority rules without replaying every detailed workflow example. */
