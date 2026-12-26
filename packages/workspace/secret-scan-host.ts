@@ -9,7 +9,6 @@ import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { HarnessError } from '../contracts/index.ts';
 import { capabilityEnabled } from '../core/capability-flags.ts';
-import { getPreferences } from '../contracts/preferences.ts';
 import type { SecretScanResultV1 } from './secret-scan.ts';
 
 const SCAN_KIND = 'workspaceSecretScan';
@@ -66,13 +65,9 @@ export class SecretScanHost {
   private fingerprintKey: Buffer | undefined;
   constructor(private readonly store: Store) {}
 
-  /** Enforcement is active only when both the host capability flag and the
-   * user preference are on; either being off restores the exact baseline. */
-  active(): boolean {
-    if (!capabilityEnabled('workspace.secretScanV1')) return false;
-    const settings = this.store.get<{ preferences?: never }>('settings', 'global');
-    return getPreferences((settings ?? {}) as { preferences?: never }).secretScan !== false;
-  }
+  /** The host capability flag alone decides. A saved `secretScan: false` is
+   * ignored, because no screen can turn the check back on. */
+  active(): boolean { return capabilityEnabled('workspace.secretScanV1'); }
 
   key(): Buffer {
     if (this.fingerprintKey) return this.fingerprintKey;
