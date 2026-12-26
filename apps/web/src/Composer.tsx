@@ -3,16 +3,12 @@ import {registerComposerInsert} from './composer-insert';
 import {Activity, ArrowUp, Ban, Bot, ChevronRight, CircleStop, Laptop, LoaderCircle, PenLine, Plus, SlidersHorizontal, X} from 'lucide-react';
 import {ApiError, command, commandIdentity} from './api';
 import {journalCompareAndSwap, journalGeneration, journalRead, journalReadRecord, journalSubscribe, journalWrite} from './journal';
-import {WorkbenchComposer, useSourceWorkbench} from './SourceWorkbench';
-import {useProjectContext} from './project-api';
-import {displayThreadTitle} from './thread-title';
 import {getPreferences} from '../../../packages/contracts/preferences';
 import {usePromptHistory} from './usePromptHistory';
 import {PromptHistorySearch, type PromptHistorySearchHandle} from './PromptHistorySearch';
 import {modelChoiceKey, thinkingExplicitKey, type ModelSource} from './project-model-defaults';
 import {ariaKeyShortcuts, ariaShortcut, shortcutKeys} from './keyboard-bindings';
 import {ContextInspector} from './ContextInspector';
-import {useProjectMemoryPreparation} from './useProjectMemoryPreparation';
 import {ComposerToolbar, ComposerTaskActions, ComposerModelNotice, showTaskActions} from './ComposerToolbar';
 import {ComposerView} from './ComposerView';
 import {ComposerAttachments, ComposerAttachNotice, useArtifactAttachNotice} from './ComposerAttachments';
@@ -27,9 +23,6 @@ import type {ModelPickerHandle} from './ModelPicker';
 import {useComposerSkills, skillDraftKey, readSkillBindings, clearAcceptedSkills} from './composer-skill-drafts';
 import {delegatedThread, threadParent} from './workspace-canvas-layout';
 import {PaneCompactContext} from './WorkspaceSplitLayout';
-import {PublishReviewSheet} from './PublishReview';
-import {ThreadPullRequestCard} from './ThreadPullRequestCard';
-import {loadPublishDraft} from './publish-api';
 import {changeTerminalExcerpts, clearAcceptedExcerpts, editTerminalExcerpt, excerptDraftKey, readTerminalExcerpts, type TerminalExcerpt} from './terminal-excerpts';
 import {changePastedTexts, clearAcceptedPastes, insertDraftText, pasteDraftKey, readPastedTexts, serializeComposerPrompt, shouldCollapse, normalizePaste, countLines, lineLabel, PASTED_TEXT_MAX_COUNT, PASTED_TEXT_MAX_BYTES, type PastedText} from './pasted-text';
 import {messageOf} from './app-panels';
@@ -105,8 +98,6 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const key = thread?.id ?? 'new';
   const compact = useContext(PaneCompactContext);
   const sendReasonId = useId();
-  const workbench = useSourceWorkbench();
-  const draftProject=useProjectContext(thread?.projectId,thread?.id,thread?.workspaceId);
   const draftTarget = useRef(key);
   const pendingSend = useRef(commandIdentity());
   const [localDraft, setDraft] = useState('');
@@ -151,9 +142,6 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     onCompactionInspectorOpenChange?.(thread.id, true);
     return () => onCompactionInspectorOpenChange?.(thread.id, false);
   }, [thread, contextOpen, onCompactionInspectorOpenChange]);
-  const memoryPrompt = useMemo(() => {try {return serializeComposerPrompt(draft, pastes, excerpts);} catch {return undefined;}}, [draft, pastes, excerpts]);
-  const memoryOwner = thread?.projectId && !threadParent(thread) && !delegatedThread(thread) && draftProject.context?.threadId === thread.id && draftProject.context.project.id === thread.projectId && draftProject.context.project.authority.kind === 'local' ? {projectId: thread.projectId, threadId: thread.id, accountId: thread.accountId ?? null} : undefined;
-  const preparedMemory = useProjectMemoryPreparation(memoryOwner && memoryPrompt !== undefined && modelId ? {owner: memoryOwner, prompt: memoryPrompt, modelId, thinkingLevel: thinkingLevel || null, ownerVersion: JSON.stringify([thread?.epoch, thread?.sessionPath, thread?.workspaceId, Object.entries(snapshot.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right))])} : undefined, contextOpen, busy || working || Boolean(shared && sharedState.retry));
   const contextAnchor = useRef<HTMLButtonElement>(null);
   const preferences = getPreferences(snapshot.settings);
 
@@ -258,16 +246,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const send = async () => {
     if (busy || !skillsReady || !shared&&(!excerptsReady||!pastesReady) || !effectiveDraft.trim() && !excerpts.length && !pastes.length && !retry) return;
     if (promptHistory.browsing) promptHistory.onDraftChange();
-    const sideCommand=!retry&&/^\/(?:btw|side)(?:\s|$)/i.exec(effectiveDraft.trim());
-    if(sideCommand){
-      if(!thread){setError('Start a main conversation before asking a side question.');return;}
-      if(skills.length){setError('Selected skills apply only to the main conversation. Remove them before sending a side question.');return;}
-      if(pastes.length){setError("Side questions can't include pasted text. Insert it as text or remove it.");return;}
-      const generation=journalGeneration(`draft:${key}`);setError('');
-      try{await onSide(effectiveDraft.trim().slice(sideCommand[0].length).trim());await journalCompareAndSwap(`draft:${key}`,generation,'');}catch(cause){fail(cause);}
-      return;
-    }
-    if (working && workbench?.draft?.sendMode !== 'AFTER_CURRENT' || unavailable) return;
+    if (working || unavailable) return;
     const composerForm=input.current?.closest('form'),restoreFocus=Boolean(composerForm&&composerForm.contains(document.activeElement)),restoreCaret=input.current?.selectionStart??0,restoreOrigin=document.activeElement;
     const composingAfterSend={composing:false};
     const compositionStarted=()=>{composingAfterSend.composing=true;};
@@ -284,20 +263,18 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         const submittedExcerpts=readTerminalExcerpts(excerpts,thread?.projectId?{projectId:thread.projectId,threadId:thread.id}:undefined);
         const submittedPastes=readPastedTexts(pastes);
         submittedPrompt = serializeComposerPrompt(submittedDraft, submittedPastes, submittedExcerpts);
-        const requestContextId = retry ? undefined : preparedMemory.requestContextId({prompt: submittedPrompt, modelId, thinkingLevel: submittedThinking});
         let migrated: Awaited<ReturnType<typeof migrateDraft>> | undefined;
         const id = await ensureThread(async id => { migrated = await migrateDraft(id, submittedDraft, true); });
         submittedThreadId=id;
 
         if (sharedComposers) {
           const target: ConversationComposerTarget = {kind: 'conversation', projectId:thread?.projectId, workspaceId:thread?.workspaceId, threadId: id, modelId, working};
-          await sharedComposers.prepare(target); await sharedComposers.submit(target, {sourceContextVisible:Boolean(workbench?.draft&&workbench.owner?.threadId===id),thinkingLevel: submittedThinking, ...(requestContextId ? {requestContextId} : {}),submission:{content:submittedDraft,generation:id===key?submittedGeneration:migrated&&migrated.source?.generation===submittedGeneration?migrated.generation:undefined,attachmentIds:submittedAttachmentIds,skills:submittedSkills,excerpts:submittedExcerpts,excerptGeneration:submittedExcerptGeneration,pastes:submittedPastes,pasteGeneration:submittedPasteGeneration}});
+          await sharedComposers.prepare(target); await sharedComposers.submit(target, {thinkingLevel: submittedThinking, submission:{content:submittedDraft,generation:id===key?submittedGeneration:migrated&&migrated.source?.generation===submittedGeneration?migrated.generation:undefined,attachmentIds:submittedAttachmentIds,skills:submittedSkills,excerpts:submittedExcerpts,excerptGeneration:submittedExcerptGeneration,pastes:submittedPastes,pasteGeneration:submittedPasteGeneration}});
           const completion=sharedComposers.getSnapshot(target);
           queueFocusRestore(id,!completion.error&&!completion.retry);
           await refresh(); return;
         }
-        if(workbench?.draft?.sourceRefs.length||workbench?.draft?.sendMode==='AFTER_CURRENT')throw Error('Source-aware sending is unavailable in this composer. The draft was retained.');
-        const sendPayload = { content: submittedPrompt, modelId, attachmentIds: submittedAttachmentIds, thinkingLevel:submittedThinking, ...(requestContextId ? {requestContextId} : {}), ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
+        const sendPayload = { content: submittedPrompt, modelId, attachmentIds: submittedAttachmentIds, thinkingLevel:submittedThinking, ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
         failedSend = {content:submittedPrompt,modelId,threadId:id,retry:()=>command('message.send',sendPayload,id,pendingSend.current.issue({type:'message.send',threadId:id,payload:sendPayload})),accepted:async()=>{
           pendingSend.current.settle();
           await clearAcceptedSkills(skillDraftKey(id),submittedSkills);
@@ -349,18 +326,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     if(!thread){await journalWrite('mode:'+key,mode);setDraftMode(mode);return;}
     await command('thread.mode',{mode},thread.id);await refresh();
   };
-  const [publishReview,setPublishReview]=useState<{projectId:string;threadId:string}|null>(null);
-  const [publishTick,setPublishTick]=useState(0);
-  const handlePublished=useCallback(()=>setPublishTick(value=>value+1),[]);
   const preparePR=async()=>{
-    const projectId=thread?.projectId;
-    if(projectId&&thread){
-      // workspace.publishV1: a writable managed copy opens the review sheet; other states keep the prompt-insertion behaviour.
-      try{await loadPublishDraft(projectId,thread.id);setPublishReview({projectId,threadId:thread.id});return;}catch(cause){
-        if(cause instanceof ApiError&&cause.code==='GITHUB_AUTH_REQUIRED'){setPublishReview({projectId,threadId:thread.id});return;}
-        if(!(cause instanceof ApiError&&(cause.code==='CAPABILITY_DENIED'||cause.code==='PROJECT_READ_ONLY'||cause.code==='NOT_FOUND')))throw cause;
-      }
-    }
     const intent='Create a pull request for the current changes.';const current=draftLatest.current;updateDraft(current.startsWith(intent)?current:intent+(current.trim()?'\n\n'+current:''));input.current?.focus();
   };
 
@@ -378,15 +344,11 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   });
 
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
-    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)} onPublished={handlePublished}/>}
-    {thread?.projectId&&<ThreadPullRequestCard key={publishTick} projectId={thread.projectId} threadId={thread.id} onOpenPanel={openPullRequestPanel}/>}
     {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
     {localSkills.error&&!shared&&<p role="alert" className="composer-error">{localSkills.error}</p>}
     {error && <div className={hookBlocked ? 'composer-error composer-error-hook' : 'composer-error'} role="alert">{hookBlocked && <Ban size={13} aria-hidden="true"/>}<span>{error}</span><span className="composer-error-actions">{resumeRequired&&thread&&<button className="quiet" disabled={!modelId} onClick={resume}>Resume thread</button>}<button className="icon-button" aria-label="Dismiss composer error" onClick={dismissError}><X size={14} /></button></span></div>}
-    {working && draft.trim() && !(workbench?.enabled && workbench.draft?.sendMode === 'AFTER_CURRENT') && !/^\/(?:btw|side)(?:\s|$)/i.test(draft.trim()) && <p className="composer-hint">The agent is working. Start the message with /btw to send a side question.</p>}
     <ComposerAttachNotice notice={attachNotice.notice} undoing={attachNotice.undoing} removeBlocked={removeBlocked} onUndo={resource => void attachNotice.removeResource(resource)} onPause={attachNotice.pause} onResume={attachNotice.resume}/>
     <ComposerView className={dragging ? 'dragging' : ''} onSubmit={event => { event.preventDefault(); void send(); }} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void upload(event.dataTransfer.files); }}>
-      <WorkbenchComposer title={displayThreadTitle(thread)} working={working} disabled={busy||!ready||retry}/>
       <ComposerAttachments resources={resources} excerpts={excerpts} pastes={pastes} disabled={busy||!ready||retry} onEditExcerpt={(id,text)=>updateExcerpt(id,text)} onRemoveExcerpt={id=>updateExcerpt(id)} onEditPaste={(id,text)=>updatePaste(id,text)} onRemovePaste={id=>updatePaste(id)} onInsertPaste={(id,text)=>{insertPasteText(text);void updatePaste(id);}} onRemoveResource={attachNotice.removeResource} onArtifactAttached={attachNotice.showAttached} externalAnnouncement={attachNotice.announcement} announceRemovalExternally removeBlocked={removeBlocked} timeFormat={getPreferences(snapshot.settings).timeFormat}/>
       <ComposerSkillBindings bindings={skills} retry={retry} onRemove={id=>{void (sharedComposers&&sharedTarget?sharedComposers.removeSkill(sharedTarget,id):localSkills.remove(id)).catch(cause=>fail(cause));}}/>
       <ComposerCommands ref={commands} input={input} draft={draft} threadId={thread?.id} projectId={thread?.projectId} disabled={!ready||!skillsReady||busy||predictionBlocked} mode={thread?.mode??draftMode} onDraft={updateDraft} onModel={()=>modelPicker.current?.open()} onMode={chooseMode} skills={skills} onSkill={(_entry,binding)=>sharedComposers&&sharedTarget?sharedComposers.addSkill(sharedTarget,binding):localSkills.add(binding)}/>
@@ -437,7 +399,6 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
           }
           if (event.key !== 'Control' && event.key !== 'Meta' && event.key !== 'Shift' && event.key !== 'Alt') justCollapsed.current = undefined;
           const submitKey = event.key === 'Enter' && !event.shiftKey && (preferences.sendShortcut === 'enter' || event.ctrlKey || event.metaKey);
-          if (submitKey && /^\/(?:btw|side)$/i.test(draft.trim())) { event.preventDefault(); void send(); return; }
           if(commands.current?.keyDown(event))return;
           if(historySearch.current?.keyDown(event))return;
           if (promptHistory.keyDown(event)) return;
@@ -451,8 +412,8 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
       <ComposerToolbar modelPickerRef={modelPicker} models={models} modelId={modelId} onModelChange={id=>{chooseThinking('');setModelId(id);}} modelSource={modelResolution?.source} modelProjectColor={modelResolution?.projectColor} modelProjectName={modelResolution?.projectName} modelScopeHint={modelResolution?.source==='project'?'Project default · applies to this thread only when changed.':thread?'New conversations only.':'Applies to new tasks.'} onModelNewTask={onNewTask} onModelSettings={setup} thinkingLevel={thinkingLevel} onThinkingChange={chooseThinking} projectLabel={thread?.projectName??project?.label} changeSummary={changes} threadProjectId={thread?.projectId??null} onProject={async()=>{if(!selectProject){await addResource();return;}const opener=document.activeElement as HTMLElement|null;selectProject(thread?.id,opener,thread?undefined:id=>migrateDraft(id,draftLatest.current,true));}} onChanges={inspectChanges} onCreatePR={preparePR} onTranscript={text=>{const current=draftLatest.current;updateDraft(current+(current&&!/\s$/.test(current)?' ':'')+text);}} disabled={busy||!ready} working={working} separateActions
         leading={<><button type="button" className="icon-button attach-button" aria-label="Attach files" title="Attach files" disabled={busy} onClick={()=>file.current?.click()}><Plus size={18}/></button><input type="file" multiple ref={file} hidden onChange={event=>{if(event.target.files)void upload(event.target.files);event.target.value='';}}/></>}
         runtime={<>{thread?.accountId!=null&&<span className="composer-account" title="Account for this task">{snapshot.accounts?.find(account=>account.id===thread.accountId)?.label??'Account unavailable'}</span>}<span className="pill runtime-pill" title="Local workspace"><Laptop size={14}/>Local</span>{(()=>{const plan=(thread?.mode??draftMode)==='plan',modeLabel=plan?'Plan':'Build',nextModeLabel=plan?'Build':'Plan',modeName=`Task mode: ${modeLabel}. Switch to ${nextModeLabel}.`;return <button type="button" className="mode-toggle" aria-label={modeName} aria-pressed={plan} title={working||busy?'Wait for the active run to finish to change task mode.':modeName} disabled={working||busy} onClick={()=>{void chooseMode(plan?'build':'plan').catch(cause=>setError(messageOf(cause)));}}>{plan?<PenLine size={15}/>:<Bot size={15}/>}<span>{modeLabel}</span></button>;})()}{preferences.showUsageFooter&&onShowUsage&&<button type="button" className="composer-tool composer-usage-launcher" aria-label={usageOpen?'Hide live usage':'Show live usage'} title={usageOpen?'Hide live usage':'Show live usage'} aria-pressed={usageOpen} onClick={onShowUsage}><Activity size={15}/></button>}</>}
-        context={preferences.showComposerContext&&<span className="context-anchor"><button ref={contextAnchor} type="button" className="icon-button context-button" aria-label="Inspect context usage" aria-expanded={contextOpen} onClick={()=>setContextOpen(value=>!value)}><SlidersHorizontal size={15}/></button><ContextInspector open={contextOpen} anchor={contextAnchor} usage={thread?snapshot.usage[thread.id]:undefined} usageThreadId={thread?.id} thread={thread} hasTranscript={Boolean(thread && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.messagesTruncated?.[thread.id]))} close={()=>setContextOpen(false)} refresh={refresh} memoryRecall={preparedMemory.memoryRecall} compactionOutcome={compactionOutcome} memoryPreparation={memoryOwner ? {pending: preparedMemory.pending, error: preparedMemory.error, refresh: preparedMemory.refresh, disabled: busy || working} : undefined}/></span>}
-        trailing={<>{working&&workbench?.enabled&&workbench.draft?.sendMode==='AFTER_CURRENT'&&<button type="button" className="secondary" disabled={busy||!retry&&preparedMemory.blocked||!ready||!effectiveDraft.trim()&&!pastes.length} onClick={()=>void send()}>Queue after current</button>}{working&&/^\/(?:btw|side)(?:\s|$)/i.test(draft.trim())&&<button type="button" className="send-button" aria-label="Send side question" disabled={busy||!ready} onClick={()=>void send()}><ArrowUp size={17}/></button>}<SendStopButton working={working} busy={busy} label={working?'Stop agent':retry?'Retry send':'Send message'} title={working?undefined:unavailable?'Connect an available model in Settings to send.':`Send message (${preferences.sendShortcut==='enter'?'Enter':shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={working?undefined:preferences.sendShortcut==='enter'?'Enter':ariaShortcut('Ctrl+Enter')} ariaDescribedBy={working||!unavailable?undefined:sendReasonId} disabled={working?Boolean(shared&&sharedState.stopping):Boolean(busy||!retry&&preparedMemory.blocked||!skillsReady||unavailable||!effectiveDraft.trim()&&!excerpts.length&&!pastes.length&&!retry||!ready||!shared&&(!excerptsReady||!pastesReady))} onClick={working?()=>{void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop',{},thread!.id)).then(()=>refresh()).catch(error=>fail(error));}:()=>void send()}/>{!working&&unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}</>}
+        context={preferences.showComposerContext&&<span className="context-anchor"><button ref={contextAnchor} type="button" className="icon-button context-button" aria-label="Inspect context usage" aria-expanded={contextOpen} onClick={()=>setContextOpen(value=>!value)}><SlidersHorizontal size={15}/></button><ContextInspector open={contextOpen} anchor={contextAnchor} usage={thread?snapshot.usage[thread.id]:undefined} thread={thread} hasTranscript={Boolean(thread && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.messagesTruncated?.[thread.id]))} close={()=>setContextOpen(false)} refresh={refresh} compactionOutcome={compactionOutcome}/></span>}
+        trailing={<><SendStopButton working={working} busy={busy} label={working?'Stop agent':retry?'Retry send':'Send message'} title={working?undefined:unavailable?'Connect an available model in Settings to send.':`Send message (${preferences.sendShortcut==='enter'?'Enter':shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={working?undefined:preferences.sendShortcut==='enter'?'Enter':ariaShortcut('Ctrl+Enter')} ariaDescribedBy={working||!unavailable?undefined:sendReasonId} disabled={working?Boolean(shared&&sharedState.stopping):Boolean(busy||!skillsReady||unavailable||!effectiveDraft.trim()&&!excerpts.length&&!pastes.length&&!retry||!ready||!shared&&(!excerptsReady||!pastesReady))} onClick={working?()=>{void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop',{},thread!.id)).then(()=>refresh()).catch(error=>fail(error));}:()=>void send()}/>{!working&&unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}</>}
       />
     </ComposerView>
     <div className="composer-caption">{pasteCaption ? <span className="muted">{pasteCaption}</span> : unavailable && !working ? boundCatalogEmpty ? <><span className="composer-caption-copy">The model used by this conversation is unavailable.</span>{' '}<button onClick={setup} aria-label="Connect the original account to reply">Connect the original account to reply.<ChevronRight size={12} /></button></> : selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
