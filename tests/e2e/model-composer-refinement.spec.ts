@@ -46,9 +46,8 @@ test('keyboard reasoning, working lock, project selection and narrow popup stay 
  await expect(page.getByRole('radio',{name:'Low',exact:true})).toBeFocused();
  await expect(trigger).toContainText('Low');await page.keyboard.press('Enter');await expect(trigger).toContainText('Low');
  await page.keyboard.press('Escape');
- await page.getByRole('button',{name:/Select project$/}).click();
  await trigger.click();await page.getByRole('button',{name:'Toggle working'}).click();await expect(trigger).toBeDisabled();await expect(trigger).toHaveAttribute('aria-expanded','false');
- expect(await page.evaluate(()=>window.modelComposerCalls)).toEqual([['effort',''],['effort','low'],['project']]);
+ expect(await page.evaluate(()=>window.modelComposerCalls)).toEqual([['effort',''],['effort','low']]);
 });
 
 test('the original standalone picker API still selects by keyboard and closes',async({page})=>{

@@ -3,7 +3,6 @@ import { renderFixture } from './fixture-render';
 import {ProjectContextSurface} from '../../apps/web/src/ProjectContextSurface';
 import {WorkspaceSurfaceBody} from '../../apps/web/src/WorkspaceSurfaceBody';
 import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
-import {ComposerTaskActions} from '../../apps/web/src/ComposerToolbar';
 import {UsageFooter} from '../../apps/web/src/UsageFooter';
 import {UsageDialog} from '../../apps/web/src/UsageDialog';
 import {runtimeUsageReport} from '../../apps/web/src/usage-presentation';
@@ -52,7 +51,7 @@ function Fixture(){
    <section className="wo5-redundant-tool" aria-label="Tool destination">
     {tool==='output'?<RecordedDiffPanel snapshot={snapshot} threadId="thread-a" preferences={{...DEFAULT_PREFERENCES,diffDefaultExpanded:true}}/>:<WorkspaceSurfaceBody kind={tool} binding={{authority:{kind:'local'},threadId:'thread-a',projectId:'project-one'}} snapshot={snapshot} refresh={async()=>{}}/>}
    </section>
-   <div className="wo5-redundant-composer"><textarea aria-label="Prompt" defaultValue="Keep my composer draft"/>{equivalent&&<ComposerTaskActions changeSummary={{added:4,removed:2}} onChanges={()=>setTool('diff')} onCreatePR={()=>{}}/>}</div>
+   <div className="wo5-redundant-composer"><textarea aria-label="Prompt" defaultValue="Keep my composer draft"/></div>
   </section><aside className="wo5-redundant-summaries" aria-label="Conversation summaries">
    <DockedSummary id="wo5-project" title="Project overview" defaultCollapsed={false}><ProjectContextSurface {...policy} thread={thread} snapshot={snapshot} onShowChanges={()=>setTool('diff')}/></DockedSummary>
    <UsageFooter usage={snapshot.usage['thread-a']} visible threadId={ownerless?undefined:'thread-a'} onOpenUsage={noUsageRoute?undefined:id=>setUsageThreadId(id??'thread-b')}/>

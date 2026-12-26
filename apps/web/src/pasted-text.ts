@@ -33,6 +33,10 @@ export function shouldCollapse(text:string,setting:PasteCollapse):boolean{
  if(text.length>PASTE_COLLAPSE_CHARS)return true;
  return countLines(text)>Number(setting);
 }
+export function insertDraftText(current:string,text:string,caret:number){
+ let at=Math.max(0,Math.min(current.length,Math.floor(caret)));if(at>0&&at<current.length&&/[\uD800-\uDBFF]/.test(current[at-1])&&/[\uDC00-\uDFFF]/.test(current[at]))at++;
+ return {text:current.slice(0,at)+text+current.slice(at),caret:at+text.length};
+}
 export function firstLine(text:string):string{
  for(const line of text.split('\n')){const trimmed=line.trim();if(trimmed)return trimmed.length>80?trimmed.slice(0,80)+'…':trimmed;}
  return '';

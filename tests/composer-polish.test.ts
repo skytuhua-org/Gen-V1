@@ -2,7 +2,6 @@ import {describe,expect,it} from 'vitest';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {ModelPicker} from '../apps/web/src/ModelPicker.tsx';
-import {ComposerTaskActions} from '../apps/web/src/ComposerToolbar.tsx';
 import type {ModelInfo} from '../packages/contracts';
 
 const model:ModelInfo={id:'review/local-fixture',name:'Fixture',provider:'review'};
@@ -42,16 +41,18 @@ describe('ModelPicker disabled states',()=>{
  });
 });
 
-describe('ComposerTaskActions change counts',()=>{
- const props={onChanges:()=>{},onCreatePR:()=>{}};
- it('renders only the Changes label for a zero summary',()=>{
-  const html=renderToStaticMarkup(createElement(ComposerTaskActions,{...props,changeSummary:{added:0,removed:0}}));
-  expect(html).not.toContain('composer-change-counts');
-  expect(html).toContain('>Changes<');
- });
- it('renders counts when any line changed',()=>{
-  const html=renderToStaticMarkup(createElement(ComposerTaskActions,{...props,changeSummary:{added:2,removed:0}}));
-  expect(html).toContain('>+2<');
-  expect(html).toContain('>−0<');
+describe('ModelPicker combined label and removed actions',()=>{
+ it('renders model name and effort in one button without Start new task',()=>{
+  const html=renderToStaticMarkup(createElement(ModelPicker,{
+   models:[{id:'openai/gpt-6.2-sol',name:'GPT-6.2 Sol',provider:'openai',thinkingLevels:['low','high']}],
+   modelId:'openai/gpt-6.2-sol',
+   thinkingLevel:'high',
+   onThinkingChange:()=>{},
+   onChange:()=>{},
+  }));
+  expect(html).toContain('GPT-6.2 Sol');
+  expect(html).toContain('High');
+  expect(html).not.toContain('Start new task');
+  expect(html).not.toContain('model-picker-new-task');
  });
 });

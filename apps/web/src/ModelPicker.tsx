@@ -14,8 +14,8 @@ export interface ModelPickerProps {
  ref?:Ref<ModelPickerHandle>;
  models:ModelInfo[];modelId:string;onChange:(id:string)=>void;disabled?:boolean;
  thinkingLevel?:string;onThinkingChange?:(level:string)=>void;
- /** New-task binding note; selecting a profile never rebinds an existing thread. */
- scopeHint?:string;onNewTask?:(modelId:string)=>void;
+  /** New-task binding note; selecting a profile never rebinds an existing thread. */
+  scopeHint?:string;
  /** Resolved model provenance (issue #1481): `project` shows the color dot, `project-unavailable` asks for a pick. */
  source?:ModelSource;projectColor?:string;projectName?:string;
  /** Why the picker is locked while the thread is held (read-only/archived/detached/pending/closing). */
@@ -34,7 +34,7 @@ function readFavorites():string[]{
 }
 type ModelFilter={kind:'all'|'favorites'}|{kind:'provider';provider:string};
 
-export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinkingLevel='',onThinkingChange,scopeHint,onNewTask,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
+export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinkingLevel='',onThinkingChange,scopeHint,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
  const desktop=useDesktop();
  const id=useId(),trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null),efforts=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[present,setPresent]=useState(false),[query,setQuery]=useState(''),[activeId,setActiveId]=useState(modelId);
@@ -102,7 +102,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
  function pickerTabOrder():HTMLElement[]{
   const root=popover.current,input=search.current;if(!root||!input)return[];
   const focusable=visibleFocusable(root),rail=focusable.filter(element=>element.closest('.model-picker-rail'));
-  const rest=focusable.filter(element=>!element.closest('.model-picker-rail')&&element!==input&&(element.classList.contains('model-picker-favorite')||element.classList.contains('model-picker-new-task')||element.classList.contains('model-picker-effort')||element.classList.contains('model-picker-settings')||element.classList.contains('quiet')));
+  const rest=focusable.filter(element=>!element.closest('.model-picker-rail')&&element!==input&&(element.classList.contains('model-picker-favorite')||element.classList.contains('model-picker-effort')||element.classList.contains('model-picker-settings')||element.classList.contains('quiet')));
   return emptyModels?[input,...rest]:[input,...rail,...rest];
  }
  function focusAfterTrigger(){
@@ -119,7 +119,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
   return()=>cancelAnimationFrame(frame);},[open,active?.id]);
  return <>
   <button ref={trigger} type="button" role="combobox" aria-label={triggerLabel} aria-expanded={open&&!locked} aria-haspopup={combined?'dialog':'listbox'} aria-controls={open?(combined?id+'-picker':id+'-list'):undefined} aria-disabled={locked||undefined} data-locked={locked||undefined} data-unavailable={unavailable||undefined} className="composer-tool model-picker-trigger" title={triggerTitle} onClick={()=>{if(locked)return;open?close(true):show()}} onKeyDown={event=>{if(isComposing(event)||event.altKey||event.ctrlKey||event.metaKey)return;if(['ArrowDown','ArrowUp','Enter',' '].includes(event.key)){event.preventDefault();if(open)search.current?.focus();else show();}}}>
-   {unavailable?<CircleAlert className="model-picker-trigger-icon" size={16} strokeWidth={2} aria-hidden="true"/>:<Bot className="model-picker-trigger-icon" size={16} aria-hidden="true"/>}{source==='project'&&<span className="model-picker-project-dot" style={{background:projectColor}} aria-hidden="true"/>}<span className="model-picker-trigger-name" title={unavailable?modelId:undefined}>{label}</span>{caption&&<span className="model-picker-trigger-effort">{caption}</span>}<ChevronDown size={12} data-open={open}/>
+   {unavailable&&<CircleAlert className="model-picker-trigger-icon" size={14} strokeWidth={2} aria-hidden="true"/>}{source==='project'&&<span className="model-picker-project-dot" style={{background:projectColor}} aria-hidden="true"/>}<span className="model-picker-trigger-name" title={unavailable?modelId:undefined}>{label}</span>{caption&&<span className="model-picker-trigger-effort">{caption}</span>}<ChevronDown size={12} data-open={open}/>
 
   </button>
   <Popover anchor={trigger} contentRef={popover} initialFocus={search} open={open&&!locked} present={present}
@@ -172,7 +172,6 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
      })}</div>)}
     </div>
     {!emptyModels&&scopeHint&&<p className="model-picker-scope" role="note">{scopeHint}</p>}
-    {!emptyModels&&onNewTask&&<button type="button" className="model-picker-new-task" disabled={!modelId} onClick={()=>{onNewTask(modelId);close();}}>Start new task with {name}</button>}
    </div>
    {combined&&!emptyModels&&<div className="model-picker-reasoning" role="group" aria-label="Reasoning">
     <div className="model-picker-reasoning-head"><span>Reasoning</span><small>{selected?.name??(modelId||'Select model')}</small></div>

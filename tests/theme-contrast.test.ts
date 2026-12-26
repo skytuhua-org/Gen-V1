@@ -228,7 +228,6 @@ describe('appearance theme contrast audit', () => {
       ['files/files.css', '.project-search-more'],
       ['model-picker.css', '.model-picker-search'],
       ['map-view.css', '.task-map-themes'],
-      ['context-inspector.css', '.context-request-tabs>button[aria-selected="true"]'],
       ['relationship-graph.css', '.task-graph-check'],
     ]) {
       const rule = [...source('apps/web/src/' + path).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
@@ -290,7 +289,7 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/settings.css': ['.settings-result', '.settings-switch'],
       'apps/web/src/interaction-tools.css': ['.review-item-nav[aria-current=step]', '.review-decision-choice'],
       'apps/web/src/software-development.css': ['.software-list button', '.software-blocking-checks button'],
-      'apps/web/src/model-picker.css': ['.model-picker-new-task', '.model-picker-search'],
+      'apps/web/src/model-picker.css': ['.model-picker-search'],
       'apps/web/src/task-table.css': ['.task-table .task-table-follow', '.task-table-filter-field'],
       'apps/web/src/workspace-canvas.css': ['.canvas-side-composer textarea'],
       'apps/web/src/work-objects.css': ['.trace-filter', '.architecture-node', '.workflow-card'],
@@ -323,7 +322,6 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/side-chat.css': ['.side-chat-composer'],
       'apps/web/src/agents-workspace/agents-workspace.css': ['.agents-workspace .agents-composer.composer'],
       'apps/web/src/loading-state.css': ['.loading-composer'],
-      'apps/web/src/composer-toolbar.css': ['.composer-context-chip'],
       'packages/ui-shell/summary-dock.css': ['.docked-summary'],
     };
     for (const [path, selectors] of Object.entries(shells)) {
@@ -349,7 +347,6 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/software-development.css': ['.software-response-tabs button[aria-selected=true]'],
       'apps/web/src/planning-question.css': ['.planning-option.is-selected'],
       'apps/web/src/connections.css': ['.connection-account-row[data-chosen="true"]'],
-      'apps/web/src/context-inspector.css': ['.context-request-tabs>button[aria-selected="true"]'],
     })) {
       const rules = [...source(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)];
       for (const selector of selectors) {

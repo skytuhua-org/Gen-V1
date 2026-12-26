@@ -93,8 +93,6 @@ for(const [params,combined] of [['standalone=1&short=1',false],['short=1',true]]
  }
  await page.keyboard.press('Tab');
  await expect(page.getByRole('button',{name:'Add openai/alpha to favorites',exact:true})).toBeFocused();
- await page.keyboard.press('Tab');
- await expect(page.getByRole('button',{name:'Start new task with Alpha',exact:true})).toBeFocused();
  if(combined){
   await page.keyboard.press('Tab');
   await expect(page.getByRole('radio',{name:'High',exact:true})).toBeFocused();
@@ -315,7 +313,6 @@ for (const width of [500, 360]) test(`short combined model picker keeps search a
   await expect(field).toBeFocused();
   await expect(popup).toHaveCSS('animation-name','ui-popover-fade');
   await expect(page.locator('.model-picker-scope')).toBeHidden();
-  await expect(page.getByRole('button',{name:/^Start new task/})).toBeHidden();
   expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(66);
   const popupBox=(await popup.boundingBox())!, fieldBox=(await field.boundingBox())!;
   expect(fieldBox.y).toBeGreaterThanOrEqual(popupBox.y);
@@ -337,7 +334,6 @@ for (const width of [500, 360]) test(`short combined model picker keeps search a
   await expect(list.locator('.model-picker-empty')).toContainText('No matching models');
   await page.setViewportSize({width,height:341});
   await expect(page.locator('.model-picker-scope')).toBeVisible();
-  await expect(page.getByRole('button',{name:/^Start new task/})).toBeVisible();
   await field.press('Escape');
   await expect(trigger(page)).toBeFocused();
 });

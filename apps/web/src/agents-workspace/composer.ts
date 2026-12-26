@@ -1,14 +1,12 @@
 import type {AgentSummary} from '../../../../packages/contracts/agent-inventory';
 import {AgentFollowUpSchema, type AgentInputTicket} from '../../../../packages/contracts/agent-input';
 import {ApiError, command} from '../api';
-import {journalCompareAndSwap, journalEntries, journalGeneration, journalReadRecord, journalSubscribe, journalWrite} from '../journal';
+import {journalCompareAndSwap, journalGeneration, journalReadRecord, journalSubscribe, journalWrite} from '../journal';
 import type {SkillReference} from '../../../../packages/contracts/skill-catalog';
 import {skillBindingSchema, skillBindingsSchema, type SkillBinding} from '../composer-commands';
 import {changeTerminalExcerpts,clearAcceptedExcerpts,editTerminalExcerpt,excerptDraftKey,readTerminalExcerpts,type TerminalExcerpt} from '../terminal-excerpts';
 import {changePastedTexts,clearAcceptedPastes,pasteDraftKey,pastedTextSchema,readPastedTexts,serializeComposerPrompt,type PastedText} from '../pasted-text';
 import {clearAcceptedSkills, readSkillBindings, skillDraftKey} from '../composer-skill-drafts';
-import {logicalOwnerV1Schema, sameLogicalOwner, sendModeV1Schema, sourceRefsV1Schema, type LogicalOwnerV1, type SourceRefV1} from '../../../../packages/contracts/source-selection';
-import {clearAcceptedSourceDraft, parseSourceDraftMetadata, readSourceDraft} from '../workbench-recovery';
 import {modelChoiceKey} from '../project-model-defaults';
 import {errorMessage} from '../../../../packages/ui-shell/format-utils';
 
@@ -17,7 +15,7 @@ interface AgentSend {agent: AgentSummary; content: string; commandId: string; is
 /** A real conversation owner can share drafts without joining the agent inventory. */
 export interface ConversationComposerTarget {kind: 'conversation'; projectId?:string; workspaceId?:string; threadId: string; modelId: string | null; working: boolean}
 export type ComposerTarget = AgentSummary | ConversationComposerTarget;
-export interface ParentSend {threadId: string; modelId: string | null; thinkingLevel?: string | null; content: string; commandId: string; attachmentIds?: string[]; skills?: SkillReference[]; sourceRefs?: SourceRefV1[]; sendMode?: 'NOW' | 'AFTER_CURRENT'; requestContextId?: string; signal?: AbortSignal}
+export interface ParentSend {threadId: string; modelId: string | null; thinkingLevel?: string | null; content: string; commandId: string; attachmentIds?: string[]; skills?: SkillReference[]; requestContextId?: string; sourceRefs?: unknown; sendMode?: unknown; signal?: AbortSignal}
 const inventoryAgent = (target: ComposerTarget): target is AgentSummary => !('kind' in target);
 const identity = (target: ComposerTarget) => target.threadId ?? (inventoryAgent(target) ? target.agentId : '');
 /** Parent supplies canonical run/epoch validation and durable receipts. No child message.send fallback. */
@@ -45,7 +43,7 @@ export interface SharedAgentComposers {
  addPaste(agent:ComposerTarget,paste:PastedText):Promise<void>;
  editPaste(agent:ComposerTarget,id:string,text:string):Promise<void>;
  removePaste(agent:ComposerTarget,id:string):Promise<void>;
- submit(agent: ComposerTarget, options?: {thinkingLevel?: string | null; submission?: ComposerSubmission; sourceContextVisible?:boolean; requestContextId?: string}): Promise<void>;
+ submit(agent: ComposerTarget, options?: {thinkingLevel?: string | null; submission?: ComposerSubmission; requestContextId?: string}): Promise<void>;
  clearError(agent: ComposerTarget): void;
  cancel(agent: ComposerTarget): void;
  stop(agent: ComposerTarget): Promise<void>;
@@ -53,7 +51,7 @@ export interface SharedAgentComposers {
  supports(agent: ComposerTarget): boolean;
  dispose(): void;
 }
-interface PendingSend {commandId: string; content: string; generation: string | undefined; attachmentIds?: string[]; modelId?: string | null; thinkingLevel?: string | null; skills?: SkillBinding[]; excerpts?:TerminalExcerpt[]; excerptGeneration?:string; pastes?:PastedText[]; pasteGeneration?:string; sourceRefs?:SourceRefV1[]; sourceOwner?:LogicalOwnerV1; sourceGeneration?:string; sendMode?:'NOW'|'AFTER_CURRENT'; requestContextId?: string}
+interface PendingSend {commandId: string; content: string; generation: string | undefined; attachmentIds?: string[]; modelId?: string | null; thinkingLevel?: string | null; skills?: SkillBinding[]; excerpts?:TerminalExcerpt[]; excerptGeneration?:string; pastes?:PastedText[]; pasteGeneration?:string; requestContextId?: string; /** Only in records stored by older versions; replayed unchanged so a retry matches the original command. */ sourceRefs?: unknown; sendMode?: unknown}
 interface Entry {agent: ComposerTarget; inventory?: AgentSummary; stopEpoch: number; state: ComposerState; pending?: PendingSend; prepared?: Promise<void>; sendAbort?: AbortController; listeners: Set<() => void>; unsubscribe?: () => void}
 export function createSharedAgentComposers(actions: {sendParent(input: ParentSend): Promise<void>; stopParent(agent: ComposerTarget): Promise<void>; followUp?: ChildFollowUpController; ownership?: (agent: ComposerTarget) => unknown}): SharedAgentComposers {
  const entries = new Map<string, Entry>();
@@ -105,12 +103,6 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
     if(value.pending?.excerpts)value.pending.excerpts=readTerminalExcerpts(value.pending.excerpts);
     if(value.pending?.pastes)value.pending.pastes=readPastedTexts(value.pending.pastes);
     if (value.pending?.skills) value.pending.skills = skillBindingsSchema.parse(value.pending.skills);
-    if (value.pending?.sourceRefs) {
-     value.pending.sourceRefs = sourceRefsV1Schema.parse(value.pending.sourceRefs);
-     value.pending.sourceOwner = logicalOwnerV1Schema.parse(value.pending.sourceOwner);
-     if (value.pending.sourceRefs.some(ref => !sameLogicalOwner(ref.source.logicalOwner, value.pending!.sourceOwner!))) throw Error('Invalid pending source ownership.');
-    }
-    if (value.pending?.sendMode) value.pending.sendMode = sendModeV1Schema.parse(value.pending.sendMode);
     emit(value, {draft: draft?.value ?? '', skills: readSkillBindings(skills?.value), excerpts:readTerminalExcerpts(excerpts?.value), pastes:readPastedTexts(pastes?.value), ready: true, retry: Boolean(value.pending), ticket: ticket?.value, modelId: typeof modelChoice?.value === 'string' && modelChoice.value ? modelChoice.value : undefined, thinkingLevel: typeof thinking?.value === 'string' ? thinking.value || null : undefined, error: value.state.error === recoveryError ? '' : value.state.error});
     if (ticket?.value && inventoryAgent(agent)) actions.followUp?.track?.(agent, ticket.value);
    } catch {
@@ -181,32 +173,8 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
    const submittedGeneration = submission ? submission.generation : journalGeneration(key(agent));
    const submittedExcerptGeneration = submission?.excerpts===undefined?journalGeneration(excerptDraftKey(identity(agent))):submission.excerptGeneration;
    const submittedPasteGeneration = submission?.pastes===undefined?journalGeneration(pasteDraftKey(identity(agent))):submission.pasteGeneration;
-   const sourceOwner:LogicalOwnerV1 = {threadId:identity(agent),projectId:agent.projectId??null,workspaceId:inventoryAgent(agent)?null:agent.workspaceId??null};
-   let sourceFields:Pick<PendingSend,'sourceRefs'|'sourceOwner'|'sourceGeneration'|'sendMode'> = {};
-   // Acquire the existing companion before transport, while excluding a concurrent
-   // submit. Uncertain retries never replace their frozen source identities.
-   emit(value, {busy:true});
-   try {
-    if(!options?.sourceContextVisible){
-     const prefix=`source-context:${encodeURIComponent(identity(agent))}:`;
-     for(const entry of await journalEntries())if(entry.key.startsWith(prefix)){
-      const metadata=entry.record.value as {logicalOwner?:unknown};
-      const retained=parseSourceDraftMetadata(metadata,logicalOwnerV1Schema.parse(metadata?.logicalOwner));
-      if(retained.sourceRefs.length||retained.sendMode!=='NOW'||retained.conflictState!=='NONE')throw Error('Open this task in its source-aware composer to review retained sources and delivery mode before sending.');
-     }
-    }
-    if (value.pending?.sourceOwner && !sameLogicalOwner(value.pending.sourceOwner, sourceOwner)) throw Error('The pending source owner or workspace changed. Original input is retained.');
-    if(value.pending?.sourceOwner&&!options?.sourceContextVisible)throw Error('Open this task in its source-aware composer to review the retained source context before sending.');
-    if (!value.pending) {
-     const source = await readSourceDraft(sourceOwner);
-     if (source.conflictState !== 'NONE') throw Error('Resolve the retained source draft conflict before sending.');
-     if((source.sourceRefs.length||source.sendMode!=='NOW')&&!options?.sourceContextVisible)throw Error('Open this task in its source-aware composer to review selected sources and delivery mode before sending.');
-     if (inventoryAgent(agent) && agent.parentId && source.sourceRefs.length) throw Error('Attach selected sources in the parent conversation.');
-     if (source.sourceRefs.length || source.sendMode !== 'NOW') sourceFields = {sourceRefs:source.sourceRefs,sourceOwner,sourceGeneration:source.generation,sendMode:source.sendMode};
-    }
-   } catch(cause) {emit(value,{busy:false,error:errorMessage(cause, 'Source context could not be recovered.'),retry:Boolean(value.pending)});return;}
    const chosenModelId = (inventoryAgent(agent) ? value.state.modelId : undefined) || agent.modelId;
-   const pending = value.pending ?? {commandId: crypto.randomUUID(), content, ...(submission?.attachmentIds !== undefined ? {attachmentIds: [...submission.attachmentIds]} : {}), ...sourceFields, ...(options?.requestContextId ? {requestContextId: options.requestContextId} : {}), ...(excerpts.length?{excerpts,excerptGeneration:submittedExcerptGeneration}:{}), ...(pastes.length?{pastes,pasteGeneration:submittedPasteGeneration}:{}), generation: submittedGeneration, modelId: chosenModelId, ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...((skills?.length ?? 0) > 0 ? {skills: skillBindingsSchema.parse(skills)} : {})};
+   const pending = value.pending ?? {commandId: crypto.randomUUID(), content, ...(submission?.attachmentIds !== undefined ? {attachmentIds: [...submission.attachmentIds]} : {}), ...(options?.requestContextId ? {requestContextId: options.requestContextId} : {}), ...(excerpts.length?{excerpts,excerptGeneration:submittedExcerptGeneration}:{}), ...(pastes.length?{pastes,pasteGeneration:submittedPasteGeneration}:{}), generation: submittedGeneration, modelId: chosenModelId, ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...((skills?.length ?? 0) > 0 ? {skills: skillBindingsSchema.parse(skills)} : {})};
    value.pending = pending; emit(value, {busy: true, error: '', retry: false});
    const sendAbort = new AbortController(); value.sendAbort = sendAbort;
    let sendTimedOut = false;
@@ -226,7 +194,7 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
     } else {
      // The abort signal is ephemeral transport plumbing: attach it non-enumerably so
      // snapshot comparisons and journals of the send input never see it.
-     const input: ParentSend = {threadId: identity(agent), modelId: pending.modelId === undefined ? chosenModelId : pending.modelId, ...(pending.thinkingLevel !== undefined ? {thinkingLevel: pending.thinkingLevel} : {}), content: pending.content, commandId: pending.commandId, ...(pending.attachmentIds !== undefined ? {attachmentIds: pending.attachmentIds} : {}), ...(pending.requestContextId ? {requestContextId: pending.requestContextId} : {}), ...(pending.skills?.length ? {skills: pending.skills.map(binding => binding.ref)} : {}), ...(pending.sourceRefs?{sourceRefs:pending.sourceRefs}:{}), ...(pending.sendMode?{sendMode:pending.sendMode}:{})};
+     const input: ParentSend = {threadId: identity(agent), modelId: pending.modelId === undefined ? chosenModelId : pending.modelId, ...(pending.thinkingLevel !== undefined ? {thinkingLevel: pending.thinkingLevel} : {}), content: pending.content, commandId: pending.commandId, ...(pending.attachmentIds !== undefined ? {attachmentIds: pending.attachmentIds} : {}), ...(pending.requestContextId ? {requestContextId: pending.requestContextId} : {}), ...(pending.skills?.length ? {skills: pending.skills.map(binding => binding.ref)} : {}), ...(pending.sourceRefs ? {sourceRefs: pending.sourceRefs} : {}), ...(pending.sendMode ? {sendMode: pending.sendMode} : {})};
      Object.defineProperty(input, 'signal', {value: sendAbort.signal});
      await Promise.race([actions.sendParent(input), sendAborted]);
     }
@@ -234,7 +202,6 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
     await clearAcceptedSkills(skillDraftKey(identity(agent)), pending.skills ?? []);
     await clearAcceptedExcerpts(identity(agent),pending.excerptGeneration);
     if(pending.pastes?.length)await clearAcceptedPastes(identity(agent),pending.pastes);
-    if(pending.sourceOwner) await clearAcceptedSourceDraft(pending.sourceOwner,pending.sourceGeneration);
     await journalWrite(pendingKey(agent), null); value.pending = undefined;
     // journal notifications own the draft; never clear text authored during transport.
     const [draft, skills, excerpts, pastes] = await Promise.all([journalReadRecord<string>(key(agent)), journalReadRecord(skillDraftKey(identity(agent))),journalReadRecord(excerptDraftKey(identity(agent))),journalReadRecord(pasteDraftKey(identity(agent)))]); emit(value, {draft: draft?.value ?? value.state.draft, skills: readSkillBindings(skills?.value),excerpts:readTerminalExcerpts(excerpts?.value),pastes:readPastedTexts(pastes?.value)});
@@ -271,9 +238,9 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
 /** The outer host adopts this owner for both its ordinary composer and agent columns. */
 export function createPersonalAgentComposers(followUp?: ChildFollowUpController, ownership?: (agent: ComposerTarget) => unknown): SharedAgentComposers {
  return createSharedAgentComposers({
-  sendParent: async ({threadId, modelId, thinkingLevel, content, commandId, attachmentIds, skills, sourceRefs, sendMode, requestContextId, signal}) => {
+  sendParent: async ({threadId, modelId, thinkingLevel, content, commandId, attachmentIds, skills, requestContextId, sourceRefs, sendMode, signal}) => {
    const target: ConversationComposerTarget = {kind: 'conversation', threadId, modelId, working: false}, owner = ownership?.(target);
-   await command('message.send', {content, modelId, ...(attachmentIds !== undefined ? {attachmentIds} : {}), ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...(skills?.length ? {skills} : {}), ...(sourceRefs?{sourceRefs}:{}), ...(sendMode?{sendMode}:{}), ...(requestContextId ? {requestContextId} : {})}, threadId, commandId, () => !ownership || owner !== undefined && ownership(target) === owner, signal);
+   await command('message.send', {content, modelId, ...(attachmentIds !== undefined ? {attachmentIds} : {}), ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...(skills?.length ? {skills} : {}), ...(requestContextId ? {requestContextId} : {}), ...(sourceRefs ? {sourceRefs} : {}), ...(sendMode ? {sendMode} : {})}, threadId, commandId, () => !ownership || owner !== undefined && ownership(target) === owner, signal);
   },
   stopParent: async agent => {
    const owner = ownership?.(agent);
