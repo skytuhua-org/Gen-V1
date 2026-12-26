@@ -16,7 +16,7 @@ export interface ComposerToolbarProps {
  onTranscript:(text:string)=>void;disabled?:boolean;working?:boolean;
  modelScopeHint?:string;onModelNewTask?:(modelId:string)=>void;onModelSettings?:()=>void;
  modelSource?:ModelSource;modelProjectColor?:string;modelProjectName?:string;
- separateActions?:boolean;leading?:ReactNode;runtime?:ReactNode;context?:ReactNode;trailing?:ReactNode;enhance?:ReactNode;
+ separateActions?:boolean;leading?:ReactNode;runtime?:ReactNode;context?:ReactNode;trailing?:ReactNode;
 }
 interface VoiceResult {isFinal:boolean;length:number;[index:number]:{transcript:string}}
 interface VoiceEvent {resultIndex:number;results:ArrayLike<VoiceResult>}
@@ -128,7 +128,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  </div>;
 }
 
-export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,threadProjectId,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,onModelSettings,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,runtime,context,trailing,enhance}:ComposerToolbarProps){
+export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,threadProjectId,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,onModelSettings,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,runtime,context,trailing}:ComposerToolbarProps){
  const [listening,setListening]=useState(false),[error,setError]=useState('');
  const session=useRef<{recognition:VoiceRecognition;epoch:number;seen:Set<number>}|null>(null),epoch=useRef(0),transcript=useRef(onTranscript);
  transcript.current=onTranscript;
@@ -175,7 +175,7 @@ export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thi
    </div>
    <div className="composer-runtime-controls" role="group" aria-label="Model, voice and draft tools">
     <ModelPicker ref={modelPickerRef} models={models} modelId={modelId} thinkingLevel={thinkingLevel} onThinkingChange={onThinkingChange} disabled={locked} onChange={onModelChange} scopeHint={modelScopeHint} onNewTask={onModelNewTask} onOpenSettings={onModelSettings} source={modelSource} projectColor={modelProjectColor} projectName={modelProjectName}/>
-    {context}<button type="button" className={`composer-tool composer-voice ${listening?'is-listening':''}`} aria-label={!Voice?'Voice input unavailable':listening?'Stop voice input':'Start voice input'} aria-pressed={listening} title={!Voice?'Voice input is unavailable in this browser':listening?'Stop listening':'Dictate into your draft'} disabled={locked||!Voice} onClick={startVoice}>{microphone}<span className="sr-only">{listening?'Listening':''}</span></button>{enhance}<ComposerOverflow toolbar={toolbar}/>{trailing}
+    {context}<button type="button" className={`composer-tool composer-voice ${listening?'is-listening':''}`} aria-label={!Voice?'Voice input unavailable':listening?'Stop voice input':'Start voice input'} aria-pressed={listening} title={!Voice?'Voice input is unavailable in this browser':listening?'Stop listening':'Dictate into your draft'} disabled={locked||!Voice} onClick={startVoice}>{microphone}<span className="sr-only">{listening?'Listening':''}</span></button><ComposerOverflow toolbar={toolbar}/>{trailing}
    </div>
   </div>
   {error&&<div className="composer-toolbar-error" role="status">{error}<button type="button" className="composer-dismiss" aria-label="Dismiss composer error" onClick={()=>setError('')}>{close}</button></div>}

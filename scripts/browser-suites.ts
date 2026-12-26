@@ -113,7 +113,6 @@ export const browserSuites:BrowserSuite[] = [
   suite('compact-settings'),
   suite('compact-tools-cleanup'),
   suite('composer-commands'),
-  suite('composer-prediction'),
   suite('composer-spellcheck'),
   suite('connect-project'),
   suite('context-connections'),
