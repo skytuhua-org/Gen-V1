@@ -72,7 +72,6 @@ import './prompt-history.css';
 import './shell.css';
 import './connections.css';
 import './workspace-integration.css';
-import './liquid-glass.css';
 
 const emptySnapshot: Snapshot = {
   seq: 0,

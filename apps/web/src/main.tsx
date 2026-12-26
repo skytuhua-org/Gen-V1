@@ -3,7 +3,6 @@ import '@fontsource-variable/inter';
 import './styles.css';
 import './frontend-fidelity.css';
 import './empty-workspace.css';
-import './ornament.css';
 import {SurfaceBoundary} from './SurfaceBoundary';
 
 // The personal harness is always the shell. Optional installed plug-ins are
