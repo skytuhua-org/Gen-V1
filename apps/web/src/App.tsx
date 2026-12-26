@@ -945,6 +945,7 @@ export function App() {
       aria-keyshortcuts={ariaKeyShortcuts(['toggle-workspace-panel'], keybindingsForPlatform)}
       onClick={() => {
         if (panelOpenRef.current) rescuePanelFocus();
+        else panelFocusOnOpen.current = true;
         setLayout(value => ({ ...value, rightPanelOpen: !value.rightPanelOpen }));
       }}
     >

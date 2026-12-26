@@ -192,8 +192,10 @@ export function TooltipLayer() {
     };
     const leaveFocus=()=>{suppressed=null;reset();};
     const key=(event:KeyboardEvent)=>{
-      if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||event.keyCode===229)return;
-      if(active?.opened&&currentOwner(active)){event.preventDefault();event.stopPropagation();}
+      // Typing in a field dismisses its hint, and Escape still reaches the field.
+      const field=event.target instanceof Element&&event.target.matches('input,textarea,[contenteditable="true"]');
+      if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.key!=='Escape'&&!(field&&active))return;
+      if(!field&&active?.opened&&currentOwner(active)){event.preventDefault();event.stopPropagation();}
       suppressed=active??suppressed;
       reset();
     };
