@@ -47,7 +47,7 @@ async function fixture(page: Page, kind = 'repository.test') {
     transform(value: typeof transform) { transform = value; }, unavailable() { unavailable = true; },
     holdNext() { let release!: () => void; hold = new Promise<void>(resolve => { release = resolve; }); return release; },
     async open() { await page.goto('/'); await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
-      return page.locator('[data-operation-id="advice-operation"]'); },
+      const card = page.locator('[data-operation-id="advice-operation"]'); await card.locator('.operation-details > summary').click(); return card; },
   };
 }
 
@@ -60,13 +60,13 @@ test('historical advice follows the trust decision and cannot enable a declined 
   await expect(review).toContainText('Uncertainty: low');
   await expect(review).toContainText('The launch matches the approved executable allowlist.');
   await expect(operation.getByRole('button', { name: 'Approve operation', exact: true })).toBeDisabled();
-  expect(await review.evaluate(element => Boolean(element.parentElement?.querySelector('.project-trust-summary')?.compareDocumentPosition(element)! & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  expect(await review.evaluate(element => Boolean(element.closest('.decision')?.querySelector('.project-trust-summary')?.compareDocumentPosition(element)! & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   expect(value.host.commands.filter(command => command.type.startsWith('operation.'))).toEqual([]);
 });
 
 test('Context7 shows its actual host runner, unrestricted policy and blocked isolation stage', async ({ page }) => {
   const value = await fixture(page, 'integration.context7'), operation = await value.open(), review = operation.getByRole('region', { name: 'Execution review', exact: true });
-  await expect(operation.getByRole('note', { name: 'Execution policy', exact: true })).toContainText('Unrestricted host');
+  await expect(operation.getByRole('note', { name: 'Execution policy', exact: true })).toContainText('full access');
   await expect(review).toContainText('TRUSTED_HOST'); await expect(review).toContainText('context7-stdio');
   await expect(review).toContainText('Files: unrestricted'); await expect(review).toContainText('Network: unrestricted');
   await expect(review).toContainText('Child processes: unrestricted'); await expect(review).toContainText('Blocked stage: isolated execution');
@@ -137,6 +137,8 @@ test(`a late advice response is fenced after the ${name} changes`, async ({ page
   try {
     const operation = await value.open(); await expect.poll(value.reads).toBe(1);
     Object.assign(value.operation, patch); value.fresh(); await value.host.publish(); await expect.poll(value.reads).toBe(2);
+    // A new revision is a new card, with its details closed again.
+    if (name === 'revision') await operation.locator('.operation-details > summary').click();
     const review = operation.getByRole('region', { name: 'Execution review', exact: true });
     await expect(review.locator(`time[datetime="${nextTime}"]`)).toBeVisible();
     const old = page.waitForResponse(async response => response.url().includes('/api/operation-execution-review?') && (await response.json()).advice.recorded?.recordedAt === firstTime);

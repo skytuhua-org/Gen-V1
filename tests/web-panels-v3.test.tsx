@@ -2,10 +2,10 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {basename} from 'node:path';
 import {expect as browserExpect, type Page} from '@playwright/test';
 import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
-import {createElement, type RefObject} from 'react';
+import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {useTableControls} from '../apps/web/src/TaskTableControls';
-import {columnWidth, cycleSort, keyboardWidth, moveColumn, reconcileOrder, tableCellText, tableView, type TableColumn} from '../apps/web/src/task-table-model';
+import {cycleSort, tableCellText, tableView, type TableColumn} from '../apps/web/src/task-table-model';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -14,25 +14,24 @@ const columns: TableColumn[] = [
   {key: 'tokens', label: 'Tokens', type: 'number'},
 ];
 const rows = [{name: 'beta', tokens: 30}, {name: 'alpha', tokens: 5}];
+const manyRows = Array.from({length: 8}, (_, index) => ({name: `row ${index}`, tokens: index}));
 
-function Probe({selectable}: {selectable?: boolean}) {
-  const scroll = {current: null} as RefObject<HTMLDivElement | null>;
-  const controls = useTableControls(columns, rows, scroll, () => {}, selectable ?? false);
+function Probe({interactive}: {interactive: boolean}) {
+  const controls = useTableControls(columns, interactive ? manyRows : rows, () => {}, interactive);
   return <><div data-testid="filter">{controls.filter}</div><table><thead><tr>{controls.headers}</tr></thead></table><span data-testid="view-size">{controls.view.length}</span></>;
 }
 
 describe('TaskTableControls static contract', () => {
-  it('renders every column label with sort, move and resize controls and announces row count', () => {
-    const html = renderToStaticMarkup(createElement(Probe));
-    for (const label of ['Name', 'Tokens']) {
-      expect(html).toContain(`aria-label="Sort ${label}"`);
-      expect(html).toContain(`aria-label="Move ${label} column"`);
-      expect(html).toContain(`aria-label="Resize ${label} column"`);
-    }
+  it('renders sort and filter controls for an interactive table', () => {
+    const html = renderToStaticMarkup(createElement(Probe, {interactive: true}));
+    for (const label of ['Name', 'Tokens']) expect(html).toContain(`aria-label="Sort ${label}"`);
     expect(html).toContain('aria-label="Filter rows"');
-    expect(html).toContain('aria-valuemax="420"');
-    expect(html).toContain('Drag or use Alt+Left/Right to move');
-    expect(html).toContain('data-testid="view-size"');
+    expect(html).not.toMatch(/Move|Resize/);
+  });
+  it('renders plain column labels otherwise', () => {
+    const html = renderToStaticMarkup(createElement(Probe, {interactive: false}));
+    for (const label of ['Name', 'Tokens']) expect(html).toContain(label);
+    expect(html).not.toMatch(/<button|<input/);
   });
 });
 
@@ -47,17 +46,6 @@ describe('task-table-model decisions', () => {
     expect(tableView(rows, columns, '', {key: 'tokens', direction: 'descending'}).map(row => row.item.name)).toEqual(['beta', 'alpha']);
     expect(tableView(rows, columns, 'alp', null).map(row => row.item)).toEqual([{name: 'alpha', tokens: 5}]);
     expect(tableView(rows, columns, 'missing', null)).toEqual([]);
-  });
-  it('moveColumn and reconcileOrder keep the header order consistent', () => {
-    expect(moveColumn(['a', 'b', 'c'], 'a', 2)).toEqual(['b', 'c', 'a']);
-    expect(reconcileOrder(['c', 'gone', 'a'], ['a', 'b', 'c'])).toEqual(['c', 'a', 'b']);
-  });
-  it('width helpers clamp to the 90..420 contract', () => {
-    expect(columnWidth(10)).toBe(90);
-    expect(columnWidth(10_000)).toBe(420);
-    expect(keyboardWidth(200, 'ArrowLeft')).toBe(180);
-    expect(keyboardWidth(200, 'Home')).toBe(90);
-    expect(keyboardWidth(90, 'End')).toBe(420);
   });
   it('tableCellText formats number columns without exponent drift', () => {
     expect(tableCellText(1e21, {type: 'number'})).not.toContain('e+');
@@ -122,9 +110,8 @@ const fixture = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {ControlConsentPanel} from './apps/web/src/ControlConsentPanel';
-import {PairedDevicesPanel} from './apps/web/src/PairedDevicesPanel';
 import {AgentFileProtection} from './apps/web/src/AgentFileProtection';
-window.commands=[];window.posts=[];window.postRequests=[];window.controlRequests=[];window.commandRequests=[];window.targetRequests=[];window.deviceRequests=[];window.policyRequests=[];window.controlFetches=0;
+window.commands=[];window.posts=[];window.controlRequests=[];window.commandRequests=[];window.targetRequests=[];window.policyRequests=[];window.controlFetches=0;
 window.jsonResponse=value=>({ok:true,status:200,json:async()=>value});
 window.fetch=(url,init={})=>{
  const text=String(url),method=init.method||'GET';
@@ -136,20 +123,6 @@ window.fetch=(url,init={})=>{
   window.controlFetches+=1;
   if(window.holdControl)return new Promise(resolve=>window.controlRequests.push({url:text,resolve,signal:init.signal}));
   return Promise.resolve(window.jsonResponse({seq:1,control:window.controlModel}));
- }
- if(text==='/api/devices'&&method==='GET'){
-  if(window.holdDevices)return new Promise(resolve=>window.deviceRequests.push({url:text,resolve,signal:init.signal}));
-  return Promise.resolve(window.jsonResponse(window.surface));
- }
- if(text==='/api/device-pairing/challenges'){
-  window.posts.push({url:text,method,body:init.body?JSON.parse(init.body):undefined});
-  return Promise.resolve(window.jsonResponse({pairingId:'pair-new',challenge:'abcdef0123456789'.repeat(4),expiresAt:'2100-01-01T00:00:00.000Z'}));
- }
- if(text.startsWith('/api/device-pairing/')||text.startsWith('/api/devices/')){
-  const body=init.body?JSON.parse(init.body):undefined;
-  if(window.holdPosts)return new Promise(resolve=>window.postRequests.push({url:text,method,body,resolve,signal:init.signal}));
-  window.posts.push({url:text,method,body});
-  return Promise.resolve(window.jsonResponse({}));
  }
  if(text.startsWith('/api/agent-file-policy')){
   if(method==='PUT'){window.posts.push({url:text,method,body:JSON.parse(init.body)});if(window.policyPutFailure)return Promise.resolve({ok:false,status:400,json:async()=>window.policyPutFailure});return Promise.resolve(window.jsonResponse({scope:'global',revision:2}));}
@@ -164,7 +137,6 @@ const root=createRoot(document.getElementById('root'));
 window.setThread=id=>root.render(<ControlConsentPanel threadId={id}/>);
 window.unmountPanel=()=>root.unmount();
 if(window.panel==='control')root.render(<ControlConsentPanel threadId="t1"/>);
-if(window.panel==='paired')root.render(<PairedDevicesPanel/>);
 if(window.panel==='policy')root.render(<AgentFileProtection projects={[{id:'project:alpha',label:'Alpha project'}]} busy={false}/>);
 `;
 
@@ -192,10 +164,6 @@ const controlModel = (operations: string[]) => ({
 	},
 	pendingConsent: null, stopAvailable: true, reason: null,
 });
-const pendingEvidence = (pairingId: string, label: string) => ({
-	pairingId, deviceIdentity: { deviceId: pairingId, label, fingerprint: `fp-${pairingId}` },
-	requestedScopes: ["VIEW_TASKS", "VIEW_EVIDENCE"], requestedProjects: ["personal"], claimedAt: null, expiresAt: "2100-01-01T00:00:00.000Z",
-});
 const consentModel = (consentId = "consent-1") => ({
 	state: "consent", liveControlActive: false,
 	modes: [{ mode: "CONSENTED_EXISTING_TAB", available: true, reason: null }],
@@ -214,14 +182,14 @@ describe("web panel async ownership and consent", () => {
 			name: "stub-api-boundary",
 			setup(plugin) {
 				plugin.onResolve({ filter: /^\.\/api$/ }, (args) =>
-					["ControlConsentPanel.tsx", "PairedDevicesPanel.tsx", "AgentFileProtection.tsx"].includes(basename(args.importer)) ? { path: "api", namespace: "stub" } : undefined);
+					["ControlConsentPanel.tsx", "AgentFileProtection.tsx"].includes(basename(args.importer)) ? { path: "api", namespace: "stub" } : undefined);
 				plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
 			},
 		}],
 	});
 	const open = async (seed: Record<string, unknown>): Promise<Page> => browserFixture.open({
 		beforeScript: page => page.evaluate(values => Object.assign(window, {
-			panel: undefined, surface: { devices: [], pending: [], readOnly: true, submitInputAvailable: false },
+			panel: undefined,
 			policies: { global: { revision: 1, rules: [".env"], explicit: true }, "project:alpha": { revision: 3, rules: ["alpha/**"], explicit: true } },
 		}, values), seed),
 	});
@@ -282,50 +250,6 @@ describe("web panel async ownership and consent", () => {
 		await browserExpect(panel.getByRole("alert")).toContainText("stop failed");
 		await expect.poll(() => page.evaluate(() => (window as any).controlFetches)).toBeGreaterThan(before);
 		await browserExpect(panel.getByRole("button", { name: "Decline" })).toBeEnabled();
-	});
-
-	it("keys evidence consent to the exact pairing request", async () => {
-		const first = pendingEvidence("pair-1", "Phone"), second = pendingEvidence("pair-2", "Tablet");
-		const page = await open({ panel: "paired", surface: { devices: [], pending: [first, second], readOnly: true, submitInputAvailable: false } });
-		const rows = page.locator("[data-pairing-id]");
-		await browserExpect(rows).toHaveCount(2);
-		const firstApprove = rows.nth(0).getByRole("button", { name: "Approve read-only access" });
-		const secondApprove = rows.nth(1).getByRole("button", { name: "Approve read-only access" });
-		await rows.nth(0).getByLabel("Explicitly consent to evidence read access").check();
-		await browserExpect(firstApprove).toBeEnabled();
-		await browserExpect(secondApprove).toBeDisabled();
-		await firstApprove.click();
-		await expect.poll(() => page.evaluate(() => (window as any).posts)).toContainEqual(expect.objectContaining({
-			url: "/api/device-pairing/pair-1/confirm", method: "POST",
-			body: { scopes: ["VIEW_TASKS", "VIEW_EVIDENCE"], projects: ["personal"], evidenceConsent: true },
-		}));
-		expect(await page.evaluate(() => (window as any).posts.some((post: any) => post.url === "/api/device-pairing/pair-2/confirm"))).toBe(false);
-	});
-
-	it("aborts a superseded paired-device surface fetch when action ownership changes", async () => {
-		const page = await open({ panel: "paired", holdDevices: true });
-		await expect.poll(() => page.evaluate(() => (window as any).deviceRequests.length)).toBe(1);
-		await page.getByRole("button", { name: "Pair a device" }).click();
-		expect(await page.evaluate(() => (window as any).deviceRequests[0]?.signal.aborted)).toBe(true);
-		await expect.poll(() => page.evaluate(() => (window as any).posts)).toContainEqual(expect.objectContaining({
-			url: "/api/device-pairing/challenges", method: "POST",
-		}));
-		await browserExpect(page.getByText("Pairing code")).toBeVisible();
-	});
-
-	it("keeps pairing mutations independent from polling surface ownership", async () => {
-		const pending = pendingEvidence("pair-long", "Laptop");
-		const page = await open({ panel: "paired", surface: { devices: [], pending: [pending], readOnly: true, submitInputAvailable: false } });
-		const row = page.locator("[data-pairing-id=pair-long]");
-		await row.getByLabel("Explicitly consent to evidence read access").check();
-		await page.evaluate(() => { (window as any).holdDevices = true; (window as any).holdPosts = true; });
-		await row.getByRole("button", { name: "Approve read-only access" }).click();
-		await expect.poll(() => page.evaluate(() => (window as any).postRequests.length)).toBe(1);
-		await expect.poll(() => page.evaluate(() => (window as any).deviceRequests.length), { timeout: 6500 }).toBe(1);
-		expect(await page.evaluate(() => (window as any).postRequests[0]?.signal.aborted)).toBe(false);
-		await page.evaluate(() => (window as any).postRequests[0].resolve((window as any).jsonResponse({})));
-		await expect.poll(() => page.evaluate(() => (window as any).deviceRequests[0]?.signal.aborted)).toBe(true);
-		expect(await page.evaluate(() => (window as any).postRequests[0]?.signal.aborted)).toBe(false);
 	});
 
 	it("ignores a stale global policy response after a newer project scope load", async () => {

@@ -33,8 +33,7 @@ async function nativeBridge(page: Page) {
       list: async () => context.windows,
       onState: () => () => {},
       onCloseRequested: () => () => {},
-      detach: async () => { throw new Error('This fixture does not detach windows.'); },
-      reattach: async () => {}, minimize: async () => {}, signIn: async () => {}, resetBounds: async () => {}, focus: async () => {}, browser: async () => {}, zoom: async () => {}, setZoomKeyPassthrough: async () => {},
+      minimize: async () => {}, signIn: async () => {}, resetBounds: async () => {}, focus: async () => {}, openThread: async () => {}, browser: async () => {}, zoom: async () => {}, setZoomKeyPassthrough: async () => {},
     };
   });
 }
@@ -125,28 +124,4 @@ test('mobile settings remain interactive above the navigation focus region', asy
   await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEditable();
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep this mobile draft.');
-});
-
-test('native settings own Escape without collapsing an expanded artifact or losing edits', async ({ page }) => {
-  const snapshot = taskFixture({ root: 'edit', elements: { edit: { type: 'Input', props: { stateKey: 'note', label: 'Working note' } } } }, {}, { note: 'Original' });
-  const host = await serve(page, snapshot);
-  await page.route('**/api/commands', async route => {
-    const command = route.request().postDataJSON();
-    if (command.type !== 'artifact.expand') return route.fallback();
-    snapshot.artifacts[0].placement = command.payload.expanded ? 'expanded' : 'inline';
-    await route.fulfill({ json: { commandId: command.id, eventSeq: ++snapshot.seq, result: {} } });
-    await host.publish();
-  });
-  await page.goto('/');
-  const note = page.getByRole('textbox', { name: 'Working note', exact: true });
-  await note.fill('Keep the expanded edit.'); await note.evaluate(element => { element.dataset.retained = 'yes'; });
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Collapse artifact', exact: true })).toBeVisible();
-  await page.keyboard.press('Control+,');
-  const dialog = page.getByRole('dialog',{name:'Settings',exact:true}); await expect(dialog).toBeVisible();
-  expect(await dialog.evaluate(element => (element as HTMLElement).inert)).toBe(false);
-  await page.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
-  await page.keyboard.press('Escape'); await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Collapse artifact', exact: true })).toBeVisible();
-  await expect(note).toHaveValue('Keep the expanded edit.'); await expect(note).toHaveAttribute('data-retained', 'yes');
 });

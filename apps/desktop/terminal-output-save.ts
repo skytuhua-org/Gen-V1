@@ -5,7 +5,7 @@ import {dirname,join} from 'node:path';
 
 const MAX_BYTES=8*1024*1024,MAX_PENDING=4;
 const FILENAME=/^terminal-output-\d{8}-\d{6}Z\.txt$/;
-const ALLOWED_SURFACES=new Set(['main','thread','workspace']);
+const ALLOWED_SURFACES=new Set(['main','thread']);
 
 export interface TerminalOutputSaveReceipt {status:'saved'|'cancelled';bytes?:number}
 export interface TerminalOutputSaveOwner {window:BrowserWindow;kind:string;isCurrent:()=>boolean}

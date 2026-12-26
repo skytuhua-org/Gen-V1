@@ -8,7 +8,7 @@ export function integrationPlainError(raw:string,name:string):string{
  return `${name} could not start. The technical details below may help diagnose the problem.`;
 }
 export function inventoryPlainError(raw:string):string{
- if(/ENOENT|no such file|cannot find|not found/i.test(raw))return 'The integration inventory could not be read because some harness files are missing. Reinstalling or repairing the harness usually fixes this.';
- if(/EACCES|EPERM|permission denied|access is denied/i.test(raw))return 'The integration inventory could not be read because the harness does not have permission to access it.';
- return 'The integration inventory could not be loaded. The technical details below may help diagnose the problem.';
+ if(/ENOENT|no such file|cannot find|not found/i.test(raw))return 'Integrations could not be loaded because some app files are missing. Reinstall Gen V1 to fix this.';
+ if(/EACCES|EPERM|permission denied|access is denied/i.test(raw))return 'Integrations could not be loaded because Gen V1 has no permission to read them.';
+ return 'Integrations could not be loaded.';
 }

@@ -22,10 +22,8 @@ workspace presets and settings are application state, not separate URL routes.
 | Changes patch export (copy/save whole view or one file) | `WorkspaceSurfaceBody.tsx` (toolbar and row actions), `patch-export.ts` (client), `apps/server/workspace-routes.ts` (route), `packages/workspace/patch-export.ts` (byte-exact synthesis) | `patch-export` suite |
 
 UI owning files above are under `apps/web/src/` unless a package path is given.
-Test paths are repository-relative. The built-in choices are Workspace and All Agents;
-Code Review, Research, Custom and Visuals are retired presets with retained
-saved records, not new workspace choices. Review now uses the shared linked-pull-requests surface.
-The complete fixture/state registry is [screen-map.ts](../scripts/capture-ui/screen-map.ts).
+Test paths are repository-relative. The window has one layout, described in
+[DESIGN.md](../DESIGN.md); rows for removed screens are historical.
 The exact suite-to-config mapping is [browser-suites.ts](../scripts/browser-suites.ts).
 
 ## Run the UI verify script

@@ -1,7 +1,7 @@
 import {sha256Hex} from '../../packages/core/hash.ts';
 import type {DesktopThreadExportResult} from '../../packages/desktop-contract/index.ts';
 import {desktopId} from '../../packages/desktop-contract/index.ts';
-import {createSimpleExportLane,surfaceOwnsThread,type ExportOwner} from './export-download-lane.ts';
+import {createSimpleExportLane,surfaceIsMain,type ExportOwner} from './export-download-lane.ts';
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const WORLD = 1702;
@@ -27,7 +27,7 @@ export function createThreadExportDownloads() {
     ownershipError: 'the native surface does not own this thread export.',
     urlPrefix: 'data:text/markdown;charset=utf-8;harness-thread-export=',
     dialog: {title: 'Export thread', filters: [{name: 'Markdown', extensions: ['md']}], properties: ['showOverwriteConfirmation']},
-    ownsSurface: (owner, prepared) => surfaceOwnsThread(owner.surface, prepared.threadId),
+    ownsSurface: owner => surfaceIsMain(owner.surface),
   });
   async function exportThread(owner: ThreadExportOwner, payload: unknown): Promise<DesktopThreadExportResult> {
     return lane.run(owner, prepare(payload));

@@ -42,7 +42,7 @@ describe('conversation render failure recovery (M10a behavioral)',()=>{
   const page=await openBundledPage(browser,script);
   try{
    // The conversation-scoped alert appears; the failure never escapes the boundary.
-   await expect.poll(()=>page.getByText('This conversation could not be displayed.',{exact:false}).isVisible()).toBe(true);
+   await expect.poll(()=>page.getByText('This conversation could not be shown.',{exact:false}).isVisible()).toBe(true);
    expect(await page.locator('[role="alert"]').count()).toBe(1);
    // Navigation/shell controls in the same parent surface remain usable.
    await page.getByRole('button',{name:'Shell control'}).click();

@@ -261,8 +261,7 @@ try {
       const w = await waitPower(main, 'holding', 20000);
       step('shots-setup: holding state for capture', w.met, `power=${JSON.stringify(w.got)}`);
     }
-    await main.getByRole('button', {name: 'App controls', exact: true}).click({timeout: 30000});
-    await main.getByRole('menuitem', {name: 'Settings', exact: true}).click({timeout: 30000});
+    await main.getByRole('button', {name: 'Settings', exact: true}).click({timeout: 30000});
     await openAwakeRows();
     {
       const dialog = main.getByRole('dialog', {name: 'Settings'});

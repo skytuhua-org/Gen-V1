@@ -510,6 +510,19 @@ export async function assertInstalledConnectionReady(providerId:string,read:()=>
  catch(cause){const detail=cause instanceof Error?cause.message:'Readiness check failed.';throw Error(`Installed subscription ${providerId}: ${detail}`,{cause});}
 }
 
+async function openInstalledConnection(page:Page,providerId:string){
+ const item=page.locator(`.connection-item[data-provider="${providerId}"]`),toggle=item.locator('.connection-item-toggle');
+ if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
+ const row=item.locator('.connection-row');await expect(row).toBeVisible();await row.scrollIntoViewIfNeeded();return row;
+}
+/** Needs the Accounts section of Settings to be open. */
+export async function assertInstalledConnections(page:Page){
+ for(const connection of SUBSCRIPTION_CONNECTIONS.filter(item=>item.status==='available')){
+  const row=await openInstalledConnection(page,connection.id),button=row.getByRole('button',{name:/^(Sign in to |Retry sign-in$)/}).first();
+  await assertInstalledConnectionReady(connection.id,async()=>(await button.isEnabled())?'enabled':`disabled:${await row.locator('.connection-account-auth').getAttribute('data-state')??'missing'}`);
+ }
+}
+
 async function launchInstalled(executable:string,directory:string,iteration:number,receipt:Record<string,unknown>,ports:readonly[number,number,number],memory?:MemoryRetention,integration?:InstalledVerifierIntegrationOffer,controlBrowserEnabled=false,extraEnvironment?:NodeJS.ProcessEnv){
  if(memory)await (await import('./installed-memory-retention.ts')).assertInstalledMemoryProfile(memory.seed);
  const [hostPort,widgetPort,debugPort]=ports,nonce=randomUUID(),origin='http://127.0.0.1:'+hostPort,debugOrigin='http://127.0.0.1:'+debugPort;
@@ -536,13 +549,12 @@ async function launchInstalled(executable:string,directory:string,iteration:numb
    await message.fill('Keep this installed-app draft.');
    await expect.poll(()=>page.evaluate(()=>new Promise<unknown>((accept,reject)=>{const opened=indexedDB.open('generative-harness-journal',1);opened.onerror=()=>reject(opened.error);opened.onsuccess=()=>{const db=opened.result,read=db.transaction('entries').objectStore('entries').get('draft:new');read.onsuccess=()=>{accept(read.result?.value);db.close();};read.onerror=()=>{reject(read.error);db.close();};};}))).toBe('Keep this installed-app draft.');
    }
-   await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
-   const providers=page.getByRole('navigation',{name:'Subscription providers',exact:true});
-   for(const connection of SUBSCRIPTION_CONNECTIONS.filter(item=>item.status==='available')){await providers.getByRole('radio',{name:connection.label,exact:true}).click();const row=page.locator(`.connection-row[data-provider="${connection.id}"]`),button=row.getByRole('button',{name:/^Connect /}).first();await assertInstalledConnectionReady(connection.id,async()=>(await button.isEnabled())?'enabled':`disabled:${await row.locator('.connection-account-auth').getAttribute('data-state')??'missing'}`);}
-   await page.screenshot({path:join(directory,'installed-settings.png')});await providers.getByRole('radio',{name:'Gemini',exact:true}).click();await page.locator('.connection-row[data-provider="gemini-cli"]').scrollIntoViewIfNeeded();await page.screenshot({path:join(directory,'installed-official-connections.png')});
+   await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Accounts',exact:true}).click();
+   await assertInstalledConnections(page);
+   await page.screenshot({path:join(directory,'installed-settings.png')});await openInstalledConnection(page,'gemini-cli');await page.screenshot({path:join(directory,'installed-official-connections.png')});
    await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();await page.screenshot({path:join(directory,'installed-main.png')});
   }else if(!memory&&!integration)await expect(message).toHaveValue('Keep this installed-app draft.');
-  if(memory){if(!child.pid)throw Error('The owned installed process has no PID.');await (await import('./installed-memory-retention.ts')).verifyInstalledMemoryUI(page,memory.seed,iteration,memory.observations,{pid:child.pid,executable,isAlive:()=>child.exitCode===null&&child.signalCode===null},memory.mode);}
+  if(memory)await (await import('./installed-memory-retention.ts')).verifyInstalledMemory(page,memory.seed,iteration,memory.observations,memory.mode);
   expect((await fetch(origin+'/health',{signal:AbortSignal.timeout(1000)})).ok).toBe(true);
   if(integration)await invokeInstalledVerifierIntegration({offer:integration,page,directory,origin,iteration,pid:child.pid??null,executable,receipt});
   await closeInstalledApplication(page,child);assertInstalledCleanExit(child);
@@ -688,7 +700,7 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
    const enabledDirectory=await prepareInstalledMemoryPhaseDirectory(ownedDirectory,owner);
    const memoryModule=await import('./installed-memory-retention.ts'),seed=await memoryModule.seedInstalledMemoryProfile(enabledDirectory),enabled:MemoryRetention={seed,observations:[],mode:'enabled'};
    const boundLiveModel=await memoryModule.bindInstalledMemoryModel(seed);
-   receipt.memoryEnabled={version:1,scope:'Seeded disposable retained records in a separate installed profile with explicit production host activation and UI source opt-in. Proves review, pinned sources, deterministic consolidation, redacted native export, Forget and restart. When GEN_LOCAL_OPENAI_BASE_URL is explicitly supplied, also attempts ordinary foreground recall/exclusion/send, automatic extraction and checkpoint evidence through the loopback local provider; otherwise those remain NOT_RUN. No elapsed-retention purge proof.',seed,activation:{HARNESS_FLAG_MEMORY_PROJECT_V1:'true',HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1:'true'},sourceConsent:'Disabled before launch; enabled only through the project-memory UI.',providerNetworkCalls:null,observations:enabled.observations};
+   receipt.memoryEnabled={version:1,scope:'Seeded disposable retained records in a separate installed profile with explicit production host activation and explicit source opt-in through the authenticated API of the installed page. Proves review, pinned sources, deterministic consolidation, redacted export, Forget and restart. When GEN_LOCAL_OPENAI_BASE_URL is explicitly supplied, also attempts ordinary foreground recall/exclusion/send, automatic extraction and checkpoint evidence through the loopback local provider; otherwise those remain NOT_RUN. No elapsed-retention purge proof.',seed,activation:{HARNESS_FLAG_MEMORY_PROJECT_V1:'true',HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1:'true'},sourceConsent:'Disabled before launch; enabled only by an explicit project-memory review action.',providerNetworkCalls:null,observations:enabled.observations};
    if(boundLiveModel)(receipt.memoryEnabled as Record<string,unknown>).establishedModelBinding={provider:'local-openai',modelId:boundLiveModel,scope:'Seeded established thread binding before launch; no account or inference admission is created by this binding.'};
    await runScenario('enabled',enabledDirectory,enabled);
   }

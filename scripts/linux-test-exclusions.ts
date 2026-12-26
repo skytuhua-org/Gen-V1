@@ -21,9 +21,9 @@ const VALID_CATEGORIES = new Set<LinuxExclusionCategory>([
 
 const PLACEHOLDER_RATIONALE = /^(triage|todo|tbd|wip|broken|fails|unknown|misc|other)\.?$/i;
 
-// Ratchet cap from #3757 reconciliation on main@420361fa8564 (58 files).
+// Ratchet cap from #3757 reconciliation on main@420361fa8564 (58 files), minus two retired since.
 // Shrink this number as Linux exclusions are retired; never grow it ad hoc.
-export const HISTORICAL_LINUX_EXCLUSION_MAX = 58;
+export const HISTORICAL_LINUX_EXCLUSION_MAX = 56;
 
 const linuxBroker = (path: string, rationale?: string): LinuxTestExclusion => ({
   path,
@@ -151,19 +151,14 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
   cursorExecutor("tests/cursor-offline-executor.test.ts"),
   cursorExecutor("tests/cursor-sdk-mcp-metadata.test.ts"),
 
-  // Native dependency: desktop/packaged runtime (3 files)
+  // Native dependency: desktop/packaged runtime (2 files)
   desktopRuntime("tests/desktop-host.test.ts"),
-  desktopRuntime("tests/dev-plugin-runtime.test.ts"),
   desktopRuntime("tests/packaged-providers.test.ts"),
 
-  // Compatibility defect: measured Linux assertion mismatches awaiting cross-platform fix (5 files)
+  // Compatibility defect: measured Linux assertion mismatches awaiting cross-platform fix (4 files)
   triageDefect(
     "tests/account-login.test.ts",
     "Measured Linux assertion mismatch in account login flow (#1318); requires cross-platform fixture reconciliation.",
-  ),
-  triageDefect(
-    "tests/expanded-review-fixtures.test.ts",
-    "Measured Linux assertion mismatch in expanded review fixture snapshot (#1318); requires platform-neutral path/output normalization.",
   ),
   triageDefect(
     "tests/interactive-control-decisions-v6.test.ts",

@@ -65,25 +65,17 @@ describe('Notes field counters',()=>{
  it('renders a persistent visible textarea label and an h2 surface heading',()=>{
   const html=renderToStaticMarkup(createElement(TaskMemory,{snapshot:{memory:[note]} as Snapshot,threadId:'t1'}));
   expect(html).toContain('Note content');
-  expect(html).toContain('<h2>Thread memory</h2>');
-  expect(html).not.toContain('<h3>Thread memory</h3>');
+  expect(html).toContain('<h2>Notes</h2>');
  });
 });
 
-describe('Notes header counter and cap',()=>{
- it('always renders the n/12 counter once a conversation exists',()=>{
-  expect(panel([])).toContain('0/12');
-  expect(panel([note])).toContain('1/12');
- });
- it('shows the total byte budget in the header with its explanation title',()=>{
-  const html=panel([note]);
-  expect(html).toContain('/4096 bytes');
-  expect(html).toContain('title="Total storage used across this thread&#x27;s notes (4096 bytes max)"');
+describe('Notes cap',()=>{
+ it('keeps the limits out of sight until one is reached',()=>{
+  expect(panel([note])).not.toMatch(/1\/12|4096/);
  });
  it('explains the byte-full state below the 12-note cap and keeps count-full copy otherwise',()=>{
   const big=Array.from({length:6},(_,i)=>({...note,id:`n${i}`,key:`k-${i}`,content:'x'.repeat(768)}));
   const html=panel(big);
-  expect(html).toContain('6/12 ·');
   expect(html).toContain('Thread notes are full. Remove or shorten a note to add another.');
   expect(html).not.toContain('12 notes saved');
   const counts=panel(Array.from({length:12},(_,i)=>({...note,id:`n${i}`,key:`k-${i}`})));
@@ -105,15 +97,13 @@ describe('Notes header counter and cap',()=>{
 describe('thread memory empty state (issue #3874)',()=>{
  it('renders the exact explanatory empty state with a labelled Add note control',()=>{
   const html=panel([], 't1');
-  expect(html).toContain('class="memory-empty"');
-  expect(html).toContain('Nothing remembered yet.');
-  expect(html).toContain('Save one durable decision for this thread. The agent sees saved notes in future requests.');
+  expect(html).toContain('class="panel-empty memory-empty"');
+  expect(html).toContain('No notes yet');
+  expect(html).toContain('Write down something the agent should remember in this thread.');
   expect(html).not.toContain('No saved notes.');
   const button=html.match(/<button[^>]*>Add note<\/button>/)![0];
   expect(button).toContain('aria-describedby="memory-empty-explainer"');
   expect(html).toContain('id="memory-empty-explainer"');
-  const svgBlock=html.match(/<svg[^>]*>/)![0];
-  expect(svgBlock).toContain('aria-hidden="true"');
  });
  it('hides the empty state when notes exist',()=>{
   const html=panel([{...note}], 't1');

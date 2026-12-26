@@ -36,10 +36,9 @@ async function setup(page: Page, initial: PersonalInstructionsView = OK) {
   return {editor, writes, unexpected, errors, setView: (next: PersonalInstructionsView) => { view = next; }};
 }
 
-test('loads the stored text, shows the byte counter and saves via Ctrl+S', async ({page}) => {
+test('loads the stored text and saves via Ctrl+S', async ({page}) => {
   const host = await setup(page);
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
-  await expect(page.getByText(/of 16\.0 KB/)).toBeVisible();
   const save = page.getByRole('button', {name: 'Save', exact: true});
   await expect(save).toBeDisabled();
   await host.editor.fill('Prefer pnpm.\nAlways run lint.');

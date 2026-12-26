@@ -1,9 +1,16 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { statusSweepSnapshot, timelineSnapshot } from "./plan-timeline-fixture";
+
+// The plan shows no revision number, so a retitled step tells accepted revisions apart.
+const scopeTitle = (page: Page) => page.locator('[data-step-id="scope"] .plan-step-copy strong');
+const titled = (snapshot: ReturnType<typeof timelineSnapshot>, title: string) => {
+  (snapshot.data[0].value as ReturnType<typeof import("./plan-timeline-fixture").timelinePlan>).steps[0].title = title;
+  return snapshot;
+};
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/plan-timeline.html");
-  await expect(page.locator(".plan-overall-bar")).toHaveCSS("height", "2px", { timeout: 30000 });
+  await expect(page.locator(".plan-steps")).toBeVisible({ timeout: 30000 });
   await page.evaluate(() => document.fonts.ready);
 });
 
@@ -12,13 +19,13 @@ test("does not keep a removed owner working after an authoritative snapshot drop
   const removed = timelineSnapshot(); removed.threads = []; removed.data = [];
   await page.evaluate(snapshot => window.planFixture.update(snapshot), removed);
   await expect(page.locator('[data-agent-id="ui"]')).toHaveCount(0);
-  await expect(page.getByRole('heading', {name: 'Plan unavailable', exact: true})).toBeVisible();
+  await expect(page.getByText('Plan unavailable', {exact: true})).toBeVisible();
 });
 
 test("all details are expanded and assigned branches nest and rejoin before the dependent step", async ({
   page,
 }) => {
-  await expect(page.getByRole("region", { name: "Task plan: Improve the workspace" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Task plan", exact: true })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Build the detailed timeline", exact: false }),
   ).toHaveAttribute("aria-expanded", "true");
@@ -43,13 +50,14 @@ test("retains manual collapse, focus and reading position across ordered live up
     el.scrollTop = 120;
     return el.scrollTop;
   });
-  const next = timelineSnapshot("thread-a", 3);
+  const next = titled(timelineSnapshot("thread-a", 3), "Accepted revision 3");
   await page.evaluate((snapshot) => window.planFixture.update(snapshot), next);
+  await expect(scopeTitle(page)).toHaveText("Accepted revision 3");
   await expect(button).toHaveAttribute("aria-expanded", "false");
   await expect(button).toBeFocused();
   expect(await page.locator("main").evaluate((el) => el.scrollTop)).toBeCloseTo(y, 0);
-  await page.evaluate((snapshot) => window.planFixture.update(snapshot), timelineSnapshot("thread-a", 1));
-  await expect(page.locator(".plan-completion")).toHaveAttribute("title", "Plan revision 3");
+  await page.evaluate((snapshot) => window.planFixture.update(snapshot), titled(timelineSnapshot("thread-a", 1), "Stale revision 1"));
+  await expect(scopeTitle(page)).toHaveText("Accepted revision 3");
 });
 
 test("resets the snapshot fence on thread switch and retains the old plan during restart publication", async ({
@@ -58,9 +66,9 @@ test("resets the snapshot fence on thread switch and retains the old plan during
   await page.evaluate((snapshot) => window.planFixture.update(snapshot), timelineSnapshot("thread-a", 8));
   await page.evaluate(
     (snapshot) => window.planFixture.update(snapshot, "thread-b"),
-    timelineSnapshot("thread-b", 1),
+    titled(timelineSnapshot("thread-b", 1), "Thread B revision 1"),
   );
-  await expect(page.locator(".plan-completion")).toHaveAttribute("title", "Plan revision 1");
+  await expect(scopeTitle(page)).toHaveText("Thread B revision 1");
   const stopped = timelineSnapshot("thread-b", 2);
   stopped.threads[0].runId = null;
   await page.evaluate((snapshot) => window.planFixture.update(snapshot, "thread-b"), stopped);
@@ -80,21 +88,20 @@ test("resets the snapshot fence on thread switch and retains the old plan during
 });
 
 test("retains a valid plan when the latest canonical graph is malformed", async ({ page }) => {
-  const invalid = timelineSnapshot("thread-a", 4);
+  const invalid = titled(timelineSnapshot("thread-a", 4), "Malformed revision 4");
   const plan = invalid.data[0].value as ReturnType<typeof import("./plan-timeline-fixture").timelinePlan>;
   plan.agents[0].parentJobId = "missing";
   await page.evaluate((snapshot) => window.planFixture.update(snapshot), invalid);
   await expect(page.locator('[data-step-id="build"]')).toBeVisible();
-  await expect(page.getByRole("region", { name: "Task plan: Improve the workspace", exact: true }).getByRole("status").filter({ hasText: "last valid revision" })).toContainText("last valid revision");
-  await expect(page.locator(".plan-completion")).toHaveAttribute("title", "Plan revision 1");
+  await expect(page.getByRole("region", { name: "Task plan", exact: true }).getByRole("alert")).toContainText("last valid revision");
+  await expect(scopeTitle(page)).toHaveText("Read the approved brief");
 });
 
 test("host replan preserves assignment, collapse and reading anchor when earlier details grow", async ({
   page,
 }) => {
   // Completed details start closed; open them before exercising real height growth.
-  await page.getByRole("button", { name: "Plan actions" }).click();
-  await page.getByRole("menuitem", { name: "Expand all" }).click();
+  await page.locator('[data-step-id="scope"] > .plan-step-summary').click();
   await expect(page.locator('[data-step-id="scope"] > .plan-step-summary')).toHaveAttribute(
     "aria-expanded",
     "true",
@@ -113,12 +120,6 @@ test("host replan preserves assignment, collapse and reading anchor when earlier
   // The anchor restores within sub-pixel scroll quantization when content
   // above both grows and shrinks; a broken anchor shifts by whole lines.
   expect(Math.abs((await target.boundingBox())!.y - before)).toBeLessThan(1);
-  await page.getByRole("button", { name: "Scroll to the step currently running" }).click();
-  await expect(page.locator('[data-step-id="build"] > .plan-step-summary')).toBeFocused();
-  await page.getByRole("button", { name: "Plan actions" }).click();
-  await page.getByRole("menuitem", { name: "Collapse all" }).click();
-  await page.getByRole("button", { name: "Plan actions" }).click();
-  await page.getByRole("menuitem", { name: "Expand all" }).click();
   await expect(page.locator('[data-step-id="verify"] > .plan-step-summary')).toHaveAttribute(
     "aria-expanded",
     "true",
@@ -137,7 +138,7 @@ test("collapsed step identity survives returning from another thread and stale e
     "aria-expanded",
     "true",
   );
-  const current = timelineSnapshot("thread-a", 6);
+  const current = titled(timelineSnapshot("thread-a", 6), "Accepted revision 6");
   const plan = current.data[0].value as ReturnType<typeof import("./plan-timeline-fixture").timelinePlan>;
   plan.run = { runId: "run-b", epoch: 2 };
   plan.agents.forEach((job) => (job.parentRun = plan.run));
@@ -149,8 +150,8 @@ test("collapsed step identity survives returning from another thread and stale e
     "false",
   );
   await expect(page.locator('[data-agent-id="ui"] > .plan-agent-top')).toContainText("Working");
-  await page.evaluate((snapshot) => window.planFixture.update(snapshot), timelineSnapshot("thread-a", 10));
-  await expect(page.locator(".plan-completion")).toHaveAttribute("title", "Plan revision 6");
+  await page.evaluate((snapshot) => window.planFixture.update(snapshot), titled(timelineSnapshot("thread-a", 10), "Stale epoch"));
+  await expect(scopeTitle(page)).toHaveText("Accepted revision 6");
   await expect(page.locator('[data-agent-id="ui"] > .plan-agent-top')).toContainText("Working");
 });
 
@@ -169,8 +170,8 @@ test("deep nested agents and long output labels fit a 280px panel without hiding
   plan.steps[1].outputs![0].label = "ExtremelyLongOutputLabelWithNoNaturalBreaks".repeat(3);
   await page.evaluate((snapshot) => window.planFixture.update(snapshot), snapshot);
   // Reveal completed ancestors through the same user action before testing nested geometry.
-  await page.getByRole("button", { name: "Plan actions" }).click();
-  await page.getByRole("menuitem", { name: "Expand all" }).click();
+  for (const id of ["child", "nested-0", "nested-1", "nested-2", "nested-3", "nested-4"])
+    await page.locator(`[data-agent-id="${id}"] > .plan-agent-top .plan-agent-summary`).click();
   await expect(page.locator('[data-agent-id="nested-5"]')).toBeVisible();
   expect(await page.locator("main").evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(280);
   await page.locator('[data-step-id="build"]').scrollIntoViewIfNeeded();
@@ -211,12 +212,10 @@ for (const theme of ["dark", "light"])
         scroll: document.documentElement.scrollWidth,
         inset: getComputedStyle(document.querySelector(".plan-status")!).paddingLeft,
         font: getComputedStyle(document.querySelector(".plan-step-copy strong")!).fontSize,
-        toolbar: getComputedStyle(document.querySelector(".plan-context-toolbar")!).height,
       }));
       expect(bounds.scroll).toBeLessThanOrEqual(bounds.width);
       expect(bounds.inset).toBe("16px");
       expect(bounds.font).toBe("14px");
-      expect(bounds.toolbar).toBe("36px");
       await page.screenshot({ path: test.info().outputPath(`${theme}-${zoom}.png`), fullPage: true });
     });
   }
@@ -225,7 +224,7 @@ for (const theme of ["dark", "light"])
   test(`${theme} desktop parallel branches and join`, async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 900 });
     await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
-    await page.getByRole("button", { name: "Scroll to the step currently running" }).click();
+    await page.locator('[data-step-id="build"]').scrollIntoViewIfNeeded();
     const ui = page.locator(
       '[data-step-id="build"] > .plan-step-details .plan-branches > .plan-agents > [data-agent-id="ui"]',
     );
@@ -237,42 +236,6 @@ for (const theme of ["dark", "light"])
     await expect(page.locator('[data-step-id="build"] [data-agent-id="available"]')).toHaveCount(0);
     await page.screenshot({ path: test.info().outputPath(`${theme}-branches.png`) });
   });
-
-test("progress fill interpolates genuine accepted transitions and lands immediately on corrections", async ({
-  page,
-}) => {
-  const fill = page.locator(".plan-overall-fill");
-  await expect(page.locator(".plan-overall-bar")).toHaveAttribute("aria-valuenow", "25");
-  const scale = async () =>
-    fill.evaluate((el) => {
-      const m = getComputedStyle(el).transform.match(/^matrix\(([^,)]+)/);
-      return m ? parseFloat(m[1]) : -1;
-    });
-  expect(await scale()).toBeCloseTo(0.25, 3);
-  const next = timelineSnapshot("thread-a", 2);
-  const nextPlan = next.data[0].value as ReturnType<typeof import("./plan-timeline-fixture").timelinePlan>;
-  nextPlan.steps[1].state = "completed";
-  for (const job of nextPlan.agents)
-    if (job.stepId === "build" && job.status !== "completed") job.status = "completed";
-  await page.evaluate((snapshot) => window.planFixture.update(snapshot), next);
-  await expect(page.locator(".plan-overall-bar")).toHaveAttribute("aria-valuenow", "50");
-  expect(await fill.evaluate((el) => el.getAnimations().length)).toBeGreaterThan(0);
-  expect(
-    await page
-      .locator('[data-step-id="build"] .plan-step-node')
-      .evaluate((el) => el.getAnimations().length),
-  ).toBeGreaterThan(0);
-  await page.waitForTimeout(400);
-  expect(await scale()).toBeCloseTo(0.5, 3);
-  const back = timelineSnapshot("thread-a", 3);
-  const backPlan = back.data[0].value as ReturnType<typeof import("./plan-timeline-fixture").timelinePlan>;
-  backPlan.steps[1].state = "running";
-  for (const job of backPlan.agents) if (job.stepId === "build" && job.id === "ui") job.status = "working";
-  await page.evaluate((snapshot) => window.planFixture.update(snapshot), back);
-  await expect(page.locator(".plan-overall-bar")).toHaveAttribute("aria-valuenow", "25");
-  expect(await fill.evaluate((el) => el.getAnimations().length)).toBe(0);
-  expect(await scale()).toBeCloseTo(0.25, 3);
-});
 
 test("every step, agent and check state renders its label", async ({ page }) => {
   await page.evaluate(

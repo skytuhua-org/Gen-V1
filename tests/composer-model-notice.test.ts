@@ -56,5 +56,5 @@ it('skips the global settings write only while a project default exists', () => 
 
 it('keeps the project-default global-write fence in the App wiring', () => {
   const app = readFileSync(new URL('../apps/web/src/App.tsx', import.meta.url), 'utf8');
-  expect(app).toContain('if(!markExplicitModelChoice())return;');
+  expect(app).toContain('if (!markExplicitModelChoice()) return;');
 });

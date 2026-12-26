@@ -11,22 +11,20 @@ import {projectColor} from './project-colors';
 import {modelChoiceKey,modelSourceLocks,pickWritesGlobalDefault,projectModelDefaultFor,resolveNewThreadModel,thinkingExplicitKey,type ModelSource} from './project-model-defaults';
 import type {ComposerModelResolution} from './Composer';
 import {journalRead} from './journal';
-import {hasPinnedAccount} from './workspace-canvas-layout';
+import {hasPinnedAccount} from './thread-helpers';
 import {messageOf} from './app-panels';
 
 export interface ModelCatalogInput {
   loaded:boolean;
   modelThread:Thread|undefined;
+  /** Project of the open thread, or of the unsent draft. */
+  projectId:string|undefined;
   modelOwner:string;
   modelContext:string;
   projectModelReady:boolean;
   projectDefaultsStamp:string;
   workspaceEnvelope:WorkspaceEnvelope|null|undefined;
   snapshotRef:{current:Snapshot};
-  navigationOnly:boolean;
-  pinnedThreadId:string|undefined;
-  canvasActive:boolean;
-  splitEnabled:boolean;
   settingsOpen:boolean;
   recoverSignIn:(()=>Promise<unknown>)|undefined;
 }
@@ -34,20 +32,18 @@ export interface ModelCatalogInput {
 export function useModelCatalog({
   loaded,
   modelThread,
+  projectId,
   modelOwner,
   modelContext,
   projectModelReady,
   projectDefaultsStamp,
   workspaceEnvelope,
   snapshotRef,
-  navigationOnly,
-  pinnedThreadId,
-  canvasActive,
-  splitEnabled,
   settingsOpen,
   recoverSignIn,
 }:ModelCatalogInput){
   const modelThreadRef=useRef(modelThread);modelThreadRef.current=modelThread;
+  const projectIdRef=useRef(projectId);projectIdRef.current=projectId;
   const modelContextRef=useRef(modelContext);modelContextRef.current=modelContext;
   const workspaceEnvelopeRef=useRef<typeof workspaceEnvelope>(undefined);workspaceEnvelopeRef.current=workspaceEnvelope;
   const loadedModelOwner=useRef('');
@@ -83,10 +79,11 @@ export function useModelCatalog({
       // saved project model available, and the unavailable notice must re-resolve.
       if(!bound){
         const ownerKey=owner?.id??'new',preferences=getPreferences(snapshotRef.current.settings);
-        // Detached windows never load the workspace envelope; fetch it once for
-        // the project's authority when the live envelope does not carry it.
-        let project=owner?.projectId?workspaceEnvelopeRef.current?.projects.find(item=>item.id===owner.projectId):undefined;
-        if(owner?.projectId&&!project){try{project=(await getWorkspace()).projects.find(item=>item.id===owner.projectId);}catch{/* Project model defaults are best-effort; explicit and global fallbacks still apply. */}}
+        // Fetch the workspace once for the project's authority when the live
+        // envelope does not carry it yet.
+        const projectId=projectIdRef.current;
+        let project=projectId?workspaceEnvelopeRef.current?.projects.find(item=>item.id===projectId):undefined;
+        if(projectId&&!project){try{project=(await getWorkspace()).projects.find(item=>item.id===projectId);}catch{/* Project model defaults are best-effort; explicit and global fallbacks still apply. */}}
         const projectDefault=project?projectModelDefaultFor(preferences,project.authority,project.id):null;
         const [choice,thinking,explicitFlag]=await Promise.all([journalRead<string>(modelChoiceKey(ownerKey)),journalRead<string>('thinking:'+ownerKey),journalRead<string>(thinkingExplicitKey(ownerKey))]);
         if(request!==modelRequest.current||modelContextRef.current!==context)return;
@@ -148,14 +145,12 @@ export function useModelCatalog({
 
   useEffect(()=>onAccountCatalogChanged(async target=>{
     const current=modelThreadRef.current,state=snapshotRef.current;
-    // The mounted plane conversation owns this catalog; the outer shell has no composer here.
-    if(navigationOnly||!pinnedThreadId&&(canvasActive||splitEnabled&&current))return;
     if(hasPinnedAccount(current,state)){
       const provider=current?.modelId?.split('/')[0]??state.accounts?.find(account=>account.id===current?.accountId)?.providerId;
       if((current?.accountId??null)!==target.accountId||provider!==target.providerId)return;
     }else if((state.settings.selectedAccounts?.[target.providerId]??null)!==target.accountId)return;
     await loadModels(true,target);
-  }),[loadModels,navigationOnly,pinnedThreadId,splitEnabled,canvasActive]);
+  }),[loadModels]);
 
   useEffect(()=>{if(!settingsOpen||!recoverSignIn)return;let active=true;void recoverSignIn().then(flow=>{
     if(!active||flow!==null)return;
@@ -185,5 +180,5 @@ export function useModelCatalog({
     return()=>{modelRequest.current++;modelRead.current?.abort();modelRead.current=null;if(modelRetryTimer.current!==null){clearTimeout(modelRetryTimer.current);modelRetryTimer.current=null;}};
   },[loaded,modelOwner,modelContext,projectModelReady,projectDefaultsStamp,loadModels]);
 
-  return {models,modelError,modelId,setModelId,modelResolution,loadModels,markExplicitModelChoice,modelThreadRef};
+  return {models,modelError,modelId,setModelId,modelResolution,loadModels,markExplicitModelChoice};
 }

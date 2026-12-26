@@ -114,7 +114,7 @@ it('QA #130 passes the actual overridden Playwright output to its fixture server
 it('QA #130 every WO-5 fixture derives its cache from the runner output override',async()=>{
  const output=resolve('/tmp','wo5-runner-override','artifacts');vi.stubEnv('GEN_BROWSER_OUTPUT_DIR',output);vi.resetModules();
  try{
-  for(const name of ['vite','saved-drafts','file-checkpoints','terminal-excerpts','conversation-find','project-search','redundant-ui']){
+  for(const name of ['vite','file-checkpoints','terminal-excerpts','conversation-find']){
    const path=name==='vite'?'../tests/e2e/vite.config.ts':`../tests/e2e/${name}.vite.config.ts`;
    const config=(await import(path)).default;
    expect(String(config.cacheDir).startsWith(output+sep),name).toBe(true);
@@ -140,7 +140,7 @@ it('classifies every suite into exactly one lane and requires evidence for unsup
   it('keeps the required-merge gate lane aligned with the historical loop membership',()=>{
     // The gate lane must cover exactly the specs the required Browser tests
     // already ran; splitting an existing spec into its own suite is not expansion.
-    expect(browserSuites.filter(suite=>suite.lane==='gate').map(suite=>suite.name).sort()).toEqual(['frontend-refinement','inbox-controls','latency','project-memory','project-memory-host','root','usage-context','verification-host']);
+    expect(browserSuites.filter(suite=>suite.lane==='gate').map(suite=>suite.name).sort()).toEqual(['frontend-refinement','latency','root']);
   });
 
   it('selects lane suites and slices them into disjoint deterministic shards covering the lane',()=>{

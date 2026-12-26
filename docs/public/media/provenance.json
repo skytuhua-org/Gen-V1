@@ -23,8 +23,8 @@
   "files": [
     {
       "file": "models.png",
-      "bytes": 497442,
-      "sha256": "5cfc7147ba1d9a9b299f6ccebf19d6f03029fb02cdd5850696ff133ac9c23d3f",
+      "bytes": 112677,
+      "sha256": "d59c7d2bbc9ec8944d021dd18ae487a85033a1ede8e941d5f237e7363d296dc7",
       "width": 1440,
       "height": 1200
     },
@@ -108,15 +108,15 @@
     },
     {
       "file": "workspace-dark.png",
-      "bytes": 674694,
-      "sha256": "027bd6b8c54efd477325ea75763302cdc626da01941b00a0d3937f8c65c138f1",
+      "bytes": 97499,
+      "sha256": "a7dd06b0cb01060e15d557db3fa58947fd6641edf4123fe67b3bdb91d93c5614",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "workspace-light.png",
-      "bytes": 690048,
-      "sha256": "887f938dcf284d0e3077434d97f326c66425db1db00a55e1ce8fb2b128a60d91",
+      "bytes": 97049,
+      "sha256": "31093e029a61d5af4247fa63d2eaeff09b75373410938a464fa67620bd13de44",
       "width": 1440,
       "height": 1200
     },
@@ -155,6 +155,13 @@
       "height": 1100,
       "codec": "vp9",
       "durationSeconds": 60.0
+    },
+    {
+      "file": "split-chats.png",
+      "bytes": 121924,
+      "sha256": "3bcc8a91bc38204c460104dd8a12ebc9d04a4c138f6a0739541ff75a3ae97384",
+      "width": 1440,
+      "height": 1200
     }
   ],
   "screenshots": {

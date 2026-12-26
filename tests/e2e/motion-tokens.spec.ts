@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { branchGraphData, branchGraphSpec, growingQaSpec, linkedMapData, linkedMapSpec, serveTaskFixture, taskFixture } from './task-interface-fixture';
+import { growingQaSpec, linkedMapData, linkedMapSpec, serveTaskFixture, taskFixture } from './task-interface-fixture';
 
 const enter = 'cubic-bezier(0.16, 1, 0.3, 1)', move = 'cubic-bezier(0.4, 0, 0.2, 1)';
 type MotionRecord = { name: string; target: string; from?: string; to?: string; duration: number; easing: string; frames: ComputedKeyframe[] };
@@ -26,7 +26,6 @@ async function recordMotion(page: Page) {
   });
 }
 const records = (page: Page) => page.evaluate(() => (window as unknown as MotionWindow).motionRecords);
-const draws = async (page: Page) => (await records(page)).filter(item => ['task-path-in', 'task-future-in'].includes(item.name));
 async function hoverTiming(control: Locator) {
   await expect(control).toBeVisible();
   const transitions = await control.evaluate(node => {
@@ -63,46 +62,6 @@ for (const width of [1024, 1440]) {
     await page.route('**/api/projects/*/files?*', route => route.fulfill({ json: { entries: [{ name: 'motion.txt', path: 'motion.txt', kind: 'file', bytes: 10 }], bindingId: 'motion-fixture-binding' } }));
     await standalone(page, 'files-reading');
     await hoverTiming(page.getByRole('button', { name: 'motion.txt 10 B file', exact: true }));
-  });
-
-  test(`graph reveals only new connections and never replays expanded snapshots at ${width}`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 1000 }); await page.emulateMedia({ reducedMotion: 'no-preference' }); await recordMotion(page);
-    const graph = structuredClone(branchGraphData);
-    const host = await serveTaskFixture(page, taskFixture(branchGraphSpec('vertical'), { graph })); await page.goto('/');
-    await expect(page.locator('.graph-edge')).toHaveCount(3);
-    expect(await draws(page)).toHaveLength(0);
-    await hoverTiming(page.locator('.task-node').first());
-    await expect(page.locator('.task-graph-check')).toHaveCSS('animation-duration', '0.18s');
-    await expect(page.locator('.task-graph-check')).toHaveCSS('animation-timing-function', enter);
-    await expect(page.locator('.graph-edge').first()).toHaveCSS('transition-duration', '0.16s');
-    await expect(page.locator('.task-graph-dot').first()).toHaveCSS('transition-duration', '0.16s, 0.16s, 0.16s');
-
-    const updated = { ...graph, nodes: [...graph.nodes, { id: 'new', label: 'New connection', lane: 1 }], edges: [...graph.edges, { from: 'head', to: 'new' }, { from: 'topic', to: 'new', prospective: true }] };
-    host.setInput('graph', updated); await host.publish();
-    await expect.poll(async () => (await draws(page)).length).toBe(2);
-    expect((await draws(page)).map(({ name, duration, easing }) => ({ name, duration, easing }))).toEqual([
-      { name: 'task-path-in', duration: 180, easing: enter }, { name: 'task-future-in', duration: 180, easing: enter },
-    ]);
-    await expect(page.locator('.graph-edge[data-reveal]')).toHaveCount(0);
-    await host.publish();
-    host.snapshot.artifacts[0].placement = 'expanded'; await host.publish();
-    await expect(page.getByRole('button', { name: 'Collapse artifact', exact: true })).toBeVisible();
-    // Force a renderer remount as well as changing the expanded presentation.
-    const previousPath = await page.locator('.graph-edge').first().elementHandle();
-    host.snapshot.artifacts[0].spec = { root: 'text', elements: { text: { type: 'Text', props: { text: 'Switching renderer' } } } };
-    host.snapshot.artifacts[0].revision++; await host.publish(); await expect(page.locator('.graph-edge')).toHaveCount(0);
-    host.snapshot.artifacts[0].spec = branchGraphSpec('vertical'); host.snapshot.artifacts[0].revision++; await host.publish();
-    await expect(page.locator('.graph-edge')).toHaveCount(5);
-    expect(await previousPath!.evaluate(node => node.isConnected)).toBe(false);
-    expect(await page.locator('.graph-edge').evaluateAll(paths => paths.every(path => getComputedStyle(path).animationName === 'none' && getComputedStyle(path).strokeDashoffset === '0px'))).toBe(true);
-    expect(await draws(page)).toHaveLength(2);
-    host.snapshot.artifacts[0].placement = 'inline'; await host.publish();
-    await expect(page.locator('.graph-edge')).toHaveCount(5);
-    host.setInput('graph', graph); await host.publish(); await expect(page.locator('.graph-edge')).toHaveCount(3);
-    host.setInput('graph', { ...updated, edges: [...updated.edges].reverse() }); await host.publish();
-    await expect(page.locator('.graph-edge')).toHaveCount(5);
-    expect(await draws(page)).toHaveLength(2);
-    expect(await page.locator('.graph-edge').evaluateAll(paths => paths.every(path => getComputedStyle(path).animationName === 'none'))).toBe(true);
   });
 
   test(`map draws and disclosure insertions use 180ms approved entrances at ${width}`, async ({ page }) => {
@@ -162,16 +121,6 @@ for (const policy of ['reduced', 'off'] as const) test(`panel token resolution p
   const panels = (await records(page)).filter(item => item.name === 'panel');
   if (policy === 'off') expect(panels).toHaveLength(0);
   else { expect(panels).toHaveLength(1); expect(panels[0].duration).toBeLessThanOrEqual(80); expect(panels[0].frames.every(frame => !('transform' in frame))).toBe(true); }
-});
-
-test('reduced motion reveals new solid and prospective graph edges immediately', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' }); await recordMotion(page);
-  const host = await serveTaskFixture(page, taskFixture(branchGraphSpec('vertical'), { graph: branchGraphData })); await page.goto('/');
-  await expect(page.locator('.graph-edge')).toHaveCount(3);
-  host.setInput('graph', { ...branchGraphData, nodes: [...branchGraphData.nodes, { id: 'new', label: 'New point' }], edges: [...branchGraphData.edges, { from: 'head', to: 'new' }, { from: 'topic', to: 'new', prospective: true }] }); await host.publish();
-  await expect(page.locator('.graph-edge')).toHaveCount(5);
-  expect(await page.locator('.graph-edge').evaluateAll(paths => paths.every(path => getComputedStyle(path).animationName === 'none'))).toBe(true);
-  expect(await draws(page)).toHaveLength(0);
 });
 
 test('imperative popup motion resolves inherited tokens and the selected speed', async ({ page }) => {

@@ -20,7 +20,7 @@ describe('integration plain-language error mapping (#1301 UI-003)',()=>{
  });
  it('maps inventory ENOENT to harness repair guidance',()=>{
   const out=inventoryPlainError('ENOENT: no such file or directory');
-  expect(out).toContain('inventory');
+  expect(out).toContain('Reinstall');
   expect(out).not.toContain('ENOENT');
  });
  it('maps inventory generic failures without leaking raw text',()=>{

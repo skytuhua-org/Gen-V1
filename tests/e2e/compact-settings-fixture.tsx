@@ -18,11 +18,11 @@ function Fixture() {
     const data:SettingsData={sequence:1,settings:{theme:'dark',modelId:null},accounts:[],skills:[],skillProposals:[],projects:[],resources:[],archivedThreads:[],
       counts:{threads:0,archivedThreads:unlisted,artifacts:0,resources:0,uncertainOperations:0}};
     return <Modal open={open} title="Settings" className="settings-dialog" onClose={close}>
-      <SettingsView data={data} modelError="" draftReferences={async()=>({threads:[],skills:[],userStates:[],requests:[]})}
+      <SettingsView data={data} modelError=""
         refresh={async()=>{}} loadModels={async()=>{}} close={close} addResource={()=>{}} />
     </Modal>;
   }
-  return <div className="app-shell"><p>Synthetic compact Settings consumer fixture</p><button onClick={() => setScope('personal-two')}>Change scope</button><Modal open={open} title="Settings" className="settings-dialog" onClose={() => setOpen(false)}><CompactSettings scopeKey={scope} close={() => setOpen(false)} addResource={() => {}} openBrowser={async url => {Object.assign(window, {openedUrl: url});}}/></Modal></div>;
+  return <div className="app-shell"><p>Synthetic compact Settings consumer fixture</p><button onClick={() => setScope('personal-two')}>Change scope</button><Modal open={open} title="Settings" className="settings-dialog" onClose={() => setOpen(false)}><CompactSettings scopeKey={scope} close={() => setOpen(false)} addResource={() => {}}/></Modal></div>;
 }
 const desktop = new URLSearchParams(location.search).has('desktop');
 const context: DesktopContext = {windowId: 'settings-fixture', surface: {kind: 'main'}, windows: [], update: {state: 'idle', message: 'Up to date'}};

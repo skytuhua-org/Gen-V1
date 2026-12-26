@@ -33,8 +33,8 @@ describe('native installed workspace navigation',()=>{
     '/plugins/sample-plugin/frame?session=session-123&theme=dark&workspace=overview&view=overview-map',
     '/plugins/sample-plugin/frame?session=fresh-session&theme=light&workspace=visuals&view=diagram',
     '/plugins/sample-plugin/frame?session=session-123&theme=dark&workspace=project%3Aoverview&view=map%3Av2',
-  ])('admits the canonical workspace/view URL without dropping its owner: %s',path=>{
-    expect(trustedDesktopSubframe(origin+path,origin,widget)).toBe(true);
+  ])('rejects plug-in workspace URLs in native subframes after removing the plug-in UI: %s',path=>{
+    expect(trustedDesktopSubframe(origin+path,widget)).toBe(false);
   });
 
   it.each([
@@ -72,17 +72,17 @@ describe('native installed workspace navigation',()=>{
     origin+frame+'#replacement',
     origin+frame.replace('&workspace=overview&view=overview-map','&view=overview-map&workspace=overview'),
   ])('rejects a noncanonical or mixed-owner workspace URL: %s',raw=>{
-    expect(trustedDesktopSubframe(raw,origin,widget)).toBe(false);
+    expect(trustedDesktopSubframe(raw,widget)).toBe(false);
   });
 
   it.each(['/../sample-plugin/frame?','/%2e%2e/sample-plugin/frame?','\\frame?'])('rejects a normalized conversation path too: %s',path=>{
     const conversation=frame.replace('&workspace=overview&view=overview-map','');
-    expect(trustedDesktopSubframe(origin+conversation.replace('/frame?',path),origin,widget)).toBe(false);
+    expect(trustedDesktopSubframe(origin+conversation.replace('/frame?',path),widget)).toBe(false);
   });
 
   it('serves a declared workspace only while its owning plug-in remains installed',async()=>{
     const {app,root}=await installedWorkspace();
-    expect(trustedDesktopSubframe(origin+frame,origin,widget)).toBe(true);
+    expect(trustedDesktopSubframe(origin+frame,widget)).toBe(false);
     const response=await app.inject(frame);
     expect(response.statusCode).toBe(200);
     expect(response.body).toContain('Installed workspace');

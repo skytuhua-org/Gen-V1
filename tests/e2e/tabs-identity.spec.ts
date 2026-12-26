@@ -16,7 +16,7 @@ for (const savedSelection of ['Details', 'Stale selection']) {
     const host = await serveTaskFixture(page, taskFixture(tabsSpec(['Details', 'Details']), { operation }, { selectedTab: savedSelection }));
     await page.goto('/');
     await expect(page.getByRole('alert')).toHaveCount(1);
-    await expect(page.getByRole('alert')).toHaveText('This saved tab view is invalid because its labels are not unique.');
+    await expect(page.getByRole('alert')).toHaveText("These tabs can't be shown because two have the same name.");
     await expect(page.getByRole('alert')).toBeVisible();
     await expect(page.locator('.artifact-content').getByRole('tablist', { includeHidden: true })).toHaveCount(0);
     await expect(page.locator('.artifact-content').getByRole('tab', { includeHidden: true })).toHaveCount(0);

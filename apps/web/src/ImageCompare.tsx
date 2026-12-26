@@ -4,7 +4,7 @@ import { MoveHorizontal } from 'lucide-react';
 import { IMAGE_COMPARE_SCHEMAS, type ImageCompareProps } from '../../../packages/ui-catalog/image-compare';
 import { useDocumentEvidence } from './document-evidence';
 import { ArtifactTitle, statePath } from './task-context';
-import { readMotionPolicy, observeMotionPolicy } from './motion-policy';
+import { readMotionPolicy } from './motion-policy';
 import './image-compare.css';
 
 type View = { percent: number; mode: 'overlay' | 'split' };
@@ -17,32 +17,14 @@ const readView = (raw: unknown): SavedView => {
   return { percent: typeof value.percent === 'number' && Number.isFinite(value.percent) ? Math.min(100, Math.max(0, value.percent)) : 50, mode: value.mode === 'split' ? 'split' : 'overlay', ...(typeof value.pairKey === 'string' ? { pairKey: value.pairKey } : {}) };
 };
 
-const TRANSFER_MS = 220;
-// cubic-bezier(.4,0,.2,1) — the move curve, solved for x then evaluated.
-const easeMove = (() => {
-  const x1 = 0.4, y1 = 0, x2 = 0.2, y2 = 1;
-  const at = (t: number, a: number, b: number) => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
-  return (x: number) => {
-    let t = x;
-    for (let i = 0; i < 8; i += 1) {
-      const error = at(t, x1, x2) - x;
-      if (Math.abs(error) < 1e-6) break;
-      const derivative = 3 * (1 - t) * (1 - t) * x1 + 6 * (1 - t) * t * (x2 - x1) + 3 * t * t * (1 - x2);
-      if (Math.abs(derivative) < 1e-6) break;
-      t -= error / derivative;
-    }
-    return at(t, y1, y2);
-  };
-})();
-
 function ImagePair({ props, view, change }: { props: ImageCompareProps; view: View; change: (patch: Partial<View>) => void }) {
   const beforeLabel = props.beforeLabel ?? 'Before', afterLabel = props.afterLabel ?? 'After';
   const [sizes, setSizes] = useState<[Size | null, Size | null]>([null, null]);
   const [error, setError] = useState(''), [retry, setRetry] = useState(0);
   const stage = useRef<HTMLDivElement>(null), slider = useRef<HTMLInputElement>(null), drag = useRef<number | null>(null);
-  const fraction = useRef(view.mode === 'split' ? 1 : 0), percent = useRef(view.percent); percent.current = view.percent;
+  const percent = useRef(view.percent); percent.current = view.percent;
   const origin = useRef<'pointer' | 'keyboard' | 'restore'>('restore');
-  const transfer = useRef<{ frame: number; from: number; to: number; fromHeight: number; toHeight: number; started: number } | null>(null);
+  const fade = useRef<Animation | null>(null);
   const ready = Boolean(sizes[0] && sizes[1] && !error);
   const ratio = (index: 0 | 1) => sizes[index]!.width / sizes[index]!.height;
   const heightFor = (mode: 'overlay' | 'split') => {
@@ -61,71 +43,33 @@ function ImagePair({ props, view, change }: { props: ImageCompareProps; view: Vi
     node.style.setProperty('--image-compare-divider-opacity', String(1 - clamped));
     const divider = node.querySelector<HTMLElement>('.image-compare-divider');
     if (divider) divider.style.visibility = clamped >= 1 ? 'hidden' : '';
-    fraction.current = clamped;
-  };
-  const cancelTransfer = (settle: boolean) => {
-    const active = transfer.current; if (!active) return;
-    transfer.current = null; cancelAnimationFrame(active.frame);
-    if (settle && stage.current) { applyGeometry(active.to); stage.current.style.height = `${active.toHeight}px`; }
   };
   useLayoutEffect(() => {
-    applyGeometry(fraction.current);
+    const target = view.mode === 'split' ? 1 : 0;
+    applyGeometry(target);
     if (ready && stage.current) stage.current.style.height = `${heightFor(view.mode)}px`;
-    // Only a width change is external input — height is driven by us (incl. the
-    // transfer), so reacting to it would cancel our own animation.
     let lastWidth = stage.current ? stage.current.clientWidth : 0;
     const observer = new ResizeObserver(() => {
       if (!ready || !stage.current) return;
       const width = stage.current.clientWidth;
       if (width === lastWidth) return;
       lastWidth = width;
-      cancelTransfer(true);
       stage.current.style.height = `${heightFor(view.mode)}px`;
     });
     const node = stage.current; if (node) observer.observe(node);
-    const stopObservingMotion = observeMotionPolicy(policy => { if (policy !== 'full') cancelTransfer(true); });
-    const hidden = () => { if (document.visibilityState === 'hidden') cancelTransfer(true); };
-    document.addEventListener('visibilitychange', hidden);
-    return () => { observer.disconnect(); stopObservingMotion(); document.removeEventListener('visibilitychange', hidden); cancelTransfer(false); };
-  }, [ready]);
-  const beginTransfer = () => {
-    const node = stage.current, target = view.mode === 'split' ? 1 : 0;
-    if (!node || !ready) return;
-    // Sample the in-flight rectangle before retargeting the single clock.
-    const from = fraction.current, fromHeight = node.offsetHeight, toHeight = heightFor(view.mode);
-    cancelTransfer(false);
-    const active = { frame: 0, from, to: target, fromHeight, toHeight, started: -1 };
-    transfer.current = active;
-    applyGeometry(from); if (stage.current) stage.current.style.height = `${fromHeight}px`;
-    const tick = (now: number) => {
-      if (transfer.current !== active) return;
-      if (active.started < 0) active.started = now; // clock starts at the first real frame
-      const progress = Math.min(1, (now - active.started) / TRANSFER_MS), eased = easeMove(progress);
-      const value = active.from + (active.to - active.from) * eased;
-      fraction.current = value; // keep the live share for mid-transfer retargeting
-      applyGeometry(value);
-      if (stage.current) stage.current.style.height = `${active.fromHeight + (active.toHeight - active.fromHeight) * eased}px`;
-      if (progress < 1) { active.frame = requestAnimationFrame(tick); return; }
-      transfer.current = null;
-      fraction.current = active.to;
-      applyGeometry(active.to); if (stage.current) stage.current.style.height = `${active.toHeight}px`;
-    };
-    active.frame = requestAnimationFrame(tick);
-  };
+    return () => { observer.disconnect(); fade.current?.cancel(); fade.current = null; };
+  }, [ready, view.mode]);
   useLayoutEffect(() => {
     const node = stage.current, target = view.mode === 'split' ? 1 : 0;
     if (!node) return;
     const animate = ready && origin.current === 'pointer' && readMotionPolicy() === 'full' && document.visibilityState !== 'hidden';
     origin.current = 'restore';
-    if (!animate) {
-      cancelTransfer(false);
-      applyGeometry(target);
-      if (ready) node.style.height = `${heightFor(view.mode)}px`;
-      return;
-    }
-    if (!transfer.current) beginTransfer();
+    applyGeometry(target);
+    if (ready) node.style.height = `${heightFor(view.mode)}px`;
+    fade.current?.cancel();
+    fade.current = animate ? node.animate([{ opacity: 0.72 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' }) : null;
   }, [view.mode, ready]);
-  useLayoutEffect(() => { applyGeometry(fraction.current); }, [view.percent]);
+  useLayoutEffect(() => { applyGeometry(view.mode === 'split' ? 1 : 0); }, [view.percent, view.mode]);
   useEffect(() => {
     if (ready || error) return;
     const timer = setTimeout(() => setError('Images are taking too long to load. Check access and retry.'), 15_000);
@@ -141,7 +85,7 @@ function ImagePair({ props, view, change }: { props: ImageCompareProps; view: Vi
   };
   const start = (event: PointerEvent<HTMLDivElement>) => {
     if (!ready || view.mode !== 'overlay' || !event.isPrimary || event.button !== 0 || drag.current !== null) return;
-    cancelTransfer(true); // a drag mid-transfer settles geometry before coordinates are read
+    fade.current?.cancel(); fade.current = null;
     drag.current = event.pointerId;
     event.currentTarget.setPointerCapture(event.pointerId);
     slider.current?.focus({ preventScroll: true }); position(event);
@@ -175,7 +119,7 @@ function ImageCompare(props: ImageCompareProps) {
   const evidence = useDocumentEvidence();
   const firstKey = useRef<string | undefined>(undefined);
   const parsed = IMAGE_COMPARE_SCHEMAS.ImageCompare.safeParse(props);
-  if (!parsed.success) return <p className="error-text" role="status">Choose two granted images to compare.</p>;
+  if (!parsed.success) return <p className="error-text" role="status">Choose two images to compare.</p>;
   const grants = [props.beforeResourceId, props.afterResourceId].map(id => evidence?.resources.find(resource => resource.id === id && resource.threadId === evidence.threadId && resource.kind !== 'project' && resource.kind !== 'database'));
   if (grants.some(grant => !grant)) return <p className="error-text" role="status">One of these images is no longer available to this thread. Attach it again to compare.</p>;
   const key = JSON.stringify(grants.map(grant => [grant!.id, grant!.threadId, grant!.path, grant!.identity ?? null]));

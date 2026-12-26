@@ -3,9 +3,9 @@ import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 import {expect, type Page} from '@playwright/test';
 
 // Decision-level coverage for useTableControls (issue #1360): sort cycling,
-// query filtering, and column moves change what the table renders.
+// and query filtering change what the table renders.
 const fixture = `
-import React, {useRef} from 'react';
+import {useMemo, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {useTableControls} from './apps/web/src/TaskTableControls';
 
@@ -20,16 +20,19 @@ const rows = [
   {name: 'gamma', count: 1, state: 'queued'},
 ];
 
+const more = Array.from({length: 5}, (_, index) => ({name: 'row ' + index, count: 9, state: 'done'}));
+
 function Fixture() {
-  const scroll = useRef<HTMLDivElement>(null);
-  const table = useTableControls(columns, rows, scroll, () => {}, false);
-  return <div ref={scroll}>
+  const [long, setLong] = useState(false);
+  const table = useTableControls(columns, useMemo(() => long ? [...rows, ...more] : rows, [long]), () => {}, true);
+  return <div>
+    <button onClick={() => setLong(true)}>More rows</button>
     {table.filter}
     <table>
       <thead><tr>{table.headers}</tr></thead>
       <tbody>{table.view.map(entry => <tr key={entry.index}>{table.columns.map(column => <td key={column.key} data-column-key={column.key}>{String(entry.item[column.key] ?? '')}</td>)}</tr>)}</tbody>
     </table>
-    {table.decorations}{table.live}
+    {table.live}
   </div>;
 }
 createRoot(document.getElementById('root')).render(<Fixture />);
@@ -61,19 +64,13 @@ describe('useTableControls', () => {
 
   it('filters rows by query and Clear restores the full list', async () => {
     const page = await open();
+    await expect(page.getByLabel('Filter rows')).toHaveCount(0);
+    await page.getByRole('button', {name: 'More rows'}).click();
     await page.getByLabel('Filter rows').fill('alp');
     await expect(page.locator('tbody tr')).toHaveCount(1);
     await expect(page.getByRole('button', {name: 'Clear'})).toBeVisible();
     await page.getByRole('button', {name: 'Clear'}).click();
-    await expect(page.locator('tbody tr')).toHaveCount(3);
+    await expect(page.locator('tbody tr')).toHaveCount(8);
     await expect(page.getByLabel('Filter rows')).toHaveValue('');
-  });
-
-  it('moves a column with Alt+Arrow keys and announces it', async () => {
-    const page = await open();
-    expect(await page.locator('th[data-column-key]').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.columnKey))).toEqual(['name', 'count', 'state']);
-    await page.getByRole('button', {name: 'Move Name column'}).press('Alt+ArrowRight');
-    await expect.poll(async () => page.locator('th[data-column-key]').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).dataset.columnKey))).toEqual(['count', 'name', 'state']);
-    await expect(page.locator('[role="status"]')).toContainText('Name moved to position 2 of 3');
   });
 });

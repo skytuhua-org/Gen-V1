@@ -80,24 +80,20 @@ function unregisteredMatchers(files: Record<string, string>): string[] {
 }
 
 describe('editable-target global shortcut policy', () => {
-  const globalHandlers = ['apps/web/src/useConversationKeyboardShortcuts.ts', 'apps/web/src/WorkspaceHost.tsx'] as const;
+  const globalHandlers = ['apps/web/src/useConversationKeyboardShortcuts.ts'] as const;
   it('rejects every global binding inside editable targets before the registry chain runs', () => {
     for (const file of globalHandlers) {
       const text = source(file);
       expect(text, file).toContain('if (editableTarget) {');
       const guard = text.indexOf('if (editableTarget) {');
-      // The guard is an early return: the editable branch ends the handler before any binding is evaluated.
       expect(text.slice(guard, guard + 320), file).toContain('return;');
-      // The defective modifier-conditioned suppression is gone: bindings may never fire from text entry.
       expect(text, file).not.toContain('!event.ctrlKey && !event.metaKey && !event.altKey && editableTarget');
     }
   });
-  it('makes stop consumption conditional on an actually working owner in both handlers', () => {
-    expect(source('apps/web/src/useConversationKeyboardShortcuts.ts')).toContain('if (stopOwner()) event.preventDefault()');
-    const host = source('apps/web/src/WorkspaceHost.tsx');
-    expect(host).toContain('if (shortcuts.current.stopFocused()) event.preventDefault()');
-    // stopFocused returns false unless a working agent was found and stop was initiated.
-    expect(host).toContain("if(!agent||agent.status!=='working')return false");
+  it('makes stop consumption conditional on an actually working open thread', () => {
+    const text = source('apps/web/src/useConversationKeyboardShortcuts.ts');
+    expect(text).toContain('if (stopOwner()) event.preventDefault()');
+    expect(text).toContain('const owner = threadRef.current;');
   });
   it('never matches modifier-less or foreign-modifier chords for editor keys', () => {
     // AltGr is ctrl+alt on Windows keyboards: a ctrl-only chord must not fire for it.
@@ -134,8 +130,10 @@ describe('keyboard binding registry', () => {
       for (const chord of chords(binding)) expect(chord.trim(), binding.id).toBe(chord);
     }
   });
-  it('registers every rebindable contract key once', () => {
-    expect(PREFERENCE_BINDINGS.map(binding => binding.preference).sort()).toEqual(Object.keys(DEFAULT_PREFERENCES.keybindings).sort());
+  it('registers active rebindable contract keys once', () => {
+    const retired = new Set(['quickAsk', 'threadCycleForward', 'threadCycleBackward']);
+    const active = Object.keys(DEFAULT_PREFERENCES.keybindings).filter(key => !retired.has(key)).sort();
+    expect(PREFERENCE_BINDINGS.map(binding => binding.preference).sort()).toEqual(active);
   });
   it('parses every chord with the matcher the handlers call', () => {
     for (const binding of KEYBOARD_BINDINGS) for (const chord of chords(binding)) {
@@ -197,22 +195,21 @@ describe('keyboard binding registry', () => {
     expect(shortcutPlatform({platform: 'Win32', userAgent: 'Mozilla/5.0'})).toBe('other');
     expect(shortcutPlatform({userAgent: 'Mozilla/5.0 (iPhone)'})).toBe('mac');
   });
-  it('keeps the sidebar announcement derived from the registry', () => {
+  it('keeps the sidebar free of removed reorder shortcut strings', () => {
     expect(source('apps/web/src/ShellSidebar.tsx')).not.toContain('Alt Enter');
-    expect(ariaKeyShortcuts(['thread-place', 'thread-reorder-up', 'thread-reorder-down'])).toBe('Alt+Enter Alt+ArrowUp Alt+ArrowDown');
-    expect(ariaKeyShortcuts(['thread-reorder-up', 'thread-reorder-down'])).toBe('Alt+ArrowUp Alt+ArrowDown');
+    expect(ariaKeyShortcuts(['sidebar-search-clear'])).toBe('Escape');
   });
   it('renders every registered binding from the registry and follows a rebound chord', () => {
-    const html = renderToStaticMarkup(createElement(KeyboardReference, {keybindings: {...DEFAULT_PREFERENCES.keybindings, search: 'Alt+K'}, desktop: true}));
-    expect(html.split('data-binding-id="').length - 1).toBe(KEYBOARD_BINDINGS.length);
-    for (const binding of KEYBOARD_BINDINGS) {
+    const html = renderToStaticMarkup(createElement(KeyboardReference, {keybindings: {...DEFAULT_PREFERENCES.keybindings, search: 'Alt+K'}}));
+    const visible = KEYBOARD_BINDINGS.filter(binding => binding.scope !== 'System');
+    expect(html.split('data-binding-id="').length - 1).toBe(visible.length);
+    for (const binding of visible) {
       expect(html, binding.id).toContain(`data-binding-id="${binding.id}"`);
       expect(html, binding.id).toContain(binding.label);
       expect(html, binding.scope).toContain(`<h3>${binding.scope}</h3>`);
     }
     const search = html.slice(html.indexOf('data-binding-id="search"')).split('</div>')[0]!;
     expect(search).toContain(shortcutKeys('Alt+K', shortcutPlatform()));
-    expect(html).toContain(KEYBOARD_BINDINGS.find(binding => binding.id === 'window-move')!.hint!);
   });
   it('is reachable from the Settings shortcut section', () => {
     const data: SettingsData = {
@@ -220,11 +217,14 @@ describe('keyboard binding registry', () => {
       accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [], resources: [], archivedThreads: [],
       counts: {threads: 0, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0},
     };
-    const html = renderToStaticMarkup(createElement(SettingsView, {data, draftReferences: async () => ({threads: [], skills: [], requests: [], userStates: []}), initialSection: 'keybindings', modelError: '', refresh: async () => {}, loadModels: async () => {}, close: () => {}, addResource: () => {}}));
+    const html = renderToStaticMarkup(createElement(SettingsView, {data, initialSection: 'keybindings', modelError: '', refresh: async () => {}, loadModels: async () => {}, close: () => {}, addResource: () => {}}));
     expect(html).toContain('data-setting-id="harness-keyboard-reference"');
-    const visible = KEYBOARD_BINDINGS.filter(binding => binding.scope !== 'System');
-    expect(html.split('data-binding-id="').length - 1).toBe(visible.length);
-    for (const binding of visible) expect(html, binding.id).toContain(`data-binding-id="${binding.id}"`);
+    // Each shortcut appears once: editable, or in the read-only list below.
+    const editable = ['search', 'newThread', 'toggleSidebar', 'toggleRightPanel', 'openSettings', 'stop'];
+    for (const preference of editable) expect(html, preference).toContain(`data-setting-id="harness-keybinding-${preference}"`);
+    const listed = KEYBOARD_BINDINGS.filter(binding => binding.scope !== 'System' && !(binding.preference && editable.includes(binding.preference)));
+    expect(html.split('data-binding-id="').length - 1).toBe(listed.length);
+    for (const binding of listed) expect(html, binding.id).toContain(`data-binding-id="${binding.id}"`);
   });
 });
 
@@ -244,8 +244,9 @@ describe('thread switching bindings (#1598 T01)', () => {
     const custom = getPreferences({preferences: {keybindings: {threadCycleForward: 'Ctrl+Alt+Tab'} as never}});
     expect(custom.keybindings.threadCycleForward).toBe('Ctrl+Alt+Tab');
   });
-  it('registers each new preference and resolves it through chordFor', () => {
-    for (const preference of MODIFIER_REQUIRED_BINDINGS) {
+  it('registers each active thread-switching preference and resolves it through chordFor', () => {
+    const active = [...MODIFIER_REQUIRED_BINDINGS].filter(key => key !== 'threadCycleForward' && key !== 'threadCycleBackward');
+    for (const preference of active) {
       const binding = KEYBOARD_BINDINGS.find(entry => entry.preference === preference);
       expect(binding, preference).toBeTruthy();
       expect(chordFor(binding!.id)).toBe(bindingChords(binding!, DEFAULT_PREFERENCES.keybindings)[0]);
@@ -260,11 +261,6 @@ describe('thread switching bindings (#1598 T01)', () => {
     expect(MODIFIER_REQUIRED_BINDINGS.has('search' as never)).toBe(false);
   });
   it('detects matcher-equivalent chord conflicts and ignores the rebound action itself', () => {
-    expect(findChordConflict('Meta+Tab', 'threadSidebar3')).toBe('Next open thread');
-    expect(findChordConflict('Ctrl+Shift+Tab', 'threadSidebar3')).toBe('Previous open thread');
-    expect(findChordConflict('Meta+Tab', 'threadCycleForward')).toBeNull();
-    expect(findChordConflict('Ctrl+Shift+Tab', 'threadCycleBackward')).toBeNull();
-    expect(findChordConflict('Ctrl+Tab', 'threadCycleForward')).toBeNull();
     expect(findChordConflict('Ctrl+7', 'threadSidebar3')).toBe('Sidebar thread 7');
     expect(findChordConflict('Alt+7', 'threadSidebar3')).toBeNull();
     expect(findChordConflict('Ctrl+K', 'threadSidebar3')).toBe('Search threads');
@@ -276,10 +272,7 @@ describe('thread switching bindings (#1598 T01)', () => {
     expect(matchesShortcut({key: '@', code: 'Digit2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, bindings.threadSidebar1)).toBe(true);
     expect(matchesShortcut({key: '@', code: 'Digit2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, bindings.threadSidebar2)).toBe(true);
   });
-  it('detects alt-only and unmodified chord overlaps (#3502)', () => {
-    expect(findChordConflict('Alt+ArrowDown', 'threadSidebar3')).toBe('Next prompt');
-    expect(findChordConflict('Alt+ArrowUp', 'threadSidebar3')).toBe('Previous prompt');
-    expect(findChordConflict('Alt+ArrowDown', 'search')).toBe('Next prompt');
+  it('detects unmodified chord overlaps (#3502)', () => {
     expect(findChordConflict('Ctrl+Alt+ArrowDown', 'threadSidebar3')).toBeNull();
     expect(findChordConflict('ArrowDown', 'threadSidebar3')).toBe('Next prompt from history');
     expect(findChordConflict('Shift+Alt+ArrowDown', 'threadSidebar3')).toBeNull();

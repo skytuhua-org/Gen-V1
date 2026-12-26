@@ -1,4 +1,4 @@
-import {ChevronRight,FolderPlus} from 'lucide-react';
+import {FolderPlus} from 'lucide-react';
 import './connect-folder-notice.css';
 
 // Matches the host workspace.project.connect admission predicate.
@@ -14,6 +14,5 @@ export function ConnectFolderNotice({onConnect,connectable=true}:{onConnect?:()=
  return <button type="button" className="connect-folder-notice" disabled={!onConnect} onClick={onConnect}>
   <FolderPlus size={14} aria-hidden="true"/>
   <span>Connect this project to a local folder</span>
-  <ChevronRight size={12} aria-hidden="true"/>
  </button>;
 }

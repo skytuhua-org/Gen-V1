@@ -252,7 +252,7 @@ test('trusted row selection and following changes retain formatted source cells'
   // Inline tables use the conversation scroller. Following controls belong to
   // the bounded expanded table, where selection can take over its own scroll.
   await expect(page.getByRole('button', { name: 'Resume following changes', exact: true })).toHaveCount(0);
-  await page.locator(`[data-artifact-id="${fixture.artifact.id}"]`).getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await page.locator(`[data-artifact-id="${fixture.artifact.id}"]`).getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await grid.press('Home');
   await expect(grid).toHaveAttribute('data-following', 'false');
   await page.getByRole('button', { name: 'Resume following changes', exact: true }).click();

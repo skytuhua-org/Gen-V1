@@ -101,30 +101,6 @@ test('shares the derived-cell budget across separate ragged tables without losin
  expect(await markdown.locator('*').count()).toBeLessThan(9000);
 });
 
-test('new prose before and after a table never paints a veil over its cells',async({page})=>{
- const table='\n\n| Name | Value |\n| --- | --- |\n| Payment | 620 |\n\n';
- const snapshot=taskFixture(spec('Retained artifact.'));snapshot.threads[0].status='working';snapshot.threads[0].runId='stream-fixture';snapshot.messages[0].runId='stream-fixture';snapshot.messages[0].content='Old prose.'+table+'Old conclusion.';
- const fixture=await serveTaskFixture(page,snapshot);await page.goto('/');const prose=page.locator('.message-assistant>.message-content .markdown');await expect(prose.getByRole('table')).toBeVisible();
- await prose.evaluate(root=>{
-  const probe={peakVeils:0,overlaps:0};(root as HTMLElement&{probe?:typeof probe}).probe=probe;
-  new MutationObserver(()=>{const bounds=root.querySelector('table')!.getBoundingClientRect(),veils=[...root.querySelectorAll('.sentence-reveal-veil')];probe.peakVeils=Math.max(probe.peakVeils,veils.length);probe.overlaps=Math.max(probe.overlaps,veils.filter(node=>{const rect=node.getBoundingClientRect();return rect.left<bounds.right&&rect.right>bounds.left&&rect.top<bounds.bottom&&rect.bottom>bounds.top;}).length);}).observe(root,{subtree:true,childList:true,attributes:true});
- });
- snapshot.messages[0].content='New before prose.'+table+'New after prose.';await fixture.publish();await expect(prose).toContainText('New before prose.');
- await expect.poll(()=>prose.evaluate(root=>(root as HTMLElement&{probe:{peakVeils:number}}).probe.peakVeils)).toBeGreaterThan(0);
- expect(await prose.evaluate(root=>(root as HTMLElement&{probe:{overlaps:number}}).probe.overlaps)).toBe(0);
-});
-
-test('streamed tables stay unmasked while prose updates retain sentence reveal',async({page})=>{
- const snapshot=taskFixture(spec('Retained artifact.'));snapshot.threads[0].status='working';snapshot.threads[0].runId='stream-fixture';snapshot.messages[0].runId='stream-fixture';snapshot.messages[0].content='The request is slow.';
- const fixture=await serveTaskFixture(page,snapshot);await page.goto('/');const prose=page.locator('.message-assistant>.message-content .markdown');await expect(prose).toHaveText('The request is slow.');
- snapshot.messages[0].content+='\n\n| Span | Duration |\n| --- | ---: |\n| Payment | 620 |\n\nChoose the next check.';await fixture.publish();await expect(prose.getByRole('table')).toBeVisible();
- const masked=await prose.evaluate(root=>{const table=root.querySelector('table')!.getBoundingClientRect();return [...root.querySelectorAll('.sentence-reveal-veil')].filter(node=>{const r=node.getBoundingClientRect();return r.left<table.right&&r.right>table.left&&r.top<table.bottom&&r.bottom>table.top;}).length;});expect(masked).toBe(0);
- await prose.locator('p').first().evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);getSelection()!.removeAllRanges();getSelection()!.addRange(range);document.dispatchEvent(new Event('selectionchange'));});
- const selected=await page.evaluate(()=>getSelection()!.toString());snapshot.messages[0].content+=' A final useful detail.';await fixture.publish();await expect(prose).toContainText('A final useful detail.');expect(await page.evaluate(()=>getSelection()!.toString())).toBe(selected);
- await prose.getByRole('cell',{name:'Payment',exact:true}).evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);getSelection()!.removeAllRanges();getSelection()!.addRange(range);document.dispatchEvent(new Event('selectionchange'));});snapshot.messages[0].content+=' Another detail.';await fixture.publish();await expect(prose).toContainText('Another detail.');expect(await page.evaluate(()=>getSelection()!.toString())).toBe('Payment');
- await expect(prose.getByRole('cell',{name:'620',exact:true})).toBeVisible();snapshot.messages[0].content=snapshot.messages[0].content.replace('620','640');await fixture.publish();await expect(prose.getByRole('cell',{name:'640',exact:true})).toBeVisible();await expect(prose.getByRole('table')).toHaveCount(1);
-});
-
 test('highlights a tagged fence, labels it and keeps the raw code selectable',async({page})=>{
  const markdown=await documentFixture(page,'```ts\nconst x = "a"; // c\n```');
  const block=markdown.locator('.markdown-code');

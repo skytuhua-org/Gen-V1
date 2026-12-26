@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Timer } from 'lucide-react';
 import type { TurnTimingV1 } from '../../../packages/contracts';
 import type { TimeFormat } from './time-format';
 import { formatLocalClock, formatLocalDateTime, formatTurnDuration, isoDuration } from './time-format';
 
 const sameLocalDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
-/** Finished-turn line ("Worked for 1m 12s") rendered under a run's last
- * transcript row. Presentation only: a plain <p> + <time>, no focus and no
- * tab stop; `arrival` marks a line that appeared while this mount watched. */
-export function TurnDuration({ timing, timeFormat, arrival }: { timing: TurnTimingV1; timeFormat: TimeFormat; arrival: boolean }) {
+/** Words for a finished turn, e.g. "Worked for 1m 12s". */
+export function turnSummary(timing: TurnTimingV1, timeFormat: TimeFormat) {
   const start = Date.parse(timing.startedAt);
   const end = Date.parse(timing.endedAt ?? '');
   const ms = Number.isFinite(start) && Number.isFinite(end) ? end - start : NaN;
@@ -18,12 +15,14 @@ export function TurnDuration({ timing, timeFormat, arrival }: { timing: TurnTimi
     ? formatLocalClock(value, timeFormat)
     : formatLocalDateTime(value, timeFormat, undefined, { dateStyle: 'medium', timeStyle: 'short' });
   const title = Number.isFinite(ms) ? `Started ${clock(start)} · ended ${clock(end)}` : undefined;
-  return (
-    <p className="turn-duration" data-arrival={arrival ? 'true' : undefined} title={title}>
-      <Timer size={12} strokeWidth={1.75} aria-hidden="true" />
-      {label} <time dateTime={isoDuration(ms)}>{formatTurnDuration(ms)}</time>
-    </p>
-  );
+  return { label, title, iso: isoDuration(ms), duration: formatTurnDuration(ms) };
+}
+
+/** Shown for a turn that ended early without any recorded work to fold. `arrival`
+ * marks a line that appeared while this mount watched. */
+export function TurnDuration({ timing, timeFormat, arrival }: { timing: TurnTimingV1; timeFormat: TimeFormat; arrival: boolean }) {
+  const { label, title, iso, duration } = turnSummary(timing, timeFormat);
+  return <p className="turn-duration" data-arrival={arrival ? 'true' : undefined} title={title}>{label} <time dateTime={iso}>{duration}</time></p>;
 }
 
 /** Arms a once-per-second elapsed ticker that pauses while the document is

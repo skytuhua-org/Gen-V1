@@ -14,7 +14,7 @@ import {serveTaskSplitLayout} from '../tests/e2e/task-interface-fixture';
 // observation of transcript reading-position preservation and guarded
 // final-history focus on the actual App shell (the repo's own
 // conversation-find vite fixture mounts the real <App/>). Adapted from the
-// INB06 harness family (scripts/verify-inbox-nvda-native.ts); same documented
+// INB06 harness family; same documented
 // evidence split: input is genuine OS-level SendInput through the persistent
 // python helper, NVDA speech text comes from nvda.log (no audio device on this
 // VM - audible output NOT_RUN), and geometry/focus corroboration is

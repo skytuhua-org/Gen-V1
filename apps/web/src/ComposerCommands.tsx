@@ -18,9 +18,6 @@ interface Props {
   onDraft(text: string): void;
   onModel(): void | Promise<void>; onMode(mode: 'plan' | 'build'): void | Promise<void>;
   skills: readonly SkillBinding[]; onSkill(entry: SkillCatalogEntry, binding: SkillBinding): void | Promise<void>;
-  /** Deferred /snippets handoff (D04): receives the validated token; the token text
-   *  survives until the snippet flow replaces its exact span or is cancelled. */
-  onSnippets?: (invocation: CommandToken) => void | Promise<void>;
 }
 type Option = {id: string; builtin: BuiltinCommand} | {id: string; skill: SkillCatalogEntry};
 const selectableSkill = (item: SkillCatalogEntry, bindings: readonly SkillBinding[]) => item.availability.status === 'available' && item.ref !== null && item.ref.scope.kind === 'personal' && !bindings.some(binding => binding.ref.skillId === item.id) && bindings.length < 8;
@@ -33,7 +30,7 @@ export function displayPage(captured: {page: SkillCatalogPage} | null): SkillCat
 }
 
 /** Personal available catalog entries can be bound to the outgoing message. */
-export function ComposerCommands({ref, input, draft, threadId, projectId, disabled = false, mode, onDraft, onModel, onMode, skills, onSkill, onSnippets}: Props) {
+export function ComposerCommands({ref, input, draft, threadId, projectId, disabled = false, mode, onDraft, onModel, onMode, skills, onSkill}: Props) {
   const id = useId(), content = useRef<HTMLDivElement>(null), request = useRef(0), loadingMore = useRef(false);
   const [position, setPosition] = useState({caret: 0, end: 0, focused: false, composing: false});
   const [dismissed, setDismissed] = useState(''), [closedAt, setClosedAt] = useState(''), [captured, setCaptured] = useState<{owner: string; query: string; page: SkillCatalogPage} | null>(null), [loading, setLoading] = useState(false), [error, setError] = useState(''), [active, setActive] = useState('model'), [reload, setReload] = useState(0);
@@ -56,7 +53,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
   const stale = Boolean(page && captured?.query !== query);
   const canLoadMore = Boolean(page?.nextCursor && !stale && !loading);
   const unavailableSources = page?.sources.filter(source => source.availability.status === 'unavailable') ?? [];
-  const options: Option[] = [...(token?.query.toLowerCase().startsWith('skill:') ? [] : builtinOptions(query, mode, Boolean(onSnippets)).map(builtin => ({id: builtin.id, builtin}))), ...(page?.skills ?? []).map(skill => ({id: skill.id, skill}))];
+  const options: Option[] = [...(token?.query.toLowerCase().startsWith('skill:') ? [] : builtinOptions(query, mode).map(builtin => ({id: builtin.id, builtin}))), ...(page?.skills ?? []).map(skill => ({id: skill.id, skill}))];
   const selected = options.find(option => option.id === active && available(option, skills)) ?? options.find(option => available(option, skills));
   const close = () => setDismissed(tokenKey);
   // The dismissal keys on the token's start; read the live DOM here because a
@@ -131,10 +128,6 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
     setError('');
     try {
       if (element.value !== draft) return;
-      if ('builtin' in option && option.builtin.id === 'snippets') {
-        if (onSnippets) await onSnippets(current);
-        return;
-      }
       const replacement = replaceCommandToken(element.value, current); onDraft(replacement.text);
       await new Promise<void>(resolve => requestAnimationFrame(() => {if (element.isConnected) {element.focus(); element.setSelectionRange(replacement.caret, replacement.caret);} resolve();}));
       if ('skill' in option) await onSkill(option.skill, {id: crypto.randomUUID(), name: option.skill.name, source: page?.sources.find(source => source.id === option.skill.sourceId)?.label ?? option.skill.sourceId, ref: option.skill.ref!}); else if (option.builtin.id === 'model') await onModel(); else await onMode(option.builtin.id === 'plan' ? 'plan' : 'build');
@@ -203,7 +196,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
 export function ComposerSkillBindings({bindings, onRemove, disabled = false, retry = false}: {bindings: readonly SkillBinding[]; onRemove(id: string): void; disabled?: boolean; retry?: boolean}) {
   if (!bindings.length && !retry) return null;
   return <>
-    {retry && <p role="status" className="composer-command-status">Retry keeps the original message and skill selections, including selections removed from this draft.</p>}
+    {retry && <p role="status" className="composer-command-status">Retry sends the original message and skills again.</p>}
     {Boolean(bindings.length) && <div role="group" aria-label="Selected skills" className="composer-skill-bindings">{bindings.map(binding => <span className="composer-skill-chip" key={binding.id}><Bot size={13} aria-hidden="true"/><span title={binding.source}>{binding.name}</span><button type="button" aria-label={`Remove skill ${binding.name}`} disabled={disabled} onClick={() => onRemove(binding.id)}><X size={12}/></button></span>)}</div>}
   </>;
 }

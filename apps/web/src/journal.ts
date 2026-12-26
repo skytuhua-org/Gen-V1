@@ -17,15 +17,6 @@ interface ObservedJournalKey {
 }
 const observedKeys=new Map<string,ObservedJournalKey>();
 let observedOperation=0;
-const pendingRecoveries=new Set<Promise<void>>();
-let recoveryRevision=0;
-/** Backup parsing can precede the first key-bearing journal operation. */
-export function journalRecoveryOperation<T>(run:()=>Promise<T>):Promise<T>{
- let settle!:()=>void;const barrier=new Promise<void>(resolve=>{settle=resolve;});
- pendingRecoveries.add(barrier);recoveryRevision++;
- let task:Promise<T>;try{task=run();}catch(cause){task=Promise.reject(cause);}
- return task.finally(()=>{pendingRecoveries.delete(barrier);recoveryRevision++;settle();});
-}
 
 function observedKey(key:string):ObservedJournalKey {
  let state=observedKeys.get(key);
@@ -60,20 +51,8 @@ function observeJournalOperation<T>(keys:readonly string[],kind:'read'|'write'|'
   throw cause;
  }).finally(()=>{for(const {state}of entries){state.pending.delete(barrier);state.revision++;if(kind!=='read')state.changeRevision++;}settle();});
 }
-export interface JournalHandoffState {
- readonly key:string;readonly revision:number;readonly changeRevision:number;readonly pending:boolean;
- readonly readSucceeded:boolean;readonly readFailures:number;readonly recordSeen:boolean;readonly localWorkAttempted:boolean;
- readonly failure?:{readonly cause:unknown};
-}
-export function journalHandoffState(keys:readonly string[]):readonly JournalHandoffState[]{
- return keys.map(key=>{const state=observedKey(key);return {key,revision:state.revision+recoveryRevision,changeRevision:state.changeRevision+recoveryRevision,pending:state.pending.size>0||pendingRecoveries.size>0,readSucceeded:state.readSucceeded,readFailures:state.readFailures,recordSeen:state.recordSeen,localWorkAttempted:state.localWorkAttempted,...(state.failure?{failure:{cause:state.failure.cause}}:{})};});
-}
-/** Source actions can begin at the host before their first local journal call. */
-export function journalNoteLocalWork(keys:readonly string[]):void {
- for(const key of new Set(keys)){const state=observedKey(key);state.localWorkAttempted=true;state.revision++;state.changeRevision++;}
-}
 export async function settleJournalHandoff(keys:readonly string[]):Promise<void>{
- for(;;){const pending=new Set([...pendingRecoveries,...keys.flatMap(key=>[...observedKey(key).pending])]);if(!pending.size)return;await Promise.all([...pending]);}
+ for(;;){const pending=new Set(keys.flatMap(key=>[...observedKey(key).pending]));if(!pending.size)return;await Promise.all([...pending]);}
 }
 const journalChannel=typeof window!=='undefined'&&typeof BroadcastChannel==='function'?new BroadcastChannel('harness:journal-changes:v1'):undefined;
 // crypto.randomUUID requires a secure context; plain-HTTP deployments and
@@ -143,24 +122,6 @@ export async function journalReadRecord<T>(key: string): Promise<JournalRecord<T
     };
     request.onerror = () => reject(request.error);
   });
-  });
-}
-export async function journalRefreshRecord<T>(key: string): Promise<JournalRecord<T> | undefined> {
-  return observeJournalOperation([key],'read',async()=>{
-  const staged = pendingRecord(key);
-  const db = await open();
-  const record = await new Promise<JournalRecord<T> | undefined>((resolve, reject) => {
-    const request = db.transaction('entries').objectStore('entries').get(key);
-    request.onsuccess = () => resolve(request.result as JournalRecord<T> | undefined);
-    request.onerror = () => reject(request.error);
-  });
-  if (staged && staged.generation !== record?.generation) return memory.get(key) as JournalRecord<T> | undefined;
-  const previous = memory.get(key);
-  if (previous && (!record || previous.updatedAt > record.updatedAt)) return previous as JournalRecord<T>;
-  if (!record) return previous as JournalRecord<T> | undefined;
-  memory.set(key, record); observeJournalRecord(key, record);
-  if (previous?.generation !== record.generation) notifyLocal(key, record.value);
-  return record;
   });
 }
 export async function journalRead<T>(key: string): Promise<T | undefined> { return (await journalReadRecord<T>(key))?.value; }

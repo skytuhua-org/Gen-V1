@@ -5,18 +5,23 @@ const SETTINGS_FILE_VERSION = 1;
 export const SETTINGS_FILE_LIMIT = 64 * 1024;
 export type Theme = 'light' | 'dark' | 'system';
 
+const EDITABLE_KEYBINDINGS: readonly string[] = ['search', 'newThread', 'toggleSidebar', 'toggleRightPanel', 'openSettings', 'stop'];
+
 // Grouped for preview ordering; every key not listed here is in EXCLUDED_PREFERENCE_KEYS.
 const PORTABLE_GROUPS: readonly (readonly (keyof UiPreferences)[])[] = [
- ['density', 'uiFontSize', 'chatFontSize', 'codeFontSize', 'controlRadius', 'customAccent', 'appearanceAccent', 'backgroundStyle', 'backgroundOpacity', 'interfaceFont', 'promptFont', 'codeFont', 'contrast', 'chatWidth', 'motion', 'motionSpeed', 'motionDuration', 'panelAnimations', 'timeFormat', 'wordWrap'],
- ['sendShortcut', 'composerPredictions', 'pasteCollapse', 'composerSpellcheck', 'spellcheckLanguage', 'showComposerContext', 'showThreadDetails', 'imageGeneration', 'secretScan', 'quickAskEnabled', 'personalInstructionsEnabled', 'keepAwakeTasks', 'keepAwakeSchedules'],
-
- ['projectGrouping', 'projectOrder', 'showWorkingSection', 'archiveConfirmation', 'deleteConfirmation', 'unpinConfirmation'],
- ['diffLayout', 'hideWhitespace', 'diffDefaultExpanded', 'diffColors'],
- ['threadNotifications', 'inAppNotifications', 'notificationVolume', 'notificationPreview', 'notificationQuietHours', 'showUsageFooter'],
+ ['appearanceAccent', 'density', 'chatWidth', 'motion', 'contrast', 'diffColors', 'wordWrap'],
+ ['sendShortcut', 'composerSpellcheck', 'spellcheckLanguage', 'timeFormat', 'archiveConfirmation', 'keepAwakeTasks', 'threadNotifications', 'inAppNotifications', 'notificationVolume', 'notificationPreview', 'notificationQuietHours'],
+ ['personalInstructionsEnabled'],
  ['keybindings'],
 ];
 export const PORTABLE_PREFERENCE_KEYS: readonly (keyof UiPreferences)[] = PORTABLE_GROUPS.flat();
-export const EXCLUDED_PREFERENCE_KEYS: readonly (keyof UiPreferences)[] = ['browserStartUrl', 'backgroundImage', 'projectColors', 'projectModelDefaults', 'taskModelProfiles', 'fontSize', 'learningEnabled', 'learningApproval', 'learningInterval', 'skillCurator'];
+export const EXCLUDED_PREFERENCE_KEYS: readonly (keyof UiPreferences)[] = [
+ 'browserStartUrl', 'backgroundImage', 'projectColors', 'projectModelDefaults', 'taskModelProfiles', 'fontSize', 'learningEnabled', 'learningApproval', 'learningInterval', 'skillCurator',
+ // Settings that no longer exist. Older files still import; these keys are reported as skipped.
+ 'uiFontSize', 'chatFontSize', 'codeFontSize', 'controlRadius', 'customAccent', 'backgroundStyle', 'backgroundOpacity', 'interfaceFont', 'promptFont', 'codeFont', 'motionSpeed', 'motionDuration', 'panelAnimations',
+ 'composerPredictions', 'pasteCollapse', 'showComposerContext', 'showThreadDetails', 'imageGeneration', 'secretScan', 'quickAskEnabled', 'keepAwakeSchedules', 'projectGrouping', 'projectOrder', 'showWorkingSection',
+ 'deleteConfirmation', 'unpinConfirmation', 'diffLayout', 'hideWhitespace', 'diffDefaultExpanded', 'showUsageFooter',
+];
 const excluded = new Set<string>(EXCLUDED_PREFERENCE_KEYS);
 const keybindingMembers = Object.keys(preferencesSchema.shape.keybindings.shape) as (keyof UiPreferences['keybindings'])[];
 
@@ -29,10 +34,8 @@ export function buildSettingsFile(input: { theme: Theme; preferences: UiPreferen
   if (key === 'keybindings') {
    const source = value as UiPreferences['keybindings'];
    const bindings: Partial<UiPreferences['keybindings']> = {};
-   for (const member of keybindingMembers) bindings[member] = source[member];
+   for (const member of keybindingMembers) if (EDITABLE_KEYBINDINGS.includes(member)) bindings[member] = source[member];
    preferences.keybindings = bindings as UiPreferences['keybindings'];
-  } else if (key === 'backgroundStyle' && value === 'image') {
-   preferences.backgroundStyle = 'solid';
   } else {
    (preferences as Record<string, unknown>)[key] = value;
   }
@@ -80,6 +83,7 @@ export function parseSettingsFile(text: string): ParsedSettingsFile {
    const members = value as Record<string, unknown>, valid: Partial<UiPreferences['keybindings']> = {};
    for (const member of Object.keys(members)) {
     if (!(keybindingMembers as string[]).includes(member)) { issues.push({ key: `keybindings.${member}`, reason: 'unknown' }); continue; }
+    if (!EDITABLE_KEYBINDINGS.includes(member)) { issues.push({ key: `keybindings.${member}`, reason: 'not-portable' }); continue; }
     try { Object.assign(valid, parsePreferencePatch({ keybindings: { [member]: members[member] } }).keybindings); }
     catch { issues.push({ key: `keybindings.${member}`, reason: 'invalid' }); }
    }
@@ -99,7 +103,6 @@ export function parseSettingsFile(text: string): ParsedSettingsFile {
    if (Object.keys(valid).length) patch.keybindings = valid;
    continue;
   }
-  if (key === 'backgroundStyle' && value === 'image') { issues.push({ key, reason: 'invalid' }); continue; }
   try { Object.assign(patch, parsePreferencePatch({ [key]: value })); }
   catch { issues.push({ key, reason: 'invalid' }); }
  }
@@ -107,11 +110,11 @@ export function parseSettingsFile(text: string): ParsedSettingsFile {
 }
 
 export type SettingChange = { key: string; group: string; before: unknown; after: unknown };
-const CHANGE_GROUPS = ['Theme', 'Appearance', 'Chat & composer', 'Threads & projects', 'Diffs', 'Notifications & usage', 'Keyboard'];
+const CHANGE_GROUPS = ['Theme', 'Appearance', 'General', 'Agent', 'Keyboard'];
 
 function groupOf(key: string): string {
  if (key === 'theme') return CHANGE_GROUPS[0];
- if (key.startsWith('keybindings.')) return CHANGE_GROUPS[6];
+ if (key.startsWith('keybindings.')) return CHANGE_GROUPS[4];
  const index = PORTABLE_GROUPS.findIndex(group => (group as readonly string[]).includes(key));
  return CHANGE_GROUPS[index + 1] ?? CHANGE_GROUPS[1];
 }

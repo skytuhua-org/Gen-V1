@@ -2,6 +2,28 @@
 
 Changes are grouped by release. Verification scopes are recorded separately from feature availability.
 
+## Unreleased
+
+- New front end: a thread list, one conversation and one message box. Terminal, Files, Diff, Browser, Pull request, Plan and Notes open in one side panel.
+- Finished work folds into one line, and a running turn shows one status line and one Stop button.
+- Settings went from twelve sections to five, and changes save at once.
+- A small model menu with favourites first replaces the large picker.
+- Open up to three chats side by side, or any chat in its own window.
+- The thread list shows "Needs you" while an approval or question is waiting. Approval cards are short, with the technical parts under "Details".
+- Removed saved layouts, the All Agents workspace, detached tool windows, quick ask, side chat, prompt snippets, next-message prediction and the plug-in interface. Saved data is kept.
+- Removed 17 generated views that were unreliable or duplicated another view. Saved conversations that use them still open and show the data.
+
+## 0.6.6 — Unsigned Windows prerelease candidate
+
+Changes since v0.6.5 for Windows x64 include the following.
+
+- Simplified startup and sidebar controls and moved the task plan into a floating view.
+- Added task-specific layouts for reviewing changes, comparing places, inspecting incidents and working with documents.
+- Improved PDF navigation, draft retention during docking, graph updates, image comparison and planning receipts.
+- Added a reusable save dialog for generated images. Its availability depends on the host renderer and enabled image capabilities.
+
+See the [preview release notes](docs/public/release-notes.md) for download and update guidance.
+
 ## 0.6.5 — 2026-12-05
 
 Published unsigned prerelease covering changes since v0.6.1, including the 0.6.4 source preview.

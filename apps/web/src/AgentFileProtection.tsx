@@ -1,5 +1,4 @@
 import {useEffect,useRef,useState} from 'react';
-import {Lock} from 'lucide-react';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Select} from '../../../packages/ui-shell/Select';
 import {authenticated,csrfToken,read,getJson} from './api';
@@ -90,15 +89,15 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
 
   return <section className="settings-card afp" data-setting-id="agent-file-protection">
     <div className="afp-panel" key={scope}>
-      <h2 className="afp-title"><Lock size={15} aria-hidden="true"/>Agent file protection</h2>
-      <p>Deny rules keep matching files out of agent reads, listings, search and mentions.</p>
+      <h2 className="afp-title">Protected files</h2>
+      <p>Files matching these patterns stay hidden from the agent.</p>
       <label className="field">Scope<Select aria-label="Rules scope" disabled={busy||working} value={scope} onValueChange={choose} options={scopes.map(({id,label})=>({value:id,label}))}/></label>
       {scope!=='global'&&<div className="afp-inherited"><h3>Inherited from all local projects</h3>{globalRules.length?<ul>{globalRules.map(rule=><li key={rule}><code>{rule}</code></li>)}</ul>:<p className="settings-empty">No default rules.</p>}</div>}
       <label className="field afp-editor">Deny rules (one pattern per line)<textarea ref={field} data-setting-id="agent-file-deny-rules" aria-describedby="afp-errors afp-hint" aria-invalid={errors.length>0} spellCheck={false} disabled={busy||working} value={draft} onChange={event=>setDraft(event.target.value)} placeholder={'.env\n.env.*\nsecrets/**\n*.pem'}/>
       </label>
       {errors.length>0&&<ul id="afp-errors" className="afp-errors" role="alert">{errors.map(error=><li key={error.line}>Line {error.line}: {error.message}</li>)}</ul>}
-      <p id="afp-hint" className="afp-footer">Blocks supported file tools, project search, and file references. It doesn't sandbox terminals or remove content already shared.</p>
-      {conflict&&<p role="alert" className="afp-conflict">Save blocked by a newer revision.</p>}
+      <p id="afp-hint" className="afp-footer">The agent can't open these files. Terminal commands still can.</p>
+      {conflict&&<p role="alert" className="afp-conflict">These rules changed elsewhere. Reload, then save.</p>}
       <div className="settings-inline-controls">
         {conflict?<button type="button" className="secondary" disabled={working} onClick={reload}>Reload</button>:<>
           <button type="button" className="primary" data-setting-id="agent-file-save-rules" disabled={busy||working||!dirty} onClick={submit}>Save rules</button>

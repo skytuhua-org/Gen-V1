@@ -1,4 +1,6 @@
-.task-motion-region { height:0; overflow:clip; transition-property:none; }
+.task-motion-region { transition-property:none; }
+.task-motion-region[data-open="false"] { display:none; }
+.task-motion-region[data-open="true"] { height:auto; overflow:visible; }
 .task-motion-inner { display:flow-root; min-width:0; transition-property:none; }
 /* Journal values determine layout before the reservation becomes visible. */
 .artifact[data-artifact-measuring=true] { visibility:hidden; }
@@ -6,10 +8,12 @@
 .artifact>.artifact-body>:is(.artifact-content,.artifact-restoring) { grid-area:1 / 1; min-width:0; }
 .artifact-restoring { align-self:start; }
 /* Save feedback must not change the header's reserved height. */
+.artifact-tools .artifact-menu-trigger { border:0; background:transparent; }
+.artifact-tools .artifact-menu-trigger:is(:hover,[aria-expanded="true"]) { background:var(--hover); }
 .artifact[data-artifact-inline=true] .save-state { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .artifact[data-artifact-pending=true]>.artifact-body>.artifact-content,
 .artifact[data-artifact-pending=true]>.artifact-body>.artifact-content *,
-.artifact[data-artifact-pending=true] .artifact-tools>:not([aria-label="Collapse artifact"]) { visibility:hidden!important; }
+.artifact[data-artifact-pending=true] .artifact-tools>:not(.artifact-menu-trigger) { visibility:hidden!important; }
 /* Reserve the existing iframe extent through mount, failure and retry. */
 .widget-container { display:grid; grid-template-rows:auto 450px; }
 .artifact:is(.artifact-expanded,.artifact-in-workspace) .widget-container { grid-template-rows:auto max(450px,60vh); }
@@ -17,25 +21,12 @@
 .widget-container>:is(.widget-loading,.widget-mount-error) { align-self:start; z-index:1; }
 .widget-container>.widget-action-error { grid-area:1 / 1; }
 .task-incoming-answer { position:relative; }
-.task-answer-reveal { position:absolute; display:block; background:var(--surface); pointer-events:none; user-select:none; will-change:opacity,backdrop-filter,clip-path; }
-@media(prefers-reduced-motion:reduce) { .task-answer-reveal { will-change:opacity; } }
-.task-incoming-answer[data-answer-pending=true] .markdown>:is(p,h1,h2,h3,h4,h5,h6):has(+.sentence-reveal-layer)::after,
-.task-incoming-answer[data-answer-pending=true] .markdown>:is(ul,ol):has(+.sentence-reveal-layer)>li:last-child::after,
-.task-incoming-answer[data-answer-pending=true] .markdown>blockquote:has(+.sentence-reveal-layer)>:last-child::after,
-.task-answer-tail-fallback { content:'';display:inline-block;width:7px;height:7px;margin-left:7px;border-radius:2px;background:var(--accent);vertical-align:baseline;pointer-events:none;user-select:none;animation:task-question-loading 900ms ease-in-out infinite alternate;animation-play-state:paused; }
-.task-incoming-answer:has(.markdown>:is(p,h1,h2,h3,h4,h5,h6,ul,ol,blockquote)+.sentence-reveal-layer)>.task-answer-tail-fallback { display:none; }
-.task-incoming-answer[data-answer-visible=true] .markdown>:is(p,h1,h2,h3,h4,h5,h6):has(+.sentence-reveal-layer)::after,
-.task-incoming-answer[data-answer-visible=true] .markdown>:is(ul,ol):has(+.sentence-reveal-layer)>li:last-child::after,
-.task-incoming-answer[data-answer-visible=true] .markdown>blockquote:has(+.sentence-reveal-layer)>:last-child::after,
-.task-incoming-answer[data-answer-visible=true]>.task-answer-tail-fallback { animation-play-state:running; }
+.task-answer-tail-fallback { display:inline-block; width:7px; height:7px; margin-left:7px; border-radius:2px; background:var(--accent); vertical-align:baseline; pointer-events:none; user-select:none; animation:task-question-loading 900ms ease-in-out infinite alternate; }
 @media(prefers-reduced-motion:reduce) {
- .task-incoming-answer[data-answer-pending=true] .markdown>:is(p,h1,h2,h3,h4,h5,h6):has(+.sentence-reveal-layer)::after,
- .task-incoming-answer[data-answer-pending=true] .markdown>:is(ul,ol):has(+.sentence-reveal-layer)>li:last-child::after,
- .task-incoming-answer[data-answer-pending=true] .markdown>blockquote:has(+.sentence-reveal-layer)>:last-child::after,
- .task-answer-tail-fallback { animation:none;opacity:.65; }
+ .task-answer-tail-fallback { animation:none; opacity:.65; }
 }
+:root:is([data-motion="reduced"],[data-motion="off"]) .task-answer-tail-fallback { animation:none; opacity:.65; }
 .disclosure .disclosure-trigger { gap:7px; padding:8px 13px; }
-.disclosure-question-mark { display:inline-flex; flex:0 0 12px; color:var(--accent); fill:currentColor; }
 .disclosure-question-title { flex:1; text-align:left; }
 .disclosure .disclosure-body { line-height:1.5; }
 .disclosure .disclosure-body .markdown { line-height:1.5; }
@@ -53,34 +44,18 @@
 .task-status-stack { position:relative; }
 .task-status-outgoing { position:absolute; inset:0; pointer-events:none; }
 @keyframes task-pane-in { from { opacity:.25; } to { opacity:1; } }
-.artifact-flash-live{display:flex;min-inline-size:0}
-.artifact-flash-live:empty{position:absolute}
-.artifact-tools:has(.artifact-flash){flex-shrink:1;min-inline-size:0}
-.artifact-flash{display:inline-flex;align-items:center;gap:5px;min-inline-size:0;max-inline-size:180px;height:23px;padding:0 8px;border-radius:7px;font-size:10px;font-weight:500;white-space:nowrap;overflow:hidden;color:var(--muted);background:var(--hover)}
-.artifact-flash>span{overflow:hidden;text-overflow:ellipsis}
-.artifact-flash.status-success{color:var(--success-fg);background:var(--success-bg)}
-.artifact-flash.status-error{color:var(--danger-fg);background:var(--danger-bg)}
-.artifact-flash { animation:task-status-in var(--ui-motion-status) var(--ui-ease-enter) both; }
-:root:is([data-motion=off],[data-motion=reduced]) .artifact-flash,
-:root:is([data-motion=off],[data-motion=reduced]) .artifact-flash .spinning { animation:none; }
-@media(prefers-reduced-motion:reduce) { .artifact-flash,.artifact-flash .spinning { animation:none; } }
-@keyframes task-status-in { from { opacity:0; transform:translateY(3px); } to { opacity:1; transform:translateY(0); } }
-@keyframes task-branch-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
-@keyframes workspace-surface-in { from { opacity:0; transform:translateY(4px) scale(.988); } to { opacity:1; transform:none; } }
 @keyframes workspace-pill-in { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:none; } }
 
-/* Unified token-driven workspace micro-interactions */
-.message-user:not([data-arrival="true"]) { animation:task-branch-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
-.split-surface-float { animation:workspace-surface-in var(--ui-motion-panel-enter) var(--ui-ease-enter) both; }
+/* Unified token-driven workspace micro-interactions (shell selectors owned by S/C) */
 .jump-latest { animation:workspace-pill-in var(--ui-motion-tab) var(--ui-ease-enter) both; }
 .composer { transition:border-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move),background-color var(--ui-motion-hover) var(--ui-ease-move); }
 .send-button { transition:transform var(--ui-motion-press) var(--ui-ease-spring),background-color var(--ui-motion-hover) var(--ui-ease-move),box-shadow var(--ui-motion-hover) var(--ui-ease-move); }
 .send-button:active:not(:disabled) { transform:scale(.95); }
-.thread-item,.workspace-overview-trigger,.composer .pill { transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move); }
+.thread-item { transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move); }
 
 @media(prefers-reduced-motion:reduce) {
- .task-step-content>[role="group"],.task-tab-panel,.task-status-block,.message-user,.split-surface-float,.jump-latest { animation-duration:1ms!important; animation-delay:0ms!important; }
- .composer,.send-button,.thread-item,.workspace-overview-trigger,.composer .pill { transition:none!important; }
+ .task-step-content>[role="group"],.task-tab-panel,.task-status-block,.message-user,.jump-latest { animation-duration:1ms!important; animation-delay:0ms!important; }
+ .composer,.send-button,.thread-item { transition:none!important; }
  .send-button:active:not(:disabled) { transform:none; }
  .disclosure-loading-mark,.disclosure-skeleton-line { animation:none; opacity:.65; }
 }

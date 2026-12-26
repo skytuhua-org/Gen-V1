@@ -70,7 +70,6 @@ export const REQUIRED_RUNTIME_FILES=[
  'host/packages/plugins/host.ts','host/packages/plugins/installation.ts','host/packages/plugins/contracts.ts',
  'host/packages/core/gen-appcontainer-launcher.exe','host/packages/core/windows-appcontainer-launcher.cs','host/scripts/prove-windows-appcontainer-backend.ts','host/docs/implementation/v3/m03-windows-appcontainer-packaged-inputs.json',
  'host/node_modules/electron-updater/out/main.js','host/node_modules/semver/index.js',
- 'host/dist/plugin-runtime/runtime.js','host/dist/plugin-runtime/runtime.css',
  'host/third-party/t3code/LICENSE',
  'host/third-party/hermes-agent/LICENSE',
  'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE','host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE',
@@ -301,7 +300,7 @@ export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_REL
  }
  return {appId:'local.generativeharness.desktop',productName:'Gen V1',electronVersion:prevalidatedElectronVersion,asar:true,npmRebuild:false,forceCodeSigning:signing==='azure',
   publish:[{provider:'github' as const,owner:'skytuhua-org',repo:'Gen-V1',releaseType:'release' as const,channel:channel==='prerelease'?'beta':'latest'}],
-  directories:{app:root+'/desktop-app',output:root+'/desktop-release'},files:['main.mjs','preload.cjs','startup.html','icon.ico','icon.png','package.json','!node_modules/**/*'],
+  directories:{app:root+'/desktop-app',output:root+'/desktop-release'},files:['main.mjs','preload.cjs','icon.ico','icon.png','package.json','!node_modules/**/*'],
   extraResources:[{from:root+'/desktop-host',to:'host'},{from:root+'/desktop-host/node_modules',to:'host/node_modules',filter:['**/*']},{from:root+'/desktop-host/.harness-hermes-python-deps',to:'host/.harness-hermes-python-deps',filter:['**/*']},{from:root+'/desktop-host/.harness-integrations-python-deps',to:'host/.harness-integrations-python-deps',filter:['**/*']},{from:root+'/desktop-host/.harness-tool-bundles',to:'host/.harness-tool-bundles',filter:['**/*']},{from:root+'/desktop-node',to:'node'}],
   // Use the supported 7z payload for large file counts. Its temporary-tree copy
   // occurs during installation; the installed application launches directly.

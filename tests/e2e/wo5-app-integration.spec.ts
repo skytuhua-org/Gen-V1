@@ -3,8 +3,9 @@ import {mkdir} from 'node:fs/promises';
 import {EMPTY_USAGE} from '../../packages/contracts';
 import {getPreferences,mergePreferences,type UiPreferences} from '../../packages/contracts/preferences';
 import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell-api';
-import {projectContext} from '../../scripts/capture-ui/browser-data';
 import {serveTaskSplitLayout} from './task-interface-fixture';
+
+const projectContext={project:{id:'capture-project',name:'Audit project',rootPath:'/synthetic/project',authority:{kind:'local'},createdAt:'2026-11-06T00:00:00.000Z'},machineName:'Fixture machine',editor:{available:false,label:'Synthetic editor'},branch:'wo-1/ui-capture',head:'a'.repeat(40),changes:{added:3,removed:1,files:2},lineage:[],scripts:[],capabilities:{git:true,terminal:true,pullRequests:false}};
 
 async function host(page:Page,legacyTitle?:string){
  const snapshot=shellSnapshot(),commands:{type:string;threadId:string;payload:{content?:string}}[]=[],unexpected:string[]=[];
@@ -90,7 +91,7 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  await expect(page.getByRole('tab',{name:'History',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Restore selected files'})).toHaveCount(0);
  await panel(page,'Memory');const note=page.getByRole('textbox',{name:'Note content: decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
- await panel(page,'Executor output');await expect(page.getByRole('region',{name:'Thread memory'})).toHaveCount(0);
+ await panel(page,'Executor output');await expect(page.getByRole('region',{name:'Notes'})).toHaveCount(0);
  await panel(page,'Memory');await expect(note).toHaveValue('Retain this unsaved owner note.');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(h.unexpected).toEqual([]);expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
  const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});await page.screenshot({path:`${out}/notes-${width}.png`,fullPage:true});

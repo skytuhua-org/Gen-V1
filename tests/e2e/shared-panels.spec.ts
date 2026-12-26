@@ -15,12 +15,12 @@ test('default launcher opens the real tool tabs and keeps browser and device bou
   await panel.getByRole('tab',{name:'Artifact',exact:true}).click();await launcher.getByRole('button',{name:label,exact:true}).click();
   const tabpanel=panel.getByRole('tabpanel');
   await expect(panel.getByRole('tab',{name:label,exact:true})).toHaveAttribute('aria-selected','true');
-  if(label==='Terminal')await expect(tabpanel).toContainText('Connect a project to use terminal');
+  if(label==='Terminal')await expect(tabpanel).toContainText('Terminal needs a project folder to work in');
   else{
    await expect(tabpanel).toContainText('Sign in to GitHub');await expect(tabpanel).toContainText("This thread can't connect a folder once it has started.");
    if(label==='Linked pull requests'){
     await expect(tabpanel.getByText('Connect GitHub',{exact:true})).toBeVisible();
-    await expect(tabpanel).toContainText('Sign in to see pull requests linked to this project.');
+    await expect(tabpanel).toContainText("Sign in to see this project's pull requests.");
    }
   }
  }
@@ -37,7 +37,7 @@ test('Memory and Executor output use the same names in the narrow panel launcher
  await expect(launcher.getByRole('button',{name:'Executor output',exact:true})).toBeVisible();
  await launcher.getByRole('button',{name:'Memory',exact:true}).click();
  await expect(panel.getByRole('tab',{name:'Memory',exact:true})).toHaveAttribute('aria-selected','true');
- await expect(panel.getByRole('tabpanel')).toContainText('Thread memory');
+ await expect(panel.getByRole('tabpanel')).toContainText('No notes yet');
  await openSurface(page,panel,'Executor output');
  const executor=panel.getByRole('tab',{name:'Executor output',exact:true});
  await expect(executor).toHaveAttribute('aria-selected','true');
@@ -491,7 +491,7 @@ test('profile sign-in works without a project and leaves the Terminal project ga
  await context.grantPermissions(['clipboard-read','clipboard-write']);const{panel,actions}=await profileAuthFixture(page);await expect(panel.getByRole('button',{name:'Sign in to GitHub',exact:true})).toBeEnabled();await panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();
  await expect(panel.getByText('ABCD-EFGH',{exact:true})).toBeVisible();await expect(panel.getByRole('link',{name:'https://github.com/login/device',exact:true})).toHaveAttribute('href','https://github.com/login/device');await expect(panel).toContainText('Waiting for GitHub');await expect(panel).toContainText('Expires');
  await panel.getByRole('button',{name:'Copy code',exact:true}).click();expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('ABCD-EFGH');await expect(panel.getByRole('status')).toContainText('Copied');await panel.getByRole('button',{name:'Cancel sign-in',exact:true}).click();await expect.poll(()=>actions.some(item=>item.action==='cancel')).toBe(true);await expect(panel).toContainText('Sign-in cancelled');
- await openSurface(page,panel,'Terminal');await expect(panel).toContainText('Connect a project to use terminal');
+ await openSurface(page,panel,'Terminal');await expect(panel).toContainText('Terminal needs a project folder to work in');
 });
 test('opens the GitHub device page through the desktop bridge with no request payload',async({page,context})=>{
  const calls:unknown[][]=[];

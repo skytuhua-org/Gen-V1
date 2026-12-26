@@ -54,6 +54,18 @@ it.runIf(process.platform === 'win32')('save route captures current changed file
  expect(foreign.statusCode).not.toBe(200);
 },60000);
 
+it.runIf(process.platform === 'win32')('a panel discard restores the file and leaves its edit in a checkpoint',async()=>{
+ __setCapabilityFlagForTests('workspace.checkpointsV1',true);
+ const f=await fixture(),original=await readFile(join(f.managed,'one.txt'),'utf8');await writeFile(join(f.managed,'one.txt'),'unsaved work\n');
+ const status=await f.projects.gitStatus(f.projectId,f.threadId);
+ const response=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/actions',payload:{id:randomUUID(),type:'discard',threadId:f.threadId,payload:{paths:['one.txt'],revision:status.revision,expectedHead:status.head}}});
+ expect(response.statusCode).toBe(200);
+ expect((await readFile(join(f.managed,'one.txt'),'utf8')).trim()).toBe(original.trim());
+ const list=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/checkpoints/list',payload:{owner:f.owner,threadId:f.threadId}});
+ expect(list.json().items).toHaveLength(1);
+ expect(list.json().items[0]).toMatchObject({provenance:{kind:'discard_backup'},capturedCount:1,retention:'AVAILABLE'});
+},60000);
+
 it.runIf(process.platform === 'win32')('selective preview and commit routes connect exact hunk selection to the managed worktree',async()=>{
  __setCapabilityFlagForTests('workspace.provenanceV1',true);
  const f=await fixture();await writeFile(join(f.managed,'one.txt'),'one\ntwo\n');

@@ -1,20 +1,12 @@
 import { useState } from 'react';
 import { renderFixture } from './fixture-render';
-import { WorkspaceControls } from '../../apps/web/src/WorkspaceControls';
 import { GrantedFiles } from '../../apps/web/src/WorkspacePanelBodies';
 import { ActionMenu } from '../../packages/ui-shell/ActionMenu';
 import { Select } from '../../packages/ui-shell/Select';
 import { Modal } from '../../packages/ui-shell/Modal';
 import type { Snapshot } from '../../packages/contracts';
-import type { WorkspaceEnvelope } from '../../packages/contracts/workspace';
 import '../../apps/web/src/styles.css';
-import '../../apps/web/src/ornament.css';
-import '../../apps/web/src/workspace-canvas.css';
 
-const envelope: WorkspaceEnvelope = { projects: [], state: {
-  version: 1, revision: 1, activeCanvasId: 'main', disabledKinds: [], integrations: {}, profiles: [],
-  canvases: [{ version: 1, id: 'main', name: 'Workspace', preset: 'workspace', viewport: { x: 0, y: 0, zoom: 1 }, panels: [], filter: 'all', projectIds: [] }],
-} };
 const snapshot = { resources: [
   { id: 'one', threadId: 'thread', label: 'Alpha grant' },
   { id: 'two', threadId: 'thread', label: 'Beta grant' },
@@ -68,9 +60,6 @@ function Fixture() {
     <button type="button" style={{ position: 'fixed', right: 16, bottom: 16 }}>Background action</button>
   </main>;
   return <main style={{ padding: '60px 16px 16px' }}>
-    <WorkspaceControls envelope={envelope} prepare={async () => {}} send={async () => envelope}
-      panels={[]} title={panel => panel.id} updatePanel={async () => {}}
-      addPanel={async kind => { if (new URLSearchParams(location.search).has('failure')) throw Error('The owner rejected this tool.'); setAction(kind); }} />
     <output aria-label="Last tool">{action}</output>
     <GrantedFiles snapshot={snapshot} threadId="thread" />
     <button type="button">After controls</button>

@@ -153,12 +153,12 @@ describe('secret scan host enforcement', () => {
     expect(code).toBe('SECRET_DETECTED');
   });
 
-  it('gates enforcement on the capability flag and the user preference', () => {
+  it('gates enforcement on the capability flag and ignores a saved off value', () => {
     const { host, store } = fixture();
     __setCapabilityFlagForTests('workspace.secretScanV1', true);
     expect(host.active()).toBe(true);
     store.privateDiagnosticTransaction(() => store.put('settings', 'global', null, { theme: 'dark', modelId: null, preferences: { secretScan: false } }));
-    expect(host.active()).toBe(false);
+    expect(host.active()).toBe(true);
     __setCapabilityFlagForTests('workspace.secretScanV1', undefined);
     store.privateDiagnosticTransaction(() => store.put('settings', 'global', null, { theme: 'dark', modelId: null }));
     expect(host.active()).toBe(false);

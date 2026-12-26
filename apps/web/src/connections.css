@@ -1,21 +1,24 @@
 .connection-list { margin:0 0 20px; }.connection-list>header h2 { font-size: 17px; margin: 0 0 8px; }
-.connection-providers { display:flex;flex-wrap:wrap;gap:8px;margin:12px 0; }
-.connection-providers button { display:inline-flex;align-items:center;min-height:32px;padding:5px 9px;border:1px solid var(--control-border);border-radius:7px;color:var(--text);background:var(--surface);font:inherit;transition:background-color var(--ui-motion-status) var(--ui-ease-enter),border-color var(--ui-motion-status) var(--ui-ease-enter),color var(--ui-motion-status) var(--ui-ease-enter); }
-.connection-providers button:focus-visible { outline:2px solid var(--ui-focus-ring);outline-offset:2px; }
-.connection-providers button:hover:not([aria-checked="true"]) { border-color:var(--muted);background:var(--hover); }
-.connection-providers button[aria-checked="true"] { color:var(--accent-fg,var(--accent));background:var(--accent-bg,var(--accent-soft));border-color:var(--accent);font-weight:600; }
-.connection-providers button[aria-checked="true"]>svg { margin-right:4px;flex:none; }
-:root:is([data-motion=reduced],[data-motion=off]) .connection-providers button { transition:none; }
+.connection-item { border-bottom:1px solid var(--border); }
+.connection-item>header { display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-height:52px;padding:8px 0; }
+.connection-item-toggle { display:flex;align-items:center;justify-content:flex-start;gap:8px;flex:1;min-width:0;padding:4px 0;font-size:14px;text-align:left;color:var(--text); }
+.connection-item-toggle:focus-visible { outline:2px solid var(--ui-focus-ring);outline-offset:2px; }
+.connection-item-toggle strong { font-weight:550; }
+.connection-item-toggle small { font-size:12px;color:var(--muted); }
+.connection-item-toggle>svg { flex:none;color:var(--muted); }
+.connection-item-toggle[aria-expanded=true]>svg { transform:rotate(90deg); }
+.connection-status { display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap; }
+.connection-status::before { content:"";width:6px;height:6px;border-radius:50%;background:var(--connection-status-color,var(--muted)); }
+.connection-status:is([data-state="authenticated"],[data-state="configured"]) { --connection-status-color:var(--success-fg);color:var(--text); }
+.connection-status:is([data-state="rejected"],[data-state="blocked"],[data-state="unavailable"]) { --connection-status-color:var(--warning-fg);color:var(--warning-fg); }
 .connection-account-auth>.connection-account-actions { flex-wrap:wrap;margin:12px 0; }
 .connection-row details { margin-top:12px;color:var(--muted);font-size:12px; }
 .connection-row summary { cursor:pointer; }
 .connection-list p { font-size: 13px; line-height: 1.55; color: var(--muted); margin: 6px 0 10px; }
-.connection-row { border-top: 1px solid var(--border); padding: 12px 0; }
-.connection-row>header,.connection-row>footer { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.connection-row>header strong { font-size: 17px;color:var(--text);font-weight:600; }.connection-row>header span { margin-left: auto; font-size: 11px; }
-.connection-row a { display: inline-flex; gap: 5px; align-items: center; margin-left: auto; font-size: 12px; color: var(--muted); }
+.connection-row { padding:4px 0 16px 22px; }
+.connection-row a { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; color: var(--muted); }
 .connection-row code { padding: 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 11px; overflow-wrap: anywhere; }
-@media(max-width:600px) { .connection-row>header span { margin-left: 0; }.connection-row a { margin-left: 0; } }
+@media(max-width:600px) { .connection-item-toggle { flex-basis:100%; }.connection-status { margin-right:auto; }.connection-row { padding-left:0; } }
 .connection-accounts { margin: 8px 0 12px; }
 .connection-list .connection-account-default { margin: 0 0 8px; color: var(--text); font-size: 12px; }
 .connection-account-options { padding: 0; border: 0; margin: 0; min-width: 0; }
@@ -44,12 +47,6 @@
 :root:is([data-motion="reduced"],[data-motion="off"]) .connection-account-badge,:root:is([data-motion="reduced"],[data-motion="off"]) .connection-account-form { animation-duration: var(--ui-motion-press); }
 @media(prefers-reduced-motion:reduce) { .connection-account-row { transition: background var(--ui-motion-press); }.connection-account-badge,.connection-account-form { animation-duration: var(--ui-motion-press); } }
 
-.connection-auth-summary { display:grid;justify-items:start;gap:6px; }
-.connection-auth-summary strong { display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:550;color:var(--text); }
-.connection-auth-summary strong::before { content:"";width:6px;height:6px;border-radius:50%;background:var(--connection-status-color,var(--muted)); }
-.connection-account-auth[data-state="authenticated"] .connection-auth-summary strong { --connection-status-color:var(--success-fg); }
-.connection-account-auth:is([data-state="configured"],[data-state="blocked"]) .connection-auth-summary strong { --connection-status-color:var(--warning-fg); }
-.connection-account-auth:is([data-state="error"],[data-state="rejected"]) .connection-auth-summary strong { --connection-status-color:var(--danger-fg); }
 .connection-account-default { display:flex;align-items:center;flex-wrap:wrap;gap:8px; }
 .connection-account-default>span { color:var(--muted); }
 .connection-account-default>strong { font-size:13px;font-weight:600;color:var(--text); }
@@ -58,7 +55,7 @@
 .connection-list .connection-policy { font-size:12px; }
 .connection-terminal>summary { color:var(--text);font-weight:550; }
 .connection-terminal code { display:block;max-width:100%;overflow-wrap:anywhere; }
-@media(pointer:coarse) { .connection-providers button,.connection-account-actions button,.connection-account-toolbar button { min-height:44px; } }
+@media(pointer:coarse) { .connection-item>header button,.connection-account-actions button,.connection-account-toolbar button { min-height:44px; } }
 
 .connection-flow-message[data-flow-state="failed"] { color:var(--danger-fg); }
 .connection-flow-message[data-flow-state="blocked"] { color:var(--warning-fg); }

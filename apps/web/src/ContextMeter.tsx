@@ -76,7 +76,7 @@ function Category({ item, total, id, open, committed, anyOpen, onPreview, onClea
       role="region" aria-label={`${item.label} context breakdown`} id={id} className="context-category-detail" data-popover-motion onDismiss={() => {}}>
       <strong>{item.label}</strong><span>{detailFormatter.format(item.tokens)} tokens · {(item.tokens / total * 100).toFixed(1)}%</span>
       <div className="context-subitems">{item.subitems?.map((child, index) => <div className="context-subitem" key={index}><span>{child.label}</span><span>{detailFormatter.format(child.tokens)}</span></div>)}</div>
-      {item.label === 'Reserved' && !item.subitems?.length && <span>Capacity reserved by the runtime.</span>}
+      {item.label === 'Reserved' && !item.subitems?.length && <span>Kept free for the reply.</span>}
     </Popover>
   </div>;
 }
@@ -88,14 +88,14 @@ export function ContextMeter({ usage, busy = false, accepted = false }: { usage?
   const clearPreview = useCallback((label: string) => setActive(current => current?.label === label && current.mode === 'preview' ? undefined : current), []);
   const toggle = useCallback((label: string) => setActive(current => current?.label === label && current.mode === 'committed' ? undefined : { label, mode: 'committed' }), []);
   const close = useCallback(() => setActive(undefined), []);
-  if (!value) return <div className="context-meter"><div className="context-meter-unknown" role="img" aria-label="Context usage is not reported" /><p className="context-categories-note">Usage is not reported until the first response completes.</p></div>;
+  if (!value) return <div className="context-meter"><div className="context-meter-unknown" role="img" aria-label="Context usage is not reported" /><p className="context-categories-note">Shown after the first reply.</p></div>;
   return <div className={`context-meter${accepted ? ' context-measurement-accepted' : ''}`} role="group" aria-label="Reported context breakdown" aria-busy={busy}>
     <progress className="sr-only" aria-label="Context used" value={value.ratio} max={100} />
     <div className="context-segment-bar" aria-hidden="true">{value.categories.map(item => <i key={item.label} style={{ width: `${item.width}%`, '--context-color': categoryColor(item.label) } as CSSProperties} className="context-segment" />)}{busy && <span className="context-compaction-shimmer" />}</div>
     <div className="context-category-grid">{value.categories.map((item, index) => <Category key={item.label} item={item} total={value.total} id={`${id}-${index}`}
       open={active?.label === item.label} committed={active?.label === item.label && active.mode === 'committed'} anyOpen={Boolean(active)}
       onPreview={preview} onClearPreview={clearPreview} onToggle={toggle} onClose={close} />)}</div>
-    {!value.categorized && <p className="context-categories-note">Category breakdown not reported</p>}
+    {!value.categorized && <p className="context-categories-note">No breakdown available</p>}
     {value.categorized && !value.complete && <p className="context-categories-note">Partial category breakdown</p>}
   </div>;
 }

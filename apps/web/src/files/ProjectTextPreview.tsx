@@ -15,7 +15,6 @@ import {
 import { ariaShortcut, shortcutKeys, shortcutPlatform } from "../keyboard-bindings";
 import { matchesShortcut } from "../shell-layout";
 import {
-	canPickLineAttributionRow,
 	centeredTextLineTop,
 	estimateTextLineHeight,
 	lowerTextLineIndex,
@@ -34,8 +33,6 @@ interface ProjectTextPreviewProps {
 	/** Fresh search target: line to reveal centrally and highlight. `targetSeq` must increase per new target so repeats re-reveal. */
 	targetLine?: number;
 	targetSeq?: number;
-	/** Line-attribution pick mode and retained logical line highlight. */
-	attribution?: { active: boolean; line: number | null; lineCount: number; onPick: (line: number) => void };
 	/** True when the target came from a file-reference reveal: the line pulses once on landing. */
 	targetPulse?: boolean;
 }
@@ -48,7 +45,6 @@ export function ProjectTextPreview({
 	preferences = DEFAULT_PREFERENCES,
 	targetLine,
 	targetSeq = 0,
-	attribution,
 	targetPulse = false,
 }: ProjectTextPreviewProps) {
 	const lines = useMemo(() => parseSourceLines(text), [text]);
@@ -403,8 +399,6 @@ export function ProjectTextPreview({
 				ref={wrap ? observeRow : undefined}
 				className="files-text-row"
 				data-line={index}
-				data-attribution={attribution?.line === index + 1 ? "true" : undefined}
-				onClick={attribution?.active && canPickLineAttributionRow(index + 1, attribution.lineCount) ? () => attribution.onPick(index + 1) : undefined}
 				data-target={target === index ? "true" : undefined}
 			>
 				<span className="files-text-gutter" aria-hidden="true">
@@ -414,10 +408,8 @@ export function ProjectTextPreview({
 				<span
 					className={
 						target === index
-							? `files-text-cell files-matching-line${attribution?.line === index + 1 ? " files-attribution-line" : ""}`
-							: attribution?.line === index + 1
-								? "files-text-cell files-attribution-line"
-								: "files-text-cell"
+							? "files-text-cell files-matching-line"
+							: "files-text-cell"
 					}
 				>
 					{sel ? (

@@ -127,7 +127,8 @@ test('actual App reports an uncertain restore without claiming success',async({p
  await page.route('**/m08-actual-app',route=>route.fulfill({contentType:'text/html',body:`<html><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('/apps/web/src/main.tsx');</script></body></html>`}));
  await page.goto('/m08-actual-app');
  await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
- await page.getByRole('tab',{name:'History',exact:true}).click();
+ await page.getByRole('button',{name:'More changes actions',exact:true}).click();
+ await page.getByRole('menuitem',{name:'Restore a checkpoint',exact:true}).click();
  await page.getByRole('button',{name:'Review Before edit',exact:true}).click();
  await page.getByRole('checkbox',{name:'Restore note.txt',exact:true}).check();
  await page.locator('.file-checkpoints-footer .file-checkpoints-primary').click();

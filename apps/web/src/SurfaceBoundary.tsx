@@ -22,7 +22,7 @@ Component stack: ${stack}`:''}`);
   this.props.reportError?.(`This ${label} could not be displayed. Retry rendering or reload the workspace.`,{key:`surface-boundary:${label}:${this.props.resetKey}`,title:'Surface error'});
  }
  componentDidUpdate(previous: { resetKey: string }) { if (previous.resetKey !== this.props.resetKey && this.state.error) this.setState({ error: '' }); }
- render() { const label = this.props.label ?? 'surface'; return this.state.error ? <div className="notice" role="alert">This {label} could not be displayed. Your conversation and saved state are retained.<details><summary>Error details</summary>{this.state.error}</details><button className="secondary" onClick={() => this.setState({ error: '' })}><RotateCcw size={14} />Retry rendering</button></div> : this.props.children; }
+ render() { const label = this.props.label ?? 'surface'; return this.state.error ? <div className="notice" role="alert">This {label} could not be shown. Nothing was lost.<details><summary>Error details</summary>{this.state.error}</details><button className="secondary" onClick={() => this.setState({ error: '' })}><RotateCcw size={14} />Retry rendering</button></div> : this.props.children; }
 }
 
 /** Isolates a render failure to one workspace surface so a bad panel cannot unmount the app. */

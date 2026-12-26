@@ -4,7 +4,6 @@ import { expect, it, vi } from 'vitest';
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => ({spawn}));
 vi.mock('../scripts/build-widgets.mjs', () => ({}));
-vi.mock('../scripts/build-plugin-runtime.mjs', () => ({}));
 
 it('reports a child launch failure and shuts down the already-started sibling', async () => {
   const children = Array.from({length: 2}, () => Object.assign(new EventEmitter(), {kill: vi.fn(() => true)}));

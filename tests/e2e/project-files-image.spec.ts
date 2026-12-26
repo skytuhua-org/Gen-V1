@@ -172,28 +172,6 @@ test("svg previews as image and Source shows the xml text", async ({
 	).toBeVisible();
 });
 
-test("search text match on an svg presets source mode", async ({ page }) => {
-	const go = await fixture(page);
-	await images(page);
-	await go();
-	await page.getByRole("combobox", { name: "Search scope" }).click();
-	await page.getByRole("option", { name: "Project", exact: true }).click();
-	await page
-		.getByRole("searchbox", { name: "Search project" })
-		.fill("icon");
-	const hit = page.locator(".project-search-hit").first();
-	await expect(hit).toBeVisible();
-	await hit.click();
-	const searchSource = preview(page).getByRole("region", {
-		name: "Numbered file text",
-		exact: true,
-	});
-	await expect(searchSource).toContainText("<svg");
-	await expect(
-		toggle(page).getByRole("button", { name: "Source" }),
-	).toHaveAttribute("aria-pressed", "true");
-});
-
 test("RESOURCE_LIMIT error shows the image size limit message", async ({
 	page,
 }) => {

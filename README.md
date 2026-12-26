@@ -39,7 +39,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/public/media/workspace-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/public/media/workspace-light.png" />
-  <img src="docs/public/media/workspace-dark.png" width="100%" alt="Gen V1 workspace showing an inline trace waterfall and option comparison in dark and light themes" />
+  <img src="docs/public/media/workspace-dark.png" width="100%" alt="Gen V1 with its thread list, one conversation and an inline comparison, in dark and light themes" />
 </picture>
 
 <p><sub><em>Gen V1 workspace preview from current source with sample data. The screenshot follows GitHub's light or dark theme.</em></sub></p>
@@ -111,21 +111,21 @@ Turn a multi-step session-store migration into an interactive checklist and chec
       <sub>Filter across connected providers, adjust per-model reasoning effort, and keep existing threads pinned to their original account.</sub>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/public/media/skills.png" width="100%" alt="Skills and Integrations settings showing inspectable instructions, files, and revision history" /><br />
-      <strong>Inspectable skills &amp; Settings</strong><br />
-      <sub>Search all settings, preview appearance changes, and inspect or edit saved Hermes skills with supporting files and revision history.</sub>
+      <img src="docs/public/media/split-chats.png" width="100%" alt="Two chats side by side, each with its own message box" /><br />
+      <strong>Chats side by side</strong><br />
+      <sub>Open up to three chats next to each other, or move any chat to its own window. Each keeps its own draft and Stop button.</sub>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/public/media/workspace-light.png" width="100%" alt="Gen V1 workspace in light theme" /><br />
-      <strong>Light &amp; dark themes with split layouts</strong><br />
-      <sub>Switch between neutral dark and light themes, save split workspace layouts, dock Browser or Side chat, and zoom the desktop app from 50% to 200%.</sub>
+      <strong>Light &amp; dark themes</strong><br />
+      <sub>Switch between neutral dark and light themes, and zoom the desktop app from 50% to 200%.</sub>
     </td>
     <td width="50%" valign="top">
       <img src="docs/public/media/readme-pr-review.webp" width="100%" alt="Pull request branch graph with inline commit details" /><br />
       <strong>Structured artifacts beside the thread</strong><br />
-      <sub>Keep PR graphs, trace waterfalls, log explorers, and checklists interactive inline or open them in split workspace panes.</sub>
+      <sub>Keep PR graphs, comparisons and checklists interactive in the conversation or open them in the side panel.</sub>
     </td>
   </tr>
 </table>
@@ -162,7 +162,7 @@ For the browser interface, run `pnpm dev` instead of `pnpm desktop:dev` and open
 <br />
 
 - The repository records live task verification for OpenAI. Other provider routes require separate sign-in, entitlement, and inference checks.
-- Mixed-DPI multi-monitor setups, physical display hotplug, and plug-in windows remain unverified on physical hardware.
+- Mixed-DPI multi-monitor setups and physical display hotplug remain unverified on physical hardware.
 - Automatic update checks target the stable channel; install prereleases manually.
 - See [Verification records](docs/verification/README.md) and [Security and local data](SECURITY.md) for full details.
 
@@ -177,7 +177,6 @@ For the browser interface, run `pnpm dev` instead of `pnpm desktop:dev` and open
 | Explore the workspace &amp; features | [Feature tour](docs/public/features.md) |
 | Understand action receipts &amp; recovery | [Architecture](docs/architecture.md) |
 | Check available model connections | [Subscription connections](docs/subscription-connections.md) |
-| Build a workspace extension | [Plug-in API](docs/plugin-api.md) |
 | Use the Gen V1 logo &amp; brand marks | [Brand assets](docs/public/brand/README.md) |
 | Contribute a fix or documentation update | [Contributor guide](CONTRIBUTING.md) |
 

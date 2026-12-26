@@ -18,7 +18,6 @@ import {
 	Search,
 	SquareTerminal,
 } from "lucide-react";
-import { Select } from "../../../../packages/ui-shell/Select";
 import { CopyButton } from "../CopyButton";
 import { formatExactBytes, formatFileSize } from "./file-size";
 import { displayFilePath, type FilesEntry } from "./files-entry";
@@ -36,13 +35,6 @@ import {
 	type FileMenuAction,
 } from "./FileContextMenu";
 import type { FilesRead } from "./useFilesRead";
-import { slotItems } from "./pinned-previews";
-import {
-	FilesPinControl,
-	FilesPreviewStrip,
-} from "./pinned-preview-ui";
-import type { ProjectPreviews } from "./pinned-preview-ui";
-export type { ProjectPreviews } from "./pinned-preview-ui";
 import "./files.css";
 
 export function FilesView({
@@ -54,19 +46,14 @@ export function FilesView({
 	preview,
 	selector,
 	download,
-	lineAttribution,
 	headerActions,
 	dirtyPath,
 	onPreviewKeyDown,
 	copyTarget,
 	contentCopy,
-	previewActions,
-	previewNote,
 	previewFocusNonce,
 	limitNote,
-	projectSearch,
 	terminalLaunch,
-	projectPreviews,
 	fileActions,
 	revealVersion,
 	onDirectory,
@@ -85,15 +72,12 @@ export function FilesView({
 	download?: string;
 	/** Manual-edit toolbar rendered in the preview header (T06); absent in view mode. */
 	headerActions?: ReactNode;
-	lineAttribution?: { action: ReactNode; inspector: ReactNode };
 	/** Selected row marked as having unsaved edits. */
 	dirtyPath?: string;
 	/** Scoped key handling for the preview region (files.edit on E). */
 	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
 	copyTarget?: { text: string; label: string };
 	contentCopy?: { text: string; label: string };
-	previewActions?: ReactNode;
-	previewNote?: ReactNode;
 	/** Incremented by the host when preview content should take keyboard focus
 	 *  without a tree/slot interaction (e.g. in-document link navigation). */
 	previewFocusNonce?: number;
@@ -102,11 +86,6 @@ export function FilesView({
 		run: (entry: FilesEntry, action: FileMenuAction) => Promise<void>;
 	};
 	terminalLaunch?: TerminalLaunch;
-	projectSearch?: {
-		available: boolean;
-		body: (openPreview: () => void) => ReactNode;
-	};
-	projectPreviews?: ProjectPreviews;
 	/** Bumps once per reveal request: clears the filter and opens the preview. */
 	revealVersion?: number;
 	onDirectory: (path: string) => void;
@@ -133,7 +112,6 @@ export function FilesView({
 	});
 	const [filter, setFilter] = useState(""),
 		[treeOpen, setTreeOpen] = useState(true),
-		[scope, setScope] = useState("folder"),
 		[headerMenuOpen, setHeaderMenuOpen] = useState(false),
 		[rowMenu, setRowMenu] = useState<{
 			entry: FilesEntry;
@@ -180,13 +158,9 @@ export function FilesView({
 	useEffect(() => {
 		if (revealVersion) {
 			setFilter("");
-			setScope("folder");
 			openPreview();
 		}
 	}, [revealVersion]);
-	const slots = projectPreviews?.slots,
-		stripItems = slots ? slotItems(slots) : [];
-	const emptyFocusRef = useRef<HTMLDivElement>(null);
 	const parts = path.split("/").filter(Boolean);
 	return (
 		<div
@@ -283,9 +257,7 @@ export function FilesView({
 			<div
 				className="files-content"
 				data-tree-open={treeOpen}
-				data-project-search={scope === "project"}
 				data-selected={!!selected}
-				data-has-slots={stripItems.length > 0}
 			>
 				<nav
 					className="files-directory"
@@ -293,36 +265,7 @@ export function FilesView({
 					aria-label={source === "project" ? "Project files" : "Granted files"}
 					aria-busy={folder.pending}
 				>
-					{projectSearch && (
-						<div className="files-search-scope">
-							<Select
-								aria-label="Search scope"
-								value={scope}
-								onValueChange={setScope}
-								options={[
-									{ value: "folder", label: "This folder" },
-									{
-										value: "project",
-										label: projectSearch.available
-											? "Project"
-											: "Project (unavailable)",
-										disabled: !projectSearch.available,
-									},
-								]}
-							/>
-							{!projectSearch.available && (
-								<small>
-									Project search is unavailable until the search service is
-									connected.
-								</small>
-							)}
-						</div>
-					)}
-					{projectSearch && scope === "project" ? (
-						projectSearch.body(openPreview)
-					) : (
-						<>
-							<label className="files-filter" htmlFor={filterId}>
+					<label className="files-filter" htmlFor={filterId}>
 								<span>Filter this folder</span>
 								<div>
 									<Search size={14} />
@@ -441,18 +384,24 @@ export function FilesView({
 									!folder.pending &&
 									!folder.error &&
 									visible.length === 0 && (
-										<p className="files-message">
-											{filter
-												? "No matches."
-												: "Folder is empty."}
-										</p>
+										<div className="files-message files-folder-empty">
+											<p>
+												{filter
+													? "No files match this filter."
+													: "Files in this folder appear here."}
+											</p>
+											<button
+												type="button"
+												onClick={() => (filter ? setFilter("") : onRefresh())}
+											>
+												{filter ? "Clear filter" : "Refresh"}
+											</button>
+										</div>
 									)}
 								{limitNote && (
 									<p className="files-message files-limit">{limitNote}</p>
 								)}
 							</div>
-						</>
-					)}
 				</nav>
 				<section
 					className="files-preview"
@@ -460,13 +409,6 @@ export function FilesView({
 					aria-busy={preview.pending}
 					onKeyDown={onPreviewKeyDown}
 				>
-					{projectPreviews && (
-						<FilesPreviewStrip
-							projectPreviews={projectPreviews}
-							openPreview={openPreview}
-							emptyFocusRef={emptyFocusRef}
-						/>
-					)}
 					{selected ? (
 						<>
 							<header>
@@ -474,16 +416,8 @@ export function FilesView({
 									{displayFilePath(selected.name)}
 								</strong>
 								{preview.controls}
-								{lineAttribution?.action}
-								{projectPreviews && slots && (
-									<FilesPinControl
-										selected={selected}
-										projectPreviews={projectPreviews}
-									/>
-								)}
 								{headerActions}
 								<span className="files-preview-actions">
-									{previewActions}
 									{download && (
 										<a href={download} download={selected.name}>
 											Download
@@ -524,8 +458,6 @@ export function FilesView({
 									/>
 								)}
 							</header>
-							{previewNote}
-							{lineAttribution?.inspector}
 							<div
 								className="files-preview-content"
 								ref={previewContentElement}
@@ -554,12 +486,14 @@ export function FilesView({
 					) : (
 						<div
 							className="files-message files-unselected"
-							ref={emptyFocusRef}
 							tabIndex={-1}
 						>
 							<File size={22} />
 							<strong>Choose a file</strong>
-							{source === "project" && <p>Shows current working copy content.</p>}
+							{source === "project" && <p>File previews appear here.</p>}
+							<button type="button" onClick={() => (treeOpen ? onRefresh() : setTreeOpen(true))}>
+								{treeOpen ? "Refresh" : "Browse files"}
+							</button>
 						</div>
 					)}
 				</section>

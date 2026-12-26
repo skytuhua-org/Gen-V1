@@ -1,192 +1,152 @@
-import {Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
-import {ArrowUp, FileDown, Folder, FolderKanban, Menu, PanelLeftOpen, PanelRight, WifiOff, X} from 'lucide-react';
-import {EmptyWorkspace} from './EmptyWorkspace';
-import type { ArtifactRecord, CompactionOutcomeV1, Snapshot, Thread,Message, TurnTimingV1, WorkspaceEvent } from '../../../packages/contracts';
-import {ApiError, bootstrap, command, getSnapshot, getThreadMessages, searchThreadMessages, subscribe, postJson} from './api';
-import {downloadThreadMarkdown} from './thread-export-api';
-import {WorkspaceNotificationContext, WorkspaceNotifications} from './WorkspaceNotifications';
-import {createWorkspaceNotifications} from './workspace-notifications';
-import {defaultSharedSnapshotRegistry, reduceCompactionFeeds, type CompactionFeed, type SharedSnapshotTransportDeps} from './snapshot-events';
-import {journalCompareAndSwap, journalReadRecord, journalWrite} from './journal';
-import {SourceWorkbenchProvider, SourceMessage} from './SourceWorkbench';
-import {prepareSourceOwnerHandoff} from './workbench-recovery';
-import {Artifact, ArtifactUndoRow} from './Artifact';
-import {Markdown} from './Markdown';
-import {formatMessageTime, messageRoleLabel} from './message-meta';
-import {CopyButton} from './CopyButton';
-import {MessageAttachments} from './MessageAttachments';
-import {TurnDuration} from './TurnDuration';
-import {groupWorkActivity, WorkActivity} from './WorkActivity';
-import {ConversationDayDivider, MessageTime, dayBreaks, useLocalNow} from './message-day';
-import {announcementRegionText, runEventAnnouncements} from './run-announcements';
-import {storageKeys, readString, readWorkspaceMode, writeString, remove as removeStored} from './local-store';
-import {useModalRegion} from './focus';
-import {displayThreadTitle} from './thread-title';
-import {matchingThreads, type HistoricalThreadMatches} from './thread-search';
-import {ThreadSwitcher} from './ThreadSwitcher';
-import {getPreferences, mergePreferences} from '../../../packages/contracts/preferences';
-import {ShellSidebar, threadStatus} from './ShellSidebar';
-import {ProjectPicker} from './ProjectPicker';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
+import { AppWindow, Columns2, Menu, PanelLeftOpen, PanelRight, WifiOff, X } from 'lucide-react';
+import type { CompactionOutcomeV1, Snapshot, Thread, WorkspaceEvent } from '../../../packages/contracts';
+import { getPreferences } from '../../../packages/contracts/preferences';
+import type { PanelBinding } from '../../../packages/contracts/workspace.ts';
+import { ApiError, bootstrap, command, getSnapshot, searchThreadMessages, subscribe } from './api';
+import { createPersonalAgentComposers, type ConversationComposerTarget } from './agents-workspace/composer';
+import { notifyThreadArchived } from './archive-notification';
+import { Dialog, messageOf, SettingsWindow } from './app-panels';
+import { Composer, type PrepareThread, type ProjectSelection } from './Composer';
+import { canConnectFolder } from './ConnectFolderNotice';
+import { compactionOutcomeText } from './ContextInspector';
+import { ResourcePicker } from './ConversationPanels';
+import { DesktopBrowserDock } from './DesktopBrowser';
+import { useDesktop, useDesktopCloseGuard, useDesktopReady } from './desktop-context';
+import { prepareEditorHandoff } from './editor-handoff';
+import { EnvironmentSettings } from './EnvironmentSettings';
+import { createExplorerOpenHandler } from './explorer-open-project';
+import { useFileReferenceContext } from './FileReference';
+import type { FileReference } from './file-references';
+import type { FileRevealRequest } from './files/file-reveal';
+import { journalCompareAndSwap, journalFlush, journalReadRecord, journalWrite, settleJournalHandoff } from './journal';
+import { ariaKeyShortcuts, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
+import { LoadingState } from './LoadingState';
+import { readString, storageKeys, writeString } from './local-store';
+import { resolveMotionDuration } from './motion-policy';
+import { workspacePanelBounds } from './panel-geometry';
+import { modelChoiceKey } from './project-model-defaults';
+import { ProjectPicker } from './ProjectPicker';
+import { announcementRegionText, runEventAnnouncements } from './run-announcements';
+import { reconcileRunProgress } from './run-progress';
+import { focusSidebarSearch, MAX_BESIDE, useShellLayout } from './shell-layout';
+import { ShellSidebar } from './ShellSidebar';
+import { useSidebarCollapse } from './sidebar-collapse';
+import { defaultSharedSnapshotRegistry, reduceCompactionFeeds, type CompactionFeed, type SharedSnapshotTransportDeps } from './snapshot-events';
+import { animateTask, reducedMotion } from './task-motion';
+import type { TerminalExcerptComposer } from './TerminalBody';
+import { delegatedThread, hasPinnedAccount, threadParent } from './thread-helpers';
+import { dedupeReplayedFrames } from './thread-messages';
+import { matchingThreads, type HistoricalThreadMatches } from './thread-search';
+import { displayThreadTitle } from './thread-title';
+import { Transcript } from './Transcript';
+import { useAppearance } from './useAppearance';
+import { useConversationKeyboardShortcuts } from './useConversationKeyboardShortcuts';
+import { useModelCatalog } from './useModelCatalog';
+import { useModalRegion } from './focus';
+import { ComposerSkeleton } from './ViewSkeletons';
+import { useWorkspaceState } from './workspace-api';
+import { WorkspaceProvider, type WorkspaceContextValue, type WorkspaceTab } from './workspace-context';
+import { createWorkspaceNotifications } from './workspace-notifications';
+import { WorkspaceNotificationContext, WorkspaceNotifications } from './WorkspaceNotifications';
+import { ResizeHandle, WorkspacePanel } from './WorkspacePanel';
+import { SurfaceBoundary } from './SurfaceBoundary';
+import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
+import { ChatView } from '../../../packages/ui-shell/ChatView';
+import { toast, Toaster } from '../../../packages/ui-shell/Toast';
+import { TooltipLayer } from '../../../packages/ui-shell/Tooltip';
 import './prompt-history.css';
-import {canConnectFolder} from './ConnectFolderNotice';
-import {projectColorKey} from './project-colors';
-import {modelChoiceKey} from './project-model-defaults';
-import {useShellLayout, focusSidebarSearch, pinWorkspaceTab} from './shell-layout';
-import {ariaKeyShortcuts, resolveKeybindingsForPlatform, shortcutKeys} from './keyboard-bindings';
-
-import {useSidebarCollapse} from './sidebar-collapse';
-import {sameSplitWorkspaceView, createSplitWorkspaceLayout, applySplitWorkspaceCommand} from '../../../packages/core/split-workspace-layout';
-import {ResizeHandle, WorkspacePanel} from './WorkspacePanel';
-import {VerificationPanel} from './VerificationPanel';
-import {DependencyCheckCard} from './DependencyCheckCard';
-import './dependency-check.css';
-import {ToolProgramPanel} from './ToolProgramPanel';
-import {WorkspaceProvider, type WorkspaceContextValue} from './workspace-context';
 import './shell.css';
 import './connections.css';
-import {UsageFooter} from './UsageFooter';
-import {UsageDialog} from './UsageDialog';
-import {runtimeUsageReport} from './usage-presentation';
-import {SummaryDock, SummaryLayout} from '../../../packages/ui-shell/SummaryDock';
-import {Popover} from '../../../packages/ui-shell/Popover';
-import {workspacePanelBounds} from './panel-geometry';
-import {createPlanVisibility, selectPlanRecord} from './plan-visibility';
-import {Composer, type ComposerChangesAvailability, type PrepareThread, type ProjectSelection} from './Composer';
-import {visibleInputRequest,InputDecision,OperationDecision,ResourcePicker,SideThreadComposer,stopConversation} from './ConversationPanels';
-import {CanvasThread} from './CanvasThread';
-import {compactionOutcomeText} from './ContextInspector';
-import {LoadingState} from './LoadingState';
-import {RunProgressCard, RunStrip, reconcileRunProgress, threadWorking} from './run-progress';
-import {SurfaceBoundary} from './SurfaceBoundary';
-import {ComposerSkeleton, ConversationSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
-import {SessionBranchLineage, SessionBranchMenu, useSessionBranchOverview} from './SessionBranchMenu';
-import {toast, Toaster} from '../../../packages/ui-shell/Toast';
-import {dedupeReplayedFrames} from './thread-messages';
-import {TooltipLayer} from '../../../packages/ui-shell/Tooltip';
-import {animateTask, reducedMotion} from './task-motion';
-import {resolveMotionDuration} from './motion-policy';
-import {PluginFrame, usePluginCatalog, usePluginCatalogNotice} from './PluginFrame';
-import {useDesktop, useDesktopCloseGuard, useDesktopReady, useDetachedSurface, usePendingSurface, detachedSurface, pendingSurface} from './desktop-context';
-import {DesktopBrowserDock} from './DesktopBrowser';
-import {journalFlush} from './journal';
-import {prepareEditorHandoff} from './editor-handoff';
-import {SideChat, type SideChatHandle} from './SideChat';
-import {ChatView, ChatHeaderTargetContext} from '../../../packages/ui-shell/ChatView';
-import {createConversationScroll, createHistoryAnchor} from './conversation-scroll';
-import {ChatScrollIndicator} from './ChatScrollIndicator';
-import {usePromptNavigation} from './usePromptNavigation';
-import {useConversationKeyboardShortcuts} from './useConversationKeyboardShortcuts';
-import {WorkspaceCanvas} from './WorkspaceCanvas';
-import {DelegatedAgentTranscript} from './DelegatedAgentTranscript';
-import {WorkspaceControls, panelLabels} from './WorkspaceControls';
-import {WorkspaceHost, type ConversationHost} from './WorkspaceHost';
-import {notifyThreadArchived} from './archive-notification';
-import type {SharedAgentComposers, ConversationComposerTarget} from './agents-workspace/composer';
-import {useWorkspaceState} from './workspace-api';
-import {liveThreadPanels, delegatedThread, threadParent, threadProject, findCanvasPanelBounds, hasPinnedAccount} from './workspace-canvas-layout';
-import {detachPanelToNative, panelDesktopSurface, panelsForDesktopSurface, panelNativeWindow} from './workspace-native';
-import type {PanelBinding,PanelPlacement,WorkspacePanelKind,SurfaceRef} from '../../../packages/contracts/workspace.ts';
-import type {SplitDropEdge,SplitWorkspaceLayout} from '../../../packages/contracts/split-workspace.ts';
-import {WorkspaceSplitLayout} from './WorkspaceSplitLayout';
-import {getSplitWorkspace, sendSplitWorkspaceCommand, useSplitWorkspaceState} from './split-workspace-api';
-import {readConversationPlacement, capturePlacementExpectation, expectationHolds, resolveMainPaneId, planVisible, conversationPlacementKey, isDefaultPlacement, defaultPlacementRecord, chooseCascadeIndex, raiseStoredFloatingPlacement, type ConversationPlacementRecord, type PendingPlacementIntent, type MainBasis} from './conversation-placement';
-import {clampChatRect, readChatLayout, resetChatLayout, type ChatLayout, type ChatRect} from '../../../packages/ui-shell/chat-layout.ts';
-const storedChatLayout=():ChatLayout=>{try{return readChatLayout(localStorage);}catch{return {mode:'full',detached:false};}};
-import {useSplitWorkspaceProfiles, useSplitLayoutProfileActions} from './split-workspace-profiles';
-import {threadPlacementCommand, threadReconciliationCommand} from './split-thread-placement';
-import {toolPlacementCommand} from './split-tool-placement';
-import {useAppearance} from './useAppearance';
-import {EnvironmentSettings} from './EnvironmentSettings';
-import {PlanStatus} from './PlanStatus';
 import './workspace-integration.css';
-import './liquid-glass.css';
-import {AgentInbox} from './AgentInbox';
-import {BackgroundWork} from './BackgroundWork';
-import {useConversationFindControls} from './ConversationFind';
-import {UserPromptDisclosure} from './UserPromptDisclosure';
-import {canLoadConversationHistory} from './conversation-find';
-import type {TerminalExcerptComposer} from './TerminalBody';
-import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
-import {FileReferenceProvider,useFileReferenceContext} from './FileReference';
-import type {FileRevealRequest} from './files/file-reveal';
-import type {FileReference} from './file-references';
-import {CiMessageChip} from './CiFailurePanel';
-import {createExplorerOpenHandler} from './explorer-open-project';
-import {useModelCatalog} from './useModelCatalog';
-import {ProjectContextSurface} from './ProjectContextSurface';
-import {DesktopBrowserSlot, DesktopBrowserToolbar} from './DesktopBrowser';
 
-import {AssistantProse, Dialog, messageOf, SettingsWindow} from './app-panels';
+const emptySnapshot: Snapshot = {
+  seq: 0,
+  threads: [],
+  messages: [],
+  artifacts: [],
+  userStates: [],
+  data: [],
+  requests: [],
+  operations: [],
+  resources: [],
+  usage: {},
+  settings: { theme: 'dark', modelId: null },
+  activeThreadId: null,
+};
 
-const readPlacementRaw=(workspaceId:string):string|null=>readString(conversationPlacementKey(workspaceId));
-const writePlacementRecord=(record:ConversationPlacementRecord)=>{writeString(conversationPlacementKey(record.workspaceId),JSON.stringify(record));/* Placement remains usable when storage is unavailable. */};
-const mainBasisOf=(layout:SplitWorkspaceLayout,paneId:string):MainBasis=>({paneId,activeViewId:layout.panes[paneId]?.activeViewId??null,viewIds:[...(layout.panes[paneId]?.viewIds??[])],revision:layout.revision});
-const DEFAULT_FLOAT_RECT:ChatRect={x:48,y:48,width:480,height:680};
+const compactionOutcomeKey = (outcome: CompactionOutcomeV1) => `compaction:${outcome.threadId}:${outcome.runId}`;
 
-const emptySnapshot: Snapshot = { seq: 0, threads: [], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: { theme: 'dark', modelId: null }, activeThreadId: null };
-// Workspace-error banners exit through ui-item-out before unmounting (spec B1).
-// The render prop receives the leaving flag so callers can set data-leaving
-// without cloneElement, which the UI architecture lint policy forbids.
-function DeferredUnmount({open,render}:{open:boolean;render:(leaving:boolean,onExitEnd:()=>void)=>ReactNode}){
- const [leaving,setLeaving]=useState(false),prev=useRef(open);
- if(prev.current!==open){
-  prev.current=open;
-  if(!open){
-   const animated=!reducedMotion()&&document.querySelector('.app-shell')?.getAttribute('data-panel-animations')!=='false';
-   if(animated)setLeaving(true);
-  }else if(leaving)setLeaving(false);
- }
- // Backstop the animationend exit: the event never fires when the exit
- // animation is cancelled (panel animations turned off mid-exit) or never
- // starts, and the shell must still unmount. The token-aware duration plus
- // margin keeps the backstop invisible in normal animated exits.
- useEffect(()=>{
-  if(!leaving)return;
-  const token=getComputedStyle(document.documentElement).getPropertyValue('--ui-motion-remove');
-  const speed=Number(document.documentElement.style.getPropertyValue('--motion-speed'));
-  const ms=resolveMotionDuration(140,token||undefined,speed)+160;
-  const timeout=window.setTimeout(()=>setLeaving(false),Math.max(ms,240));
-  return ()=>window.clearTimeout(timeout);
- },[leaving]);
- if(open)return render(false,()=>setLeaving(false));
- return leaving?render(true,()=>setLeaving(false)):null;
+function DeferredUnmount({ open, render }: { open: boolean; render: (leaving: boolean, onExitEnd: () => void) => ReactNode }) {
+  const [leaving, setLeaving] = useState(false);
+  const prev = useRef(open);
+  if (prev.current !== open) {
+    prev.current = open;
+    if (!open) {
+      const animated = !reducedMotion() && document.querySelector('.app-shell')?.getAttribute('data-panel-animations') !== 'false';
+      if (animated) setLeaving(true);
+    } else if (leaving) {
+      setLeaving(false);
+    }
+  }
+  useEffect(() => {
+    if (!leaving) return;
+    const token = getComputedStyle(document.documentElement).getPropertyValue('--ui-motion-remove');
+    const speed = Number(document.documentElement.style.getPropertyValue('--motion-speed'));
+    const ms = resolveMotionDuration(140, token || undefined, speed) + 160;
+    const timeout = window.setTimeout(() => setLeaving(false), Math.max(ms, 240));
+    return () => window.clearTimeout(timeout);
+  }, [leaving]);
+  if (open) return render(false, () => setLeaving(false));
+  return leaving ? render(true, () => setLeaving(false)) : null;
 }
+
 const sharedSnapshotDeps: SharedSnapshotTransportDeps = {
   bootstrap,
   fetchSnapshot: getSnapshot,
   subscribe,
   onWorkspaceEvent: event => {
-    if (event.type.startsWith('workspace.') || event.type.startsWith('project.') || event.type.startsWith('split-workspace.')) {
+    if (event.type.startsWith('workspace.') || event.type.startsWith('project.')) {
       window.dispatchEvent(new Event('harness:workspace-changed'));
     }
   },
 };
 
-export interface AppProps {registerDock?:(el:HTMLElement|null)=>void;onDirtyWidgetChange?:(id:string,threadId:string,dirty:boolean,discard?:()=>Promise<void>)=>void;onComposerChangesAvailability?:ComposerChangesAvailability;sharedComposers?:SharedAgentComposers;embeddedThreadId?:string;embeddedActive?:boolean;onRequestThread?:(id:string)=>void;liveUsage?:{open:boolean;toggle:()=>void};modelPickerRequest?:{id:number;threadId?:string};hostWorkspaceContext?:WorkspaceContextValue;projectOverviewHost?:{planVisible:boolean;openTool:(kind:'plan'|'diff')=>void};onRequestWorkspaceTool?:(kind:WorkspaceContextValue['activeTab'],resourceId?:string,artifactId?:string)=>void;onOpenBackgroundWorkRequest?:()=>Promise<void>}
-export function App(props:AppProps={}) {
-  const desktop=useDesktop();
-  if(props.embeddedThreadId||desktop?.context.surface.kind==='thread'||desktop?.context.surface.kind==='navigation')return <ConversationWorkspace {...props}/>;
-  return <WorkspaceHost conversation={host=><SurfaceBoundary resetKey="conversation-workspace" label="conversation workspace"><ConversationWorkspace {...props} host={host}/></SurfaceBoundary>}/>;
+/** One chat without the thread list: beside the main chat, or in a window of its own. */
+export interface ChatOnly {
+  threadId: string;
+  beside?: { close: () => void; popOut: () => void; onUnsaved: (unsaved: boolean) => void; openFile: (file: FileReference) => void };
 }
-const LIVE_USAGE_OPEN_KEY = 'harness:task-tool-open:usage:v1';
-const compactionOutcomeKey = (outcome: CompactionOutcomeV1) => `compaction:${outcome.threadId}:${outcome.runId}`;
 
-function ConversationWorkspace({registerDock,onComposerChangesAvailability,sharedComposers,embeddedThreadId,embeddedActive=true,onRequestThread,liveUsage,modelPickerRequest:externalModelPicker,hostWorkspaceContext,onRequestWorkspaceTool,projectOverviewHost,onOpenBackgroundWorkRequest,onDirtyWidgetChange,host}:AppProps&{host?:ConversationHost}={}) {
-  const ownPluginCatalog=usePluginCatalog(!host&&!embeddedThreadId),pluginCatalog=host?.pluginCatalog??ownPluginCatalog,plugins=pluginCatalog.plugins,[selectedPluginId,setSelectedPluginId]=useState<string|null>(null),[openedPlugins,setOpenedPlugins]=useState<string[]>([]);
-  usePluginCatalogNotice(host ? undefined : ownPluginCatalog.error);
-  const [selectedPluginWorkspace,setSelectedPluginWorkspace]=useState<string|null>(null),[openedPluginWorkspaces,setOpenedPluginWorkspaces]=useState<{pluginId:string;workspaceId:string}[]>([]);
-  const pluginWorkspaces=plugins.flatMap(plugin=>(plugin.workspaces??[]).map(contribution=>({pluginId:plugin.id,contribution})));
-  const selectPluginWorkspace=async(pluginId:string,workspaceId:string)=>{await journalFlush();await prepareEditorHandoff();const key=pluginId+':'+workspaceId;setOpenedPluginWorkspaces(items=>items.some(item=>item.pluginId===pluginId&&item.workspaceId===workspaceId)?items:[...items,{pluginId,workspaceId}]);setSelectedPluginWorkspace(key);setSelectedPluginId(pluginId);};
-  const selectPlugin=async(id:string)=>{await journalFlush();await prepareEditorHandoff();setSelectedPluginWorkspace(null);setOpenedPlugins(value=>value.includes(id)?value:[...value,id]);setSelectedPluginId(id);};
-  const desktop=useDesktop(),hostPlatform=typeof navigator!=='undefined'?navigator.platform:'',projectPathPlaceholder=hostPlatform.startsWith('Win')?'C:\\Projects\\My project':hostPlatform.startsWith('Linux')?'/home/you/projects/my-project':'/Users/you/Projects/my-project',desktopSurface=desktop?.context.surface,pinnedThreadId=embeddedThreadId??(desktopSurface?.kind==='thread'?desktopSurface.threadId:undefined),navigationOnly=desktopSurface?.kind==='navigation';
-  useDesktopCloseGuard('composer-journal:'+String(embeddedThreadId??'shell'),()=>prepareSourceJournal());
-  const starterInput = useRef<((value:string)=>void)|null>(null);
+const UNSAVED_CHAT = 'Save or discard the edits in this chat first.';
+
+export function App({ chat }: { chat?: ChatOnly }) {
+  const desktop = useDesktop();
+  const hostPlatform = typeof navigator !== 'undefined' ? navigator.platform : '';
+  const projectPathPlaceholder = hostPlatform.startsWith('Win')
+    ? 'C:\\Projects\\My project'
+    : hostPlatform.startsWith('Linux')
+      ? '/home/you/projects/my-project'
+      : '/Users/you/Projects/my-project';
+  const starterInput = useRef<((value: string) => void) | null>(null);
   const [snapshot, setSnapshot] = useState<Snapshot>(emptySnapshot);
-  const snapshotRef = useRef(snapshot); snapshotRef.current = snapshot;
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
   const [loaded, setLoaded] = useState(false);
   const [online, setOnline] = useState(true);
   const parentNotifications = useContext(WorkspaceNotificationContext);
-  const chatHeaderTarget=useContext(ChatHeaderTargetContext);
   const [notifications] = useState(() => parentNotifications ?? createWorkspaceNotifications());
   const notificationOwner = useId();
   const [compactionFeeds, setCompactionFeeds] = useState<Record<string, CompactionFeed>>({});
@@ -194,22 +154,39 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const updateCompactionFeeds = useCallback((update: (current: Record<string, CompactionFeed>) => Record<string, CompactionFeed>) => {
     const next = update(compactionFeedsRef.current);
     if (next === compactionFeedsRef.current) return;
-    compactionFeedsRef.current = next; setCompactionFeeds(next);
+    compactionFeedsRef.current = next;
+    setCompactionFeeds(next);
   }, []);
   const openCompactionInspectors = useRef(new Map<string, number>());
   const reportCompactionInspectorOpen = useCallback((threadId: string, open: boolean) => {
     const count = (openCompactionInspectors.current.get(threadId) ?? 0) + (open ? 1 : -1);
-    if (count > 0) openCompactionInspectors.current.set(threadId, count); else openCompactionInspectors.current.delete(threadId);
+    if (count > 0) openCompactionInspectors.current.set(threadId, count);
+    else openCompactionInspectors.current.delete(threadId);
   }, []);
-  const error = useSyncExternalStore(notifications.subscribe, () => notifications.getSnapshot().find(entry => !entry.leaving && entry.status !== 'success')?.message ?? '');
-  const reportError = useCallback((message:string) => { notifications.report(message); }, [notifications]);
+  const error = useSyncExternalStore(
+    notifications.subscribe,
+    () => notifications.getSnapshot().find(entry => !entry.leaving && entry.status !== 'success')?.message ?? '',
+  );
+  const reportError = useCallback((message: string) => { notifications.report(message); }, [notifications]);
   useEffect(() => () => { if (!parentNotifications) notifications.clear(); }, [notifications, parentNotifications]);
-  const [sideOpen,setSideOpen]=useState(false),sideChat=useRef<SideChatHandle>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return pinnedThreadId??host?.initialThreadId??readString(storageKeys.selectedThread); } catch { return null; } });
-  const liveMessages=useRef(new Set<string>());
-  const liveTurns=useRef(new Set<string>());
-  const liveEntries = useRef(new Set<string>()), entryThread = useRef(selectedId);
-  if (entryThread.current !== selectedId) { liveEntries.current.clear();liveMessages.current.clear();liveTurns.current.clear(); entryThread.current = selectedId; }
+
+  const composers = useMemo(() => createPersonalAgentComposers(), []);
+  useEffect(() => () => composers.dispose(), [composers]);
+
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (chat) return chat.threadId;
+    try { return readString(storageKeys.selectedThread) || null; } catch { return null; }
+  });
+  const [draftProjectId, setDraftProjectId] = useState<string | undefined>(undefined);
+  const liveMessages = useRef(new Set<string>());
+  const liveTurns = useRef(new Set<string>());
+  const entryThread = useRef(selectedId);
+  if (entryThread.current !== selectedId) {
+    liveMessages.current.clear();
+    liveTurns.current.clear();
+    entryThread.current = selectedId;
+  }
+
   const [search, setSearch] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -217,60 +194,53 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const sidebar = useRef<HTMLElement>(null);
   const sidebarScrim = useRef<HTMLButtonElement>(null);
   const [mobile, setMobile] = useState(() => matchMedia('(max-width: 700px)').matches);
-  useEffect(() => { const query = matchMedia('(max-width: 700px)'); const change = () => setMobile(query.matches); query.addEventListener('change', change); return () => query.removeEventListener('change', change); }, []);
+  useEffect(() => {
+    const query = matchMedia('(max-width: 700px)');
+    const change = () => setMobile(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
   useModalRegion(sidebar, mobile && sidebarOpen, () => setSidebarOpen(false), 'input', sidebarScrim);
   useLayoutEffect(() => { if (searchFocusRequest) focusSidebarSearch(searchRef.current); }, [searchFocusRequest]);
-  const [focusedResource,setFocusedResource]=useState<string|undefined>(undefined);
-  // The workspace owns the shared summary. Embedded, detached and navigation
-  // renders must not overwrite that owner's stored preference.
-  const persistLiveUsage = !pinnedThreadId && !navigationOnly;
-  const [liveUsageOpen, setLiveUsageOpen] = useState(() => {
-    if (!persistLiveUsage) return false;
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(LIVE_USAGE_OPEN_KEY) ?? 'null');
-      return typeof saved === 'object' && saved !== null && 'open' in saved && saved.open === true;
-    }
-    catch { return false; }
-  });
-  useEffect(() => {
-    if (!persistLiveUsage) return;
-    try { localStorage.setItem(LIVE_USAGE_OPEN_KEY, JSON.stringify({ open: liveUsageOpen })); }
-    catch { /* The mounted workspace can still toggle Live Usage. */ }
-  }, [liveUsageOpen, persistLiveUsage]);
-  const [liveUsageViews,setLiveUsageViews]=useState<{workspaceId:string;viewIds:string[]}>({workspaceId:'',viewIds:[]});
-  const updateLiveUsageViews=useCallback((workspaceId:string,viewIds:string[])=>setLiveUsageViews(current=>current.workspaceId===workspaceId&&current.viewIds.length===viewIds.length&&current.viewIds.every((id,index)=>id===viewIds[index])?current:{workspaceId,viewIds}),[]);
-  const [usageOpen,setUsageOpen]=useState(false),[usageThreadId,setUsageThreadId]=useState<string|null>(null);
+
+  const [focusedResource, setFocusedResource] = useState<string | undefined>(undefined);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsSection, setSettingsSection] = useState('general');
-  const [layout, setLayout] = useShellLayout();
-  const [workspaceMode,setWorkspaceModeState]=useState<'chat'|'split'|'retained-canvas'>(()=>readWorkspaceMode());
-  const retainedWorkspace=workspaceMode==='retained-canvas';
-  const setWorkspaceMode=(mode:'chat'|'split'|'retained-canvas')=>{setWorkspaceModeState(mode);writeString(storageKeys.workspaceModeV3,mode);/* The source layouts remain saved on the host. */};
-  const [documentWindow,setDocumentWindow]=useState<import('./workspace-context').OpenDocumentWindow|null>(null);
-  useEffect(()=>setDocumentWindow(null),[selectedId]);
-  const [planOpen,setPlanOpen]=useState(false),[planFocusOnOpen,setPlanFocusOnOpen]=useState(false),[planExpandRequest,setPlanExpandRequest]=useState(0);
-  const [planVisibility]=useState(()=>createPlanVisibility());
+  const [layout, setLayout] = useShellLayout(!chat);
   const preferences = useMemo(() => getPreferences(snapshot.settings), [snapshot.settings]);
-  const isDesktop = Boolean(desktop), keybindingsForPlatform = useMemo(() => resolveKeybindingsForPlatform(preferences.keybindings, isDesktop), [preferences.keybindings, isDesktop]);
-  const preferencesForPlatform = useMemo(() => ({...preferences, keybindings: keybindingsForPlatform}), [preferences, keybindingsForPlatform]);
-  const prepareSidebarToggle = useSidebarCollapse(sidebar, layout.sidebarCollapsed, preferences.panelAnimations && preferences.motionDuration > 0, mobile);
+  const isDesktop = Boolean(desktop);
+  const keybindingsForPlatform = useMemo(
+    () => resolveKeybindingsForPlatform(preferences.keybindings, isDesktop),
+    [preferences.keybindings, isDesktop],
+  );
+  const preferencesForPlatform = useMemo(
+    () => ({ ...preferences, keybindings: keybindingsForPlatform }),
+    [preferences, keybindingsForPlatform],
+  );
+  const prepareSidebarToggle = useSidebarCollapse(
+    sidebar,
+    layout.sidebarCollapsed,
+    preferences.panelAnimations && preferences.motionDuration > 0,
+    mobile,
+  );
   useAppearance(preferences);
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
-  useEffect(() => { const resize = () => setViewportWidth(window.innerWidth); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize); }, []);
-  const [panelOwner, setPanelOwner] = useState<HTMLDivElement|null>(null), [panelOwnerWidth, setPanelOwnerWidth] = useState(0);
+
+  const [panelOwner, setPanelOwner] = useState<HTMLDivElement | null>(null);
+  const [panelOwnerWidth, setPanelOwnerWidth] = useState(0);
   useLayoutEffect(() => {
     if (!panelOwner) return;
     const measure = () => setPanelOwnerWidth(panelOwner.clientWidth);
-    measure(); const observer = new ResizeObserver(measure); observer.observe(panelOwner);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panelOwner);
     return () => observer.disconnect();
   }, [panelOwner]);
-  const panelBounds = workspacePanelBounds(panelOwnerWidth, layout.rightPanelWidth), panelWidth = panelBounds.width;
+  const panelBounds = workspacePanelBounds(panelOwnerWidth, layout.rightPanelWidth);
+  const panelWidth = panelBounds.width;
   const panelRegionRef = useRef<HTMLElement>(null);
-  const focusStandardPanel = workspaceMode === 'chat' && !hostWorkspaceContext && !navigationOnly && !embeddedThreadId;
-  const panelOpenRef = useRef(layout.rightPanelOpen); panelOpenRef.current = layout.rightPanelOpen;
+  const panelOpenRef = useRef(layout.rightPanelOpen);
+  panelOpenRef.current = layout.rightPanelOpen;
   const panelFocusOnOpen = useRef(false);
-  // Focus rescue target is whichever panel toggle is mounted; navigationOnly renders
-  // none, falling back to the body exactly as the plan allows.
   const focusPanelToggle = useCallback(() => {
     const toggle = document.querySelector<HTMLElement>('.workspace-panel-toggle');
     (toggle ?? document.body).focus({ preventScroll: true });
@@ -279,167 +249,157 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const panel = document.querySelector<HTMLElement>('.workspace-right');
     if (panel?.contains(document.activeElement)) focusPanelToggle();
   }, [focusPanelToggle]);
-  const closePanel = () => { rescuePanelFocus(); setLayout(value => ({ ...value, rightPanelOpen: false })); };
   useEffect(() => {
     if (!panelFocusOnOpen.current || !layout.rightPanelOpen) return;
     panelFocusOnOpen.current = false;
-    // The panel mounts in the same commit; focus after paint so the landmark is stable,
-    // matching the sidebar-recovery focus pattern.
-    const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>('.workspace-right')?.focus({ preventScroll: true }));
+    // The panel mounts in the same commit; focus after paint so the landmark is stable.
+    const frame = requestAnimationFrame(() => panelRegionRef.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, [layout.rightPanelOpen]);
   // Keep the panel mounted through its exit animation after rightPanelOpen flips false.
-  const [panelLeaving, setPanelLeaving] = useState(false), panelWasOpen = useRef(layout.rightPanelOpen);
+  const [panelLeaving, setPanelLeaving] = useState(false);
+  const panelWasOpen = useRef(layout.rightPanelOpen);
   useEffect(() => {
-    // Exit animations cannot finish when the motion policy or panel animations disable them.
     if (panelWasOpen.current && !layout.rightPanelOpen && preferences.panelAnimations && !reducedMotion()) setPanelLeaving(true);
     else if (panelLeaving && (!preferences.panelAnimations || reducedMotion())) setPanelLeaving(false);
     panelWasOpen.current = layout.rightPanelOpen;
   }, [layout.rightPanelOpen, preferences.panelAnimations, panelLeaving]);
-  const workspaceContext = { activeArtifactId: layout.activeArtifactId, requestOpenArtifact: (id: string) => {setDocumentWindow(null);revealWorkspaceTool('artifact',undefined,id);}, closeArtifact: () => setLayout(value => ({ ...value, activeArtifactId: null })), rightPanelOpen: layout.rightPanelOpen, activeTab: layout.activeTab, setActiveTab: (activeTab: typeof layout.activeTab) => { if(activeTab==='usage'){openUsage();return;}setLayout(value => ({ ...value, activeTab, openTabs: value.openTabs.includes(activeTab) ? value.openTabs : [...value.openTabs, activeTab] })); }, openTabs: layout.openTabs, pinnedTabs: layout.pinnedTabs, setTabPinned: (tab: typeof layout.activeTab, pinned: boolean) => setLayout(value => pinWorkspaceTab(value,tab,pinned)), openTab: (tab: typeof layout.activeTab) => { if(tab==='usage'){openUsage();return;}setLayout(value => ({ ...value, rightPanelOpen: true, activeTab: tab, openTabs: value.openTabs.includes(tab) ? value.openTabs : [...value.openTabs, tab] })); }, closeTab: (tab: typeof layout.activeTab) => { if(!layout.pinnedTabs.includes(tab) && layout.openTabs.filter(item => item !== tab).length === 0) rescuePanelFocus(); setLayout(value => { if(value.pinnedTabs.includes(tab))return value; const openTabs = value.openTabs.filter(item => item !== tab); const closingLast = openTabs.length === 0; const activeTab = value.activeTab === tab ? (openTabs[openTabs.length - 1] ?? 'artifact') : value.activeTab; return { ...value, rightPanelOpen: closingLast ? false : value.rightPanelOpen, openTabs: activeTab === 'artifact' && !openTabs.includes('artifact') ? [...openTabs, 'artifact'] : openTabs, activeTab }; }); }, documentWindow, requestOpenDocument:(id:string)=>{closePanel();setDocumentWindow({id,placement:'docked'});},closeDocument:(id:string)=>setDocumentWindow(value=>value?.id===id?null:value),placeDocument:(id:string,placement:'docked'|'floating')=>setDocumentWindow(value=>value?.id===id?{id,placement}:value) };
+
   const [confirmArchive, setConfirmArchive] = useState<string | null>(null);
-  const [resourcePicker, setResourcePicker] = useState<{threadId: string; opener: HTMLElement | null; session: number} | null>(null);
+  const [resourcePicker, setResourcePicker] = useState<{ threadId: string; opener: HTMLElement | null; session: number } | null>(null);
   const resourcePickerSession = useRef(0);
   const openResourcePicker = (threadId: string, opener: HTMLElement | null = document.activeElement as HTMLElement | null) =>
-    setResourcePicker({threadId, opener, session: ++resourcePickerSession.current});
+    setResourcePicker({ threadId, opener, session: ++resourcePickerSession.current });
   const [composerBusy, setComposerBusy] = useState(false);
   const composerPending = useRef(false);
   const [threadCreating, setThreadCreating] = useState(false);
   const creationPending = useRef<Promise<string> | null>(null);
-  const reconcileSplitThreadProject=async(threadId:string)=>{
-    const workspaceId=splitWorkspaceId,canonical=await getSnapshot(),current=await getSplitWorkspace(workspaceId),operation=threadReconciliationCommand(current,canonical.threads,threadId);
-    if(operation)await sendSplitWorkspaceCommand(operation.type,operation.payload);
-    window.dispatchEvent(new Event('harness:workspace-changed'));
-  };
-  const chooseProject=async(selection:ProjectSelection,project:NonNullable<typeof workspaceEnvelope>['projects'][number]|null)=>{
-    if(project&&(project.authority.kind!=='local'||!project.rootPath))throw Error('Choose a connected personal project.');
-    const target=selection.threadId?snapshotRef.current.threads.find(value=>value.id===selection.threadId):undefined;
-    if(selection.threadId&&!target)throw Error('This conversation is no longer available.');
-    setProjectPicking(true);setProjectPickerError('');
-    try{
-      await prepareEditorHandoff();await journalFlush();
-      if(!target)return await createThread(selection.prepare,project?.id);
-      if(target.projectId===project?.id){if(project)await reconcileSplitThreadProject(target.id);return target.id;}
-      if(!project||target.runId||target.sessionPath||target.workspaceId)return await createThread(undefined,project?.id);
-      await workspaceState.send('workspace.project.connect',{name:project.name,path:project.rootPath,threadId:target.id});
-      await reconcileSplitThreadProject(target.id);
-      await refresh();
-      return target.id;
-    }finally{setProjectPicking(false);}
-  };
-  const pickProject=async(project:NonNullable<typeof workspaceEnvelope>['projects'][number]|null)=>{
-    if(projectPicking||!projectPicker)return;
-    await chooseProject(projectPicker,project);
-    closeProjectSelection();
-  };
-  const saveProjectColor=async(project:NonNullable<typeof workspaceEnvelope>['projects'][number],color:string|null)=>{
-    if(project.authority.kind!=='local')throw Error('Choose a connected personal project.');
-    const current=getPreferences((await getSnapshot()).settings),colors={...current.projectColors},key=projectColorKey(project.authority,project.id);
-    if(color===null)delete colors[key];else colors[key]=color;
-    const next=mergePreferences(current,{projectColors:colors});
-    await command('settings.update',{preferences:{projectColors:next.projectColors}});await refresh();
-  };
-  const runComposerAction = async (action: () => Promise<void>) => {
-    if (composerPending.current || creationPending.current) return;
-    composerPending.current = true; setComposerBusy(true);
-    try { await action(); } finally { composerPending.current = false; setComposerBusy(false); }
-  };
+
   const [dirtyWidgets, setDirtyWidgets] = useState<Record<string, string>>({});
   const widgetDiscards = useRef(new Map<string, () => Promise<void>>());
   const [archiveThread, setArchiveThread] = useState<string | null>(null);
   const onDirtyWidget = useCallback((id: string, threadId: string, dirty: boolean, discard?: () => Promise<void>) => {
-    onDirtyWidgetChange?.(id,threadId,dirty,discard);
-    if (dirty && discard) widgetDiscards.current.set(id, discard); else widgetDiscards.current.delete(id);
-    setDirtyWidgets(previous => { if (dirty && previous[id] === threadId || !dirty && !Object.hasOwn(previous, id)) return previous; const next = { ...previous }; if (dirty) next[id] = threadId; else delete next[id]; return next; });
-  }, [onDirtyWidgetChange]);
+    if (dirty && discard) widgetDiscards.current.set(id, discard);
+    else widgetDiscards.current.delete(id);
+    setDirtyWidgets(previous => {
+      if ((dirty && previous[id] === threadId) || (!dirty && !Object.hasOwn(previous, id))) return previous;
+      const next = { ...previous };
+      if (dirty) next[id] = threadId;
+      else delete next[id];
+      return next;
+    });
+  }, []);
   const [widgetDiscardError, setWidgetDiscardError] = useState('');
+  const thread = snapshot.threads.find(item => item.id === selectedId);
+  const threadRef = useRef(thread);
+  threadRef.current = thread;
   const discardHiddenWidgets = async () => {
     setWidgetDiscardError('');
     let failed = 0;
-    for (const artifactId of Object.keys(dirtyWidgets).filter(artifactId => dirtyWidgets[artifactId] !== thread?.id)) {
+    for (const artifactId of Object.keys(dirtyWidgets).filter(id => dirtyWidgets[id] !== thread?.id)) {
       const discard = widgetDiscards.current.get(artifactId);
       if (!discard) { failed++; continue; }
       try { await discard(); } catch { failed++; }
     }
-    if (failed) setWidgetDiscardError(`The edits for ${failed} widget${failed > 1 ? 's' : ''} could not be discarded. Reopen the conversation and try again.`);
+    if (failed) {
+      setWidgetDiscardError(`The edits for ${failed} widget${failed > 1 ? 's' : ''} could not be discarded. Reopen the conversation and try again.`);
+    }
   };
   useEffect(() => {
     if (!Object.keys(dirtyWidgets).length) return;
     const retain = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-    window.addEventListener('beforeunload', retain); return () => window.removeEventListener('beforeunload', retain);
+    window.addEventListener('beforeunload', retain);
+    return () => window.removeEventListener('beforeunload', retain);
   }, [dirtyWidgets]);
+
   const [rename, setRename] = useState(false);
-  const renameInput = useRef<HTMLInputElement>(null), renameSelected = useRef(false);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const renameSelected = useRef(false);
   const [title, setTitle] = useState('');
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
-  const apply = useCallback((value: Snapshot) => { if (value.seq >= snapshotRef.current.seq) {
-    reconcileRunProgress(value);
-    const previous = snapshotRef.current;
-    if (previous.seq > 0) {
-      const known = new Set(previous.artifacts.map(artifact => artifact.id));
-      const messages=new Set(previous.messages.map(message=>message.id));for(const message of value.messages)if(!messages.has(message.id)&&message.threadId===(entryThread.current??value.activeThreadId))liveMessages.current.add(message.id);
-      for (const artifact of value.artifacts) if (!known.has(artifact.id) && artifact.threadId === (entryThread.current ?? value.activeThreadId)) liveEntries.current.add(artifact.id);
+
+  const chatOnly = Boolean(chat);
+  const apply = useCallback((value: Snapshot) => {
+    if (value.seq >= snapshotRef.current.seq) {
+      reconcileRunProgress(value);
+      const previous = snapshotRef.current;
+      if (previous.seq > 0) {
+        const knownMessages = new Set(previous.messages.map(message => message.id));
+        for (const message of value.messages) {
+          if (!knownMessages.has(message.id) && message.threadId === (entryThread.current ?? value.activeThreadId)) {
+            liveMessages.current.add(message.id);
+          }
+        }
+      }
+      value = { ...value, messages: dedupeReplayedFrames(value.messages) };
+      snapshotRef.current = value;
+      setSnapshot(value);
+      // First launch on this device: continue the thread the server has open.
+      if (!chatOnly && previous.seq === 0 && readString(storageKeys.selectedThread) === null) setSelectedId(value.activeThreadId);
     }
-    value = { ...value, messages: dedupeReplayedFrames(value.messages) };
-    snapshotRef.current = value; setSnapshot(value);
-  } }, []);
+  }, [chatOnly]);
+
   const snapshotSessionKey = `${typeof location !== 'undefined' ? location.origin : 'local'}|${desktop?.context.windowId ?? 'web'}`;
   const refresh = useCallback(async (value?: Snapshot): Promise<void> => {
     await defaultSharedSnapshotRegistry.get(snapshotSessionKey, sharedSnapshotDeps).refresh(value);
   }, [snapshotSessionKey]);
-  const localWorkspaceState=useWorkspaceState(loaded&&!host&&!navigationOnly&&(!pinnedThreadId||Boolean(embeddedThreadId))),workspaceState=host?.workspace??localWorkspaceState,workspaceEnvelope=workspaceState.envelope,activeCanvas=workspaceEnvelope?.state.canvases.find(canvas=>canvas.id===workspaceEnvelope.state.activeCanvasId),customDock=Boolean(activeCanvas?.preset==='custom'&&!retainedWorkspace&&!pinnedThreadId&&!navigationOnly),canvasActive=Boolean(activeCanvas&&!customDock&&(activeCanvas.preset!=='workspace'||retainedWorkspace)&&!pinnedThreadId&&!navigationOnly),canvasPanels=useMemo(()=>activeCanvas?(activeCanvas.preset==='all-agents'?liveThreadPanels(snapshot.threads,activeCanvas):activeCanvas.panels):[],[activeCanvas,snapshot.threads]);
-  const splitEnabled=loaded&&!pinnedThreadId&&!navigationOnly&&(!activeCanvas||activeCanvas.preset==='workspace'),splitWorkspaceId='workspace';
-  const splitProfiles=useSplitWorkspaceProfiles(splitEnabled,splitWorkspaceId);
-  const [layoutChooserOpen,setLayoutChooserOpen]=useState(false);
-  const splitState=useSplitWorkspaceState(splitEnabled,'workspace'),placedThread=useRef<string|null>(null),openedPlanRevision=useRef(new Set<string>());
-  const convSplitState=splitState,layoutSplitState=splitState;
-  const workareaErrorsRef=useRef<HTMLDivElement>(null),workspaceErrorTops=useRef(new WeakMap<Element,number>());
-  // One resolved main selection: follow the canonical main pane; a released/archived main never revives activeThreadId (T02/R02).
-  const mainPlacement=convSplitState.layout?readConversationPlacement(readPlacementRaw(convSplitState.layout.id),convSplitState.layout,snapshot.threads,{width:window.innerWidth,height:window.innerHeight},selectedId):null;
-  const storedChat=storedChatLayout(),resetLayoutDisabled=storedChat.mode==='full'&&!storedChat.detached&&isDefaultPlacement(mainPlacement,convSplitState.layout);
-  const resetWorkspaceLayout=()=>{
-    resetChatLayout();
-    const l=convSplitState.layout;if(l){writePlacementRecord(defaultPlacementRecord(l,mainPlacement));setLayout(value=>({...value}));}
-  };
-  const resolvedMainId=pinnedThreadId||!mainPlacement?(selectedId??undefined):(mainPlacement.mainSelection.kind==='thread'?mainPlacement.mainSelection.threadId:undefined);
-  const modelThread = snapshot.threads.find(item => item.id === resolvedMainId);
-  const modelBinding = hasPinnedAccount(modelThread, snapshot) ? modelThread?.accountId ?? null : undefined;
-  const selectedAccountsKey = JSON.stringify(Object.entries(snapshot.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right)));
-  const modelOwner = `${modelThread?.id ?? 'new'}:${modelThread?.modelId ?? 'unset'}:${modelBinding === undefined ? 'unbound' : modelBinding ?? 'legacy'}`;
-  const modelContext = modelBinding === undefined ? `${modelOwner}:${selectedAccountsKey}:${modelThread?.projectId ?? ''}` : modelOwner;
+
+  const workspaceState = useWorkspaceState(loaded);
+  const workspaceEnvelope = workspaceState.envelope;
+
+  const workareaErrorsRef = useRef<HTMLDivElement>(null);
+  const workspaceErrorTops = useRef(new WeakMap<Element, number>());
+
+  const activeProjectId = (thread ? thread.projectId : draftProjectId) ?? undefined;
+  const draftProjectName = !thread && draftProjectId
+    ? workspaceEnvelope?.projects.find(item => item.id === draftProjectId)?.name
+      ?? snapshot.threads.find(item => item.projectId === draftProjectId)?.projectName
+      ?? undefined
+    : undefined;
+
+  const modelBinding = hasPinnedAccount(thread, snapshot) ? thread?.accountId ?? null : undefined;
+  const selectedAccountsKey = JSON.stringify(
+    Object.entries(snapshot.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right)),
+  );
+  const modelOwner = `${thread?.id ?? 'new'}:${thread?.modelId ?? 'unset'}:${modelBinding === undefined ? 'unbound' : modelBinding ?? 'legacy'}`;
+  const modelContext = modelBinding === undefined ? `${modelOwner}:${selectedAccountsKey}:${activeProjectId ?? ''}` : modelOwner;
   // The project default can only resolve once the workspace envelope has the
   // project; reloading on this flip keeps a just-loaded composer on it.
-  const projectModelReady = modelThread?.projectId ? Boolean(workspaceEnvelope?.projects.some(item => item.id === modelThread.projectId)) : true;
-  // Saved project defaults live in preferences: re-resolve when they change so an
-  // open, unsent composer follows the latest default (unless an explicit pick).
-  const projectDefaultsStamp = modelThread?.projectId ? JSON.stringify(getPreferences(snapshot.settings).projectModelDefaults) : '';
-  const [modelDefaultsRequest,setModelDefaultsRequest]=useState(0);
-  const {models,modelError,modelId,setModelId,modelResolution,loadModels,markExplicitModelChoice,modelThreadRef}=useModelCatalog({
+  const projectModelReady = activeProjectId
+    ? Boolean(workspaceEnvelope?.projects.some(item => item.id === activeProjectId))
+    : true;
+  // Re-resolve when saved project defaults change so an open, unsent composer
+  // follows the latest default (unless an explicit pick).
+  const projectDefaultsStamp = activeProjectId
+    ? JSON.stringify(getPreferences(snapshot.settings).projectModelDefaults)
+    : '';
+  const { models, modelError, modelId, setModelId, modelResolution, loadModels, markExplicitModelChoice } = useModelCatalog({
     loaded,
-    modelThread,
+    modelThread: thread,
+    projectId: activeProjectId,
     modelOwner,
     modelContext,
     projectModelReady,
     projectDefaultsStamp,
     workspaceEnvelope,
     snapshotRef,
-    navigationOnly,
-    pinnedThreadId,
-    canvasActive,
-    splitEnabled,
     settingsOpen,
-    recoverSignIn:desktop?.recoverSignIn,
+    recoverSignIn: desktop?.recoverSignIn,
   });
+
   const trackCompactionOutcome = useCallback((event: WorkspaceEvent) => {
-    if (!event.threadId || event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end') return;
-    const thread = snapshotRef.current.threads.find(value => value.id === event.threadId);
-    const reduction = reduceCompactionFeeds(compactionFeedsRef.current, event, thread);
+    if (!event.threadId || (event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end')) return;
+    const owner = snapshotRef.current.threads.find(value => value.id === event.threadId);
+    const reduction = reduceCompactionFeeds(compactionFeedsRef.current, event, owner);
     if (reduction.feeds !== compactionFeedsRef.current) updateCompactionFeeds(() => reduction.feeds);
     if (!reduction.outcome) return;
     const outcome = reduction.outcome;
     toast(compactionOutcomeText(outcome), {
       tone: outcome.status === 'failed' ? 'error' : 'info',
-      key: compactionOutcomeKey(outcome), title: 'Context inspector', durationMs: 5000, silent: openCompactionInspectors.current.has(outcome.threadId),
+      key: compactionOutcomeKey(outcome),
+      title: 'Context inspector',
+      durationMs: 5000,
+      silent: openCompactionInspectors.current.has(outcome.threadId),
     });
   }, [updateCompactionFeeds]);
 
@@ -454,7 +414,8 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       onEvent: event => { if (active) trackCompactionOutcome(event); },
       onOnline: value => { if (active) setOnline(value); },
       onError: (stage, cause, retry) => {
-        if (!active) return;
+        // The main chat already reports a lost connection for the whole window.
+        if (!active || parentNotifications) return;
         notifications.report(
           messageOf(cause),
           stage === 'startup'
@@ -470,237 +431,151 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         if (entry.key === startupKey || entry.key === syncKey) notifications.remove(entry.id);
       }
     };
-  }, [snapshotSessionKey, apply, notifications, notificationOwner, trackCompactionOutcome]);
+  }, [snapshotSessionKey, apply, notifications, notificationOwner, parentNotifications, trackCompactionOutcome]);
 
-  useEffect(() => { const query = matchMedia('(prefers-color-scheme: dark)'); const change = () => setSystemDark(query.matches); query.addEventListener('change', change); return () => query.removeEventListener('change', change); }, []);
-  const theme = snapshot.settings.theme === 'system' ? systemDark ? 'dark' : 'light' : snapshot.settings.theme;
+  useEffect(() => {
+    const query = matchMedia('(prefers-color-scheme: dark)');
+    const change = () => setSystemDark(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+  const theme = snapshot.settings.theme === 'system' ? (systemDark ? 'dark' : 'light') : snapshot.settings.theme;
   useLayoutEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
-  useDesktopReady(loaded&&!embeddedThreadId);
-  const candidateThread = snapshot.threads.find(item => item.id === resolvedMainId);
-  const detachedThread=useDetachedSurface(candidateThread?{kind:'thread',threadId:candidateThread.id}:null);
-  // The main workspace releases a detached conversation to its own pinned window
-  // and returns to the empty container; pinned and embedded views stay locked to it.
-  const mainDetached=Boolean(detachedThread)&&!pinnedThreadId;
-  const thread=mainDetached?undefined:candidateThread;
-  useLayoutEffect(()=>{
-    const root=workareaErrorsRef.current;if(!root)return;
-    const animated=!reducedMotion()&&root.closest('.app-shell')?.getAttribute('data-panel-animations')!=='false';
-    for(const el of root.querySelectorAll('.workspace-error')){
-      const top=el.getBoundingClientRect().top,before=workspaceErrorTops.current.get(el);
-      // A second error stacked above: existing banners translate down on the status easing (spec B1).
-      if(animated&&before!==undefined&&before!==top&&!el.hasAttribute('data-leaving'))animateTask(el,[{transform:`translateY(${before-top}px)`},{transform:'translateY(0px)'}],160,{duration:'--ui-motion-status',easing:'--ui-ease-move'});
-      workspaceErrorTops.current.set(el,top);
-    }
-  },[widgetDiscardError,dirtyWidgets,thread?.id,convSplitState.error,navigationOnly]);
-  const threadRef = useRef(thread); threadRef.current = thread;
-  const exportBusy = useRef(false);
-  const exportThread = (target: Thread) => {
-    if (exportBusy.current) return;
-    exportBusy.current = true;
-    const current = () => threadRef.current?.id === target.id && snapshotRef.current.threads.some(item => item.id === target.id);
-    void downloadThreadMarkdown({id: target.id, title: target.title}, current).then(result => {
-      if (!current()) return;
-      if (result.status === 'cancelled') toast('Export cancelled.');
-      else toast(result.status === 'saved' ? `Exported "${target.title}" to ${result.filename}` : `Downloaded "${target.title}" as Markdown`);
-    }).catch(cause => { if (current()) toast(messageOf(cause), {tone: 'error'}); })
-      .finally(() => { exportBusy.current = false; });
-  };
-  useEffect(() => {
-    if (!desktop?.bridge.setQuickAskConfig) return;
-    void desktop.bridge.setQuickAskConfig({ enabled: preferences.quickAskEnabled, shortcut: preferences.keybindings.quickAsk }).catch(() => {});
-  }, [desktop, preferences.quickAskEnabled, preferences.keybindings.quickAsk]);
-  useEffect(() => {
-    if (!desktop || desktopSurface?.kind === 'plugin') return;
-    void desktop.bridge.setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage }).catch(() => {});
-  }, [desktop, desktopSurface?.kind, preferences.composerSpellcheck, preferences.spellcheckLanguage]);
-  useEffect(() => {
-    if (!desktop?.bridge.setQuickAskContext) return;
-    const working = Boolean(thread?.runId) || thread?.status === 'working', unavailable = !models.length || !models.some(model => model.id === modelId);
-    void desktop.bridge.setQuickAskContext({
-      currentThreadId: thread?.id ?? null, currentThreadTitle: thread?.title ?? null,
-      currentThreadSendable: Boolean(thread) && !working && !unavailable,
-      currentProjectId: thread?.projectId ?? null, currentProjectName: thread?.projectName ?? null,
-    }).catch(() => {});
-  }, [desktop, thread?.id, thread?.title, thread?.runId, thread?.status, thread?.projectId, thread?.projectName, modelId, models]);
-  const {overview: sessionBranchOverview, reload: reloadSessionBranch} = useSessionBranchOverview(thread?.id);
-  useLayoutEffect(() => {if (thread) host?.selectThread(thread.id); else if(!pinnedThreadId) host?.selectThread(undefined);}, [host, thread?.id, pinnedThreadId]);
-  const customConversationLayout=useMemo(()=>{
-    if(!customDock||!convSplitState.layout)return null;
-    const threadView=Object.values(convSplitState.layout.views).find(view=>view.kind==='thread'&&view.binding.authority.kind==='local'&&view.binding.threadId===thread?.id);
-    if(!threadView)return null;
-    return applySplitWorkspaceCommand(createSplitWorkspaceLayout(convSplitState.layout.id),'view.open',{view:threadView});
-  },[customDock,convSplitState.layout,thread?.id]);
-  const savedLayoutActions=useSplitLayoutProfileActions({prepare:()=>prepareWorkspace(),save:layoutSplitState.saveProfile,send:layoutSplitState.send,refresh:splitProfiles.refresh},splitWorkspaceId);
-  const [projectConnectOpen,setProjectConnectOpen]=useState(false),[projectName,setProjectName]=useState(''),[projectPath,setProjectPath]=useState(''),[projectConnectError,setProjectConnectError]=useState(''),[projectConnectFormError,setProjectConnectFormError]=useState(''),[projectPathTouched,setProjectPathTouched]=useState(false);
-  const projectPathInvalid=useMemo(()=>{const value=projectPath.trim();if(!value)return false;return hostPlatform.startsWith('Win')?!/^[A-Za-z]:[\\/]/.test(value)&&!value.startsWith('\\\\'):!value.startsWith('/');},[projectPath,hostPlatform]);
-  const projectPathError=projectPathInvalid&&projectPathTouched;
-  const [projectPicker,setProjectPicker]=useState<ProjectSelection|null>(null),[projectPicking,setProjectPicking]=useState(false),[projectPickerError,setProjectPickerError]=useState('');
-  const openProjectSelection=(threadId?:string,opener:HTMLElement|null=document.activeElement as HTMLElement|null,prepare?:PrepareThread,initialActiveProjectId?:string)=>{
-    setProjectPickerError('');
-    setProjectPicker({threadId,opener,prepare,initialActiveProjectId});
-  };
-  const closeProjectSelection=()=>{const opener=projectPicker?.opener;setProjectPicker(null);requestAnimationFrame(()=>{if(opener?.isConnected)opener.focus({preventScroll:true});});};
-  const projectConnectPicker=useRef<ProjectSelection|null>(null);
-  const projectConnectTarget=useRef<{threadId?:string;projectId?:string;opener:HTMLElement|null;fallbackOpener:HTMLElement|null}|null>(null);
-  const [projectConnecting,setProjectConnecting]=useState(false);
-  const projectConnectPending=useRef(false),projectConnectName=useRef<HTMLInputElement>(null),projectConnectPath=useRef<HTMLInputElement>(null);
-  useLayoutEffect(()=>{
-    if(!projectConnectOpen)return;
-    const name=projectConnectName.current;
-    name?.setSelectionRange(0,name.value.length);
-  },[projectConnectOpen]);
-  const projectConnectScope=useRef<HTMLDivElement>(null),projectFocusFrame=useRef(0);
-  const mainProjectThread=useRef(resolvedMainId);
-  mainProjectThread.current=resolvedMainId;
-  useEffect(()=>()=>cancelAnimationFrame(projectFocusFrame.current),[]);
-  const openProjectConnect=(binding:Pick<PanelBinding,'threadId'|'projectId'>,options?:{fallbackOpener?:HTMLElement|null})=>{
-    if(projectConnectPending.current)return;
-    cancelAnimationFrame(projectFocusFrame.current);
-    projectConnectTarget.current={...binding,opener:document.activeElement as HTMLElement|null,fallbackOpener:options?.fallbackOpener??null};
-    setProjectConnectError('');setProjectConnectFormError('');setProjectPathTouched(false);setProjectConnectOpen(true);
-  };
-  const closeProjectConnect=()=>{
-    if(projectConnectPending.current)return;
-    const opener=projectConnectTarget.current?.opener,fallbackOpener=projectConnectTarget.current?.fallbackOpener,resume=projectConnectPicker.current;
-    projectConnectTarget.current=null;projectConnectPicker.current=null;setProjectConnectOpen(false);
-    if(resume){setProjectPicker(resume);return;}
-    requestAnimationFrame(()=>{
-      const visible=(element:HTMLElement|null|undefined):element is HTMLElement=>{
-        if(!element?.isConnected||!element.getClientRects().length||element.closest('[inert],[hidden],[aria-hidden="true"]'))return false;
-        return element instanceof HTMLButtonElement||element instanceof HTMLInputElement||element instanceof HTMLTextAreaElement||element instanceof HTMLSelectElement?!element.disabled:true;
-      };
-      const target=[opener,fallbackOpener,document.querySelector<HTMLElement>('.workspace-layouts-trigger:not(:disabled)'),document.querySelector<HTMLElement>('.workspace-panel-toggle:not(:disabled)'),document.querySelector<HTMLElement>('input[aria-label="Search threads"]')].find(visible);
-      target?.focus({preventScroll:true});
-    });
-  };
-  const focusConnectedComposer=(threadId:string)=>{
-    const deadline=performance.now()+2000;
-    let previous:Element|null=null;
-    const focus=()=>{
-      const root=projectConnectScope.current;
-      if(!root)return;
-      const current=document.activeElement;
-      if(previous&&current!==document.body&&current!==previous&&current instanceof HTMLElement&&current.getClientRects().length)return;
-      previous=current;
-      const composers=root.querySelectorAll<HTMLElement>(`[data-composer-thread="${CSS.escape(threadId)}"]`);
-      for(const composer of composers){
-        const field=composer.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]:enabled');
-        if(!field?.getClientRects().length||field.closest('[inert],[hidden],[aria-hidden="true"]'))continue;
-        field.focus({preventScroll:true});
-        if(document.activeElement!==field)continue;
-        field.setSelectionRange(field.value.length,field.value.length);
-        return;
+  useDesktopReady(loaded);
+
+  useLayoutEffect(() => {
+    const root = workareaErrorsRef.current;
+    if (!root) return;
+    const animated = !reducedMotion() && root.closest('.app-shell')?.getAttribute('data-panel-animations') !== 'false';
+    for (const el of root.querySelectorAll('.workspace-error')) {
+      const top = el.getBoundingClientRect().top;
+      const before = workspaceErrorTops.current.get(el);
+      if (animated && before !== undefined && before !== top && !el.hasAttribute('data-leaving')) {
+        animateTask(el, [{ transform: `translateY(${before - top}px)` }, { transform: 'translateY(0px)' }], 160, {
+          duration: '--ui-motion-status',
+          easing: '--ui-ease-move',
+        });
       }
-      if(!navigationOnly&&performance.now()<deadline){projectFocusFrame.current=requestAnimationFrame(focus);return;}
-      const fallback=[...composers].flatMap(composer=>Array.from(composer.querySelectorAll<HTMLElement>('button[aria-label="Select project"]:enabled')))
-        .find(button=>button.getClientRects().length&&!button.closest('[inert],[hidden],[aria-hidden="true"]'));
-      (fallback??root.querySelector<HTMLElement>('button[aria-label$="Project overview"]'))?.focus({preventScroll:true});
-    };
-    projectFocusFrame.current=requestAnimationFrame(focus);
-  };
-  const connectProject=async()=>{
-    const target=projectConnectTarget.current;
-    if(!target||projectConnectPending.current)return;
-    const picker=projectConnectPicker.current;
-    if(projectPathInvalid){setProjectPathTouched(true);setProjectConnectError('');setProjectConnectFormError('');projectConnectPath.current?.focus({preventScroll:true});return;}
-    const name=projectName,path=projectPath.trim();
-    projectConnectPending.current=true;setProjectConnecting(true);
-    setProjectConnectError('');setProjectConnectFormError('');
-    let connected=false;
-    try{
-      await prepareWorkspace();
-      if(target.threadId&&!snapshotRef.current.threads.some(item=>item.id===target.threadId&&(item.projectId??undefined)===(target.projectId??undefined)))
-        throw new ApiError('NOT_FOUND','The owning project changed. Close this dialog and reopen it from that conversation.');
-      const result=await workspaceState.send('workspace.project.connect',{name,path,...(target.threadId?{threadId:target.threadId}:{})});
-      connected=true;
-      const project=result.projects.find(item=>item.id===result.connectedProjectId&&item.authority.kind==='local'&&item.rootPath);
-      if(!project)throw Error('The host did not return the connected project. Refresh and retry.');
-      await refresh();
-      let threadId:string|undefined;
-      if(picker)threadId=await chooseProject(picker,project);
-      else if(target.threadId){await reconcileSplitThreadProject(target.threadId);await refresh();threadId=target.threadId;}
-      else if(!mainProjectThread.current&&!navigationOnly)threadId=await createThread(undefined,project.id);
-      projectConnectTarget.current=null;projectConnectPicker.current=null;setProjectConnectOpen(false);
-      if(threadId){focusConnectedComposer(threadId);return;}
-      const toastId=toast('Project connected',{action:{label:'Select project',onClick:()=>openProjectSelection(undefined,target.opener,undefined,project.id)}});
-      requestAnimationFrame(()=>document.querySelector<HTMLElement>(`[data-toast-id="${toastId}"] .ui-toast-action`)?.focus({preventScroll:true}));
-    }catch(cause){
-      if(projectConnectTarget.current!==target)return;
-      const formLevel=connected||cause instanceof ApiError&&['PROJECT_BUSY','WORKSPACE_CHANGED','PROJECT_NOT_CONNECTED','NOT_FOUND'].includes(cause.code);
-      if(formLevel)setProjectConnectFormError(messageOf(cause));else setProjectConnectError(messageOf(cause));
-      (formLevel?projectConnectName:projectConnectPath).current?.focus({preventScroll:true});
-    }finally{
-      projectConnectPending.current=false;
-      setProjectConnecting(false);
+      workspaceErrorTops.current.set(el, top);
     }
+  }, [widgetDiscardError, dirtyWidgets, thread?.id]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    void desktop.bridge.setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage }).catch(() => {});
+  }, [desktop, preferences.composerSpellcheck, preferences.spellcheckLanguage]);
+
+  const saveDrafts = async () => {
+    if (thread) await settleJournalHandoff([`draft:${thread.id}`, `agents-pending:${thread.id}`]);
+    await journalFlush();
   };
-  const selectedPlan=useMemo(()=>selectPlanRecord(snapshot,thread?.id),[snapshot.data,thread?.id]);
-  const planOwner=useRef<{id?:string;run:string|null|undefined}>({id:undefined,run:undefined});
-  useEffect(()=>{const before=planOwner.current;planOwner.current={id:thread?.id,run:thread?.runId};const appeared=planVisibility.observe(thread,selectedPlan);if(before.id!==thread?.id||thread?.runId&&before.run!==thread.runId)setPlanOpen(planVisibility.isOpen(thread?.id));if(appeared){setPlanFocusOnOpen(false);setPlanExpandRequest(value=>value+1);setPlanOpen(true);}},[thread?.id,thread?.runId,selectedPlan]);
-  const dismissPlan=()=>{planVisibility.dismiss(thread);if(planFocusOnOpen)document.querySelector<HTMLButtonElement>('.thread-menu-wrap>button')?.focus({preventScroll:true});setPlanOpen(false);};
-  const conversation = useRef<HTMLDivElement>(null),findScope=useRef<HTMLDivElement>(null);
-  const localNow = useLocalNow();
-  const readingPositions = useRef(new Map<string, { top: number; tail: boolean }>());
-  const previousConversation = useRef('');
-  const previousUpdate = useRef('');
-  const [latestAvailable, setLatestAvailable] = useState(false);
+  const prepareWorkspace = async () => {
+    await saveDrafts();
+    await prepareEditorHandoff();
+  };
+  useDesktopCloseGuard('composer-journal:shell', () => saveDrafts());
+
   const [announcement, setAnnouncement] = useState('');
   const [alert, setAlert] = useState('');
-  const [archivedUndoRows, setArchivedUndoRows] = useState<Record<string, { id: string; title: string; threadId: string; messageId: string; focusUndo: boolean }>>({});
-  const noteArtifactArchived = useCallback((artifact: ArtifactRecord, focusUndo: boolean) => {
-    setArchivedUndoRows(previous => ({ ...previous, [artifact.threadId]: { id: artifact.id, title: artifact.title, threadId: artifact.threadId, messageId: artifact.messageId, focusUndo } }));
-  }, []);
-  const clearArchivedUndo = useCallback((threadId: string) => {
-    setArchivedUndoRows(previous => {
-      if (!previous[threadId]) return previous;
-      const next = { ...previous }; delete next[threadId]; return next;
-    });
-  }, []);
-  const announceArtifactRestore = useCallback((text: string) => {
-    setAnnouncement('');
-    window.setTimeout(() => setAnnouncement(value => value === text ? value : text), 0);
-  }, []);
-  useEffect(() => {
-    setArchivedUndoRows(previous => {
-      let changed = false; const next = { ...previous };
-      for (const [threadId, row] of Object.entries(previous)) {
-        const artifact = snapshot.artifacts.find(item => item.id === row.id);
-        if (!artifact || artifact.lifecycle === 'active') { delete next[threadId]; changed = true; }
-      }
-      return changed ? next : previous;
-    });
-  }, [snapshot.artifacts]);
   const previousRunEvent = useRef<{ threadId: string | null; status: string | null; pending: string[] } | null>(null);
-  const [historyCounts, setHistoryCounts] = useState<Record<string, number>>({});
-  const historyStarts = useRef(new Map<string, number>());
-  // ANC05: one transient record for the current keyboard history-button action.
-  // Arms on detail===0 activation while the button owns focus, or on activation
-  // without the press-focus evidence a genuine pointer press always produces:
-  // assistive technology (NVDA virtual cursor, accessibility actions) synthesizes
-  // full pointerdown/mousedown/click sequences in which the control never receives
-  // focus, so a keyboard-only detail gate exactly excludes AT users (#4545).
-  // A postcommit effect consumes the record once to recover focus when the final
-  // page removes the button; its owner/generation/focus-home gates still decide.
-  const historyFocusAction = useRef<{ owner: string; control: HTMLButtonElement; generation: number; ownedBeforeCommit: boolean } | null>(null);
-  const historyControlFocusTimes = useRef(new WeakMap<HTMLButtonElement, number>());
-  const historyFocusGeneration = useRef(0);
-  const [historyAnchor] = useState(createHistoryAnchor);
-  // Pages of older messages fetched on demand once the snapshot's per-thread
-  // window is exhausted, keyed by thread id.
-  const olderMessages = useRef(new Map<string, Message[]>());
-  const lastWindowHeads = useRef(new Map<string, string | undefined>());
-  const [olderPageTick, setOlderPageTick] = useState(0);
-  const selectNow = (id: string | null) => { setSelectedPluginId(null);setSelectedPluginWorkspace(null); if(pinnedThreadId&&id&&id!==pinnedThreadId){if(embeddedThreadId&&onRequestThread)onRequestThread(id);else toast('Choose another conversation in the main workspace.');return;}if(id&&!pinnedThreadId&&desktop){const owner=desktop.windows.find(info=>info.id!==desktop.context.windowId&&info.surface.kind==='thread'&&info.surface.threadId===id);if(owner){void desktop.bridge.focus(owner.id).catch(cause=>reportError(messageOf(cause)));setSidebarOpen(false);return;}}if(id&&splitEnabled&&convSplitState.layout){const current=convSplitState.layout,target=Object.values(current.panes).find(pane=>pane.viewIds.some(viewId=>current.views[viewId]?.kind==='thread'&&current.views[viewId]?.binding.threadId===id));void placeSplitThread(id,target?.id??current.focusedPaneId).catch(cause=>reportError(messageOf(cause)));setSidebarOpen(false);return;}  setSelectedId(id); setSidebarOpen(false);  if (id) writeString(storageKeys.selectedThread, id); else removeStored(storageKeys.selectedThread); /* Selection still works when storage is unavailable. */ };
-  // A thread select never detaches editors: retained views keep their bodies and leases mounted.
-  // Flushing the source journal is enough; detach guards must not block or abort the switch.
-  const select = (id:string|null) => {selectNow(id);void prepareSourceJournal().catch(cause=>reportError(messageOf(cause)));};
-  const selectRef = useRef(select); selectRef.current = select;
+  useEffect(() => {
+    const requests = snapshot.requests.filter(item => item.threadId === thread?.id && (item.status === 'pending' || (item.status === 'accepted' && Boolean(item.presentation))));
+    const pending = [
+      ...requests.map(item => item.title),
+      ...snapshot.operations.filter(item => item.threadId === thread?.id && item.status === 'prepared' && !item.approved).map(item => item.description || item.kind),
+    ];
+    const currentThreadId = thread?.id ?? null;
+    const previous = previousRunEvent.current;
+    previousRunEvent.current = { threadId: currentThreadId, status: thread?.status ?? null, pending };
+    if (!previous || previous.threadId !== currentThreadId) return;
+    const events = runEventAnnouncements({
+      previousStatus: previous.status,
+      status: thread?.status ?? null,
+      error: thread?.error,
+      previousPendingApprovals: previous.pending,
+      pendingApprovals: pending,
+    });
+    setAlert(value => announcementRegionText(value, events.filter(event => event.assertive).map(event => event.text)));
+    setAnnouncement(value => announcementRegionText(value, events.filter(event => !event.assertive).map(event => event.text)));
+  }, [thread?.id, thread?.status, thread?.error, snapshot.requests, snapshot.operations]);
+
+  const runComposerAction = async (action: () => Promise<void>) => {
+    if (composerPending.current || creationPending.current) return;
+    composerPending.current = true;
+    setComposerBusy(true);
+    try { await action(); } finally { composerPending.current = false; setComposerBusy(false); }
+  };
+
+  // A thread is open in one place at a time, so its draft has one owner.
+  const besideIds = chat || mobile ? [] : layout.beside.filter(id => id !== thread?.id && snapshot.threads.some(item => item.id === id));
+  // The side panel belongs to the chat used last.
+  const [usedChat, setUsedChat] = useState<string | null>(null);
+  const panelThread = besideIds.includes(usedChat ?? '') ? snapshot.threads.find(item => item.id === usedChat) : thread;
+  const besideUnsaved = useRef(new Set<string>());
+  const besideReporters = useRef(new Map<string, (unsaved: boolean) => void>());
+  const besideReporter = (id: string) => {
+    let report = besideReporters.current.get(id);
+    if (!report) besideReporters.current.set(id, report = value => { if (value) besideUnsaved.current.add(id); else besideUnsaved.current.delete(id); });
+    return report;
+  };
+  const [besideMenu, setBesideMenu] = useState(false);
+  const chatWindows = useRef(new Map<string, Window>());
+  const setBeside = (change: (ids: string[]) => string[]) => setLayout(value => ({ ...value, beside: change(value.beside) }));
+  const focusOpenChat = (id: string): boolean => {
+    if (besideIds.includes(id)) {
+      document.querySelector<HTMLElement>(`[data-composer-thread="${CSS.escape(id)}"] textarea[aria-label="Message"]`)?.focus();
+      return true;
+    }
+    const native = desktop?.state.windows.find(item => item.surface.kind === 'thread' && item.surface.threadId === id);
+    if (native) { void desktop!.bridge.focus(native.id).catch(cause => reportError(messageOf(cause))); return true; }
+    const opened = chatWindows.current.get(id);
+    if (!opened || opened.closed) return false;
+    opened.focus();
+    return true;
+  };
+  const openBeside = (id: string) => {
+    if (focusOpenChat(id)) return;
+    if (Object.values(dirtyWidgets).includes(id)) { toast(UNSAVED_CHAT); return; }
+    setSidebarOpen(false);
+    setLayout(value => ({ ...value, rightPanelOpen: false, beside: [...besideIds, id].slice(-MAX_BESIDE) }));
+  };
+  const popOut = async (id: string) => {
+    if (focusOpenChat(id) && !besideIds.includes(id)) return;
+    if (besideUnsaved.current.has(id) || Object.values(dirtyWidgets).includes(id)) { toast(UNSAVED_CHAT); return; }
+    await prepareWorkspace();
+    if (desktop) await desktop.bridge.openThread(id);
+    else {
+      const opened = window.open(`/?thread=${encodeURIComponent(id)}`, `gen-chat-${id}`, 'popup,width=900,height=840');
+      if (!opened) throw Error('The browser blocked the new window. Allow pop-ups for this site and try again.');
+      chatWindows.current.set(id, opened);
+    }
+    if (id === thread?.id) { selectNow(besideIds[0] ?? null); setBeside(ids => ids.filter(item => item !== besideIds[0])); }
+    else setBeside(ids => ids.filter(item => item !== id));
+  };
+
+  const selectNow = (id: string | null) => {
+    if (chat) return;
+    setSelectedId(id);
+    setSidebarOpen(false);
+    // An empty value remembers "new thread"; a missing one means nothing was chosen yet.
+    writeString(storageKeys.selectedThread, id ?? '');
+  };
+  // Flushing the source journal is enough; editor handoff guards must not block
+  // or abort a thread switch.
+  const select = (id: string | null) => {
+    if (id && focusOpenChat(id)) { setSidebarOpen(false); return; }
+    selectNow(id);
+    void saveDrafts().catch(cause => reportError(messageOf(cause)));
+  };
+  const selectRef = useRef(select);
+  selectRef.current = select;
+
   const createThread = (prepare?: PrepareThread, projectId?: string): Promise<string> => {
     if (creationPending.current) return creationPending.current;
     setThreadCreating(true);
     const before = new Set(snapshotRef.current.threads.map(item => item.id));
     creationPending.current = (async () => {
-      const receipt = await command('thread.create', projectId?{projectId}:{});
+      const receipt = await command('thread.create', projectId ? { projectId } : {});
       const result = receipt.result as { id?: string; threadId?: string; thread?: { id?: string } } | null;
       const id = result?.id ?? result?.threadId ?? result?.thread?.id ?? (await getSnapshot()).threads.find(item => !before.has(item.id))?.id;
       if (!id) throw new Error('The new thread was not returned by the host.');
@@ -708,53 +583,48 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       // newest draft, and pending actions remain guarded across that remount.
       await prepare?.(id);
       await refresh();
-      select(id); return id;
-    })().finally(() => { creationPending.current = null; setThreadCreating(false); });
+      select(id);
+      return id;
+    })().finally(() => {
+      creationPending.current = null;
+      setThreadCreating(false);
+    });
     return creationPending.current;
   };
-  const explorerRevealRef = useRef(async (threadId: string) => { select(threadId); });
-  explorerRevealRef.current = async threadId => {
-    // Explorer requests must arrive at the conversation itself, not merely mutate
-    // selection underneath a retained/custom canvas that still owns the workarea.
-    if (canvasActive) {
-      setWorkspaceMode('chat');
-      if (activeCanvas?.preset !== 'workspace' && host?.choosePreset) await host.choosePreset('workspace');
-    }
-    select(threadId);
-  };
-  const workspaceStateRef = useRef(workspaceState); workspaceStateRef.current = workspaceState;
-  const explorerActionsRef = useRef({ createThread }); explorerActionsRef.current = { createThread };
-  const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
-  if (!explorerHandlerRef.current) explorerHandlerRef.current = createExplorerOpenHandler(() => ({
-    projects: () => workspaceStateRef.current.envelope?.projects ?? null,
-    connect: (name, folder) => workspaceStateRef.current.send('workspace.project.connect', { name, path: folder }),
-    pendingThread: () => creationPending.current,
-    createThread: projectId => explorerActionsRef.current.createThread(undefined, projectId),
-    select: threadId => explorerRevealRef.current(threadId),
-    toast,
-  }));
-  // Only the main desktop window consumes Explorer open requests, and only once
-  // bootstrap finished and a workspace envelope exists; unsubscribing tells the
-  // main process the renderer is not ready again (T03 handshake).
-  useEffect(() => {
-    const dispatch = explorerHandlerRef.current;
-    if (embeddedThreadId || desktopSurface?.kind !== 'main' || !loaded || !workspaceEnvelope || !dispatch || !desktop?.bridge.onOpenProjectRequest) return;
-    return desktop.bridge.onOpenProjectRequest(dispatch);
-  }, [desktop?.bridge, desktopSurface?.kind, loaded, workspaceEnvelope != null, embeddedThreadId]);
+
   const ensureThread = async (prepare: PrepareThread) => {
-    if (!thread) return createThread(prepare);
-    await prepare(thread.id); return thread.id;
+    if (!thread) return createThread(prepare, draftProjectId);
+    await prepare(thread.id);
+    return thread.id;
   };
-  const prepareReplacementThreadModel=(id:string,model:string|undefined)=>model?journalWrite(modelChoiceKey(id),model).then(()=>{}):Promise.resolve();
-  const newThreadRef = useRef<(model?:string) => Promise<void>>(async()=>{}); newThreadRef.current = async(model?:string)=>{if(composerPending.current||creationPending.current)return;await prepareWorkspace();openProjectSelection(undefined,document.activeElement as HTMLElement|null,id=>prepareReplacementThreadModel(id,model));};
-  const {switcher,setSwitcher,sidebarRows}=useConversationKeyboardShortcuts({
-    embeddedThreadId,
+
+  const focusComposerSoon = () => {
+    requestAnimationFrame(() => {
+      const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]:enabled');
+      if (field?.getClientRects().length) field.focus({ preventScroll: true });
+    });
+  };
+
+  // An omitted project means the current one; null means no project.
+  const startNewThread = async (projectId?: string | null, model?: string) => {
+    if (composerPending.current || creationPending.current) return;
+    await prepareWorkspace();
+    const current = threadRef.current;
+    setDraftProjectId((projectId === undefined ? (current ? current.projectId : draftProjectId) : projectId) ?? undefined);
+    if (model) await journalWrite(modelChoiceKey('new'), model).catch(() => {});
+    selectNow(null);
+    focusComposerSoon();
+  };
+  const newThreadRef = useRef(startNewThread);
+  newThreadRef.current = startNewThread;
+
+  const chatRoot = useRef<HTMLElement>(null);
+  const { sidebarRows } = useConversationKeyboardShortcuts({
     settingsOpen,
     setSettingsOpen,
     snapshotRef,
-    placedThread,
-    modelThreadRef,
-    composers:host?.composers??sharedComposers,
+    threadRef,
+    composers,
     refresh,
     reportError,
     keybindingsForPlatform,
@@ -770,677 +640,871 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     rescuePanelFocus,
     panelFocusOnOpen,
     setSettingsSection,
+    chatRoot: chat?.beside ? chatRoot : undefined,
+    chatOnly,
   });
 
-  const conversationMotion=useRef<ReturnType<typeof createConversationScroll>|null>(null),conversationElement=useRef<HTMLElement|null>(null),findNavToken=useRef<number|null>(null);
-  const conversationFrame=useRef<HTMLDivElement>(null),visibleWrapper=useRef<HTMLDivElement>(null),promptNavDescription=useId();
-  useEffect(()=>()=>conversationMotion.current?.dispose(),[]);
-  const messages = snapshot.messages.filter(item => item.threadId === thread?.id);
-  const activeHistoryId=thread?.id??'new';
-  const activeCachedHistory=olderMessages.current.get(activeHistoryId);
-  const activeOlder=activeCachedHistory?.length?(()=>{
-    const activeMessageIds=new Set(messages.map(message=>message.id));
-    return activeCachedHistory.filter(message=>!activeMessageIds.has(message.id));
-  })():[];
-  const activeHistoryStart=historyStarts.current.get(activeHistoryId)??Math.max(0,activeOlder.length+messages.length-100);
-  const activeHistoryControl=useRef<HTMLButtonElement>(null);
-  const canLoadActiveHistory=Boolean(thread&&canLoadConversationHistory(activeHistoryStart,snapshot.messagesTruncated?.[activeHistoryId]??0,activeOlder.length));
-  const requests = snapshot.requests.filter(item => visibleInputRequest(item,thread?.id));
-  useEffect(() => {
-    const pending = [
-      ...requests.map(item => item.title),
-      ...snapshot.operations.filter(item => item.threadId === thread?.id && item.status === 'prepared' && !item.approved).map(item => item.description || item.kind),
-    ];
-    const currentThreadId = thread?.id ?? null;
-    const previous = previousRunEvent.current;
-    previousRunEvent.current = { threadId: currentThreadId, status: thread?.status ?? null, pending };
-    if (!previous || previous.threadId !== currentThreadId) return;
-    const events = runEventAnnouncements({ previousStatus: previous.status, status: thread?.status ?? null, error: thread?.error, previousPendingApprovals: previous.pending, pendingApprovals: pending });
-    setAlert(value => announcementRegionText(value, events.filter(event => event.assertive).map(event => event.text)));
-    setAnnouncement(value => announcementRegionText(value, events.filter(event => !event.assertive).map(event => event.text)));
-  }, [thread?.id, thread?.status, thread?.error, snapshot.requests, snapshot.operations]);
+  const [projectPicker, setProjectPicker] = useState<ProjectSelection | null>(null);
+  const [projectPicking, setProjectPicking] = useState(false);
+  const [projectPickerError, setProjectPickerError] = useState('');
+  const openProjectSelection = (threadId?: string, opener: HTMLElement | null = document.activeElement as HTMLElement | null, prepare?: PrepareThread, initialActiveProjectId?: string) => {
+    setProjectPickerError('');
+    setProjectPicker({ threadId, opener, prepare, initialActiveProjectId });
+  };
+  const closeProjectSelection = () => {
+    const opener = projectPicker?.opener;
+    setProjectPicker(null);
+    requestAnimationFrame(() => { if (opener?.isConnected) opener.focus({ preventScroll: true }); });
+  };
+
+  const [projectConnectOpen, setProjectConnectOpen] = useState(false);
+  const [projectName, setProjectName] = useState('');
+  const [projectPath, setProjectPath] = useState('');
+  const [projectConnectError, setProjectConnectError] = useState('');
+  const [projectConnectFormError, setProjectConnectFormError] = useState('');
+  const [projectPathTouched, setProjectPathTouched] = useState(false);
+  const projectPathInvalid = useMemo(() => {
+    const value = projectPath.trim();
+    if (!value) return false;
+    return hostPlatform.startsWith('Win')
+      ? !/^[A-Za-z]:[\\/]/.test(value) && !value.startsWith('\\\\')
+      : !value.startsWith('/');
+  }, [projectPath, hostPlatform]);
+  const projectPathError = projectPathInvalid && projectPathTouched;
+  const projectConnectPicker = useRef<ProjectSelection | null>(null);
+  const projectConnectTarget = useRef<{ threadId?: string; projectId?: string; opener: HTMLElement | null; fallbackOpener: HTMLElement | null } | null>(null);
+  const [projectConnecting, setProjectConnecting] = useState(false);
+  const projectConnectPending = useRef(false);
+  const projectConnectName = useRef<HTMLInputElement>(null);
+  const projectConnectPath = useRef<HTMLInputElement>(null);
+  const projectConnectScope = useRef<HTMLDivElement>(null);
+  const projectFocusFrame = useRef(0);
   useLayoutEffect(() => {
-    const element = conversation.current;
-    if (!element || !loaded) return;
-    if(conversationElement.current!==element||!conversationMotion.current){
-     conversationMotion.current?.dispose();
-     conversationMotion.current=createConversationScroll(element,{
-      // ANC04: the active visible main wrapper is the only reading root; hidden,
-      // retained, nested and foreign owners never resolve one.
-      readingRoot:(owner)=>{
-       let found:HTMLElement|null=null;
-       element.querySelectorAll<HTMLElement>('[data-conversation-owner]').forEach(candidate=>{if(!found&&candidate.dataset.conversationOwner===owner)found=candidate;});
-       return found;
-      },
-      onPositionChange:(owner,position)=>{if(owner===(mainProjectThread.current??'new'))readingPositions.current.set(owner,position);},
-     });
-     conversationElement.current=element;
+    if (!projectConnectOpen) return;
+    const name = projectConnectName.current;
+    name?.setSelectionRange(0, name.value.length);
+  }, [projectConnectOpen]);
+  useEffect(() => () => cancelAnimationFrame(projectFocusFrame.current), []);
+
+  const openProjectConnect = (binding: Pick<PanelBinding, 'threadId' | 'projectId'>, options?: { fallbackOpener?: HTMLElement | null }) => {
+    if (projectConnectPending.current) return;
+    cancelAnimationFrame(projectFocusFrame.current);
+    projectConnectTarget.current = { ...binding, opener: document.activeElement as HTMLElement | null, fallbackOpener: options?.fallbackOpener ?? null };
+    setProjectConnectError('');
+    setProjectConnectFormError('');
+    setProjectPathTouched(false);
+    setProjectConnectOpen(true);
+  };
+  const closeProjectConnect = () => {
+    if (projectConnectPending.current) return;
+    const opener = projectConnectTarget.current?.opener;
+    const fallbackOpener = projectConnectTarget.current?.fallbackOpener;
+    const resume = projectConnectPicker.current;
+    projectConnectTarget.current = null;
+    projectConnectPicker.current = null;
+    setProjectConnectOpen(false);
+    if (resume) { setProjectPicker(resume); return; }
+    requestAnimationFrame(() => {
+      const visible = (element: HTMLElement | null | undefined): element is HTMLElement => {
+        if (!element?.isConnected || !element.getClientRects().length || element.closest('[inert],[hidden],[aria-hidden="true"]')) return false;
+        return element instanceof HTMLButtonElement || element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement ? !element.disabled : true;
+      };
+      const target = [opener, fallbackOpener, document.querySelector<HTMLElement>('.workspace-panel-toggle:not(:disabled)'), document.querySelector<HTMLElement>('input[aria-label="Search threads"]')].find(visible);
+      target?.focus({ preventScroll: true });
+    });
+  };
+  const focusConnectedComposer = (threadId: string) => {
+    const deadline = performance.now() + 2000;
+    let previous: Element | null = null;
+    const focus = () => {
+      const root = projectConnectScope.current;
+      if (!root) return;
+      const current = document.activeElement;
+      if (previous && current !== document.body && current !== previous && current instanceof HTMLElement && current.getClientRects().length) return;
+      previous = current;
+      const fields = root.querySelectorAll<HTMLTextAreaElement>(`[data-composer-thread="${CSS.escape(threadId)}"] textarea[aria-label="Message"]:enabled`);
+      for (const field of fields) {
+        if (!field.getClientRects().length || field.closest('[inert],[hidden],[aria-hidden="true"]')) continue;
+        field.focus({ preventScroll: true });
+        if (document.activeElement !== field) continue;
+        field.setSelectionRange(field.value.length, field.value.length);
+        return;
+      }
+      if (performance.now() < deadline) projectFocusFrame.current = requestAnimationFrame(focus);
+    };
+    projectFocusFrame.current = requestAnimationFrame(focus);
+  };
+
+  const chooseProject = async (selection: ProjectSelection, project: NonNullable<typeof workspaceEnvelope>['projects'][number] | null) => {
+    if (project && (project.authority.kind !== 'local' || !project.rootPath)) throw Error('Choose a connected personal project.');
+    const target = selection.threadId ? snapshotRef.current.threads.find(value => value.id === selection.threadId) : undefined;
+    if (selection.threadId && !target) throw Error('This conversation is no longer available.');
+    setProjectPicking(true);
+    setProjectPickerError('');
+    try {
+      await prepareEditorHandoff();
+      await journalFlush();
+      if (!target) {
+        setDraftProjectId(project?.id);
+        if (selection.prepare) return await createThread(selection.prepare, project?.id);
+        focusComposerSoon();
+        return undefined;
+      }
+      if (target.projectId === project?.id) return target.id;
+      if (!project || target.runId || target.sessionPath || target.workspaceId) {
+        setDraftProjectId(project?.id);
+        selectNow(null);
+        focusComposerSoon();
+        return undefined;
+      }
+      await workspaceState.send('workspace.project.connect', { name: project.name, path: project.rootPath, threadId: target.id });
+      await refresh();
+      return target.id;
+    } finally {
+      setProjectPicking(false);
     }
-    const id = thread?.id ?? 'new';
-    const position = readingPositions.current.get(id) ?? { top: 0, tail: true };
-    const changedThread = previousConversation.current !== id;
-    const update = JSON.stringify([messages.length, messages.at(-1)?.id, messages.at(-1)?.content, requests.map(item => [item.id, item.revision]), thread?.status]);
-    const anchor = historyAnchor.consume(id, element);
-    conversationMotion.current.update(id,position,anchor);
-    if (anchor && !changedThread) readingPositions.current.set(id, { ...position, top: element.scrollTop });
-    if (!changedThread && previousUpdate.current !== update) { const live = conversationMotion.current?.position(); if (!(live ?? position).tail) { setAnnouncement('New conversation updates available.'); setLatestAvailable(true); } }
-    if (changedThread) { setLatestAvailable(!position.tail); setAnnouncement(''); }
-    previousConversation.current = id; previousUpdate.current = update;
-  }, [thread?.id, snapshot, loaded, historyCounts, olderPageTick, canvasActive, historyAnchor]);
-  const captureHistoryAnchor = (owner: string) => {
-    const element = conversation.current;
-    if (element?.getClientRects().length) historyAnchor.capture(owner, previousConversation.current, element);
   };
-  // ANC05 invalidation: genuine intent departure, blur, hide or owner replacement
-  // drops the pending record. The activation's own Enter/Space keydown on the
-  // control (and its trailing keyup, which we never observe) must not self-cancel.
-  useEffect(() => {
-    const dropOnKey = (event: KeyboardEvent) => {
-      const record = historyFocusAction.current;
-      if (!record) return;
-      if (event.target === record.control && (event.key === 'Enter' || event.key === ' ')) return;
-      historyFocusAction.current = null;
-    };
-    const dropOnPointer = () => { historyFocusAction.current = null; };
-    const dropOnFocusIn = (event: FocusEvent) => {
-      const record = historyFocusAction.current;
-      if (!record) return;
-      if (event.target === record.control) return;
-      historyFocusAction.current = null;
-    };
-    const dropOnBlur = () => { historyFocusAction.current = null; };
-    const dropOnHide = () => { if (document.hidden) historyFocusAction.current = null; };
-    window.addEventListener('keydown', dropOnKey, true);
-    window.addEventListener('pointerdown', dropOnPointer, true);
-    window.addEventListener('focusin', dropOnFocusIn, true);
-    window.addEventListener('blur', dropOnBlur);
-    document.addEventListener('visibilitychange', dropOnHide);
-    return () => {
-      window.removeEventListener('keydown', dropOnKey, true);
-      window.removeEventListener('pointerdown', dropOnPointer, true);
-      window.removeEventListener('focusin', dropOnFocusIn, true);
-      window.removeEventListener('blur', dropOnBlur);
-      document.removeEventListener('visibilitychange', dropOnHide);
-    };
-  }, []);
-  useEffect(() => { historyFocusAction.current = null; }, [thread?.id]);
-  // ANC05 postcommit consumption: exactly once per action. A still-connected
-  // (nonfinal) button keeps focus and needs nothing; a removed button recovers
-  // focus to the existing scrollport only when every ownership condition holds.
-  useEffect(() => {
-    const record = historyFocusAction.current;
-    if (!record) return;
-    historyFocusAction.current = null;
-    if (record.control.isConnected) return;
-    if (!record.ownedBeforeCommit) return;
-    if (record.generation !== historyFocusGeneration.current) return;
-    if (record.owner !== (thread?.id ?? 'new')) return;
-    if (document.hidden) return;
-    const focusHome = document.activeElement;
-    if (focusHome !== document.body && focusHome !== null && focusHome !== record.control) return;
-    conversation.current?.focus({ preventScroll: true });
-  }, [historyCounts, olderPageTick]);
-  const rememberPosition = () => {
-    const position=conversationMotion.current?.remember();if(!position)return;
-    readingPositions.current.set(thread?.id??'new',position);
-    setLatestAvailable(!position.tail);
+  const pickProject = async (project: NonNullable<typeof workspaceEnvelope>['projects'][number] | null) => {
+    if (projectPicking || !projectPicker) return;
+    await chooseProject(projectPicker, project);
+    closeProjectSelection();
   };
-  const onReplyJump = useCallback((top:number)=>{
-    const position=conversationMotion.current?.jumpToReadingPosition(top);if(!position)return;
-    readingPositions.current.set(thread?.id??'new',position);
-    setLatestAvailable(!position.tail);setAnnouncement('');
-  },[thread?.id]);
+
+  const connectProject = async () => {
+    const target = projectConnectTarget.current;
+    if (!target || projectConnectPending.current) return;
+    const picker = projectConnectPicker.current;
+    if (projectPathInvalid) {
+      setProjectPathTouched(true);
+      setProjectConnectError('');
+      setProjectConnectFormError('');
+      projectConnectPath.current?.focus({ preventScroll: true });
+      return;
+    }
+    const name = projectName;
+    const path = projectPath.trim();
+    projectConnectPending.current = true;
+    setProjectConnecting(true);
+    setProjectConnectError('');
+    setProjectConnectFormError('');
+    let connected = false;
+    try {
+      await prepareWorkspace();
+      if (target.threadId && !snapshotRef.current.threads.some(item => item.id === target.threadId && (item.projectId ?? undefined) === (target.projectId ?? undefined))) {
+        throw new ApiError('NOT_FOUND', 'The owning project changed. Close this dialog and reopen it from that conversation.');
+      }
+      const result = await workspaceState.send('workspace.project.connect', { name, path, ...(target.threadId ? { threadId: target.threadId } : {}) });
+      connected = true;
+      const project = result.projects.find(item => item.id === result.connectedProjectId && item.authority.kind === 'local' && item.rootPath);
+      if (!project) throw Error('The host did not return the connected project. Refresh and retry.');
+      await refresh();
+      let threadId: string | undefined;
+      if (picker) threadId = await chooseProject(picker, project);
+      else if (target.threadId) { await refresh(); threadId = target.threadId; }
+      else { setDraftProjectId(project.id); focusComposerSoon(); }
+      projectConnectTarget.current = null;
+      projectConnectPicker.current = null;
+      setProjectConnectOpen(false);
+      if (threadId) focusConnectedComposer(threadId);
+    } catch (cause) {
+      if (projectConnectTarget.current !== target) return;
+      const formLevel = connected || (cause instanceof ApiError && ['PROJECT_BUSY', 'WORKSPACE_CHANGED', 'PROJECT_NOT_CONNECTED', 'NOT_FOUND'].includes(cause.code));
+      if (formLevel) setProjectConnectFormError(messageOf(cause));
+      else setProjectConnectError(messageOf(cause));
+      (formLevel ? projectConnectName : projectConnectPath).current?.focus({ preventScroll: true });
+    } finally {
+      projectConnectPending.current = false;
+      setProjectConnecting(false);
+    }
+  };
+
+  const workspaceStateRef = useRef(workspaceState);
+  workspaceStateRef.current = workspaceState;
+  const explorerActionsRef = useRef({ createThread });
+  explorerActionsRef.current = { createThread };
+  const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
+  if (!explorerHandlerRef.current) {
+    explorerHandlerRef.current = createExplorerOpenHandler(() => ({
+      projects: () => workspaceStateRef.current.envelope?.projects ?? null,
+      connect: (name, folder) => workspaceStateRef.current.send('workspace.project.connect', { name, path: folder }),
+      pendingThread: () => creationPending.current,
+      createThread: projectId => explorerActionsRef.current.createThread(undefined, projectId),
+      select: threadId => selectRef.current(threadId),
+      toast,
+    }));
+  }
+  // Only the main window consumes Explorer open requests, once a workspace
+  // envelope exists; unsubscribing tells the main process it is not ready again.
+  useEffect(() => {
+    const dispatch = explorerHandlerRef.current;
+    if (desktop?.context.surface.kind !== 'main' || !loaded || !workspaceEnvelope || !dispatch || !desktop?.bridge.onOpenProjectRequest) return;
+    return desktop.bridge.onOpenProjectRequest(dispatch);
+  }, [desktop?.bridge, desktop?.context.surface.kind, loaded, workspaceEnvelope != null]);
+
+  useEffect(() => chatOnly ? undefined : desktop?.bridge.onAttentionOpen?.(id => selectRef.current(id)), [desktop?.bridge, chatOnly]);
+
+  const unsaved = Object.keys(dirtyWidgets).length > 0;
+  const reportUnsaved = chat?.beside?.onUnsaved;
+  useEffect(() => { reportUnsaved?.(unsaved); return () => reportUnsaved?.(false); }, [reportUnsaved, unsaved]);
+  const windowTitle = chat && !chat.beside && thread ? displayThreadTitle(thread) : '';
+  useEffect(() => { if (windowTitle) document.title = windowTitle; }, [windowTitle]);
+
   const archive = async (id: string, discard = false, confirmed = false) => {
-    if (!discard && Object.values(dirtyWidgets).includes(id)) { setArchiveThread(id);  return; }
-    if (!discard && !confirmed && preferences.archiveConfirmation) { setConfirmArchive(id);  return; }
-    const title = snapshotRef.current.threads.find(item => item.id === id)?.title ?? 'thread';
-    try { if(discard)for(const artifactId of Object.keys(dirtyWidgets).filter(key=>dirtyWidgets[key]===id)){const release=widgetDiscards.current.get(artifactId);if(!release)throw Error('Reopen the owning conversation before discarding its widget edits.');await release();} await command('thread.archive', {}, id); setDirtyWidgets(previous => Object.fromEntries(Object.entries(previous).filter(([, threadId]) => threadId !== id))); setArchiveThread(null); if (id === thread?.id) select(null); notifyThreadArchived(id,title,refresh); await refresh(); } catch (error) { reportError(messageOf(error)); }
+    if (besideUnsaved.current.has(id)) { toast(UNSAVED_CHAT); return; }
+    if (!discard && Object.values(dirtyWidgets).includes(id)) { setArchiveThread(id); return; }
+    if (!discard && !confirmed && preferences.archiveConfirmation) { setConfirmArchive(id); return; }
+    const threadTitle = snapshotRef.current.threads.find(item => item.id === id)?.title ?? 'thread';
+    try {
+      if (discard) {
+        for (const artifactId of Object.keys(dirtyWidgets).filter(key => dirtyWidgets[key] === id)) {
+          const release = widgetDiscards.current.get(artifactId);
+          if (!release) throw Error('Reopen the owning conversation before discarding its widget edits.');
+          await release();
+        }
+      }
+      await command('thread.archive', {}, id);
+      setDirtyWidgets(previous => Object.fromEntries(Object.entries(previous).filter(([, threadId]) => threadId !== id)));
+      setArchiveThread(null);
+      if (id === thread?.id) select(null);
+      notifyThreadArchived(id, threadTitle, refresh);
+      await refresh();
+    } catch (cause) {
+      reportError(messageOf(cause));
+    }
   };
-  // Windowed threads' older messages are not in the snapshot; ask the server
-  // which of them still match the query.
+
   const [deepMatches, setDeepMatches] = useState<HistoricalThreadMatches>();
   useEffect(() => {
-    const query = search.trim(), ids = Object.keys(snapshot.messagesTruncated ?? {});
+    const query = search.trim();
+    const ids = Object.keys(snapshot.messagesTruncated ?? {});
     if (!query || !ids.length) { setDeepMatches(undefined); return; }
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void searchThreadMessages(query, ids, controller.signal).then(page => {
-        if (!controller.signal.aborted) setDeepMatches({query, ids: new Set(page.threadIds)});
+        if (!controller.signal.aborted) setDeepMatches({ query, ids: new Set(page.threadIds) });
       }).catch(() => {});
     }, 250);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [search, snapshot.messagesTruncated]);
-  const matching = useMemo(() =>
-    matchingThreads(snapshot.threads, snapshot.messages, search, preferences.projectOrder, deepMatches),
-  [snapshot.threads, snapshot.messages, search, preferences.projectOrder, deepMatches]);
+  const matching = useMemo(() => {
+    // A pending approval waits for the user even while the thread still counts as working.
+    const waiting = new Set([
+      ...snapshot.requests.filter(item => item.status === 'pending'),
+      ...snapshot.operations.filter(item => item.status === 'unknown' || item.status === 'prepared' && !item.approved),
+    ].map(item => item.threadId));
+    return matchingThreads(snapshot.threads, snapshot.messages, search, preferences.projectOrder, deepMatches)
+      .map(item => waiting.has(item.id) ? { ...item, status: 'awaiting_input' as const } : item);
+  }, [snapshot.threads, snapshot.messages, snapshot.requests, snapshot.operations, search, preferences.projectOrder, deepMatches]);
+
   const updateModel = async (id: string) => {
     setModelId(id);
-    const ownerKey=thread?.id??'new';
-    await journalWrite(modelChoiceKey(ownerKey),id).catch(()=>reportError('The model choice could not be saved.'));
-    if(!markExplicitModelChoice())return;
-    void command('settings.update', { modelId: id }).then(() => refresh()).catch(error => reportError(messageOf(error)));
+    const ownerKey = thread?.id ?? 'new';
+    await journalWrite(modelChoiceKey(ownerKey), id).catch(() => reportError('The model choice could not be saved.'));
+    if (!markExplicitModelChoice()) return;
+    void command('settings.update', { modelId: id }).then(() => refresh()).catch(cause => reportError(messageOf(cause)));
   };
 
-  const detachedPlan=useDetachedSurface(thread?{kind:'plan',threadId:thread.id}:null),detachedNavigation=useDetachedSurface({kind:'navigation'});
-  const pendingThread=usePendingSurface(candidateThread?{kind:'thread',threadId:candidateThread.id}:null);
-  const threadHeld=Boolean((detachedThread&&!mainDetached)||pendingThread||desktop?.closing);
-  const [composerChanges,setComposerChanges]=useState(()=>new Set<string>());
-  const reportComposerChanges=useCallback((id:string,available:boolean)=>{
-    const reachable=available&&embeddedActive&&!threadHeld;
-    setComposerChanges(current=>{if(current.has(id)===reachable)return current;const next=new Set(current);if(reachable)next.add(id);else next.delete(id);return next;});
-    onComposerChangesAvailability?.(id,reachable);
-  },[embeddedActive,threadHeld,onComposerChangesAvailability]);
-  const composerChangesAvailable=Boolean(thread&&!threadParent(thread)&&!delegatedThread(thread)&&!pinnedThreadId&&!embeddedThreadId&&!threadHeld&&composerChanges.has(thread.id));
-  const prepareSourceJournal=async()=>{
-    if(thread)await prepareSourceOwnerHandoff({threadId:thread.id,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null});
-    await journalFlush();
+  const openTab = (tab: WorkspaceTab) => {
+    setLayout(value => ({
+      ...value,
+      rightPanelOpen: true,
+      activeTab: tab,
+      openTabs: value.openTabs.includes(tab) ? value.openTabs : [...value.openTabs, tab],
+    }));
   };
-  const prepareWorkspace=async()=>{await prepareSourceJournal();await prepareEditorHandoff();};
-  const updateCanvasPanel=async(panel:PanelPlacement,patch:Partial<PanelPlacement>)=>{if(!activeCanvas)throw Error('Choose a canvas first.');if(patch.visible===false||patch.placement==='native')await prepareWorkspace();if(!activeCanvas.panels.some(value=>value.id===panel.id))await workspaceState.send('workspace.panel.add',{canvasId:activeCanvas.id,panel:{id:panel.id,kind:panel.kind,binding:panel.binding},bounds:panel.bounds});await workspaceState.send('workspace.panel.update',{panelId:panel.id,patch});};
-  const panelTitle=(panel:PanelPlacement)=>panel.kind==='thread'?displayThreadTitle(snapshot.threads.find(item=>item.id===panel.binding.threadId),'Unavailable conversation'):panel.kind==='artifact'?snapshot.artifacts.find(item=>item.id===panel.binding.artifactId)?.title??'Artifact':panelLabels[panel.kind];
-  const excerptComposerFor=(binding:PanelBinding):TerminalExcerptComposer|undefined=>{
-    const owner=snapshot.threads.find(item=>item.id===binding.threadId),composers=host?.composers??sharedComposers;
-    const mounted=canvasActive?canvasPanels.some(panel=>panel.kind==='thread'&&panel.binding.threadId===owner?.id&&panel.visible&&!panel.collapsed):owner?.id===thread?.id;
-    if(!composers||!mounted||!owner?.projectId||binding.authority.kind!=='local'||threadParent(owner)||delegatedThread(owner)||threadHeld||desktop&&desktop.ownership({kind:'thread',threadId:owner.id})===undefined)return;
-    const target:ConversationComposerTarget={kind:'conversation',threadId:owner.id,projectId:owner.projectId,modelId:owner.modelId??null,working:Boolean(owner.runId)||owner.status==='working'};
-    return {projectId:owner.projectId,threadId:owner.id,addExcerpt:async excerpt=>{await composers.prepare(target);await composers.addExcerpt(target,excerpt);}};
-  };
-  const openUsage=(ownerId=thread?.id)=>{setUsageThreadId(ownerId??null);setUsageOpen(true);};
-  const usageOwner=snapshot.threads.find(item=>item.id===usageThreadId);
-  const usageReport=runtimeUsageReport(usageOwner,usageThreadId?snapshot.usage[usageThreadId]:undefined);
-  useEffect(()=>{
-    const legacyUsage=layout.activeTab==='usage'||layout.openTabs.includes('usage');
-    if(!loaded||!workspaceEnvelope||pinnedThreadId||navigationOnly||!legacyUsage||splitEnabled&&!convSplitState.layout)return;
-    if(layout.activeTab==='usage'&&layout.rightPanelOpen&&!splitEnabled&&!canvasActive&&!customDock&&!selectedPluginId){setUsageThreadId(thread?.id??null);setUsageOpen(true);}
-    setLayout(value=>{
-      const openTabs=value.openTabs.filter(tab=>tab!=='usage');
-      if(value.activeTab!=='usage')return openTabs.length===value.openTabs.length?value:{...value,openTabs};
-      return {...value,activeTab:'notes',openTabs:openTabs.includes('notes')?openTabs:[...openTabs,'notes']};
+  const closeTab = (tab: WorkspaceTab) => {
+    setLayout(value => {
+      const openTabs = value.openTabs.filter(item => item !== tab);
+      const activeTab = value.activeTab === tab ? (openTabs[openTabs.length - 1] ?? 'artifact') : value.activeTab;
+      return {
+        ...value,
+        openTabs,
+        activeTab,
+        ...(tab === 'artifact' ? { activeArtifactId: null } : {}),
+      };
     });
-  },[loaded,workspaceEnvelope,pinnedThreadId,navigationOnly,layout.activeTab,layout.openTabs,layout.rightPanelOpen,canvasActive,customDock,splitEnabled,convSplitState.layout,selectedPluginId,thread?.id]);
-  const [reviewRequest,setReviewRequest]=useState<ReviewRequest>();
-  const [fileReveal,setFileReveal]=useState<FileRevealRequest|null>(null),fileRevealId=useRef(0);
-  const handleFileReveal=(id:number)=>setFileReveal(value=>value?.id===id?null:value);
-  const pendingReviewId=useRef<number|undefined>(undefined);
-  const handleReviewRequest=useCallback((id:number)=>{if(pendingReviewId.current===id)pendingReviewId.current=undefined;setReviewRequest(current=>current?.id===id?undefined:current);},[]);
-  const addCanvasPanel=async(kind:WorkspacePanelKind,explicitBinding?:PanelBinding,onOpened?:(id:string)=>void)=>{
-    if(customDock){await openSplitTool(kind,undefined,false,explicitBinding?.threadId,false,explicitBinding);return;}
+  };
+  const revealWorkspaceTool = (kind: WorkspaceTab, resourceId?: string, artifactId?: string) => {
+    if (resourceId) setFocusedResource(resourceId);
+    setLayout(value => ({
+      ...value,
+      rightPanelOpen: true,
+      activeTab: kind,
+      openTabs: value.openTabs.includes(kind) ? value.openTabs : [...value.openTabs, kind],
+      ...(artifactId !== undefined ? { activeArtifactId: artifactId || null } : {}),
+    }));
+  };
 
-    if(kind==='usage'&&(!explicitBinding||explicitBinding.authority.kind==='local')){openUsage(explicitBinding?.threadId??thread?.id);return;}
-    if(!canvasActive&&workspaceMode==='chat'&&!explicitBinding&&['artifact','plan','files','diff','notes','output','usage','terminal','pull-request','linked-pull-requests'].includes(kind)){await prepareWorkspace();setLayout(value=>{const tab=kind as typeof value.activeTab;return {...value,rightPanelOpen:true,activeTab:tab,openTabs:value.openTabs.includes(tab)?value.openTabs:[...value.openTabs,tab]};});return;}
-    if(!activeCanvas)throw Error('Choose a canvas first.');
-    const binding:PanelBinding=explicitBinding?{...explicitBinding}:{authority:{kind:'local'},...(thread?{threadId:thread.id}:{}),...(thread&&threadProject(thread)!=='unassigned'?{projectId:threadProject(thread)}:{})};
-    const owner=snapshot.threads.find(item=>item.id===binding.threadId);
-    if(['thread','plan','agent','artifact','notes'].includes(kind)&&!owner)throw Error('Choose a conversation before adding this panel.');
-    if(kind==='thread'&&!canvasActive&&owner?.id===thread?.id){toast('This conversation is already open.');return;}
-    if(kind==='artifact'){const artifact=snapshot.artifacts.find(item=>item.threadId===owner?.id&&item.lifecycle==='active');if(!artifact)throw Error('This conversation has no active artifact.');binding.artifactId=artifact.id;}
-    if(kind==='agent'){const agent=selectPlanRecord(snapshot,owner?.id)?.plan?.agents[0];if(!agent)throw Error('This conversation has no delegated agent yet.');binding.agentId=agent.id;}
-    if(kind==='browser')binding.browserId='browser-'+crypto.randomUUID();
-    // A new pane must receive its own host-persisted PTY reference, including when opened from an exited pane.
-    if(kind==='terminal'&&!binding.terminalAttachOnly)delete binding.terminalId;
-    const area=document.querySelector<HTMLElement>(canvasActive?'.workspace-canvas':'.shell-workarea');
-    const size={width:area?.clientWidth??Math.max(320,viewportWidth-layout.sidebarWidth),height:Math.max(200,(area?.clientHeight??window.innerHeight)-(canvasActive?0:220))};
-    const bounds=findCanvasPanelBounds(canvasPanels,activeCanvas.viewport,size,{width:kind==='thread'?520:480,height:Math.min(600,size.height-48)});
-    const id='panel-'+crypto.randomUUID();
-    await workspaceState.send('workspace.panel.add',{canvasId:activeCanvas.id,panel:{id,kind,binding},bounds});onOpened?.(id);
+  const workspaceContext: WorkspaceContextValue = {
+    activeArtifactId: layout.activeArtifactId,
+    requestOpenArtifact: (id: string) => revealWorkspaceTool('artifact', undefined, id),
+    closeArtifact: () => closeTab('artifact'),
+    rightPanelOpen: layout.rightPanelOpen,
+    activeTab: layout.activeTab,
+    setActiveTab: (activeTab: WorkspaceTab) => openTab(activeTab),
+    openTabs: layout.openTabs,
+    openTab,
+    closeTab,
   };
-  const openTerminalInDirectory=async(projectId:string,threadId:string|undefined,directory:{path:string;proof:string})=>{
-    const terminalId=crypto.randomUUID();
-    const created=await postJson<{id:string}>('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId,directory});
-    if(created.id!==terminalId)throw Error('The terminal acknowledgement did not match the request.');
-    try{
-      await addCanvasPanel('terminal',{authority:{kind:'local'},projectId,...(threadId?{threadId}:{}),terminalId,terminalAttachOnly:true});
-    }catch(error){
-      await postJson(`/api/terminals/${encodeURIComponent(terminalId)}/commands`,{projectId,...(threadId?{threadId}:{}),type:'stop'}).catch(()=>undefined);
-      throw error;
-    }
-  };
-  const resolvePanelBinding=(panel:PanelPlacement):PanelBinding=>{const binding=panel.binding;if(binding.authority.kind!=='local')return binding;if(binding.liveProject&&binding.projectId){const current=thread&&threadProject(thread)===binding.projectId?thread:snapshot.threads.filter(item=>threadProject(item)===binding.projectId&&!threadParent(item)).toSorted((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];return {...binding,threadId:current?.id};}return binding.threadId?binding:{...binding,...(thread?{threadId:thread.id}:{}),...(thread&&threadProject(thread)!=='unassigned'&&!binding.projectId?{projectId:threadProject(thread)}:{})};};
-  const revealCanvasFile=(owner:Thread,ref:FileReference)=>{
-    if(!owner.projectId)return;
-    const target=canvasPanels.find(panel=>panel.kind==='files'&&resolvePanelBinding(panel).threadId===owner.id);
-    const request=(panelId:string)=>setFileReveal({id:++fileRevealId.current,projectId:owner.projectId!,threadId:owner.id,path:ref.path,line:ref.line??undefined,panelId});
-    if(target){
-      if(target.collapsed||target.visible===false)void updateCanvasPanel(target,{collapsed:false,visible:true}).catch(cause=>reportError(messageOf(cause)));
-      request(target.id);
-      return;
-    }
-    void addCanvasPanel('files',{authority:{kind:'local'},threadId:owner.id,projectId:owner.projectId,liveProject:false},panelId=>request(panelId)).catch(cause=>reportError(messageOf(cause)));
-  };
-  const canvasBody=(panel:PanelPlacement,visible:boolean)=>{const binding=resolvePanelBinding(panel),owner=snapshot.threads.find(item=>item.id===binding.threadId),native=desktop&&panelNativeWindow({...panel,binding},desktop.windows.filter(value=>value.id!==desktop.context.windowId));if(native)return <div className="panel-note"><p>This view is open in another window.</p><button className="quiet" onClick={()=>void desktop?.bridge.focus(native.id).catch(cause=>reportError(messageOf(cause)))}>Focus window</button></div>;if(binding.authority.kind==='plugin'){const authority=binding.authority,plugin=plugins.find(value=>value.id===authority.pluginId),surface=panelDesktopSurface({...panel,binding});return plugin&&surface.kind==='plugin'?<PluginFrame key={panel.id} plugin={plugin} theme={theme} surface={surface} active={visible}/>:<p className="panel-note" role="alert">The owning plug-in is unavailable. Saved panel data is retained.</p>;}if(panel.kind==='thread')return owner?<CanvasThread sharedComposers={host?.composers??sharedComposers} liveMessages={liveMessages.current} key={owner.id} thread={owner} snapshot={snapshot} compactionOutcome={compactionFeeds[owner.id]?.outcome} onCompactionInspectorOpenChange={reportCompactionInspectorOpen} visible={visible} blocked={Boolean(desktop?.closing)||settingsOpen||usageOpen||Boolean(resourcePicker)||rename} refresh={refresh} setup={()=>{setSettingsSection('providers');setSettingsOpen(true);}} openResource={(_id,opener)=>openResourcePicker(owner.id,opener)} inspectChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} reportError={reportError} selectProject={openProjectSelection} onFileReference={ref=>revealCanvasFile(owner,ref)}/>:<p role="alert" className="panel-note">The owning conversation is unavailable.</p>;if(panel.kind==='agent')return binding.threadId&&binding.agentId?<DelegatedAgentTranscript key={binding.threadId+':'+binding.agentId} threadId={binding.threadId} agentId={binding.agentId} snapshot={snapshot}/>:<p role='alert'>The owning subagent is unavailable.</p>;if(panel.kind==='plan')return <PlanStatus snapshot={snapshot} threadId={binding.threadId}/>;if(panel.kind==='context')return <ProjectContextSurface key={owner?.id??panel.id} thread={owner} snapshot={snapshot} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} onSelectThread={select} onShowChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} onConnect={()=>openProjectConnect(binding)}/>;if(panel.kind==='browser'){const docked=desktop?.state.dockedBrowser;return docked&&docked.browserId===binding.browserId?<div style={{display:'flex',flexDirection:'column',height:'100%'}}><DesktopBrowserToolbar state={docked.state}/><DesktopBrowserSlot/></div>:<div className="panel-note"><p>No browser is currently docked in this workspace.</p></div>;}return <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={handleReviewRequest} fileReveal={fileReveal} onFileRevealHandled={handleFileReveal} excerptComposer={excerptComposerFor(binding)} panelId={panel.id} kind={panel.kind} binding={binding} snapshot={snapshot} refresh={refresh} active={visible} preferences={preferences} onSelectThread={async id=>{await prepareWorkspace();select(id);}} onOpenTool={kind=>addCanvasPanel(kind,{...binding,liveProject:false})} onOpenTerminalInDirectory={openTerminalInDirectory}/>;};
-  const canvasBodyGuarded=(panel:PanelPlacement,visible:boolean)=><SurfaceBoundary resetKey={panel.id}>{canvasBody(panel,visible)}</SurfaceBoundary>;
-  const renderWorkspaceCanvas=(embedded=false)=>activeCanvas&&workspaceEnvelope?<WorkspaceCanvas embedded={embedded} threads={snapshot.threads} canvas={activeCanvas} panels={embedded?canvasPanels.filter(panel=>!(panel.kind==='thread'&&panel.binding.authority.kind==='local'&&resolvePanelBinding(panel).threadId===thread?.id)):canvasPanels} projects={workspaceEnvelope.projects} disabledKinds={workspaceEnvelope.state.disabledKinds} title={panelTitle} updatePanel={updateCanvasPanel} updateViewport={async viewport=>{await workspaceState.send('workspace.canvas.viewport',{canvasId:activeCanvas.id,...viewport});}} setFilter={async filter=>{await workspaceState.send('workspace.canvas.filter',{canvasId:activeCanvas.id,filter});}} renderBody={canvasBodyGuarded} detach={desktop?async panel=>{await detachPanelToNative(panel,desktop.detachSurface,updateCanvasPanel);}:undefined}/>:null;
-  const openSidebarTool=(kind:'usage'|'linked-pull-requests',review?:Omit<ReviewRequest,'panelId'>)=>{pendingReviewId.current=review?.id;setReviewRequest(undefined);if(navigationOnly){toast('Open this tool in the main workspace.');return;}if(kind==='usage'){openUsage();return;}setSelectedPluginId(null);const binding:PanelBinding|undefined=review?{authority:{kind:'local'},threadId:review.threadId,projectId:review.projectId}:undefined;const opened=(panelId:string)=>{if(review&&pendingReviewId.current===review.id)setReviewRequest({...review,panelId});};if(canvasActive)void addCanvasPanel(kind,binding,opened).catch(cause=>reportError(messageOf(cause)));else if(splitEnabled&&splitState.layout)void openSplitTool(kind,undefined,true,review?.threadId??thread?.id,false,binding,opened).catch(cause=>reportError(messageOf(cause)));else {setLayout(value=>({...value,rightPanelOpen:true,activeTab:kind,openTabs:value.openTabs.includes(kind)?value.openTabs:[...value.openTabs,kind]}));opened('sidebar');}};
-  const handledDockTarget=useRef<unknown>(null);
-  const splitSelectionReady=Boolean(convSplitState.layout);
-  useEffect(()=>{
-    const target=desktop?.state.focusSurface;if(!target){handledDockTarget.current=null;return;}
-    if(!workspaceEnvelope||handledDockTarget.current===target)return;
-    const returningSplitThread=target.kind==='thread'&&desktop?.context.surface.kind==='main'&&splitEnabled;
-    // Wait for canonical placement before consuming the native return intent.
-    if(returningSplitThread&&!splitSelectionReady)return;
-    handledDockTarget.current=target;
-    if(target.kind==='plugin'){setOpenedPlugins(value=>value.includes(target.pluginId)?value:[...value,target.pluginId]);setSelectedPluginId(target.pluginId);}
-    if(returningSplitThread){
-      if(resolvedMainId!==target.threadId)select(target.threadId);
-    }else if('threadId'in target&&target.threadId&&!pinnedThreadId)setSelectedId(target.threadId);
-    if(target.kind==='plan')setPlanOpen(true);
-    if(target.kind==='workspace'&&!target.panelId&&(!target.tab||['launcher','artifact','plan','files','diff','notes','output','usage'].includes(target.tab)))setLayout(value=>{const tab=target.tab&&target.tab!=='launcher'?target.tab as typeof value.activeTab:'artifact';return {...value,rightPanelOpen:true,activeTab:tab,openTabs:value.openTabs.includes(tab)?value.openTabs:[...value.openTabs,tab]};});
-    void(async()=>{
-      let latest=await workspaceState.refresh();
-      const panels=panelsForDesktopSurface(latest.state.canvases.flatMap(canvas=>canvas.panels).filter(panel=>panel.placement==='native'),target);
-      if(!panels.length)return;
-      for(let attempt=0;;attempt++)try{
-        for(const panel of panels){
-          const current=panelsForDesktopSurface(latest.state.canvases.flatMap(canvas=>canvas.panels),target).find(value=>value.id===panel.id);
-          if(!current||current.canvasId!==panel.canvasId||current.kind!==panel.kind||JSON.stringify(current.binding)!==JSON.stringify(panel.binding))throw Error('The owning panel changed during docking. Restore it from the current workspace.');
-          latest=await workspaceState.send('workspace.panel.update',{baseRevision:latest.state.revision,panelId:panel.id,patch:{placement:'canvas',visible:true}});
-        }
-        latest=await workspaceState.send('workspace.canvas.select',{baseRevision:latest.state.revision,canvasId:panels[0].canvasId});return;
-      }catch(cause){
-        // Native placement saves can advance the revision during this idempotent handoff.
-        if(!(cause instanceof ApiError)||cause.code!=='WORKSPACE_CHANGED'||attempt>=2)throw cause;
-        latest=await workspaceState.refresh();
-      }
-    })().catch(cause=>{if(handledDockTarget.current===target)handledDockTarget.current=null;reportError(messageOf(cause));});
-  },[desktop?.state.focusSurface,workspaceEnvelope,splitEnabled,splitSelectionReady]);
-  const placeSplitThread=async(threadId:string,paneId=convSplitState.layout?.focusedPaneId,edge:SplitDropEdge='center',outer=false)=>{
-    const current=convSplitState.layout;if(!current||!paneId)throw Error('Wait for the workspace to load.');
-    const next=threadPlacementCommand(current,snapshotRef.current.threads,threadId,paneId,edge,outer);
-    await journalFlush();
-    const placed=await convSplitState.send(next.type,next.payload);writeString(storageKeys.selectedThread,threadId);/* Current selection remains usable. */placedThread.current=threadId;setSelectedId(threadId);publishMainSelection(placed);
-  };
-  useEffect(()=>{
-    if(!splitEnabled||!convSplitState.layout||!thread||placedThread.current===thread.id)return;
-    const current=convSplitState.layout,existing=Object.values(current.panes).find(pane=>pane.viewIds.some(id=>current.views[id]?.kind==='thread'&&current.views[id]?.binding.threadId===thread.id));
-    if(existing&&!existing.collapsed&&existing.activeViewId&&current.views[existing.activeViewId]?.kind==='thread'&&current.views[existing.activeViewId]?.binding.threadId===thread.id){placedThread.current=focusedSplitThread(current)??thread.id;return;}
-    placedThread.current=thread.id;
-    void placeSplitThread(thread.id,existing?.id??current.focusedPaneId).catch(cause=>{placedThread.current=null;reportError(messageOf(cause));});
-  },[splitEnabled,convSplitState.layout,thread?.id]);
-  const focusedSplitThread=(layout:SplitWorkspaceLayout)=>{
-    const viewId=document.activeElement?.closest<HTMLElement>('[data-split-view]')?.dataset.splitView,view=viewId?layout.views[viewId]:undefined;
-    return view?.kind==='thread'&&view.binding.authority.kind==='local'?view.binding.threadId:undefined;
-  };
-  const focusSplitOwner=(view:SurfaceRef)=>{if(view.binding.authority.kind!=='local'||!view.binding.threadId)return;placedThread.current=view.binding.threadId;setSelectedId(view.binding.threadId);};
-  const convSendSplitCommand=async(type:string,payload:Record<string,unknown>)=>{
-    if(type==='view.activate')await journalFlush();
-    const before=convSplitState.layout,next=await convSplitState.send(type,payload),target=typeof payload.viewId==='string'?before?.views[payload.viewId]:next.panes[next.focusedPaneId]?.activeViewId?next.views[next.panes[next.focusedPaneId]!.activeViewId!]:undefined;
-    if(target)focusSplitOwner(target);publishMainSelection(next);return next;
-  };
-  const placementBase=(layout:SplitWorkspaceLayout,mainPaneId:string):ConversationPlacementRecord=>mainPlacement??{version:1,workspaceId:layout.id,mainPaneId,mainSelection:{kind:'new'},floating:{},mainBasis:mainBasisOf(layout,mainPaneId)};
-  // Placement commands all follow pending-intent → acknowledged send → commit-or-recover (T02/T03). commit runs only when the expectation holds.
-  const runPlacementCommand=async(base:ConversationPlacementRecord,intent:PendingPlacementIntent,type:string,payload:Record<string,unknown>,commit:(next:SplitWorkspaceLayout,floating:ConversationPlacementRecord['floating'])=>void)=>{
-    writePlacementRecord({...base,pending:intent});
-    try{
-      await prepareWorkspace();
-      let next:SplitWorkspaceLayout;
-      try{next=await convSplitState.send(type,{...payload,baseRevision:intent.baseRevision});}
-      catch(cause){
-        // A held preflight can lose a revision race to a concurrent command;
-        // retry once against the freshest committed revision (the send hook
-        // defaults baseRevision to it) rather than failing the placement.
-        if(!(cause instanceof ApiError)||cause.code!=='WORKSPACE_CHANGED')throw cause;
-        next=await convSplitState.send(type,payload);
-      }
-      const committedRaw=readPlacementRaw(next.id),committedFloating=committedRaw?readConversationPlacement(committedRaw,next,snapshot.threads,{width:window.innerWidth,height:window.innerHeight},selectedId).floating:base.floating;
-      if(expectationHolds(next,intent.expectation))commit(next,committedFloating);
-      else writePlacementRecord({...base,floating:committedFloating,pending:undefined,recovery:'layout-changed'});
-    }catch(cause){const message=messageOf(cause);convSplitState.dismissError(message);reportError(message);}
-  };
-  // Detach parks the conversation and floats it on the same plane; main becomes explicitly empty (T02/R02).
-  const detachConversation=async(view:SurfaceRef,requestedRect?:ChatRect)=>{
-    const current=convSplitState.layout;
-    if(!current||view.kind!=='thread'||view.binding.authority.kind!=='local')return;
-    const mainPaneId=resolveMainPaneId(current),base=placementBase(current,mainPaneId),viewport={width:window.innerWidth,height:window.innerHeight},cascadeIndex=chooseCascadeIndex(base.floating),rect=clampChatRect(requestedRect??{...DEFAULT_FLOAT_RECT,x:DEFAULT_FLOAT_RECT.x+cascadeIndex*24,y:DEFAULT_FLOAT_RECT.y+cascadeIndex*24},viewport);
-    const expectation=capturePlacementExpectation(current,{type:'view.park',payload:{viewId:view.id}},mainPaneId);
-    const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'detach',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:{kind:'empty'},desiredMainPaneId:mainPaneId,floatingAdd:{[view.id]:{view,rect}},floatingRemove:[],expectation};
-    await runPlacementCommand(base,intent,'view.park',{viewId:view.id},(next,floating)=>{
-      const nextFloating=floating[view.id]?floating:{...floating,[view.id]:{view,rect}};
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'empty'},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
-      const focusedThreadId=focusedSplitThread(next);
-      placedThread.current=focusedThreadId??null;setSelectedId(focusedThreadId??null);removeStored(storageKeys.selectedThread);/* Selection remains usable. */
-    });
-  };
-  // Return replaces the main pane with the floating conversation, parking whatever occupied main (T02/R02).
-  const returnConversation=async(view:SurfaceRef)=>{
-    const current=convSplitState.layout;
-    if(!current||view.kind!=='thread'||view.binding.authority.kind!=='local'||!view.binding.threadId)return;
-    const threadId=view.binding.threadId,mainPaneId=resolveMainPaneId(current);
-    const base=placementBase(current,mainPaneId);
-    const expectation=capturePlacementExpectation(current,{type:'view.open',payload:{paneId:mainPaneId,view,placement:'replace'}},mainPaneId);
-    const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'return',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:{kind:'thread',threadId},desiredMainPaneId:mainPaneId,floatingAdd:{},floatingRemove:[view.id],expectation};
-    await runPlacementCommand(base,intent,'view.open',{paneId:mainPaneId,view,placement:'replace'},(next,floating)=>{
-      const nextFloating={...floating};delete nextFloating[view.id];
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'thread',threadId},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
-      const focusedThreadId=focusedSplitThread(next)??threadId;placedThread.current=focusedThreadId;setSelectedId(focusedThreadId);writeString(storageKeys.selectedThread,threadId);/* Selection remains usable. */
-    });
-  };
-  // Docking a float into a real pane split is an acknowledged command, never a local geometry change (T03/R03).
-  const dockFloat=async(view:SurfaceRef,paneId:string,edge:SplitDropEdge,outer=false)=>{
-    const current=convSplitState.layout;
-    if(!current||view.binding.authority.kind!=='local'||!view.binding.threadId)return;
-    const threadId=view.binding.threadId,base=mainPlacement;if(!base)return;
-    const mainPaneId=resolveMainPaneId(current);
-    const payload={paneId,newPaneId:'pane-'+crypto.randomUUID(),splitId:'split-'+crypto.randomUUID(),axis:edge==='left'||edge==='right'?'horizontal':'vertical',before:edge==='left'||edge==='top',view,...(outer?{outer:true}:{})};
-    const expectation=capturePlacementExpectation(current,{type:'pane.split',payload},mainPaneId);
-    const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'dock',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:base.mainSelection,desiredMainPaneId:mainPaneId,floatingAdd:{},floatingRemove:[view.id],expectation};
-    await runPlacementCommand(base,intent,'pane.split',payload,(next,floating)=>{
-      const nextFloating={...floating};delete nextFloating[view.id];
-      const activeViewId=next.panes[mainPaneId]?.activeViewId,activeView=activeViewId?next.views[activeViewId]:undefined;
-      const activeThreadId=activeView?.kind==='thread'&&activeView.binding.authority.kind==='local'?activeView.binding.threadId:undefined;
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:activeThreadId?{kind:'thread',threadId:activeThreadId}:{kind:'empty'},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
-      const focusedThreadId=focusedSplitThread(next)??threadId;placedThread.current=focusedThreadId;setSelectedId(focusedThreadId);writeString(storageKeys.selectedThread,threadId);/* Selection remains usable. */
-    });
-  };
-  // Local float geometry persists without a split command; the plane keeps the live rect (T02/R02).
-  const moveFloat=(viewId:string,rect:ChatRect)=>{
-    const base=mainPlacement;
-    if(!base||!base.floating[viewId])return;
-    writePlacementRecord({...base,floating:{...base.floating,[viewId]:{...base.floating[viewId],rect}}});
-  };
-  const raiseFloat=(viewId:string)=>{
-    const current=convSplitState.layout;
-    if(!current||!mainPlacement?.floating[viewId])return;
-    const next=raiseStoredFloatingPlacement(readPlacementRaw(current.id),current.id,viewId);
-    if(!next)return;
-    writePlacementRecord(next);
-    setLayout(value=>({...value}));
-  };
-  // Explicit main navigation publishes the main selection, clearing any explicit-empty override (T02/R02).
-  const publishMainSelection=(layout:SplitWorkspaceLayout)=>{
-    if(!mainPlacement)return;
-    const mainPaneId=resolveMainPaneId(layout),activeViewId=layout.panes[mainPaneId]?.activeViewId,activeView=activeViewId?layout.views[activeViewId]:undefined;
-    const activeThreadId=activeView?.kind==='thread'&&activeView.binding.authority.kind==='local'?activeView.binding.threadId:undefined;
-    if(!activeThreadId)return;
-    const sel=mainPlacement.mainSelection;
-    if(sel.kind==='thread'&&sel.threadId===activeThreadId)return;
-    writePlacementRecord({...mainPlacement,mainSelection:{kind:'thread',threadId:activeThreadId},mainBasis:mainBasisOf(layout,mainPaneId),pending:undefined});
-  };
-  const openSplitTool=async(kind:WorkspacePanelKind,paneId=layoutSplitState.layout?.focusedPaneId,beside=false,ownerThreadId?:string,preserveFocus=false,explicitBinding?:PanelBinding,onOpened?:(id:string)=>void)=>{
-    if(explicitBinding&&explicitBinding.authority.kind!=='local')throw Error('Open this tool in its owning workspace.');
-    if(kind==='usage'){const current=layoutSplitState.layout,viewId=paneId?current?.panes[paneId]?.activeViewId:undefined,binding=viewId?current?.views[viewId]?.binding:undefined;if(binding&&binding.authority.kind!=='local')throw Error('Open usage in its owning workspace.');openUsage(ownerThreadId??(binding?.authority.kind==='local'?binding.threadId:undefined)??thread?.id);return;}
-    const current=layoutSplitState.layout;if(!current||!paneId)throw Error('Wait for the workspace to load.');
-    if(kind==='thread'){toast('Drag an existing thread from the sidebar into this area.');return;}
-    const activeId=current.panes[paneId]?.activeViewId,basis=activeId?current.views[activeId]?.binding:undefined,ownerId=explicitBinding?.threadId??ownerThreadId??(basis?.authority.kind==='local'?basis.threadId:thread?.id),owner=snapshotRef.current.threads.find(item=>item.id===ownerId);
-    if(['plan','notes','artifact','agent'].includes(kind)&&!owner)throw Error('Choose a conversation for this view.');
-    const binding:PanelBinding=explicitBinding?{...explicitBinding}:{authority:{kind:'local'},...(owner?{threadId:owner.id,...(owner.projectId?{projectId:owner.projectId}:{})}:{})};
-    if(kind==='browser'){if(!desktop||desktop.context.surface.kind!=='main')throw Error('Open the browser from the desktop workspace.');let docked=desktop.state.dockedBrowser;if(!docked){await desktop.bridge.browser({type:'open'});const context=await desktop.bridge.getContext();if(context.windowId!==desktop.context.windowId||context.surface.kind!=='main')throw Error('The owning workspace changed.');docked=context.dockedBrowser;}if(!docked)throw Error('The browser could not open.');binding.browserId=docked.browserId;delete binding.threadId;delete binding.projectId;}
-    if(kind==='terminal'&&!binding.terminalAttachOnly)binding.terminalId=crypto.randomUUID();
-    if(kind==='artifact'&&!binding.artifactId){const artifact=snapshotRef.current.artifacts.find(item=>item.threadId===owner?.id&&item.lifecycle==='active');if(!artifact)throw Error('This conversation has no active artifact.');binding.artifactId=artifact.id;}
-    const view:SurfaceRef={id:kind==='browser'?'browser:'+binding.browserId:kind+':'+(owner?.id??'workspace')+(kind==='terminal'?':'+binding.terminalId:''),kind,binding};
-    await prepareWorkspace();
-    const existing=Object.values(current.views).find(value=>sameSplitWorkspaceView(value,view));
-    if(existing)view.id=existing.id;else if(binding.artifactId||binding.resourceId)view.id=kind+':'+crypto.randomUUID();
-    const bounds=document.querySelector('.split-root-workarea')?.getBoundingClientRect(),next=toolPlacementCommand(current,view,paneId,beside,{width:bounds?.width??window.innerWidth,height:Math.max(0,bounds?.height??window.innerHeight)});
-    await layoutSplitState.send(next.type,{...next.payload,...(preserveFocus?{preserveFocus:true}:{})});
-    onOpened?.(view.id);
-  };
-  const revealWorkspaceTool=(kind:typeof layout.activeTab,resourceId?:string,artifactId?:string,ownerBinding?:PanelBinding)=>{
-    if(onRequestWorkspaceTool){onRequestWorkspaceTool(kind,resourceId,artifactId);return;}
-    if(ownerBinding&&(ownerBinding.authority.kind!=='local'||ownerBinding.threadId!==thread?.id)){const binding=ownerBinding??{authority:{kind:'local'} as const,...(thread?{threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{})}:{})};void openSplitTool(kind,undefined,false,binding.threadId,false,{...binding,...(resourceId?{resourceId}:{}),...(artifactId?{artifactId}:{})}).catch(cause=>reportError(messageOf(cause)));return;}
-    if(resourceId)setFocusedResource(resourceId);
-    setLayout(value=>({...value,rightPanelOpen:true,activeTab:kind,openTabs:value.openTabs.includes(kind)?value.openTabs:[...value.openTabs,kind],...(artifactId!==undefined?{activeArtifactId:artifactId||null}:{})}));
-  };
-  const fileRefsMain=Boolean(thread&&thread.projectId&&!onRequestWorkspaceTool&&!threadParent(thread)&&!delegatedThread(thread));
-  const openFileReference=(ref:FileReference)=>{
-    const owner=thread;
-    if(!owner?.projectId)return;
-    setFileReveal({id:++fileRevealId.current,projectId:owner.projectId,threadId:owner.id,path:ref.path,line:ref.line??undefined,panelId:'sidebar'});
+
+  const [fileReveal, setFileReveal] = useState<FileRevealRequest | null>(null);
+  const fileRevealId = useRef(0);
+  const handleFileReveal = (id: number) => setFileReveal(value => value?.id === id ? null : value);
+  const fileRefsMain = Boolean(thread && thread.projectId && !threadParent(thread) && !delegatedThread(thread));
+  const openFileReference = (ref: FileReference, owner = thread) => {
+    if (chat?.beside) { chat.beside.openFile(ref); return; }
+    if (!owner?.projectId) return;
+    setUsedChat(owner.id);
+    setFileReveal({ id: ++fileRevealId.current, projectId: owner.projectId, threadId: owner.id, path: ref.path, line: ref.line ?? undefined, panelId: 'sidebar' });
     revealWorkspaceTool('files');
   };
-  const fileRefContext=useFileReferenceContext(fileRefsMain&&thread?{projectId:thread.projectId!,threadId:thread.id}:null,openFileReference);
-  const openManualBrowser=async(url:string)=>{
-    if(!desktop||desktop.context.surface.kind!=='main')throw Error('Open the browser from the desktop workspace.');
-    const owner=desktop.context.windowId;
+  const fileRefContext = useFileReferenceContext(
+    fileRefsMain && thread ? { projectId: thread.projectId!, threadId: thread.id } : null,
+    ref => openFileReference(ref),
+  );
+
+  const excerptComposerFor = (owner?: Thread): TerminalExcerptComposer | undefined => {
+    if (!owner?.projectId || threadParent(owner) || delegatedThread(owner)) return;
+    const target: ConversationComposerTarget = {
+      kind: 'conversation',
+      threadId: owner.id,
+      projectId: owner.projectId,
+      modelId: owner.modelId ?? null,
+      working: Boolean(owner.runId) || owner.status === 'working',
+    };
+    return {
+      projectId: owner.projectId,
+      threadId: owner.id,
+      addExcerpt: async excerpt => {
+        await composers.prepare(target);
+        await composers.addExcerpt(target, excerpt);
+      },
+    };
+  };
+
+  const openManualBrowser = async (url = '') => {
+    if (!desktop || desktop.context.surface.kind !== 'main') throw Error('Open the browser from the desktop workspace.');
     await prepareWorkspace();
-    const checkOwner=async()=>{const current=await desktop.bridge.getContext();if(current.windowId!==owner||current.surface.kind!=='main')throw Error('The owning workspace changed.');};
-    await checkOwner();
-    if(splitEnabled&&splitState.layout)await openSplitTool('browser');else await desktop.bridge.browser({type:'open'});
-    await checkOwner();
-    if(url)await desktop.bridge.browser({type:'navigate',url});
+    await desktop.bridge.browser({ type: 'open' });
+    if (url) await desktop.bridge.browser({ type: 'navigate', url });
   };
-  useEffect(()=>{
-    if(!splitEnabled||!convSplitState.layout||!thread||!selectedPlan?.plan)return;
-    const owningPane=Object.values(convSplitState.layout.panes).find(pane=>pane.activeViewId&&convSplitState.layout!.views[pane.activeViewId]?.kind==='thread'&&convSplitState.layout!.views[pane.activeViewId]?.binding.threadId===thread.id);if(!owningPane)return;
-    const token=thread.id+':'+selectedPlan.revision;if(openedPlanRevision.current.has(token))return;
-    openedPlanRevision.current.add(token);
-    const current=convSplitState.layout,existing=Object.values(current.views).find(view=>view.kind==='plan'&&view.binding.threadId===thread.id);
-    const location=existing?Object.values(current.panes).find(pane=>pane.viewIds.includes(existing.id)):undefined;
-    const reveal=async()=>{if((document.querySelector('.split-root-workarea')?.getBoundingClientRect().width??window.innerWidth)<700)return;if(existing&&location){if(location.collapsed)await convSplitState.send('pane.collapse',{paneId:location.id,collapsed:false});else if(location.activeViewId!==existing.id)await convSplitState.send('view.activate',{paneId:location.id,viewId:existing.id,preserveFocus:true});}else await openSplitTool('plan',owningPane.id,true,thread.id,true);};
-    void reveal().catch(cause=>{openedPlanRevision.current.delete(token);reportError(messageOf(cause));});
-  },[splitEnabled,convSplitState.layout,thread?.id,selectedPlan?.revision]);
-  const openInbox=async(paneId=convSplitState.layout?.focusedPaneId)=>{if(!paneId)return;await prepareWorkspace();await convSplitState.send('view.open',{paneId,view:{id:'inbox:personal',kind:'workspace',binding:{authority:{kind:'local'},resourceId:'agent-inbox'}}});};
-  const openBackgroundWork=async(paneId=convSplitState.layout?.focusedPaneId)=>{if(!paneId)return;await prepareWorkspace();await convSplitState.send('view.open',{paneId,view:{id:'background:personal',kind:'workspace',binding:{authority:{kind:'local'},resourceId:'background-work'}}});};
-  useEffect(()=>{if(embeddedThreadId)return;return desktop?.bridge.onAttentionOpen?.(id=>select(id));},[desktop?.bridge,embeddedThreadId]);
-  const renderSplitView=(view:SurfaceRef,active:boolean)=>{
-    if(view.binding.authority.kind!=='local')return <p className="panel-note">This view belongs to another installed workspace.</p>;
-    if(view.kind==='thread')return <div className="split-thread-owner" onFocusCapture={()=>focusSplitOwner(view)}>{view.binding.threadId?<App onDirtyWidgetChange={onDirtyWidget} onComposerChangesAvailability={reportComposerChanges} sharedComposers={host?.composers??sharedComposers} embeddedThreadId={view.binding.threadId} embeddedActive={active} modelPickerRequest={modelPickerRequest} onRequestThread={select} liveUsage={{open:liveUsageOpen,toggle:()=>{focusSplitOwner(view);setLiveUsageOpen(value=>!value);}}}/>:<p>The owning conversation is unavailable.</p>}</div>;
-    if(view.kind==='workspace'&&view.binding.resourceId==='agent-inbox')return <AgentInbox active={active} onOpenThread={select} timeFormat={preferences.timeFormat}/>;
-    if(view.kind==='workspace'&&view.binding.resourceId==='background-work')return <BackgroundWork active={active} onOpenThread={select} defaultModelId={snapshot.settings.modelId}/>;
-    if(view.kind==='plan')return <PlanStatus snapshot={snapshot} threadId={view.binding.threadId}/>;
-    const panel:PanelPlacement={...view,canvasId:activeCanvas?.id??'workspace-default',placement:'canvas',visible:true,collapsed:false,bounds:{x:0,y:0,width:480,height:380},order:0,alwaysOnTop:false};return canvasBodyGuarded(panel,active);
-  };
-  const [dockNode,setDockNode]=useState<HTMLElement|null>(null);
-  const registerDockNode=useCallback((el:HTMLElement|null)=>setDockNode(el),[]);
-  const splitPlaneLayout=customDock?null:convSplitState.layout;
-  const activeThreadViewIds=useMemo(()=>{
-    if(!splitPlaneLayout)return [] as string[];
-    const activeIds=new Set(Object.values(splitPlaneLayout.panes).map(pane=>pane.activeViewId));
-    return Object.values(splitPlaneLayout.views).filter(view=>view.kind==='thread'&&activeIds.has(view.id)).map(view=>view.id);
-  },[splitPlaneLayout]);
-  const renderConversationView=(view:SurfaceRef,active:boolean)=>view.kind==='thread'
-    ?<div className="split-thread-owner" onFocusCapture={()=>focusSplitOwner(view)}>{view.binding.threadId?<App projectOverviewHost={{planVisible:Boolean(view.binding.threadId&&convSplitState.layout&&planVisible(convSplitState.layout,view.binding.threadId)),openTool:kind=>{void openSplitTool(kind,undefined,true,view.binding.threadId,false,view.binding).catch(cause=>reportError(messageOf(cause)));}}} registerDock={activeThreadViewIds.length===1&&activeThreadViewIds[0]===view.id?registerDockNode:undefined} onDirtyWidgetChange={onDirtyWidget} onComposerChangesAvailability={reportComposerChanges} sharedComposers={host?.composers??sharedComposers} embeddedThreadId={view.binding.threadId} embeddedActive={active} modelPickerRequest={modelPickerRequest} hostWorkspaceContext={workspaceContext} onOpenBackgroundWorkRequest={()=>{const current=convSplitState.layout,ownerPane=current?Object.values(current.panes).find(pane=>pane.viewIds.includes(view.id)):undefined;return openBackgroundWork(ownerPane?.id??current?.focusedPaneId);}} onRequestWorkspaceTool={(kind,resourceId,artifactId)=>revealWorkspaceTool(kind,resourceId,artifactId,view.binding)} onRequestThread={select} liveUsage={{open:liveUsageOpen,toggle:()=>{focusSplitOwner(view);setLiveUsageOpen(value=>!value);}}}/>:<p>The owning conversation is unavailable.</p>}</div>
-    :<SurfaceBoundary resetKey={view.id}>{renderSplitView(view,active)}</SurfaceBoundary>;
-  const splitRoot=splitEnabled&&Boolean(thread||convSplitState.layout&&Object.keys(convSplitState.layout.views).length);
+
   useEffect(() => {
-    const present = new Set([...snapshot.threads.map(thread => thread.id), ...(snapshot.archivedThreads ?? []).map(thread => thread.id)]);
-    const visible = new Set<string>();
-    if (pinnedThreadId) visible.add(pinnedThreadId);
-    else if (!navigationOnly) {
-      if (canvasActive) for (const panel of canvasPanels) {
-        if (panel.kind === 'thread') { const threadId = resolvePanelBinding(panel).threadId; if (threadId) visible.add(threadId); }
-      } else if (splitRoot && convSplitState.layout) for (const view of Object.values(convSplitState.layout.views)) {
-        if (view.kind === 'thread' && view.binding.threadId) visible.add(view.binding.threadId);
-      } else if (resolvedMainId) visible.add(resolvedMainId);
-    }
+    const present = new Set([...snapshot.threads.map(item => item.id), ...(snapshot.archivedThreads ?? []).map(item => item.id)]);
     updateCompactionFeeds(current => {
       let changed = false;
       const next: Record<string, CompactionFeed> = {};
       for (const [threadId, feed] of Object.entries(current)) {
-        if (present.has(threadId) && visible.has(threadId)) next[threadId] = feed; else changed = true;
+        if (present.has(threadId) && threadId === thread?.id) next[threadId] = feed;
+        else changed = true;
       }
       return changed ? next : current;
     });
-  }, [snapshot.threads, snapshot.archivedThreads, pinnedThreadId, navigationOnly, canvasActive, canvasPanels, splitRoot, convSplitState.layout, resolvedMainId, updateCompactionFeeds]);
-  const panelToggle=!embeddedThreadId?<button type="button" className={`icon-button workspace-panel-toggle ${layout.rightPanelOpen ? 'selected' : ''}`} aria-label={layout.rightPanelOpen ? 'Hide workspace panel' : 'Open workspace panel'} aria-pressed={layout.rightPanelOpen} title={`${layout.rightPanelOpen ? 'Close right panel' : 'Open right panel'} (${shortcutKeys(keybindingsForPlatform.toggleRightPanel)})`} aria-keyshortcuts={ariaKeyShortcuts(['toggle-workspace-panel'], keybindingsForPlatform)} onClick={() => { if (panelOpenRef.current) rescuePanelFocus(); setLayout(value => value.rightPanelOpen ? { ...value, rightPanelOpen: false } : { ...value, rightPanelOpen: true }); }}><PanelRight size={17} /></button>:null;
-  const rightWindowOpen=layout.rightPanelOpen||sideOpen||Boolean(documentWindow&&documentWindow.placement==='docked')||Boolean(desktop?.state.dockedBrowser);
-  // Live Usage follows an eligible visible conversation focus; main placement remains its own navigation owner.
-  const usagePlaneLayout=customDock?customConversationLayout:convSplitState.layout;
-  const activeUsageViewIds=liveUsageViews.workspaceId===usagePlaneLayout?.id?liveUsageViews.viewIds:[];
-  const usageCandidates=!splitEnabled||selectedPluginId||desktop?.closing?[]:Object.values(usagePlaneLayout?.views??{}).flatMap(view=>{
-    if(view.kind!=='thread'||view.binding.authority.kind!=='local'||!activeUsageViewIds.includes(view.id))return[];
-    const owner=snapshot.threads.find(item=>item.id===view.binding.threadId&&(item.projectId??null)===(view.binding.projectId??null));
-    if(!owner||detachedSurface(desktop,{kind:'thread',threadId:owner.id})||pendingSurface(desktop,{kind:'thread',threadId:owner.id}))return[];
-    return[owner];
-  });
-  const sharedUsageOwner=usageCandidates.find(owner=>owner.id===selectedId)??usageCandidates.find(owner=>owner.id===thread?.id);
-  const fullPlanVisible=Boolean(thread&&convSplitState.layout&&planVisible(convSplitState.layout,thread.id));
-  const [projectOverviewOpen,setProjectOverviewOpen]=useState(false),[overviewFocusOnOpen,setOverviewFocusOnOpen]=useState(false);
-  const closeProjectOverview=(userInitiated=false)=>{if(userInitiated&&selectedPlan?.plan&&thread)dismissPlan();setProjectOverviewOpen(false);};
-  const projectOverviewAnchor=useRef<HTMLButtonElement>(null),projectOverviewContent=useRef<HTMLDivElement>(null),lastOverviewExpand=useRef(0);
-  const overviewExpandRequest=(planExpandRequest||0)+modelDefaultsRequest;
-  useEffect(()=>{
-    if(overviewExpandRequest>lastOverviewExpand.current&&!detachedPlan&&!rightWindowOpen&&!embeddedThreadId){
-      lastOverviewExpand.current=overviewExpandRequest;
-      setOverviewFocusOnOpen(false);
-      setProjectOverviewOpen(true);
-    }
-  },[overviewExpandRequest,detachedPlan,rightWindowOpen,embeddedThreadId]);
-  useEffect(()=>{
-    if(detachedPlan||rightWindowOpen)setProjectOverviewOpen(false);
-  },[detachedPlan,rightWindowOpen]);
-  const overviewSurface=<SurfaceBoundary resetKey={candidateThread?.id??'new'}><ProjectContextSurface composerChangesAvailable={composerChangesAvailable} modelDefaultsRequest={modelDefaultsRequest} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} key={candidateThread?.id??'new'} thread={candidateThread} snapshot={snapshot} planOpen={planOpen} fullPlanVisible={fullPlanVisible||Boolean(detachedPlan)} onOpenDetailedPlan={()=>{setProjectOverviewOpen(false);if(splitRoot)void openSplitTool('plan',undefined,true,candidateThread?.id).catch(cause=>reportError(messageOf(cause)));else revealWorkspaceTool('plan');}} onTogglePlan={()=>{if(planOpen)dismissPlan();else{planVisibility.show(candidateThread);setPlanFocusOnOpen(false);setPlanExpandRequest(value=>value+1);setPlanOpen(true);}}} onSelectThread={id=>{setProjectOverviewOpen(false);select(id);}} onShowChanges={()=>{setProjectOverviewOpen(false);if(splitRoot)void openSplitTool('diff',undefined,true,candidateThread?.id).catch(cause=>reportError(messageOf(cause)));else revealWorkspaceTool('diff');}} onConnect={()=>{setProjectOverviewOpen(false);openProjectConnect({threadId:candidateThread?.id,projectId:candidateThread?.projectId},{fallbackOpener:projectOverviewAnchor.current});}}/></SurfaceBoundary>;
-  const overviewControl=!embeddedThreadId&&!pinnedThreadId&&!detachedPlan&&!rightWindowOpen?<section className="workspace-control-wrap" aria-label={projectOverviewOpen?undefined:'Project overview window'}><button ref={projectOverviewAnchor} type="button" className={`workspace-overview-trigger${projectOverviewOpen?' selected':''}`} aria-label={projectOverviewOpen?'Collapse Project overview':'Expand Project overview'} aria-expanded={projectOverviewOpen} title="Project overview" onClick={()=>{if(projectOverviewOpen){closeProjectOverview(true);return;}setOverviewFocusOnOpen(true);setProjectOverviewOpen(true);}} onKeyDown={event=>{if(projectOverviewOpen&&event.key==='Escape'&&!event.nativeEvent.isComposing&&!event.shiftKey&&!event.ctrlKey&&!event.altKey&&!event.metaKey){event.preventDefault();event.stopPropagation();closeProjectOverview(true);}}}><FolderKanban size={13} aria-hidden="true"/><span>Overview</span></button>{!projectOverviewOpen&&<div hidden>{overviewSurface}</div>}<Popover anchor={projectOverviewAnchor} contentRef={projectOverviewContent} initialFocus={overviewFocusOnOpen?projectOverviewContent:undefined} focusMode="nonmodal" open={projectOverviewOpen} present={projectOverviewOpen} width={320} height={420} preferredSide="below" align="end" role="region" aria-label="Project overview window" className="project-overview-popover" onDismiss={()=>closeProjectOverview(true)}>{overviewSurface}</Popover></section>:null;
-  const overviewThread=snapshot.threads.find(value=>value.id===projectPicker?.threadId);
-  const pickerPlanVisible=projectOverviewHost?.planVisible??Boolean(overviewThread&&convSplitState.layout&&planVisible(convSplitState.layout,overviewThread.id));
-  const openOverviewTool=(kind:'plan'|'diff')=>{
-    if(!overviewThread)return;
-    setProjectPicker(null);
-    if(projectOverviewHost){projectOverviewHost.openTool(kind);return;}
-    const binding:PanelBinding={authority:{kind:'local'},threadId:overviewThread.id,projectId:overviewThread.projectId};
-    if(canvasActive)void addCanvasPanel(kind,binding).catch(cause=>reportError(messageOf(cause)));else if(splitEnabled)void openSplitTool(kind,undefined,true,overviewThread.id,false,binding).catch(cause=>reportError(messageOf(cause)));else revealWorkspaceTool(kind,undefined,undefined,binding);
-  };
-  const projectOverview=overviewThread?.projectId?<SurfaceBoundary resetKey={overviewThread?.id??'new'}><ProjectContextSurface picker composerChangesAvailable={composerChangesAvailable} modelDefaultsRequest={modelDefaultsRequest} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} key={overviewThread?.id??'new'} thread={overviewThread} snapshot={snapshot} planOpen={planOpen} fullPlanVisible={pickerPlanVisible||Boolean(overviewThread.id===thread?.id&&detachedPlan)} onOpenDetailedPlan={()=>openOverviewTool('plan')} onTogglePlan={()=>{if(planOpen)dismissPlan();else{planVisibility.show(overviewThread);setPlanFocusOnOpen(false);setPlanExpandRequest(value=>value+1);setPlanOpen(true);}}} onSelectThread={id=>{setProjectPicker(null);select(id);}} onShowChanges={()=>openOverviewTool('diff')} onConnect={()=>{projectConnectPicker.current=projectPicker;setProjectPicker(null);openProjectConnect({threadId:overviewThread?.id,projectId:overviewThread?.projectId});}}/></SurfaceBoundary>:undefined;
-  const contextSummaries=<SummaryDock><UsageFooter open={liveUsageOpen} threadId={sharedUsageOwner?.id} usage={sharedUsageOwner?snapshot.usage[sharedUsageOwner.id]:undefined} visible={Boolean(sharedUsageOwner)&&preferences.showUsageFooter&&liveUsageOpen&&!rightWindowOpen} onOpenUsage={openUsage}/></SummaryDock>;
+  }, [snapshot.threads, snapshot.archivedThreads, thread?.id, updateCompactionFeeds]);
 
-  const [retryingMainLayout,setRetryingMainLayout]=useState(false);
-  const retryMainLayout=()=>{
-    if(retryingMainLayout)return;
-    setRetryingMainLayout(true);
-    void convSplitState.refresh().catch(()=>{}).finally(()=>setRetryingMainLayout(false));
-  };
-  const renderSplitRoot=()=>{const planeLayout=customDock?customConversationLayout:convSplitState.layout;return planeLayout?<div className="split-root-workarea"><SummaryLayout active={!rightWindowOpen&&Boolean(sharedUsageOwner)&&preferences.showUsageFooter&&liveUsageOpen} summaries={contextSummaries}><WorkspaceSplitLayout layout={planeLayout} onCommand={convSendSplitCommand} prepare={prepareWorkspace} renderView={renderConversationView} onActiveViewsChange={updateLiveUsageViews} floating={mainPlacement?Object.fromEntries(Object.entries(mainPlacement.floating).map(([id,entry])=>[id,entry.rect])):undefined} onReturnFloat={returnConversation} onDetachView={detachConversation} onMoveFloat={moveFloat} onRaiseFloat={raiseFloat} onDockFloat={dockFloat} emptyMainPaneId={!customDock&&mainPlacement?.mainSelection.kind==='empty'?resolveMainPaneId(planeLayout):undefined} title={view=>view.kind==='thread'?displayThreadTitle(snapshot.threads.find(item=>item.id===view.binding.threadId),'Unavailable conversation'):view.kind==='workspace'&&view.binding.resourceId==='agent-inbox'?'Agent inbox':view.kind==='workspace'&&view.binding.resourceId==='background-work'?'Background work':panelLabels[view.kind]} onDropThread={async(id,paneId,edge,outer)=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);await placeSplitThread(id,paneId,edge,outer).catch(cause=>reportError(messageOf(cause)));}} editorOptions={['thread','browser','files','diff','notes','plan','terminal','linked-pull-requests','context','usage','inbox','background-work'].map(id=>({id,title:id==='inbox'?'Agent inbox':id==='background-work'?'Background work':panelLabels[id as WorkspacePanelKind]}))} onSelectEditor={(kind,paneId)=>kind==='inbox'?openInbox(paneId):kind==='background-work'?openBackgroundWork(paneId):openSplitTool(kind as WorkspacePanelKind,paneId)}/></SummaryLayout>{convSplitState.error&&!layoutChooserOpen&&<p className="split-layout-error" role="alert">{convSplitState.error}</p>}</div>:<><DeferredUnmount open={Boolean(convSplitState.error)} render={(leaving,onExitEnd)=><div className="workspace-error" {...(leaving?{"data-leaving":true,"aria-hidden":true,inert:true,onAnimationEnd:onExitEnd}:{})}><span role="alert">{convSplitState.error}</span><button type="button" className="quiet" disabled={retryingMainLayout} onClick={retryMainLayout}>Retry workspace layout</button></div>}/>{!convSplitState.error&&<LoadingState pending hasContent={false} label="Opening workspace layout..." skeleton={<WorkspaceSkeleton sidebar={false}/>} className="view-loading-state"/>}</>;};
-  const conversationTitle=displayThreadTitle(thread);
-  const conversationHeaderLabel=thread?.projectName?thread.projectName+' / '+conversationTitle:conversationTitle;
-  const interfaceFont = preferences.interfaceFont === 'system' ? '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif' : preferences.interfaceFont === 'Inter' ? '"Inter Variable", sans-serif' : preferences.interfaceFont;
-  const handledHostIntent=useRef<number|undefined>(undefined),[modelPickerRequest,setModelPickerRequest]=useState<{id:number;threadId?:string}>();
-  const pickerRequest=externalModelPicker??modelPickerRequest;
-  useEffect(()=>{
-    if(!loaded||!host?.intent||handledHostIntent.current===host.intent.id)return;
-    handledHostIntent.current=host.intent.id;
-    if(host.intent.kind==='settings'){setSettingsSection('general');setSettingsOpen(true);}
-    else if(host.intent.kind==='model')setModelPickerRequest({id:host.intent.id,threadId:host.initialThreadId??thread?.id});
-    else if(host.intent.kind==='usage'){setUsageThreadId(thread?.id??null);setUsageOpen(true);}
-    else if(host.intent.kind==='new-thread')void newThreadRef.current().catch(cause=>reportError(messageOf(cause)));
-    else if(host.intent.kind==='connect-project')openProjectConnect({});
-    else if(host.intent.kind==='resources')void ensureThread(async()=>{}).then(id=>openResourcePicker(id)).catch(cause=>reportError(messageOf(cause)));
-    else if(host.intent.kind==='plugin-workspace'){if(host.intent.pluginId&&host.intent.workspaceId)void selectPluginWorkspace(host.intent.pluginId,host.intent.workspaceId).catch(cause=>reportError(messageOf(cause)));}
-    else {const review=host.intent.review?{id:host.intent.id,...host.intent.review}:undefined;openSidebarTool('linked-pull-requests',review);}
-    host.consumeIntent(host.intent.id);
-  },[loaded,host?.intent?.id]);
+  const [dockNode, setDockNode] = useState<HTMLElement | null>(null);
+  const registerDockNode = useCallback((el: HTMLElement | null) => setDockNode(el), []);
+  const findScope = useRef<HTMLDivElement>(null);
+
+  const panelToggle = (
+    <button
+      type="button"
+      className={`icon-button workspace-panel-toggle ${layout.rightPanelOpen ? 'selected' : ''}`}
+      aria-label={layout.rightPanelOpen ? 'Hide workspace panel' : 'Open workspace panel'}
+      aria-pressed={layout.rightPanelOpen}
+      title={`${layout.rightPanelOpen ? 'Close right panel' : 'Open right panel'} (${shortcutKeys(keybindingsForPlatform.toggleRightPanel)})`}
+      aria-keyshortcuts={ariaKeyShortcuts(['toggle-workspace-panel'], keybindingsForPlatform)}
+      onClick={() => {
+        if (panelOpenRef.current) rescuePanelFocus();
+        else panelFocusOnOpen.current = true;
+        setLayout(value => ({ ...value, rightPanelOpen: !value.rightPanelOpen }));
+      }}
+    >
+      <PanelRight size={17} />
+    </button>
+  );
+
+  const conversationTitle = displayThreadTitle(thread);
+  const projectLabel = thread?.projectName ?? draftProjectName;
+  const conversationHeaderLabel = projectLabel ? `${projectLabel} / ${conversationTitle}` : conversationTitle;
+  const interfaceFont = preferences.interfaceFont === 'system'
+    ? '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif'
+    : preferences.interfaceFont === 'Inter'
+      ? '"Inter Variable", sans-serif'
+      : preferences.interfaceFont;
   const promptFont = preferences.promptFont === 'system' ? 'inherit' : preferences.promptFont;
-  const metadataModel = thread ? models.find(item => item.id === (thread.modelId ?? modelId)) : undefined;
-  const hasActiveArtifacts = Boolean(thread && snapshot.artifacts.some(artifact => artifact.threadId === thread.id && artifact.lifecycle === 'active'));
-  const metadataSegments = (metadataModel?.name ?? thread?.modelId ?? '').split(' · ').filter(segment => segment && segment !== thread?.projectName);
-  const metadataDetail = [...metadataSegments.slice(1), metadataModel?.provider].filter(Boolean).join(' · ') || undefined;
-  const metadataInline = thread ? [metadataSegments[0], threadStatus(thread)].filter(Boolean).join(' · ') : '';
-  const renderConversationArtifact = (artifact: ArtifactRecord) => {
-    if (artifact.lifecycle === 'active') return <SurfaceBoundary key={artifact.id} resetKey={`${artifact.id}:${artifact.revision}`} label="artifact"><Artifact artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} onDirtyWidget={onDirtyWidget} suspended={threadHeld} active={thread?.id===resolvedMainId} animateEntry={liveEntries.current.has(artifact.id)} onArchived={noteArtifactArchived} /></SurfaceBoundary>;
-    const undo = archivedUndoRows[artifact.threadId];
-    return undo?.id === artifact.id ? <ArtifactUndoRow key={artifact.id} artifact={artifact} focusUndo={undo.focusUndo} refresh={refresh} announce={announceArtifactRestore} onRestored={() => clearArchivedUndo(artifact.threadId)} onExpired={() => clearArchivedUndo(artifact.threadId)} /> : null;
-  };
-  const shellStyle = { '--sidebar-width': layout.sidebarWidth + 'px', '--right-panel-width': panelWidth + 'px', '--panel-motion': (preferences.panelAnimations ? preferences.motionDuration : 0) + 'ms', '--prompt-font': promptFont, '--code-font': preferences.codeFont, '--interface-font': interfaceFont, '--interface-font-size': preferences.fontSize + 'px' } as CSSProperties;
-  const promptNav=usePromptNavigation({owner:thread?.id??'new',active:loaded&&embeddedActive&&!threadHeld,frame:conversationFrame,scroller:conversation,wrapper:visibleWrapper,controller:conversationMotion,onNavigated:()=>{const element=conversation.current;if(element)readingPositions.current.set(thread?.id??'new',{top:element.scrollTop,tail:false});setLatestAvailable(true);}});
-  const mainFind=useConversationFindControls({ownerKey:thread?.id??'new',transcript:conversation,scope:findScope,frameMounted:true,active:loaded&&embeddedActive&&!threadHeld,empty:!messages.length&&!activeOlder.length&&!hasActiveArtifacts,onNavigate:()=>{
-   setLatestAvailable(false);
-   const token=findNavToken.current;findNavToken.current=null;
-   if(token!=null){
-    const landed=conversationMotion.current?.endNavigation(token);
-    if(landed)readingPositions.current.set(thread?.id??'new',landed);
-   }
-  },onBeforeNavigate:()=>{promptNav.cancel();findNavToken.current=conversationMotion.current?.beginNavigation()??null;},onLoadEarlier:canLoadActiveHistory?()=>activeHistoryControl.current?.click():undefined});
-  if(loaded&&pinnedThreadId&&!thread)return <main className="desktop-surface"><p role="status">The owning conversation is no longer available. Dock this window to choose another task.</p></main>;
-  const projectConnectThread=snapshot.threads.find(item=>item.id===projectConnectTarget.current?.threadId),projectConnectStarted=!canConnectFolder(projectConnectThread);
-  return <WorkspaceNotificationContext.Provider value={notifications}><WorkspaceProvider value={hostWorkspaceContext ?? workspaceContext}><div ref={projectConnectScope} className={`app-shell ${embeddedThreadId?'embedded-thread-app':''} ${navigationOnly?'desktop-navigation-only':''} ${pinnedThreadId?'desktop-thread-only':''} ${!hostWorkspaceContext&&layout.rightPanelOpen ? 'has-right-panel' : ''} `} inert={desktop?.closing||Boolean(embeddedThreadId&&!embeddedActive)} style={shellStyle} data-document-docked={documentWindow?.placement==='docked'} data-sidebar-collapsed={layout.sidebarCollapsed} data-chat-width={preferences.chatWidth} data-contrast={preferences.contrast} data-word-wrap={preferences.wordWrap} data-panel-animations={preferences.panelAnimations} data-live-usage={preferences.showUsageFooter}>
-    {!embeddedThreadId&&!navigationOnly&&<a href="#app-main-workarea" className="skip-link" onClick={event=>{event.preventDefault();const target=document.getElementById('app-main-workarea');target?.scrollIntoView();target?.focus({preventScroll:true});}}>Skip to main content</a>}
-    {sidebarOpen && <button ref={sidebarScrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+  const shellStyle = {
+    '--sidebar-width': layout.sidebarWidth + 'px',
+    '--right-panel-width': panelWidth + 'px',
+    '--panel-motion': (preferences.panelAnimations ? preferences.motionDuration : 0) + 'ms',
+    '--prompt-font': promptFont,
+    '--code-font': preferences.codeFont,
+    '--interface-font': interfaceFont,
+    '--interface-font-size': preferences.fontSize + 'px',
+  } as CSSProperties;
 
-    {!pinnedThreadId&&!detachedNavigation&&<ShellSidebar onPlaceThread={splitEnabled&&!customDock?item=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);void placeSplitThread(item.id).catch(cause=>reportError(messageOf(cause)));}:undefined} detachThread={desktop&&desktopSurface?.kind==='main'?async item=>{try{await desktop.detachSurface({kind:'thread',threadId:item.id});return true;}catch(cause){reportError(messageOf(cause));return false;}}:undefined} navigation={plugins.length>0&&<nav className="plugin-navigation" aria-label="Installed plug-ins">{plugins.map(plugin=><button key={plugin.id} aria-current={selectedPluginId===plugin.id?'page':undefined} onClick={()=>{void selectPlugin(plugin.id).then(()=>setSidebarOpen(false)).catch(cause=>reportError(messageOf(cause)));}}>{plugin.name}</button>)}</nav>} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={sidebarOpen} layout={layout} preferences={preferencesForPlatform} positionalShortcuts matching={matching} onRowOrder={ids => { sidebarRows.current = ids; }} hoverBlocked={Boolean(settingsOpen||usageOpen||projectPicker||projectConnectOpen||resourcePicker||rename)} onOpenThreadPR={host?.openReview?(target,scope)=>{void host.openReview!(target,scope).catch(cause=>reportError(messageOf(cause)));}:undefined} selectedId={thread?.id} loaded={loaded} creating={composerBusy || threadCreating} search={search} setSearch={setSearch} close={() => setSidebarOpen(false)} toggleCollapsed={event => {if (navigationOnly) void desktop?.bridge.reattach(); else {prepareSidebarToggle(event); setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed }));}}} setFolded={(key, folded) => setLayout(value => ({ ...value, folded: { ...value.folded, [key]: folded } }))} select={select} create={() => void newThreadRef.current().catch(error => reportError(messageOf(error)))} settings={() => { setSettingsSection('general'); setSettingsOpen(true); }} onConnectProject={()=>openProjectConnect({})} onOpenPullRequests={()=>openSidebarTool('linked-pull-requests')} onOpenUsage={()=>openSidebarTool('usage')} rename={item => { void prepareSourceJournal().then(()=>{renameSelected.current=false;selectNow(item.id);setTitle(displayThreadTitle(item));setRename(true);}).catch(cause=>reportError(messageOf(cause))); }} archive={id => void archive(id)} presentation={async (item, patch) => { if (patch.pinned === false && preferences.unpinConfirmation && !window.confirm('Unpin this thread?')) return false; try { await command('thread.presentation', patch, item.id); void refresh().catch(error => reportError(messageOf(error))); return true; } catch (error) { reportError(messageOf(error)); return false; } }} ensureManualOrder={async () => { try { await command('settings.update', { preferences: { projectOrder: 'manual' } }); await refresh(); return true; } catch (error) { reportError(messageOf(error)); return false; } }} />}
-    {!navigationOnly&&!pinnedThreadId&&!detachedNavigation&&!mobile && !layout.sidebarCollapsed && <ResizeHandle label="Resize sidebar" value={layout.sidebarWidth} minimum={232} maximum={380} side="left" change={sidebarWidth => setLayout(value => ({ ...value, sidebarWidth }))} />}
-    {!navigationOnly&&<div className="workspace-layout-workarea" ref={workareaErrorsRef} {...(embeddedThreadId?{}:{role:"main",id:"app-main-workarea",tabIndex:-1,"aria-label":"Conversation workspace"})}>{!pinnedThreadId&&!detachedNavigation&&(layout.sidebarCollapsed||mobile)&&<button type="button" className="icon-button sidebar-recovery" aria-label={mobile?"Open navigation":"Expand sidebar"} title={mobile?"Open navigation":`Expand sidebar (${shortcutKeys(keybindingsForPlatform.toggleSidebar)})`} aria-keyshortcuts={ariaKeyShortcuts(["toggle-sidebar"],keybindingsForPlatform)} aria-expanded={mobile?sidebarOpen:false} aria-controls="threads-nav" onClick={event=>{prepareSidebarToggle(event);setLayout(value=>({...value,sidebarCollapsed:false}));if(mobile)setSidebarOpen(true);requestAnimationFrame(()=>searchRef.current?.focus());}}>{mobile?<Menu size={18}/>:<PanelLeftOpen size={17}/>}</button>}{!pinnedThreadId&&<WorkspaceControls onChoosePreset={host?.choosePreset} pluginWorkspaces={pluginWorkspaces} selectedPluginWorkspace={selectedPluginWorkspace} onSelectPluginWorkspace={(pluginId,id)=>void selectPluginWorkspace(pluginId,id).catch(cause=>reportError(messageOf(cause)))} pluginCatalogError={pluginCatalog.error||(pluginCatalog.failed?'Plug-ins could not be loaded.':'')} onRetryPluginCatalog={pluginCatalog.retry} extensions={pluginCatalog.extensions??[]} onSelectBuiltin={()=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);setWorkspaceMode('chat');}} overviewControl={overviewControl} panelToggle={panelToggle} workspaceMode={workspaceMode} onWorkspaceMode={setWorkspaceMode} retainedWorkspace={retainedWorkspace} retainedAvailable={activeCanvas?.preset==='workspace'&&activeCanvas.panels.length>0} onLayoutOpenChange={setLayoutChooserOpen} onResetLayout={resetWorkspaceLayout} resetLayoutDisabled={resetLayoutDisabled} splitProfiles={splitProfiles.profiles} splitLayout={layoutSplitState.layout} splitProfilesLoading={splitProfiles.loading} splitProfilesError={splitProfiles.error} refreshSplitProfiles={splitProfiles.refresh} saveSplitProfile={savedLayoutActions.save} applySplitProfile={savedLayoutActions.apply} renameSplitProfile={savedLayoutActions.rename} removeSplitProfile={savedLayoutActions.remove} splitWorkspace={splitEnabled} activeBinding={thread?{authority:{kind:'local'},threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{})}:undefined} envelope={workspaceEnvelope} error={workspaceState.error} onActionError={reportError} send={workspaceState.send} prepare={prepareWorkspace} panels={canvasPanels} title={panelTitle} addPanel={customDock?kind=>openSplitTool(kind):addCanvasPanel} updatePanel={updateCanvasPanel}/>} {!parentNotifications&&<WorkspaceNotifications store={notifications}/>} <div className="personal-workarea" hidden={Boolean(selectedPluginId)}> {<DeferredUnmount open={Object.values(dirtyWidgets).some(id => id !== thread?.id)} render={(leaving,onExitEnd)=><div className="workspace-error retained-widget-notice" {...(leaving?{"data-leaving":true,"aria-hidden":true,inert:true,onAnimationEnd:onExitEnd}:{})}><span>Widget edits remain open in another conversation.</span><button className="quiet" onClick={() => void discardHiddenWidgets()}>Discard hidden widget edits</button></div>}/>}{<DeferredUnmount open={Boolean(widgetDiscardError)} render={(leaving,onExitEnd)=><div className="workspace-error" role="status" {...(leaving?{"data-leaving":true,"aria-hidden":true,inert:true,onAnimationEnd:onExitEnd}:{})}>{widgetDiscardError}<button className="icon-button" aria-label="Dismiss error" onClick={() => setWidgetDiscardError('')}><X size={15} /></button></div>}/>}{canvasActive?renderWorkspaceCanvas():<div className="shell-workarea" ref={setPanelOwner} data-tool-layout={panelBounds.stacked?'stacked':'side'}>{splitRoot?renderSplitRoot():    <SummaryLayout active={!embeddedThreadId&&!rightWindowOpen&&preferences.showUsageFooter&&liveUsageOpen} summaries={!embeddedThreadId&&<SummaryDock><UsageFooter open={liveUsageOpen} threadId={thread?.id} usage={thread?snapshot.usage[thread.id]:undefined} visible={preferences.showUsageFooter&&liveUsageOpen&&!rightWindowOpen} onOpenUsage={openUsage}/></SummaryDock>}>
-    <SourceWorkbenchProvider snapshot={snapshot} active={!threadHeld&&embeddedActive} owner={thread?{threadId:thread.id,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null}:undefined} ownerEpoch={`${thread?.epoch??0}:${thread?.accountId??''}:${embeddedActive}:${threadHeld}`}><div ref={findScope} style={{display:'contents'}}><ChatView enabled={!embeddedThreadId} active={!embeddedThreadId||embeddedActive} canDetach={!loaded||Boolean(thread?.id)} headerLabel={conversationHeaderLabel} header={<><div className="breadcrumb">{thread?.projectName&&<span className="breadcrumb-project" title={thread.projectName}><Folder size={12} aria-hidden="true"/><span>{thread.projectName}</span>{(!embeddedThreadId || chatHeaderTarget) && <span className="breadcrumb-slash" aria-hidden="true">/</span>}</span>}{(!embeddedThreadId || !thread?.projectName || chatHeaderTarget) && <strong title={conversationTitle}>{conversationTitle}</strong>}</div>{preferences.showThreadDetails && thread && metadataInline && <p className="conversation-metadata" title={metadataDetail} aria-label={[...metadataSegments, metadataModel?.provider, threadStatus(thread)].filter(Boolean).join(' · ')}>{metadataInline}</p>}{thread&&<SessionBranchLineage thread={thread} overview={sessionBranchOverview} onOpenThread={select}/>}</>} actions={<><div className="conversation-find-owner conversation-find-owner-frame">{!mainFind.open&&mainFind.trigger}</div>{thread&&<SessionBranchMenu thread={thread} messages={snapshot.messages.filter(item=>item.threadId===thread.id)} overview={sessionBranchOverview} reloadOverview={reloadSessionBranch} onOpenThread={select} onOpenFileCheckpoints={()=>{if(!thread)return;if(splitRoot)void openSplitTool('diff',undefined,true,thread.id).catch(cause=>reportError(messageOf(cause)));else revealWorkspaceTool('diff');}} onChanged={()=>void refresh()}/>}{thread&&<button type="button" className="icon-button" aria-label="Export as Markdown" title="Export as Markdown…" onClick={()=>exportThread(thread)}><FileDown size={15}/></button>}{!online&&<span className="connection-state" title="Reconnecting"><WifiOff size={13}/>Reconnecting</span>}{pinnedThreadId&&!embeddedThreadId&&<button type="button" className={`icon-button workspace-panel-toggle ${layout.rightPanelOpen ? 'selected' : ''}`} aria-label={layout.rightPanelOpen ? 'Hide workspace panel' : 'Open workspace panel'} aria-pressed={layout.rightPanelOpen} title={`${layout.rightPanelOpen ? 'Close right panel' : 'Open right panel'} (${shortcutKeys(keybindingsForPlatform.toggleRightPanel)})`} aria-keyshortcuts={ariaKeyShortcuts(['toggle-workspace-panel'], keybindingsForPlatform)} onClick={() => { if (panelOpenRef.current) rescuePanelFocus(); setLayout(value => value.rightPanelOpen ? { ...value, rightPanelOpen: false } : { ...value, rightPanelOpen: true }); }}><PanelRight size={17} /></button>}</>}>
+  const projectConnectThread = snapshot.threads.find(item => item.id === projectConnectTarget.current?.threadId);
+  const projectConnectStarted = !canConnectFolder(projectConnectThread);
 
-      {detachedThread&&<div className="notice">Conversation open in another window.<button className="quiet" onClick={()=>void desktop?.bridge.focus(detachedThread.id)}>Focus chat</button></div>}<div className="conversation-frame" ref={conversationFrame} data-prompt-nav={promptNav.visible?'':undefined}><span className="sr-only" id={promptNavDescription}>Loaded prompts only. Alt+Up for previous prompt, Alt+Down for next prompt.</span><ChatScrollIndicator scrollRef={conversation} controllerRef={conversationMotion} contentKey={thread?.id} prompts={promptNav}/>{mainFind.open&&mainFind.bar}<div inert={threadHeld} ref={conversation} className={`conversation-scroll${latestAvailable?' has-jump-latest':''}${mainFind.open?' has-conversation-find':''}`} onScroll={rememberPosition} aria-label="Conversation" tabIndex={0}>{[thread, ...snapshot.threads.filter(item => item.id !== thread?.id && Object.values(dirtyWidgets).includes(item.id))].toSorted((a, b) => (a?.createdAt ?? '').localeCompare(b?.createdAt ?? '') || (a?.id ?? '').localeCompare(b?.id ?? '')).map(panelThread => {
-        const thread = panelThread;
-        const messages = snapshot.messages.filter(item => item.threadId === thread?.id);
-        const artifacts = snapshot.artifacts.filter(item => item.threadId === thread?.id && item.lifecycle === 'active');
-        const conversationArtifacts = snapshot.artifacts.filter(item => item.threadId === thread?.id);
-        const requests = snapshot.requests.filter(item => visibleInputRequest(item,thread?.id));
-        const operations = snapshot.operations.filter(item => item.threadId === thread?.id);
-        const historyId = thread?.id ?? 'new';
-        const present = new Set(messages.map(message => message.id));
-        const older = historyId===activeHistoryId?activeOlder:(olderMessages.current.get(historyId) ?? []).filter(message => !present.has(message.id));
-        const allMessages = [...older, ...messages];
-        const historyStart = historyStarts.current.get(historyId) ?? Math.max(0, allMessages.length - 100);
-        historyStarts.current.set(historyId, historyStart);
-        const artifactMessageIds = new Set(conversationArtifacts.map(artifact => artifact.messageId));
-        const visibleMessageIds = new Set(allMessages.slice(historyStart).map(message => message.id));
-        const canLoadHistory = canLoadConversationHistory(historyStart,snapshot.messagesTruncated?.[historyId]??0,older.length);
-        // Group before paging to keep each run's full history and stable first-message key.
-        const messageRows = groupWorkActivity(allMessages, artifactMessageIds).filter(({ message, updates }) => artifactMessageIds.has(message.id) || (updates ?? [message]).some(update => visibleMessageIds.has(update.id)));
-        const promptOrdinals=new Map(messageRows.filter(({message,updates})=>!updates&&message.role==='user').map(({message},index)=>[message.id,index+1] as const));
-        const rowBreaks = new Map(dayBreaks(messageRows, row => row.message.createdAt).map(item => [item.beforeIndex, item.dayKey]));
-        const turnTimings = snapshot.turnTimings ?? [];
-        for (const item of turnTimings) if (item.threadId === thread?.id && !item.endedAt) liveTurns.current.add(item.runId);
-        const lastRowByRun = new Map<string, number>();
-        messageRows.forEach((row, index) => { for (const update of row.updates ?? [row.message]) if (update.runId) lastRowByRun.set(update.runId, index); });
-        const turnLines = new Map<number, TurnTimingV1[]>();
-        const orphanTurns: TurnTimingV1[] = [];
-        for (const item of turnTimings) { if (item.threadId !== thread?.id || !item.endedAt) continue; const index = lastRowByRun.get(item.runId); if (index === undefined) { orphanTurns.push(item); continue; } (turnLines.get(index) ?? turnLines.set(index, []).get(index)!).push(item); }
-        for (const item of orphanTurns) { const anchor = messageRows.reduce((found, row, index) => row.message.createdAt <= item.endedAt! ? index : found, -1); if (anchor >= 0) (turnLines.get(anchor) ?? turnLines.set(anchor, []).get(anchor)!).push(item); }
-        return <div key={thread?.id ?? 'new'} hidden={thread?.id !== (mainDetached?undefined:resolvedMainId)} ref={thread?.id!==(mainDetached?undefined:resolvedMainId)?undefined:visibleWrapper} {...(thread?.id===(mainDetached?undefined:resolvedMainId)?{'data-conversation-owner':historyId}:{})}><div className={`conversation ${!allMessages.length && !artifacts.length ? 'conversation-empty' : ''}`}>
-        {!loaded && !error && <LoadingState pending hasContent={false} label="Opening workspace…" skeleton={<ConversationSkeleton/>}/>}
-        {loaded && !allMessages.length && !artifacts.length && (thread && threadWorking(thread) ? <RunProgressCard thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} /> : <EmptyWorkspace key={thread?.id??'empty'} working={thread?.status==='working'} needsSetup={!models.length} onPrompt={prompt=>starterInput.current?.(prompt)} onConnect={()=>{setSettingsSection('providers');setSettingsOpen(true);}} onProject={()=>openProjectSelection(thread?.id)}/>)}
-        {canLoadHistory && <button ref={historyId===activeHistoryId?activeHistoryControl:undefined} className="load-history quiet" onFocus={(event) => { historyControlFocusTimes.current.set(event.currentTarget, performance.now()); }} onClick={(event) => { const historyControl = event.currentTarget; const focusTime = historyControlFocusTimes.current.get(historyControl); const pointerPress = event.detail !== 0 && focusTime !== undefined && performance.now() - focusTime < 500; if ((event.detail === 0 && document.activeElement === historyControl) || (event.detail !== 0 && !pointerPress)) { historyFocusGeneration.current += 1; historyFocusAction.current = { owner: historyId, control: historyControl, generation: historyFocusGeneration.current, ownedBeforeCommit: false }; } if (historyStart > 0) { captureHistoryAnchor(historyId); if (historyFocusAction.current?.control === historyControl && document.activeElement === historyControl) historyFocusAction.current.ownedBeforeCommit = true; historyStarts.current.set(historyId, Math.max(0, historyStart - 100)); setHistoryCounts(previous => ({ ...previous, [historyId]: (previous[historyId] ?? 0) + 1 })); } else if (thread?.id) { const topId = allMessages[historyStart]?.id; const stored = olderMessages.current.get(historyId) ?? [], head = messages[0]?.id; const anchor = stored.length && lastWindowHeads.current.get(historyId) === head ? stored[0].id : head; lastWindowHeads.current.set(historyId, head); void getThreadMessages(thread.id, anchor).then(page => { const known = new Set(stored.map(item => item.id)), fresh = page.messages.filter(item => !known.has(item.id)); const merged = [...stored, ...fresh].sort((a, b) => a.createdAt.localeCompare(b.createdAt)); olderMessages.current.set(historyId, merged); while (olderMessages.current.size > 8) { const stale = [...olderMessages.current.keys()].find(key => key !== historyId); if (stale === undefined) break; olderMessages.current.delete(stale); lastWindowHeads.current.delete(stale); historyStarts.current.delete(stale); readingPositions.current.delete(stale); } const topIndex = merged.findIndex(item => item.id === topId); historyStarts.current.set(historyId, Math.max(0, (topIndex === -1 ? merged.length : topIndex) - 100)); captureHistoryAnchor(historyId); if (historyFocusAction.current?.control === historyControl && document.activeElement === historyControl) historyFocusAction.current.ownedBeforeCommit = true; setOlderPageTick(value => value + 1); }).catch(cause => { if (historyFocusAction.current?.control === historyControl) historyFocusAction.current = null; reportError(messageOf(cause)); }); } }}>Load earlier messages</button>}
-        {messageRows.map(({ message, updates }, rowIndex) => {
-          const roleLabel = messageRoleLabel(message.role), hasTime = Boolean(!updates && formatMessageTime(message.createdAt, preferences.timeFormat));
-          return <Fragment key={message.id}>{rowBreaks.has(rowIndex) && <ConversationDayDivider dayKey={rowBreaks.get(rowIndex) ?? ''} now={localNow}/>}<div data-message-id={message.id} {...(promptOrdinals.has(message.id)?{'data-prompt-row':'',tabIndex:-1,role:'group','aria-label':`Your prompt ${promptOrdinals.get(message.id)} of ${promptOrdinals.size}`,'aria-describedby':promptNavDescription}:{})} data-arrival={liveMessages.current.has(message.id)?'true':undefined} className={`message message-${message.role}`}><span className="sr-only">{roleLabel}</span><div className="message-content">{updates ? <WorkActivity updates={updates} /> : message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}>{fileRefContext?<FileReferenceProvider value={fileRefContext}><AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} /></FileReferenceProvider>:<AssistantProse message={message} arrivals={liveMessages.current} active={Boolean(thread?.runId&&thread.runId===message.runId)} onJump={onReplyJump} />}</SourceMessage>:message.role==='user'?<><UserPromptDisclosure text={message.content}/><MessageAttachments attachments={message.attachments}/></>:<Markdown text={message.content} />}{!updates&&message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}{!updates&&<CopyButton text={message.content} label="Copy message"/>}</div>{hasTime && <div className="message-meta"><MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat}/></div>}{conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}</div>{turnLines.get(rowIndex)?.map(item => <TurnDuration key={item.runId} timing={item} timeFormat={preferences.timeFormat} arrival={liveTurns.current.has(item.runId)} />)}</Fragment>;
-        })}
-        {conversationArtifacts.filter(artifact => !allMessages.some(message => message.id === artifact.messageId)).map(renderConversationArtifact)}
-        {requests.map(request => <InputDecision key={request.presentation?`${request.threadId}:${request.id}:planning`:`${request.id}:${request.revision}`} request={request} snapshot={snapshot} refresh={refresh} />)}{operations.map(operation => <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={thread} onOpenBackgroundWork={onOpenBackgroundWorkRequest??(()=>openBackgroundWork())} />)}
-        {thread?.projectId && <DependencyCheckCard threadId={thread.id} projectId={thread.projectId} />}
-        {loaded&&thread&&thread.id===(mainDetached?undefined:(snapshot.threads.find(item=>item.id===selectedId)??snapshot.threads.find(item=>item.id===snapshot.activeThreadId))?.id)&&<><VerificationPanel threadId={thread.id}/><ToolProgramPanel threadId={thread.id} ownerKey={JSON.stringify([thread.id,thread.runId,thread.epoch,thread.accountId??null,thread.projectId??null,thread.workspaceId??null])}/></>}
-        {thread?.error && <p className="notice" role="status">{thread.error}</p>}
-      </div></div>; })}</div>
-      {latestAvailable && <button className="jump-latest secondary" onClick={() => { const position=conversationMotion.current?.jump();if(position)readingPositions.current.set(thread?.id??'new',position);setLatestAvailable(false);setAnnouncement(''); }}>Jump to latest<ArrowUp size={13} /></button>}</div>
-      <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
-      <div className="sr-only" aria-live="assertive" aria-atomic="true">{alert}</div>
-      {loaded && thread && threadWorking(thread) && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.artifacts.some(artifact => artifact.threadId === thread.id && artifact.lifecycle === 'active')) && <RunStrip thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} />}
-      <div style={{display:'contents'}} inert={threadHeld}>{thread&&delegatedThread(thread)?<div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>:loaded&&thread&&threadParent(thread)?<SideThreadComposer key={thread.id} thread={thread} modelId={modelId} refresh={refresh} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:loaded ? <Composer starterInput={starterInput} usageOpen={liveUsage?.open??liveUsageOpen} onShowUsage={liveUsage?.toggle??(()=>setLiveUsageOpen(value=>!value))} onComposerChangesAvailability={reportComposerChanges} modelPickerRequest={pickerRequest?.threadId===thread?.id?pickerRequest?.id:undefined} onModelPickerOpened={id=>setModelPickerRequest(current=>current?.id===id?undefined:current)} sharedComposers={host?.composers??sharedComposers} selectProject={openProjectSelection} predictionBlocked={Boolean(embeddedThreadId&&!embeddedActive) || threadHeld || Boolean(projectPicker) || projectConnectOpen || settingsOpen || usageOpen || Boolean(resourcePicker) || rename || (mobile && sidebarOpen)} key={thread?.id ?? 'new'} thread={thread} models={models} modelId={modelId} setModelId={updateModel} modelResolution={modelResolution} compactionOutcome={thread ? compactionFeeds[thread.id]?.outcome : undefined} onCompactionInspectorOpenChange={reportCompactionInspectorOpen} onEditProjectDefaults={modelResolution?.projectId&&workspaceEnvelope?.projects.some(item=>item.id===modelResolution.projectId)?()=>setModelDefaultsRequest(value=>value+1):undefined} snapshot={snapshot} ensureThread={ensureThread} onNewTask={id=>{void newThreadRef.current(id).catch(error=>reportError(messageOf(error)));}} dockRef={embeddedThreadId?registerDock:(!pinnedThreadId&&!navigationOnly&&!canvasActive&&!customDock&&!splitRoot?registerDockNode:undefined)} busy={composerBusy || threadCreating} runAction={runComposerAction} refresh={refresh} setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }} openResource={openResourcePicker} inspectChanges={()=>revealWorkspaceTool('diff')} openPullRequestPanel={()=>revealWorkspaceTool('pull-request')} reportError={reportError} onSide={async content=>{setSideOpen(true);if(!sideChat.current)throw new Error("The side conversation is still opening.");await sideChat.current.ask(content);}} /> : <div className="composer-dock"><LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton/>}/></div>}</div>
+  const openElsewhere = new Set([thread?.id, ...besideIds]);
+  const besideChoices = [...snapshot.threads]
+    .filter(item => !openElsewhere.has(item.id) && !delegatedThread(item))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    .slice(0, 8);
+  const chatActions = chat ? chat.beside && (
+    <>
+      <button type="button" className="icon-button" aria-label="Open in new window" title="Open in new window" onClick={() => unsaved ? toast(UNSAVED_CHAT) : chat.beside!.popOut()}>
+        <AppWindow size={16} />
+      </button>
+      <button type="button" className="icon-button" aria-label={`Close ${conversationTitle}`} title="Close this chat" onClick={() => unsaved ? toast(UNSAVED_CHAT) : chat.beside!.close()}>
+        <X size={16} />
+      </button>
+    </>
+  ) : (
+    <>
+      {!mobile && besideChoices.length > 0 && (
+        <ActionMenu
+          label="Open a chat beside this one"
+          title={besideIds.length >= MAX_BESIDE ? 'Close a chat to open another' : 'Open a chat beside this one'}
+          icon={<Columns2 size={16} aria-hidden="true" />}
+          iconOnly
+          open={besideMenu}
+          onOpenChange={setBesideMenu}
+          disabled={besideIds.length >= MAX_BESIDE}
+          items={besideChoices.map(item => ({ id: item.id, label: displayThreadTitle(item), onSelect: () => openBeside(item.id) }))}
+        />
+      )}
+      {thread && !mobile && (
+        <button type="button" className="icon-button" aria-label="Open in new window" title="Open in new window" onClick={() => void popOut(thread.id).catch(cause => reportError(messageOf(cause)))}>
+          <AppWindow size={16} />
+        </button>
+      )}
+    </>
+  );
 
+  const chatView = chat && loaded && !thread ? (
+    <div className="panel-empty">
+      <strong>This chat is no longer open</strong>
+      <p>It was archived. Find it under Settings, About.</p>
+    </div>
+  ) : (
+    <ChatView
+      headerLabel={conversationHeaderLabel}
+      header={
+        <div className="breadcrumb">
+          {projectLabel && (
+            <span className="breadcrumb-project" title={projectLabel}>
+              <span>{projectLabel}</span>
+              <span className="breadcrumb-slash" aria-hidden="true">/</span>
+            </span>
+          )}
+          <strong title={conversationTitle}>{conversationTitle}</strong>
+        </div>
+      }
+      actions={
+        <>
+          {!online && (
+            <span className="connection-state" title="Reconnecting">
+              <WifiOff size={13} />
+              Reconnecting
+            </span>
+          )}
+          {chatActions}
+        </>
+      }
+    >
+      <SurfaceBoundary label="conversation" resetKey={thread?.id ?? 'new'}>
+        <Transcript
+          snapshot={snapshot}
+          loaded={loaded}
+          error={error}
+          thread={thread}
+          activeThreadId={thread?.id}
+          dirtyWidgets={dirtyWidgets}
+          theme={theme}
+          preferences={preferences}
+          draftProjectName={draftProjectName}
+          models={models}
+          fileRefContext={fileRefContext}
+          findScopeRef={findScope}
+          liveMessages={liveMessages}
+          liveTurns={liveTurns}
+          announcement={announcement}
+          alert={alert}
+          onAnnouncement={setAnnouncement}
+          refresh={refresh}
+          reportError={reportError}
+          onDirtyWidget={onDirtyWidget}
+          onConnectModel={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
+          onSelectProject={threadId => openProjectSelection(threadId)}
+        />
+      </SurfaceBoundary>
+      {thread && delegatedThread(thread) ? (
+        <div className="canvas-thread-readonly">Read-only. Continue or stop it in the parent conversation.</div>
+      ) : loaded ? (
+        <Composer
+          starterInput={starterInput}
+          sharedComposers={composers}
+          selectProject={openProjectSelection}
+          predictionBlocked={Boolean(projectPicker || projectConnectOpen || settingsOpen || resourcePicker || rename || (mobile && sidebarOpen))}
+          key={thread?.id ?? 'new'}
+          thread={thread}
+          models={models}
+          modelId={modelId}
+          setModelId={updateModel}
+          modelResolution={modelResolution}
+          compactionOutcome={thread ? compactionFeeds[thread.id]?.outcome : undefined}
+          onCompactionInspectorOpenChange={reportCompactionInspectorOpen}
+          onEditProjectDefaults={modelResolution.projectId ? () => { setSettingsSection('general'); setSettingsOpen(true); } : undefined}
+          snapshot={snapshot}
+          ensureThread={ensureThread}
+          dockRef={registerDockNode}
+          busy={composerBusy || threadCreating}
+          runAction={runComposerAction}
+          refresh={refresh}
+          setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
+          openResource={openResourcePicker}
+          reportError={reportError}
+        />
+      ) : (
+        <div className="composer-dock">
+          <LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton />} />
+        </div>
+      )}
+    </ChatView>
+  );
 
-    </ChatView></div></SourceWorkbenchProvider>
-    </SummaryLayout>}
+  const dialogs = (
+    <>
+      {confirmArchive && (
+        <Dialog title="Archive thread?" close={() => setConfirmArchive(null)}>
+          <p>You can restore it under Settings, About.</p>
+          <footer className="dialog-actions">
+            <button className="quiet" onClick={() => setConfirmArchive(null)}>Cancel</button>
+            <button className="primary" onClick={() => { const id = confirmArchive; setConfirmArchive(null); void archive(id, false, true); }}>Archive thread</button>
+          </footer>
+        </Dialog>
+      )}
+      {archiveThread && (
+        <Dialog title="Unsaved edits" close={() => setArchiveThread(null)}>
+          <p>This thread has unsaved edits. Save them first, or discard them.</p>
+          {error && <p role="status" className="error-text">{error}</p>}
+          <footer className="dialog-actions">
+            <button className="secondary" onClick={() => { select(archiveThread); setArchiveThread(null); }}>Open the thread</button>
+            <button className="quiet" onClick={() => void archive(archiveThread, true)}>Discard edits and archive</button>
+          </footer>
+        </Dialog>
+      )}
+      {resourcePicker && (
+        <ResourcePicker
+          key={resourcePicker.session}
+          threadId={resourcePicker.threadId}
+          opener={resourcePicker.opener}
+          close={() => setResourcePicker(current => current === resourcePicker ? null : current)}
+          refresh={refresh}
+        />
+      )}
+      {projectPicker && (
+        <ProjectPicker
+          open
+          authority={{ kind: 'local' }}
+          projects={workspaceEnvelope?.projects ?? []}
+          selectedProjectId={projectPicker.threadId ? snapshot.threads.find(value => value.id === projectPicker.threadId)?.projectId : draftProjectId}
+          initialActiveProjectId={projectPicker.initialActiveProjectId}
+          recentProjectIds={[...new Set([...snapshot.threads].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).flatMap(value => value.projectId ? [value.projectId] : []))]}
+          busy={projectPicking}
+          error={projectPickerError}
+          onClose={closeProjectSelection}
+          onSelect={pickProject}
+          onAddProject={() => { projectConnectPicker.current = projectPicker; setProjectPicker(null); openProjectConnect({}); }}
+        />
+      )}
+      {projectConnectOpen && (
+        <Dialog title="Connect project" close={closeProjectConnect} closeDisabled={projectConnecting} initialFocusRef={projectConnectName}>
+          {projectConnectStarted && <p className="panel-note">Connect a project before starting this thread.</p>}
+          <form aria-busy={projectConnecting} onSubmit={event => { event.preventDefault(); void connectProject(); }}>
+            <label className="field">
+              Project name{' '}
+              <input
+                ref={projectConnectName}
+                required
+                maxLength={100}
+                placeholder="My project"
+                readOnly={projectConnecting}
+                value={projectName}
+                aria-describedby="connect-project-name-hint"
+                onChange={event => setProjectName(event.target.value)}
+              />
+            </label>
+            <small id="connect-project-name-hint" className="field-hint">Shown in the project list</small>
+            <label className="field">
+              Local folder{' '}
+              <input
+                ref={projectConnectPath}
+                required
+                maxLength={4096}
+                readOnly={projectConnecting}
+                value={projectPath}
+                placeholder={projectPathPlaceholder}
+                aria-invalid={Boolean(projectConnectError) || projectPathError}
+                aria-describedby={projectConnectError || projectPathError ? 'connect-project-path-hint connect-project-path-error' : 'connect-project-path-hint'}
+                onBlur={() => setProjectPathTouched(true)}
+                onChange={event => { setProjectPath(event.target.value); setProjectConnectError(''); }}
+              />
+            </label>
+            <p id="connect-project-path-hint" className="field-hint">Full path to the folder</p>
+            {projectConnectFormError && <p role="alert" className="error-text">{projectConnectFormError}</p>}
+            {projectPathError ? (
+              <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path. It must start with / (or a drive letter on Windows).</p>
+            ) : projectConnectError && (
+              <p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>
+            )}
+            <footer className="dialog-actions">
+              <button type="button" className="quiet" disabled={projectConnecting} onClick={closeProjectConnect}>Cancel</button>
+              <button className="primary" disabled={projectConnecting || !projectName.trim() || !projectPath.trim()}>
+                {projectConnecting ? 'Connecting…' : 'Connect project'}
+              </button>
+            </footer>
+          </form>
+        </Dialog>
+      )}
+      {settingsOpen && (
+        <SettingsWindow
+          environmentSettings={<EnvironmentSettings />}
+          initialSection={settingsSection}
+          keybindings={keybindingsForPlatform}
+          snapshot={snapshot}
+          modelError={modelError}
+          refresh={refresh}
+          loadModels={loadModels}
+          close={() => setSettingsOpen(false)}
+          addResource={() => {
+            setSettingsOpen(false);
+            void ensureThread(async id => {
+              if (thread) return;
+              const pending = await journalReadRecord<string>('draft:new');
+              if (pending?.value) {
+                await journalWrite(`draft:${id}`, pending.value);
+                await journalCompareAndSwap('draft:new', pending.generation, '');
+              }
+            }).then(id => openResourcePicker(id)).catch(cause => reportError(messageOf(cause)));
+          }}
+        />
+      )}
+      {rename && thread && (
+        <Dialog title="Rename thread" initialFocusRef={renameInput} close={() => setRename(false)}>
+          <form onSubmit={event => {
+            event.preventDefault();
+            void command('thread.rename', { title: title.trim() }, thread.id)
+              .then(async () => { await refresh(); setRename(false); })
+              .catch(cause => reportError(messageOf(cause)));
+          }}>
+            <label className="field">
+              Thread name{' '}
+              <input
+                ref={el => {
+                  renameInput.current = el;
+                  if (el && !renameSelected.current) { renameSelected.current = true; el.select(); }
+                }}
+                autoFocus
+                required
+                value={title}
+                maxLength={180}
+                onChange={event => setTitle(event.target.value)}
+              />
+            </label>
+            <footer className="dialog-actions">
+              <button type="button" className="quiet" onClick={() => setRename(false)}>Cancel</button>
+              <button className="primary" disabled={!title.trim()}>Save name</button>
+            </footer>
+          </form>
+        </Dialog>
+      )}
+    </>
+  );
 
-    {!hostWorkspaceContext&&(layout.rightPanelOpen||panelLeaving||!embeddedThreadId&&Boolean(desktop?.state.dockedBrowser))&&<div className="workspace-tools">
-    {(layout.rightPanelOpen||panelLeaving) && <WorkspacePanel regionRef={focusStandardPanel?panelRegionRef:undefined} reviewRequest={reviewRequest} onReviewHandled={handleReviewRequest} fileReveal={fileReveal} onFileRevealHandled={handleFileReveal} excerptComposer={excerptComposerFor({authority:{kind:'local'},threadId:thread?.id})} refresh={refresh} snapshot={snapshot} preferredResourceId={focusedResource} threadId={thread?.id} preferences={preferences} layout={layout} leaving={panelLeaving&&!layout.rightPanelOpen} onLeave={()=>setPanelLeaving(false)} setWidth={rightPanelWidth => setLayout(value => ({ ...value, rightPanelWidth }))} resizeBounds={panelBounds} close={closePanel} onConnect={()=>openProjectConnect({threadId:thread?.id,projectId:thread?.projectId})}
-      onOpenBrowser={desktop?.context.surface.kind==='main'?()=>{void openManualBrowser('').catch(cause=>reportError(messageOf(cause)));}:undefined}
-      onOpenSideChat={thread&&!thread.sideParentId?()=>setSideOpen(true):undefined} />}
-    {!embeddedThreadId&&<DesktopBrowserDock/>}
-    </div>}
-    {thread&&!thread.sideParentId&&<SideChat key={thread.id} ref={sideChat} parent={thread} snapshot={snapshot} modelId={modelId} open={sideOpen} onClose={()=>setSideOpen(false)} refresh={refresh} timeFormat={preferences.timeFormat}/>}
-    </div>}</div>{openedPlugins.map(id=>{const plugin=plugins.find(value=>value.id===id);return plugin?<PluginFrame key={id} plugin={plugin} projectColors={preferences.projectColors} theme={theme} active={selectedPluginId===id&&!selectedPluginWorkspace}/>:null;})}{openedPluginWorkspaces.map(item=>{const plugin=plugins.find(value=>value.id===item.pluginId),contribution=plugin?.workspaces?.find(value=>value.id===item.workspaceId);return plugin&&contribution?<PluginFrame key={item.pluginId+':'+item.workspaceId} plugin={plugin} projectColors={preferences.projectColors} workspace={contribution} theme={theme} active={selectedPluginWorkspace===item.pluginId+':'+item.workspaceId}/>:null;})}</div>}
-    {!embeddedThreadId&&<><Toaster dock={dockNode}/><TooltipLayer key={layout.sidebarCollapsed?'sidebar-collapsed':'sidebar-open'}/></>}
-    {confirmArchive && <Dialog title="Archive thread?" close={() => setConfirmArchive(null)}><p>The saved conversation will move to Archive in Settings. Restore it there whenever you need it.</p><footer className="dialog-actions"><button className="quiet" onClick={() => setConfirmArchive(null)}>Cancel</button><button className="primary" onClick={() => { const id = confirmArchive; setConfirmArchive(null); void archive(id, false, true); }}>Archive thread</button></footer></Dialog>}
-    {archiveThread && <Dialog title="Uncheckpointed widget edits" close={() => setArchiveThread(null)}><p>Checkpoint your widget edits before archiving this thread, or explicitly discard them.</p>{error&&<p role="status" className="error-text">{error}</p>}<footer className="dialog-actions"><button className="secondary" onClick={() => { select(archiveThread); setArchiveThread(null); }}>Return to checkpoint</button><button className="quiet" onClick={() => void archive(archiveThread, true)}>Discard edits and archive</button></footer></Dialog>}
-    {resourcePicker && <ResourcePicker key={resourcePicker.session} threadId={resourcePicker.threadId} opener={resourcePicker.opener}
-      close={() => setResourcePicker(current => current === resourcePicker ? null : current)} refresh={refresh} />}
-    {projectPicker&&<ProjectPicker open authority={{kind:'local'}} projects={workspaceEnvelope?.projects??[]} selectedProjectId={snapshot.threads.find(value=>value.id===projectPicker.threadId)?.projectId} initialActiveProjectId={projectPicker.initialActiveProjectId} overview={projectOverview}
-      recentProjectIds={[...new Set([...snapshot.threads].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).flatMap(value=>value.projectId?[value.projectId]:[]))]}
-      colors={preferences.projectColors} busy={projectPicking} error={projectPickerError} onClose={closeProjectSelection} onSelect={pickProject} onColorChange={saveProjectColor}
-      onAddProject={()=>{projectConnectPicker.current=projectPicker;setProjectPicker(null);openProjectConnect({});}}/>}
-    {projectConnectOpen&&<Dialog title="Connect project" close={closeProjectConnect} closeDisabled={projectConnecting} initialFocusRef={projectConnectName}>
-      {projectConnectStarted&&<p className="panel-note">Connect a project before starting this thread.</p>}
-      <form aria-busy={projectConnecting} onSubmit={event=>{event.preventDefault();void connectProject();}}>
-        <label className="field">Project name<input ref={projectConnectName} required maxLength={100} placeholder="My project" readOnly={projectConnecting}
-          value={projectName} aria-describedby="connect-project-name-hint" onChange={event=>setProjectName(event.target.value)}/></label>
-        <small id="connect-project-name-hint" className="field-hint">Shown in the project picker · up to 100 characters</small>
-        <label className="field">Local folder<input ref={projectConnectPath} required maxLength={4096} readOnly={projectConnecting}
-          value={projectPath} placeholder={projectPathPlaceholder} aria-invalid={Boolean(projectConnectError)||projectPathError}
-          aria-describedby={projectConnectError||projectPathError?'connect-project-path-hint connect-project-path-error':'connect-project-path-hint'}
-          onBlur={()=>setProjectPathTouched(true)} onChange={event=>{setProjectPath(event.target.value);setProjectConnectError('');}}/></label>
-        <p id="connect-project-path-hint" className="field-hint">Absolute path on the host machine</p>
-        {projectConnectFormError&&<p role="alert" className="error-text">{projectConnectFormError}</p>}
-        {projectPathError? <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path. It must start with / (or a drive letter on Windows).</p> : projectConnectError&&<p role="alert" id="connect-project-path-error" className="error-text">{`Couldn't connect that folder: ${projectConnectError}`}</p>}
-        <footer className="dialog-actions">
-          <button type="button" className="quiet" disabled={projectConnecting} onClick={closeProjectConnect}>Cancel</button>
-          <button className="primary" disabled={projectConnecting||!projectName.trim()||!projectPath.trim()}>{projectConnecting?'Connecting…':'Connect project'}</button>
-        </footer>
-      </form>
-    </Dialog>}
-    <UsageDialog open={usageOpen} onClose={()=>setUsageOpen(false)} reports={usageReport?[usageReport]:[]} requests={usageThreadId?(snapshot.modelRequests?.[usageThreadId]??[]):[]} onRefresh={refresh}/>
-    {switcher && <ThreadSwitcher rows={switcher.order.map(id => { const t = snapshot.threads.find(item => item.id === id); return {id, title: t?.title ?? id, statusLabel: t ? threadStatus(t) : '', unread: Boolean(t?.presentation?.unread), active: id === thread?.id}; })} index={switcher.index} onPick={i => { const target = switcher.order[i]; setSwitcher(null); if (target) select(target); }} onCancel={() => setSwitcher(null)}/>}
-    {settingsOpen && <SettingsWindow openBrowser={desktop?.context.surface.kind==='main'?openManualBrowser:undefined} environmentSettings={<EnvironmentSettings/>} initialSection={settingsSection} keybindings={keybindingsForPlatform} snapshot={snapshot} modelError={modelError} refresh={refresh} loadModels={loadModels} close={() => setSettingsOpen(false)} addResource={() => { setSettingsOpen(false); void ensureThread(async id => { if (thread) return; const pending = await journalReadRecord<string>('draft:new'); if (pending?.value) { await journalWrite(`draft:${id}`, pending.value); await journalCompareAndSwap('draft:new', pending.generation, ''); } }).then(id=>openResourcePicker(id)).catch(error => reportError(messageOf(error))); }} />}
-    {rename && thread && <Dialog title="Rename thread" initialFocusRef={renameInput} close={() => setRename(false)}><form onSubmit={event => { event.preventDefault(); void command('thread.rename', { title: title.trim() }, thread.id).then(async () => { await refresh(); setRename(false); }).catch(error => reportError(messageOf(error))); }}><label className="field">Thread name<input ref={el => { renameInput.current = el; if (el && !renameSelected.current) { renameSelected.current = true; el.select(); } }} autoFocus required value={title} maxLength={180} onChange={event => setTitle(event.target.value)} /></label><footer className="dialog-actions"><button type="button" className="quiet" onClick={() => setRename(false)}>Cancel</button><button className="primary" disabled={!title.trim()}>Save name</button></footer></form></Dialog>}
-  </div></WorkspaceProvider></WorkspaceNotificationContext.Provider>;
+  if (chat?.beside) return <section ref={chatRoot} className="chat-beside" data-thread-id={chat.threadId} aria-label={conversationTitle}>{chatView}{dialogs}</section>;
+
+  return (
+    <WorkspaceNotificationContext.Provider value={notifications}>
+      <WorkspaceProvider value={workspaceContext}>
+        <div
+          ref={projectConnectScope}
+          className={`app-shell ${layout.rightPanelOpen ? 'has-right-panel' : ''}`}
+          inert={desktop?.closing || undefined}
+          style={shellStyle}
+          data-sidebar-collapsed={layout.sidebarCollapsed}
+          data-chat-width={preferences.chatWidth}
+          data-contrast={preferences.contrast}
+          data-word-wrap={preferences.wordWrap}
+          data-panel-animations={preferences.panelAnimations}
+        >
+          <a
+            href="#app-main-workarea"
+            className="skip-link"
+            onClick={event => {
+              event.preventDefault();
+              const target = document.getElementById('app-main-workarea');
+              target?.scrollIntoView();
+              target?.focus({ preventScroll: true });
+            }}
+          >
+            Skip to main content
+          </a>
+          {sidebarOpen && <button ref={sidebarScrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+          {!chat && <ShellSidebar
+            elementRef={sidebar}
+            searchRef={searchRef}
+            mobile={mobile}
+            open={sidebarOpen}
+            layout={layout}
+            preferences={preferencesForPlatform}
+            positionalShortcuts
+            matching={matching}
+            onRowOrder={ids => { sidebarRows.current = ids; }}
+            selectedId={thread?.id}
+            loaded={loaded}
+            creating={composerBusy || threadCreating}
+            search={search}
+            setSearch={setSearch}
+            close={() => setSidebarOpen(false)}
+            toggleCollapsed={event => {
+              prepareSidebarToggle(event);
+              setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed }));
+            }}
+            setFolded={(key, folded) => setLayout(value => ({ ...value, folded: { ...value.folded, [key]: folded } }))}
+            select={select}
+            create={() => void newThreadRef.current(undefined).catch(cause => reportError(messageOf(cause)))}
+            settings={() => { setSettingsSection('general'); setSettingsOpen(true); }}
+            rename={item => {
+              void saveDrafts().then(() => {
+                renameSelected.current = false;
+                selectNow(item.id);
+                setTitle(displayThreadTitle(item));
+                setRename(true);
+              }).catch(cause => reportError(messageOf(cause)));
+            }}
+            archive={id => void archive(id)}
+            openBeside={mobile ? undefined : openBeside}
+            popOut={mobile ? undefined : id => void popOut(id).catch(cause => reportError(messageOf(cause)))}
+            presentation={async (item, patch) => {
+              if (patch.pinned === false && preferences.unpinConfirmation && !window.confirm('Unpin this thread?')) return false;
+              try {
+                await command('thread.presentation', patch, item.id);
+                void refresh().catch(cause => reportError(messageOf(cause)));
+                return true;
+              } catch (cause) {
+                reportError(messageOf(cause));
+                return false;
+              }
+            }}
+          />}
+          {!chat && !mobile && !layout.sidebarCollapsed && (
+            <ResizeHandle
+              label="Resize sidebar"
+              value={layout.sidebarWidth}
+              minimum={232}
+              maximum={380}
+              side="left"
+              change={sidebarWidth => setLayout(value => ({ ...value, sidebarWidth }))}
+            />
+          )}
+          <div className="workspace-layout-workarea" ref={workareaErrorsRef} role="main" id="app-main-workarea" tabIndex={-1} aria-label="Conversation workspace">
+            {!chat && (layout.sidebarCollapsed || mobile) && (
+              <button
+                type="button"
+                className="icon-button sidebar-recovery"
+                aria-label={mobile ? 'Open navigation' : 'Expand sidebar'}
+                title={mobile ? 'Open navigation' : `Expand sidebar (${shortcutKeys(keybindingsForPlatform.toggleSidebar)})`}
+                aria-keyshortcuts={ariaKeyShortcuts(['toggle-sidebar'], keybindingsForPlatform)}
+                aria-expanded={mobile ? sidebarOpen : false}
+                aria-controls="threads-nav"
+                onClick={event => {
+                  prepareSidebarToggle(event);
+                  setLayout(value => ({ ...value, sidebarCollapsed: false }));
+                  if (mobile) setSidebarOpen(true);
+                  requestAnimationFrame(() => searchRef.current?.focus());
+                }}
+              >
+                {mobile ? <Menu size={18} /> : <PanelLeftOpen size={17} />}
+              </button>
+            )}
+            {!parentNotifications && <WorkspaceNotifications store={notifications} />}
+            <div className="personal-workarea">
+              <DeferredUnmount
+                open={Object.values(dirtyWidgets).some(id => id !== thread?.id)}
+                render={(leaving, onExitEnd) => (
+                  <div className="workspace-error retained-widget-notice" {...(leaving ? { 'data-leaving': true, 'aria-hidden': true, inert: true, onAnimationEnd: onExitEnd } : {})}>
+                    <span>Another thread has unsaved edits.</span>
+                    <button className="quiet" onClick={() => void discardHiddenWidgets()}>Discard them</button>
+                  </div>
+                )}
+              />
+              <DeferredUnmount
+                open={Boolean(widgetDiscardError)}
+                render={(leaving, onExitEnd) => (
+                  <div className="workspace-error" role="status" {...(leaving ? { 'data-leaving': true, 'aria-hidden': true, inert: true, onAnimationEnd: onExitEnd } : {})}>
+                    {widgetDiscardError}
+                    <button className="icon-button" aria-label="Dismiss error" onClick={() => setWidgetDiscardError('')}><X size={15} /></button>
+                  </div>
+                )}
+              />
+              <div className="shell-workarea" ref={setPanelOwner} data-tool-layout={panelBounds.stacked ? 'stacked' : 'side'}>
+                  <div
+                    className="chat-columns"
+                    data-split={besideIds.length > 0}
+                    onFocusCapture={event => setUsedChat(besideIds.find(id => event.target.closest('.chat-beside')?.getAttribute('data-thread-id') === id) ?? null)}
+                  >
+                    <div ref={findScope} style={{ display: 'contents' }}>{chatView}</div>
+                    {besideIds.map(id => (
+                      <App
+                        key={id}
+                        chat={{
+                          threadId: id,
+                          beside: {
+                            close: () => setBeside(ids => ids.filter(item => item !== id)),
+                            popOut: () => void popOut(id).catch(cause => reportError(messageOf(cause))),
+                            onUnsaved: besideReporter(id),
+                            openFile: file => openFileReference(file, snapshot.threads.find(item => item.id === id)),
+                          },
+                        }}
+                      />
+                    ))}
+                  </div>
+                {panelToggle}
+                {(layout.rightPanelOpen || panelLeaving || Boolean(desktop?.state.dockedBrowser)) && (
+                  <div className="workspace-tools">
+                    {(layout.rightPanelOpen || panelLeaving) && (
+                      <WorkspacePanel
+                        regionRef={panelRegionRef}
+                        fileReveal={fileReveal}
+                        onFileRevealHandled={handleFileReveal}
+                        excerptComposer={panelThread === thread ? excerptComposerFor(thread) : undefined}
+                        refresh={refresh}
+                        snapshot={snapshot}
+                        preferredResourceId={focusedResource}
+                        threadId={panelThread?.id}
+                        preferences={preferences}
+                        layout={layout}
+                        leaving={panelLeaving && !layout.rightPanelOpen}
+                        onLeave={() => setPanelLeaving(false)}
+                        setWidth={rightPanelWidth => setLayout(value => ({ ...value, rightPanelWidth }))}
+                        resizeBounds={panelBounds}
+                        onConnect={() => openProjectConnect({ threadId: panelThread?.id, projectId: panelThread?.projectId })}
+                        onOpenBrowser={desktop?.context.surface.kind === 'main' ? () => { void openManualBrowser('').catch(cause => reportError(messageOf(cause))); } : undefined}
+                      />
+                    )}
+                    <DesktopBrowserDock />
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          <Toaster dock={dockNode} />
+          <TooltipLayer key={layout.sidebarCollapsed ? 'sidebar-collapsed' : 'sidebar-open'} />
+          {dialogs}
+        </div>
+      </WorkspaceProvider>
+    </WorkspaceNotificationContext.Provider>
+  );
 }

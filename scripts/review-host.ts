@@ -10,11 +10,10 @@ import { buildServer } from '../apps/server/server.ts';
 import type { ArtifactRecord, DataRecord, Operation, ResourceGrant, RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun, SurfaceSpec, Thread } from '../packages/contracts/index.ts';
 import { createSigningPdfFixture } from '../tests/e2e/document-preview-fixture.ts';
 import {SOFTWARE_FIXTURE_DATA} from './software-development-fixtures.ts';
-import { catalogSpec, EVERYDAY_REVIEW_DATA, INTERACTION_REVIEW_DATA, faqSpec, graphData, graphSpec, MAP_DATA, mapSpec, migrationSpec, REVIEW_PROVENANCE, SIGNING_BOX, signingSpec, type PRPhase } from './review-fixtures.ts';
-import {EXPLORATION_REVIEW_DATA,ANNOTATION_REVIEW_IMAGE} from './exploration-review-data.ts';
+import { catalogSpec, EVERYDAY_REVIEW_DATA, faqSpec, migrationSpec, REVIEW_PROVENANCE } from './review-fixtures.ts';
 import { WORK_OBJECT_REVIEW_DATA } from './work-object-review-data.ts';
 
-export type Scenario = 'signing' | 'pr-dark' | 'pr-light' | 'migration' | 'context' | 'faq' | 'map' | 'catalog' | 'shell';
+export type Scenario = 'migration' | 'context' | 'faq' | 'catalog' | 'shell';
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const questionRoots = [{ id: 'eligibility', title: 'Who can open an account?' }, { id: 'payments', title: 'How do payments work?' }, { id: 'cost', title: 'What does it cost?' }];
 const answers: Record<string, { answer: string; followups?: { id: string; title: string }[] }> = {
@@ -32,7 +31,7 @@ export class ReviewRuntime implements RuntimeAdapter {
   scenarios = new Map<string, Scenario>();
   aliases = new Map<string, Map<string, string>>();
   questions = new Map<string, { id: string; title: string; parent?: string }[]>();
-  grants = new Map<string, { pdf: string; output: string; image: string; database: string; annotation?:string }>();
+  grants = new Map<string, { pdf: string; image: string; database: string }>();
   controllers = new Map<string, AbortController>();
   beforeMigrationTable?: (table: string) => Promise<void>;
   constructor(readonly store: Store, readonly folder: string) {}
@@ -61,7 +60,7 @@ export class ReviewRuntime implements RuntimeAdapter {
     const existing = this.store.all<ArtifactRecord>('artifact', input.threadId)[0];
     const bindings = Object.fromEntries([...this.alias(input.threadId)].map(([alias, id]) => [alias, { mode: 'live', id }]));
     const scenario = this.scenarios.get(input.threadId);
-    return this.service.tool({ name: 'ui_present', args: { ...(existing ? { artifactId: existing.id, baseRevision: existing.revision } : { initialState: { name: 'Alex Morgan', title: 'Designer', signedDate: 'October 30, 2026', place: 'boathouse', table: 'workspaces' } }), title, purpose: REVIEW_PROVENANCE, spec, bindings, actions, presentation: { width: scenario === 'faq' || scenario?.startsWith('pr-') ? 'compact' : 'standard', frame: scenario === 'faq' ? 'canvas' : 'card' } } }, input);
+    return this.service.tool({ name: 'ui_present', args: { ...(existing ? { artifactId: existing.id, baseRevision: existing.revision } : { initialState: { name: 'Alex Morgan', title: 'Designer', signedDate: 'October 30, 2026', place: 'boathouse', table: 'workspaces' } }), title, purpose: REVIEW_PROVENANCE, spec, bindings, actions, presentation: { width: scenario === 'faq' ? 'compact' : 'standard', frame: scenario === 'faq' ? 'canvas' : 'card' } } }, input);
   }
   private async deliver(input: StartRun) {
     const controller = new AbortController(); this.controllers.set(input.runId, controller);
@@ -73,52 +72,14 @@ export class ReviewRuntime implements RuntimeAdapter {
     this.event(input, 'session', { sessionPath }); this.event(input, 'input.processing', { inputIds: ids });
     const scenario = this.scenarios.get(input.threadId) ?? 'shell';
     const seededGrants = this.grants.get(input.threadId);
-    const grants = seededGrants ?? { pdf: '', output: '', image: '', database: '', annotation: '' };
+    const grants = seededGrants ?? { pdf: '', image: '', database: '' };
     if (!seededGrants) this.grants.set(input.threadId, grants);
     const plainShell = scenario === 'shell' && (!grants.pdf || !grants.image);
     const existing = this.store.all<ArtifactRecord>('artifact', input.threadId)[0];
     const accepted = this.store.all<{ actionId: string; payload: Record<string, unknown>; submittedState: Record<string, unknown>; acceptedAt: string }>('acceptedAction', input.threadId).sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt))[0];
-    this.event(input, 'assistant.message', { messageId: randomUUID(), content: plainShell ? 'I received your message in the local review fixture.' : !existing ? scenario === 'faq' ? 'Explore a question, or ask your own.' : scenario === 'signing' ? 'I found the fields. Let’s fill in the remaining details.' : scenario.startsWith('pr-') ? 'The branches overlap in three places.' : scenario === 'migration' ? 'The local migration is ready for exact review.' : scenario === 'map' ? 'Three places to compare. Choose a marker or use the carousel.' : '' : '', inputIds: ids });
+    this.event(input, 'assistant.message', { messageId: randomUUID(), content: plainShell ? 'I received your message in the local review fixture.' : !existing ? scenario === 'faq' ? 'Explore a question, or ask your own.' : scenario === 'migration' ? 'The local migration is ready for exact review.' : '' : '', inputIds: ids });
     try {
-      if (scenario === 'signing') {
-        const exported = this.store.all<Operation>('operation', input.threadId).find(op => op.kind === 'pdf.export' && op.status === 'succeeded');
-        if (exported) {
-          const result = exported.result as { resourceId: string; path: string };
-          this.source(input, 'receipt', { operationId: exported.id, status: exported.status, description: 'Export saved', result: { path: result.path } });
-          await this.present(input, { root: 'pair', elements: {
-            pair: { type: 'Split', props: { ratio: .51 }, children: ['pdf', 'completion'] },
-            pdf: { type: 'DocumentPreview', props: { resourceId: result.resourceId, resourcePath: result.path, title: 'Signed service agreement.pdf', fit: 'page', exportOperationId: exported.id } },
-            completion: { type: 'Panel', props: { align: 'center' }, children: ['receipt', 'download'] },
-            receipt: { type: 'Status', props: { dataBinding: 'receipt', presentation: 'receipt', label: 'Signed for ' + String(accepted?.submittedState.name ?? 'the contractor') } },
-            download: { type: 'Document', props: { resourceId: result.resourceId, resourcePath: result.path, title: 'Signed agreement', linkLabel: 'Download PDF', download: true } },
-          } }, 'Service agreement.pdf');
-          await this.service.tool({ name: 'task_finish', args: { outcome: 'Prepared local PDF export verified and saved', evidence: [exported.result] } }, input);
-        } else if (accepted?.actionId === 'sign') {
-          const state = accepted.submittedState, signature = state.signature as Record<string, unknown> | undefined;
-          if (state.accepted !== true || !signature) throw new Error('Review and add a signature before continuing.');
-          const operation = await this.service.tool({ name: 'pdf_prepare', args: { resourceId: grants.pdf, exportResourceId: grants.output, outputPath: 'signed-agreement.pdf', fields: { Name: String(state.name), Title: String(state.title), Email: String(state.email), SignedDate: String(state.signedDate) }, signatures: [{ ...signature, ...SIGNING_BOX }] } }, input) as Operation;
-          const spec = signingSpec(grants.pdf); spec.elements.review = { type: 'Panel', props: { title: 'Prepared local export' }, children: ['ready', 'accept', 'export'] }; spec.elements.export = { type: 'Button', props: { label: 'Review local export', actionId: 'export', tone: 'primary' } };
-          await this.present(input, spec, 'Service agreement.pdf', { export: { kind: 'operation', operationId: operation.id } });
-        } else await this.present(input, signingSpec(grants.pdf), 'Service agreement.pdf', { sign: { kind: 'agent', prompt: 'Prepare the reviewed local PDF export' } });
-      } else if (scenario.startsWith('pr-')) {
-        const orientation = 'vertical';
-        const actions = { resolve: { kind: 'agent', prompt: 'Resolve the recorded branch conflicts' }, merge: { kind: 'agent', prompt: 'Merge the recorded pull request' } };
-        let phase: PRPhase = 'conflicts';
-        if (!existing) {
-          for (const entry of ['preparing', 'checking'] as const) {
-            this.source(input, 'graph', graphData(entry)); await this.present(input, graphSpec(orientation, entry), 'Session refresh', actions); await delay(900);
-          }
-        }
-        if (existing && accepted?.actionId === 'resolve') {
-          phase = 'resolving'; this.source(input, 'graph', graphData(phase)); await this.present(input, graphSpec(orientation, phase), 'Session refresh', actions);
-          for (const count of [8, 20, 34, 42]) { await delay(800); this.source(input, 'graph', graphData(phase, count)); }
-          phase = 'ready';
-        } else if (existing && accepted?.actionId === 'merge') {
-          phase = 'merging'; this.source(input, 'graph', graphData(phase)); await this.present(input, graphSpec(orientation, phase), 'Session refresh', actions); await delay(1400); phase = 'merged';
-        }
-        this.source(input, 'graph', graphData(phase));
-        await this.present(input, graphSpec(orientation, phase), 'Session refresh', actions);
-      } else if (scenario === 'faq') {
+      if (scenario === 'faq') {
         let questions = this.questions.get(input.threadId); if (!questions) { questions = [...questionRoots]; this.questions.set(input.threadId, questions); }
         if (!existing) for (const question of questions) this.source(input, question.id, { status: 'idle' });
         if (existing && accepted) {
@@ -133,9 +94,6 @@ export class ReviewRuntime implements RuntimeAdapter {
           this.source(input, id, { status: 'ready', answer: entry.answer });
         }
         await this.present(input, faqSpec(questions), 'Questions & answers', { answer: { kind: 'agent', prompt: 'Answer this question and add a relevant follow-up' } });
-      } else if (scenario === 'map') {
-        if (!existing) { this.source(input, 'places', MAP_DATA); await this.present(input, mapSpec(), 'Around Linden Park', { send: { kind: 'agent', prompt: 'Record the selected-place delivery intent; no phone integration' } }); }
-        else { await delay(650); this.event(input, 'assistant.message', { messageId: randomUUID(), content: 'Selection saved.', inputIds: ids }); }
       } else if (scenario === 'migration') {
         const tables = ['workspaces', 'users', 'projects', 'messages'];
         const schema = (verified: string[] = []) => ({
@@ -185,13 +143,12 @@ export class ReviewRuntime implements RuntimeAdapter {
       } else if (scenario === 'context') {
         this.event(input, 'usage', { usage: { contextTokens: 604100, contextWindow: 1000000, inputTokens: 38000, outputTokens: 14200, cost: null, sessionPercent: 68, weeklyPercent: 24, activity: 'idle', contextBreakdown: [{ label: 'System', tokens: 18000 }, { label: 'Tools', tokens: 15500 }, { label: 'Skills', tokens: 12000 }, { label: 'Messages', tokens: 541600 }, { label: 'Reserved', tokens: 17000 }] } });
       } else if (!plainShell) {
-        this.source(input, 'rows', [{ id: 'a', name: 'Evidence', value: 8 }, { id: 'b', name: 'Review', value: 5 }, { id: 'c', name: 'Outcome', value: 12 }]); this.source(input, 'count', 12); this.source(input, 'progress', 8); this.source(input, 'places', MAP_DATA); this.source(input, 'graph', graphData('ready'));
+        this.source(input, 'rows', [{ id: 'a', name: 'Evidence', value: 8 }, { id: 'b', name: 'Review', value: 5 }, { id: 'c', name: 'Outcome', value: 12 }]); this.source(input, 'count', 12); this.source(input, 'progress', 8);
         this.source(input, 'events', [{ title: 'Source imported', status: 'success' }, { title: 'Review accepted', status: 'success' }, { title: 'Next observation', status: 'running' }]); this.source(input, 'tree', [{ label: 'Project', children: [{ label: 'source.ts' }, { label: 'source.test.ts' }] }]); this.source(input, 'operation', { status: 'success', label: accepted ? 'Choice saved locally' : 'Catalog ready',  }); this.source(input, 'evidence', [{ label: 'Bundled source', source: 'Local review fixture' }]);
-        for(const [alias,name] of [['diagnostics','Diagnostics'],['changeSet','ChangeSet'],['api','ApiExplorer'],['pipeline','Pipeline'],['dependencyCheck','DependencyCheck']] as const)this.source(input,alias,SOFTWARE_FIXTURE_DATA[name]);
-        this.source(input,'metrics',EVERYDAY_REVIEW_DATA.Stats);this.source(input,'choices',EVERYDAY_REVIEW_DATA.Comparison);this.source(input,'schedule',EXPLORATION_REVIEW_DATA.schedule);this.source(input,'logs',EXPLORATION_REVIEW_DATA.logs);
-        this.source(input,'reviewItems',INTERACTION_REVIEW_DATA.ReviewQueue);this.source(input,'editableRecords',INTERACTION_REVIEW_DATA.EditableTable);this.source(input,'parameters',INTERACTION_REVIEW_DATA.ParameterControls);
-        this.source(input, 'workBoard', WORK_OBJECT_REVIEW_DATA.board); this.source(input, 'workArchitecture', WORK_OBJECT_REVIEW_DATA.architecture); this.source(input, 'workTrace', WORK_OBJECT_REVIEW_DATA.trace);
-         await this.present(input, catalogSpec(grants.pdf, grants.image,grants.annotation || grants.image), 'Component catalog', { inspect: { kind: 'agent', prompt: 'Acknowledge the submitted local choice' } });
+        for(const [alias,name] of [['diagnostics','Diagnostics'],['pipeline','Pipeline']] as const)this.source(input,alias,SOFTWARE_FIXTURE_DATA[name]);
+        this.source(input,'choices',EVERYDAY_REVIEW_DATA.Comparison);
+        this.source(input, 'workArchitecture', WORK_OBJECT_REVIEW_DATA.architecture); this.source(input, 'workTrace', WORK_OBJECT_REVIEW_DATA.trace);
+         await this.present(input, catalogSpec(grants.pdf, grants.image), 'Component catalog', { inspect: { kind: 'agent', prompt: 'Acknowledge the submitted local choice' } });
       }
       check(); this.event(input, 'settled', { aborted: false });
     } catch (error) { if (controller.signal.aborted) this.event(input, 'settled', { aborted: true }); else this.event(input, 'error', { message: error instanceof Error ? error.message : String(error) }); }
@@ -231,16 +188,14 @@ export async function openReviewHost(folder: string, port = 4347) {
   try {
     await service.recover();
     const threads = new Map<Scenario, Thread>();
-    for (const scenario of ['signing', 'pr-dark', 'pr-light', 'migration', 'context', 'faq', 'map', 'catalog', 'shell'] as Scenario[]) {
-      const thread = (await service.command({ id: randomUUID(), type: 'thread.create', payload: { title: ({ signing: 'Sign the service agreement', 'pr-dark': 'Review session refresh', 'pr-light': 'Resolve branch overlap', migration: 'Add workspaces', context: 'Inspect context', faq: 'Account questions', map: 'Find a quiet café', catalog: 'Explore the component catalog', shell: 'Workspace & settings' })[scenario], projectName: 'UI review recordings' } })).result as Thread;
+    for (const scenario of ['migration', 'context', 'faq', 'catalog', 'shell'] as Scenario[]) {
+      const thread = (await service.command({ id: randomUUID(), type: 'thread.create', payload: { title: ({ migration: 'Add workspaces', context: 'Inspect context', faq: 'Account questions', catalog: 'Explore the component catalog', shell: 'Workspace & settings' })[scenario], projectName: 'UI review recordings' } })).result as Thread;
       threads.set(scenario, thread); runtime.scenarios.set(thread.id, scenario);
       const grant = async (path: string, kind: ResourceGrant['kind'], writable = false) => (await service.command({ id: randomUUID(), type: 'resource.grant', threadId: thread.id, payload: { path, kind, writable } })).result as ResourceGrant;
-      const grants = { pdf: '', output: '', image: '', database: '', annotation:'' };
-      if (['signing', 'catalog', 'shell'].includes(scenario)) grants.pdf = (await grant(source, 'file')).id;
-      if (scenario === 'signing') grants.output = (await grant(join(folder, 'resources', 'exports'), 'export', true)).id;
+      const grants = { pdf: '', image: '', database: '' };
+      if (['catalog', 'shell'].includes(scenario)) grants.pdf = (await grant(source, 'file')).id;
       if (['catalog', 'shell'].includes(scenario)) grants.image = (await grant(image, 'file')).id;
       if (scenario === 'migration') grants.database = (await grant(database, 'database', true)).id;
-      if(scenario==='catalog'){const annotation=join(folder,'resources','export-panel.svg');await writeFile(annotation,ANNOTATION_REVIEW_IMAGE);grants.annotation=(await grant(annotation,'file')).id;}
       runtime.grants.set(thread.id, grants);
     }
     const launchToken = randomUUID().replaceAll('-', '');

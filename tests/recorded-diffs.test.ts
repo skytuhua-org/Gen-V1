@@ -26,19 +26,18 @@ describe('recorded comparison display scope', () => {
     expect(html).toContain('Synthetic recorded comparison');
     expect(textOf(html)).toContain('@@ -1 +1 @@\n-alpha\n+beta');
   });
-  it('hideWhitespace removes whitespace-only and unchanged lines from the pair, never from unified patches', () => {
+  it('keeps whitespace visible and ignores legacy hideWhitespace preference', () => {
     const kept = render();
     expect(textOf(kept)).toContain('alpha\n \nbeta');
-    const hidden = render({ hideWhitespace: true });
-    expect(hidden).toContain('<pre tabindex="0"><span>beta</span></pre>');
-    // The after side keeps the changed row with the inserted run marked; unchanged and whitespace-only rows stay hidden.
-    expect(hidden).toContain('<pre tabindex="0"><span>beta <span class="intraline-mark intraline-mark-added">changed</span></span></pre>');
-    expect(hidden).toContain('@@ -1 +1 @@');
-    expect(hidden).toContain('-alpha');
+    const stillKept = render({ hideWhitespace: true });
+    expect(textOf(stillKept)).toContain('alpha\n \nbeta');
+    expect(stillKept).toContain('@@ -1 +1 @@');
+    expect(stillKept).toContain('-alpha');
   });
-  it('layout and color preferences reach the rendered comparison classes', () => {
+  it('fixes layout to split and default-expanded while keeping diffColors as a preference', () => {
     expect(render({ diffLayout: 'split' })).toContain('diff-split');
-    expect(render({ diffLayout: 'stacked' })).not.toContain('diff-split');
+    expect(render({ diffLayout: 'stacked' })).toContain('diff-split');
+    expect(render({ diffDefaultExpanded: false })).toContain(' open=""');
     expect(render({ diffColors: 'blue-orange' })).toContain('diff-colors-blue-orange');
     expect(render()).toContain('diff-colors-red-green');
   });

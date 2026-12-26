@@ -2,7 +2,7 @@ import {expect, test, type Page} from '@playwright/test';
 import {resolve} from 'node:path';
 
 const name = 'gen-settings-2026-11-22.json';
-const valid = (preferences: object = {sendShortcut: 'mod-enter', showWorkingSection: false}, extra: object = {}) =>
+const valid = (preferences: object = {sendShortcut: 'mod-enter', archiveConfirmation: false}, extra: object = {}) =>
   JSON.stringify({format: 'gen.settings', version: 1, exportedAt: '2026-11-21T18:00:00.000Z', appVersion: '0.6.5', theme: 'dark', preferences, ...extra});
 const upload = (page: Page, body: string, file = name) =>
   page.locator('input[type=file]').setInputFiles({name: file, mimeType: 'application/json', buffer: Buffer.from(body)});
@@ -31,7 +31,7 @@ test('import previews, applies one settings.update, and undoes it', async ({page
   await expect(modal.getByText('Will change (2)')).toBeVisible();
   await modal.getByRole('button', {name: 'Apply 2 changes'}).click();
   await expect.poll(() => page.evaluate(() => window.commands!.length)).toBe(1);
-  expect(await page.evaluate(() => window.commands![0])).toEqual({type: 'settings.update', payload: {preferences: {sendShortcut: 'mod-enter', showWorkingSection: false}}});
+  expect(await page.evaluate(() => window.commands![0])).toEqual({type: 'settings.update', payload: {preferences: {sendShortcut: 'mod-enter', archiveConfirmation: false}}});
   await expect(page.getByTestId('send-shortcut')).toHaveText('mod-enter');
   await expect(page.getByRole('button', {name: 'Undo import'})).toBeVisible();
   await page.getByRole('button', {name: 'Undo import'}).click();

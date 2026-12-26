@@ -217,8 +217,6 @@ export const isWorkspaceStylesheet = (path: string) => /\.css$/.test(path) && st
 export const reducedMotionAllowlist: { file: string; selector: string; reason: string }[] = [
   { file: 'apps/web/src/plan-timeline/timeline.css', selector: '*',
     reason: 'The `.plan-status *` block at the end of this stylesheet already sets transition and animation to none for the whole plan surface; a static selector scan cannot resolve that container scope.' },
-  { file: 'apps/web/src/sentence-reveal.css', selector: '.sentence-reveal-edge',
-    reason: 'The reduced-motion block removes the parent `.sentence-reveal-layer` with display:none, so the edge animation can never run.' },
   { file: 'packages/ui-shell/feedback.css', selector: '.ui-spinner',
     reason: 'A loading indicator that stops dead reads as a broken app, so this surface keeps turning at 1600ms under reduce; inside the app the .01ms clamp in apps/web/src/styles.css already freezes it.' },
   { file: 'apps/web/src/styles.css', selector: '.spinning',

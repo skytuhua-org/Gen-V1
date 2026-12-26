@@ -251,25 +251,19 @@
       "id": "Q09",
       "requirement": "Record displayed captured file/message/session revision and preview byte size. Remove a chip and prove only the next unsent draft changes; admitted/historical bytes remain immutable. After source mutation, require explicit Refresh source or Keep captured version; stale callbacks and owner switches must not silently replace the approved cut. Host tests alone do not certify the current App interaction.",
       "testSources": [
-        "tests/source-workbench-host-v3.test.ts",
-        "tests/e2e/usage-context.spec.ts",
-        "tests/e2e/workbench-app.spec.ts"
+        "tests/source-workbench-host-v3.test.ts"
       ],
       "namedCases": [
         "captures exact UTF16 text once, rejects forged revisions and prevents surrogate splitting",
-        "keeps historical bytes immutable and requires explicit retained-version send after source changes",
-        "M04-U02-chip-refresh-keep-wiring",
-        "selection attaches bounded immutable context, survives reload and uses the existing durable send",
-        "stale capture remains exact until explicit keep or refresh and opens retained output",
-        "accepted stale input exposes explicit keep and retains its recovery command across an uncertain acknowledgment"
+        "keeps historical bytes immutable and requires explicit retained-version send after source changes"
       ],
       "evidenceArtifact": "docs/implementation/v3/M04-M06-evidence-supplement-20261203.json",
       "observedResult": "PASS",
-      "platform": "Windows/Linux targeted host evidence plus current real-host App browser evidence merged through #3383; installed/native/provider lanes remain separate where explicitly held",
+      "platform": "Windows/Linux targeted host evidence. The App interaction (#3383) was removed with the source workbench in the front-end overhaul (#4598), so its browser evidence is historical.",
       "explicitHold": null,
       "remainingOwner": "NONE",
-      "productionCaller": "apps/web/src/SourceWorkbench.tsx and packages/core/source-workbench.ts",
-      "fixture": "actual App workbench fixture in tests/e2e/workbench-app.spec.ts and host source-workbench fixture",
+      "productionCaller": "packages/core/source-workbench.ts",
+      "fixture": "host source-workbench fixture",
       "expectedOutcome": {
         "positive": "The exact positive behavior in the canonical requirement is observed under the owning host/App lane.",
         "negative": "Foreign, stale, malformed, overflowing or otherwise unauthorized input is denied without cross-owner disclosure or external effect.",
@@ -283,8 +277,7 @@
       "requirement": "For a real recorded request, show measured cache attribution only when M11 provider fields reach the read model and App. Missing cache components remain unknown, including across restart; known zero remains zero. A local prefix fingerprint can explain a local change but cannot invent a vendor cache-miss cause.",
       "testSources": [
         "tests/m04-provider-tokenizer-provenance.test.ts",
-        "tests/compaction-model-requests.test.ts",
-        "tests/e2e/usage-context.spec.ts"
+        "tests/compaction-model-requests.test.ts"
       ],
       "namedCases": [
         "distinguishes measured cache attribution, known zero, and unknown null across restart and refuses to invent vendor cache-miss causes from local prefix fingerprints",

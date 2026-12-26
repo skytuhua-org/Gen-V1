@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { matchesShortcut, pinWorkspaceTab, readShellLayout, type ShellLayout } from '../apps/web/src/shell-layout';
+import { matchesShortcut, readShellLayout } from '../apps/web/src/shell-layout';
 import { SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability } from '../apps/web/src/Settings';
-import { T3_SETTINGS_ROWS } from '../apps/web/src/settings-inventory';
 import { contextSegments } from '../apps/web/src/ContextMeter';
 import { EMPTY_USAGE } from '../packages/contracts';
-import { sha256Hex } from '../packages/core/hash.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -17,7 +15,7 @@ describe('recoverable browser shell layout', () => {
   it('always keeps the active tab inside the open tab list', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ activeTab: 'diff', openTabs: ['files'] }) });
     const value = readShellLayout();
-    expect(value.activeTab).toBe('diff'); expect(value.openTabs).toContain('diff');
+    expect(value.openTabs).toContain(value.activeTab);
   });
   it('clamps a persisted sidebar width below the resizable floor up to 232', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ sidebarWidth: 160 }) });
@@ -26,19 +24,12 @@ describe('recoverable browser shell layout', () => {
     expect(readShellLayout().sidebarWidth).toBe(248);
   });
   it('uses a usable layout when browser storage is corrupt or unavailable', () => {
-    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(232);
+    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(256);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('Unavailable'); } }); expect(readShellLayout().rightPanelOpen).toBe(false);
   });
-  it('restores pinned workspace tabs before unpinned tabs from persisted layout', () => {
-    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ activeTab: 'artifact', openTabs: ['plan', 'artifact', 'files'], pinnedTabs: ['artifact', 'files'] }) });
-    expect(readShellLayout().openTabs).toEqual(['artifact', 'files', 'plan']);
-  });
-  it('moves newly pinned tabs to the pinned group and unpinned tabs to the front of unpinned tabs', () => {
-    const layout: ShellLayout = { sidebarCollapsed: false, sidebarWidth: 218, rightPanelOpen: true, rightPanelWidth: 500, activeTab: 'artifact', openTabs: ['artifact', 'plan', 'files', 'diff'], pinnedTabs: ['artifact'], activeArtifactId: null, folded: {} };
-    const pinned = pinWorkspaceTab(layout, 'files', true);
-    expect(pinned.pinnedTabs).toEqual(['artifact', 'files']); expect(pinned.openTabs).toEqual(['artifact', 'files', 'plan', 'diff']);
-    const unpinned = pinWorkspaceTab({ ...pinned, pinnedTabs: ['artifact', 'files', 'plan'], openTabs: ['artifact', 'files', 'plan', 'diff'] }, 'files', false);
-    expect(unpinned.pinnedTabs).toEqual(['artifact', 'plan']); expect(unpinned.openTabs).toEqual(['artifact', 'plan', 'files', 'diff']);
+  it('starts the side panel closed even when it was open at the last exit', () => {
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ rightPanelOpen: true, activeTab: 'files', openTabs: ['files'] }) });
+    expect(readShellLayout()).toMatchObject({ rightPanelOpen: false, activeTab: 'files', openTabs: ['files'] });
   });
   it('matches Escape and platform shortcuts while preserving Shift and Alt distinctions', () => {
     const event = { key: 'Escape', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };
@@ -50,22 +41,16 @@ describe('recoverable browser shell layout', () => {
   });
 });
 
-describe('pinned T3 settings inventory', () => {
-  it('preserves the exact pinned row content and ordering', () => {
-    // Frozen before the representation change: covers every ID, title, section and search term.
-    expect(sha256Hex(JSON.stringify(T3_SETTINGS_ROWS))).toBe('294c74a74b7f7ddbf8f35eb7086475cf5ee0c52bbb11ff909d5f812e026e701e');
-  });
-  it('retains the historical inventory as evidence and exposes supported consolidated navigation', () => {
-    expect(T3_SETTINGS_ROWS).toHaveLength(137);
-    expect(SETTINGS_SECTIONS).toHaveLength(13);
-    expect(SETTINGS_ROWS.find(row=>row.id==='harness-integrations')).toMatchObject({section:'skills',title:'Bundled integrations'});
-    expect(SETTINGS_SECTIONS).toContainEqual(['skills', 'Skills & Integrations']);
-    expect(SETTINGS_ROWS.find(row => row.id === 'harness-skills')).toMatchObject({section:'skills',title:'Skills & learning'});
+describe('five-section settings inventory', () => {
+  it('exposes the five supported sections with unique registered rows', () => {
+    expect(SETTINGS_SECTIONS.map(([, label]) => label)).toEqual(['General', 'Appearance', 'Accounts', 'Agent', 'About']);
+    expect(SETTINGS_ROWS.find(row => row.id === 'harness-integrations')).toMatchObject({ section: 'agent', title: 'Integrations' });
+    expect(SETTINGS_ROWS.find(row => row.id === 'harness-skills')).toMatchObject({ section: 'agent', title: 'Skills' });
     expect(new Set(SETTINGS_ROWS.map(row => row.id)).size).toBe(SETTINGS_ROWS.length);
     for (const [section] of SETTINGS_SECTIONS) expect(SETTINGS_ROWS.some(row => row.section === section), section).toBe(true);
     expect(SETTINGS_ROWS.every(row => settingAvailability(row) === 'Registered')).toBe(true);
   });
-  it('removes unsupported desktop and service placeholders from the visible index', () => {
+  it('removes unsupported desktop and service placeholders from the index', () => {
     expect(SETTINGS_ROWS.filter(row => ['devices', 'snap-shot', 'scheduled-tasks', 'secrets', 'worktrees', 'source-control', 'access'].includes(row.section))).toEqual([]);
     expect(settingAvailability(SETTINGS_ROWS.find(row => row.id === 'chat-width')!)).toBe('Registered');
     expect(SETTINGS_ROWS.some(row => row.id === 'delete-confirmation')).toBe(false);

@@ -27,52 +27,6 @@ async function drag(page: Page, source: { x: number; y: number }, destination: {
   await page.mouse.move(source.x, source.y); await page.mouse.down(); await page.mouse.move(destination.x, destination.y, { steps: 6 });
 }
 
-test('window blur cancels an active column resize', async ({ page }) => {
-  const snapshot = taskFixture(spec(), { rows }, { selected: ['a'] }); await serveTaskFixture(page, snapshot); await page.goto('/');
-  await page.locator('.task-table-resizer').first().waitFor();
-  const resize = separator(page), start = await resize.getAttribute('aria-valuenow'), box = (await resize.boundingBox())!;
-  await drag(page, { x: box.x + 12, y: box.y + 16 }, { x: box.x + 72, y: box.y + 16 });
-  await expect(page.locator('.task-table-resize-guide')).toBeVisible();
-  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-  await expect(page.locator('.task-table-resize-guide')).toHaveCount(0);
-  await page.mouse.up(); await expect(resize).toHaveAttribute('aria-valuenow', start!);
-});
-
-test('resize anchors the grid until release, cancels, fits on double-click and obeys keyboard bounds', async ({ page }) => {
-  await open(page); const resize = separator(page), task = page.locator('th[data-column-key=task]');
-  const start = Number(await resize.getAttribute('aria-valuenow')), box = (await resize.boundingBox())!, grid = (await task.boundingBox())!;
-  await drag(page, { x: box.x + 12, y: box.y + 16 }, { x: box.x + 72, y: box.y + 16 });
-  await expect(page.locator('.task-table-resize-guide')).toBeVisible();
-  expect((await task.boundingBox())!.width).toBeCloseTo(grid.width, 0); await expect(resize).toHaveAttribute('aria-valuenow', String(start));
-  await page.mouse.up(); await expect(resize).toHaveAttribute('aria-valuenow', String(start + 60));
-  await expect(page.locator('.task-table [role=status]')).toHaveText(`Task column width ${start + 60} pixels.`);
-  const next = (await resize.boundingBox())!;
-  await drag(page, { x: next.x + 12, y: next.y + 16 }, { x: next.x - 100, y: next.y + 16 }); await page.keyboard.press('Escape'); await page.mouse.up();
-  await expect(resize).toHaveAttribute('aria-valuenow', String(start + 60)); await expect(page.locator('.task-table [role=status]')).toHaveText('Resize cancelled.');
-  await resize.focus(); await resize.press('Home'); await expect(resize).toHaveAttribute('aria-valuenow', '90');
-  await resize.press('Shift+ArrowRight'); await expect(resize).toHaveAttribute('aria-valuenow', '110');
-  await resize.press('End'); await expect(resize).toHaveAttribute('aria-valuenow', '420');
-  await resize.press('ArrowRight'); await expect(resize).toHaveAttribute('aria-valuenow', '420');
-  await resize.dblclick(); const fit = Number(await resize.getAttribute('aria-valuenow')); expect(fit).toBeGreaterThan(150); expect(fit).toBeLessThan(420);
-  await expect(page.locator('.task-table [data-row-id=a] input')).toBeChecked();
-});
-
-test('mouse reorder uses separate grip and drop marker, commits once and keeps selection and focus', async ({ page }) => {
-  await open(page); const grip = page.getByRole('button', { name: 'Move Due column' });
-  await grip.hover(); const box = (await grip.boundingBox())!, destination = (await page.locator('th[data-column-key=owner]').boundingBox())!;
-  await drag(page, { x: box.x + 8, y: box.y + 12 }, { x: destination.x + 16, y: destination.y + 16 });
-  await expect(page.locator('.task-table-drag-preview')).toBeVisible(); await expect(page.locator('.task-table-drop-line')).toBeVisible();
-  expect(await headerKeys(page)).toEqual(columns.map(column => column.key));
-  await page.mouse.up(); expect(await headerKeys(page)).toEqual(['task', 'due', 'owner', 'status', 'hours']); await expect(grip).toBeFocused();
-  await expect(page.locator('thead th').first()).not.toHaveAttribute('data-column-key');
-  await expect(page.locator('th[aria-sort]')).toHaveCount(0); await expect(page.locator('.task-table [data-row-id=a] input')).toBeChecked();
-  const now = (await grip.boundingBox())!;
-  await drag(page, { x: now.x + 8, y: now.y + 12 }, { x: destination.x, y: destination.y + 16 }); await page.keyboard.press('Escape'); await page.mouse.up();
-  expect(await headerKeys(page)).toEqual(['task', 'due', 'owner', 'status', 'hours']);
-  await drag(page, { x: now.x + 8, y: now.y + 12 }, { x: 300, y: 700 }); await page.mouse.up();
-  expect(await headerKeys(page)).toEqual(['task', 'due', 'owner', 'status', 'hours']);
-});
-
 test('keyboard reorder moves first data column, announces endpoints and keeps widths by key without animation', async ({ page }) => {
   await open(page); await separator(page).focus(); await separator(page).press('Home');
   const grip = page.getByRole('button', { name: 'Move Task column' }); await grip.focus(); await grip.press('Alt+ArrowLeft');
@@ -138,7 +92,7 @@ for (const identity of ['missing', 'duplicate'] as const) test(`${identity} ids 
 
 test('empty source retains headers, query and clear control; autofit includes hidden rows', async ({ page }) => {
   const host = await open(page); const filter = page.getByRole('textbox', { name: 'Filter rows' }); await filter.fill('missing');
-  host.setInput('rows', []); await host.publish(); await expect(page.getByText('No rows in this data source.', { exact: true })).toBeVisible();
+  host.setInput('rows', []); await host.publish(); await expect(page.getByText('No rows yet.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Clear filter', exact: true })).toHaveCount(0); await expect(filter).toHaveValue('missing');
   await page.getByRole('button', { name: 'Clear', exact: true }).click(); await separator(page).dblclick(); expect(Number(await separator(page).getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(90);
   expect(Number(await separator(page).getAttribute('aria-valuenow'))).toBeLessThan(140);
@@ -192,18 +146,6 @@ test('custom rowKey preserves selected rows and valid scroll offsets across loca
   await expect(page.locator('[data-row-id="10"] input')).toBeChecked();
   host.setInput('rows', [...data].reverse()); await host.publish(); await expect(page.locator('[data-row-id="10"] input')).toBeChecked();
   await expect(region).toHaveAttribute('data-following', 'false');
-});
-
-test('live removal cancels a gesture and typed numeric values remain complete at their effective minimum', async ({ page }) => {
-  const host = await open(page, [{ ...rows[0], hours: Number('123456789012345678901234') }]);
-  await separator(page, 'Hours').focus(); await separator(page, 'Hours').press('Home');
-  const number = page.locator('td[data-column-key=hours]');
-  expect(await number.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-  const resize = separator(page), box = (await resize.boundingBox())!;
-  await drag(page, { x: box.x + 12, y: box.y + 16 }, { x: box.x + 72, y: box.y + 16 });
-  const next = columns.filter(column => column.key !== 'task'); host.snapshot.artifacts[0].spec = spec(next); host.snapshot.artifacts[0].revision++; await host.publish();
-  await expect(resize).toHaveCount(0); await expect(page.locator('.task-table-resize-guide')).toHaveCount(0); await page.mouse.up();
-  expect(await headerKeys(page)).toEqual(next.map(column => column.key));
 });
 
 test('truncated repeated labels expose full text on focus and keep separate column keys', async ({ page }) => {

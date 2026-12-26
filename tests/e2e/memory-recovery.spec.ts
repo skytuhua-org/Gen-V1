@@ -29,7 +29,7 @@ async function mount(page: Page, setup: Setup = {}, respond?: (route: Route, com
     blocked.push(url.href); await route.abort();
   });
   await page.goto('/tests/e2e/fixtures/memory-recovery.html');
-  await expect(page.getByRole('region', { name: 'Thread memory', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Notes', exact: true })).toBeVisible();
   return commands;
 }
 const editor = (page: Page) => page.getByRole('textbox', { name: 'Note content: decision', exact: true });
@@ -41,8 +41,8 @@ test('Thread memory empty state guides the first note (issue #3874)', async ({pa
   const commands = await mount(page, {notes: []});
   const empty = page.locator('.memory-empty');
   await expect(empty).toBeVisible();
-  await expect(empty).toContainText('Nothing remembered yet.');
-  await expect(empty).toContainText('Save one durable decision for this thread. The agent sees saved notes in future requests.');
+  await expect(empty).toContainText('No notes yet');
+  await expect(empty).toContainText('Write down something the agent should remember in this thread.');
   const addVisible = empty.getByRole('button', {name: 'Add note', exact: true});
   await expect(addVisible).toBeVisible();
   // pointer activation of the empty-state control opens the create form, hides the empty state, focuses Note key

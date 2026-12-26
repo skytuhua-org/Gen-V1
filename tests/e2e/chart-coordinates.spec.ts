@@ -98,7 +98,7 @@ for (const entry of cases) test(entry.name, async ({page}, info) => {
 
 test('empty series retains its no-data state', async ({page}) => {
   await chart(page, [], 'scatter');
-  await expect(page.getByText('No chart data available.', {exact: true})).toBeVisible();
+  await expect(page.getByText('No data yet.', {exact: true})).toBeVisible();
   await expect(page.locator('.chart svg, .chart details')).toHaveCount(0);
 });
 

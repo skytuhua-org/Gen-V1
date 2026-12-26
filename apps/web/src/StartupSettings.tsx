@@ -42,7 +42,7 @@ export function StartupSettings() {
   return <section className="settings-row" data-setting-id="start-at-sign-in" aria-busy={busy || undefined}>
     <div className="settings-row-copy"><h2>Start at sign-in</h2>
       {!available && <p>Available in the installed app.</p>}
-      {available && <p>Open Gen V1 when you sign in to Windows so tasks and paired devices are ready.
+      {available && <p>Open Gen V1 when you sign in to Windows so tasks are ready.
         {state.openAtLogin && !state.enabledByWindows && <> Windows disabled startup for this app. Re-enable it or turn the switch on again. <button type="button" className="quiet" disabled={busy} onClick={() => void bridge!.openStartupApps?.().catch(() => {})}>Open Startup apps<ExternalLink size={12}/></button></>}
       </p>}
     </div>

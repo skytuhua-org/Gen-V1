@@ -66,31 +66,6 @@ describe('workflow security configuration (#3785 T03)', () => {
     expect(languages).toEqual(new Set(['javascript-typescript', 'python', 'actions']));
   });
 
-  it('hardens agents-ui-evidence with path filter, draft guard, PR cancellation, persist-credentials:false, and rerun-safe artifact naming', () => {
-    const { raw, doc } = loadWorkflow('../.github/workflows/agents-ui-evidence.yml');
-    expect(doc.permissions).toEqual({ contents: 'read' });
-    expect(doc.concurrency?.['cancel-in-progress']).toBe(true);
-
-    const changes = doc.jobs?.changes;
-    const evidence = doc.jobs?.evidence;
-    expect(changes).toBeDefined();
-    expect(evidence).toBeDefined();
-    expect(changes?.if).toContain('draft == false');
-    expect(evidence?.if).toContain('draft == false');
-    expect(evidence?.if).toContain("needs.changes.outputs.skip != 'true'");
-
-    for (const job of [changes!, evidence!]) {
-      const checkout = job.steps?.find(step => step.uses?.startsWith('actions/checkout@'));
-      expect(checkout?.with?.['persist-credentials']).toBe(false);
-    }
-
-    const upload = evidence?.steps?.find(step => step.uses?.startsWith('actions/upload-artifact@'));
-    expect(upload?.with?.name).toBe(
-      'agents-ui-evidence-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}',
-    );
-    expect(raw).not.toMatch(/name:\s*agents-ui-evidence-\$\{\{ github\.event\.pull_request\.head\.sha \}\}\s*$/m);
-  });
-
   it('parses release.yml cleanly and ensures every upload/download artifact name is rerun-safe', () => {
     const { doc } = loadWorkflow('../.github/workflows/release.yml');
     const buildSteps = doc.jobs?.build?.steps ?? [];

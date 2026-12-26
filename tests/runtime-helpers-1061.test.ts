@@ -96,18 +96,18 @@ describe('createHostTools',()=>{
   expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
   expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
   expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
-  expect(bytes(legacy)).toBe(30144);
+  expect(bytes(legacy)).toBe(30105);
   expect(bytes(legacy)-bytes(full)).toBe(625);
-  expect(bytes(full)).toBe(29519);
+  expect(bytes(full)).toBe(29480);
   expect(bytes(child)).toBe(5063);
-  expect(bytes(full)-bytes(child)).toBe(24456);
+  expect(bytes(full)-bytes(child)).toBe(24417);
  });
  it('uses an authority-matching side profile with only the completion tool',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
   const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),side=createHostTools(domain,async()=>null,[],{profile:'side',verificationWorkflow:true});
   expect(side.map(tool=>tool.name)).toEqual(['task_finish']);
   expect(bytes(side)).toBe(368);
-  expect(bytes(full)-bytes(side)).toBe(29151);
+  expect(bytes(full)-bytes(side)).toBe(29112);
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
@@ -121,7 +121,7 @@ describe('UI tool descriptions',()=>{
  it('keeps invocation semantics while deduplicating always-on presentation policy',()=>{
   const descriptions=Object.fromEntries(UI_TOOLS.map(tool=>[tool.name,tool.description]));
   const total=UI_TOOLS.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0);
-  expect(total).toBe(2356);
+  expect(total).toBe(2317);
   expect(descriptions.ui_present).toContain('full flat {root,elements} spec');
   expect(descriptions.ui_present).toContain('/elements/... or /root');
   expect(descriptions.ui_present).toContain('artifactId/current baseRevision');
@@ -135,7 +135,6 @@ describe('UI tool descriptions',()=>{
   expect(descriptions.ui_create_widget).toContain('window.harness');
   expect(descriptions.ui_create_widget).toContain('never inject a second bridge');
   expect(descriptions.ui_create_widget).toContain('beyond trusted-catalog compositions');
-  expect(descriptions.ui_create_widget).toContain('trusted catalog for PDF/signature');
   expect(descriptions.ui_inspect).toContain('Do not reread unrelated data/logs');
  });
 });
@@ -207,7 +206,7 @@ describe('hostSystemPrompt',()=>{
   expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
   expect(profileSystemPrompt('planning_child','remember this')).toContain('remember this');
   expect(profileSystemPrompt('side','remember this')).toContain('Saved thread notes');
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(10397);
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(10480);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(9307);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(9390);
  });
 });

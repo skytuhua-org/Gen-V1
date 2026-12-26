@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { HostCommand, UserStateRecord } from '../../packages/contracts';
-import { serveTaskFixture, serveTaskSplitLayout, taskFixture } from './task-interface-fixture';
+import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 import { quiescent } from './settle';
 
 test('an older snapshot cannot replace a newer acknowledged selection', async ({ page }) => {
@@ -9,7 +9,6 @@ test('an older snapshot cannot replace a newer acknowledged selection', async ({
   } }, { rows: [{ id: 'row-0', name: 'First record' }] }, { selection: ['row-0'] });
   snapshot.userStates[0].revision = 1;
   const host = await serveTaskFixture(page, snapshot);
-  await serveTaskSplitLayout(page, snapshot);
   const saves: UserStateRecord[] = [];
   let visibleState = structuredClone(snapshot.userStates[0]), endHeld = false;
   let releaseFirst!: () => void, releaseEnd!: () => void;
@@ -29,9 +28,9 @@ test('an older snapshot cannot replace a newer acknowledged selection', async ({
   });
   try {
     await page.goto('/');
-    // Cold Vite loading and canonical pane mounting precede this save-order
+    // Cold Vite loading and conversation mounting precede this save-order
     // regression. No user action or host mutation occurs before the first check.
-    await page.locator('[data-split-view="thread:task-thread"]').getByRole('table', { name: 'Review records', exact: true }).waitFor({ state: 'visible' });
+    await page.getByRole('table', { name: 'Review records', exact: true }).waitFor({ state: 'visible' });
     const selected = page.getByRole('checkbox', { name: 'Select row 1', exact: true });
     // The shell bootstraps through a dynamic import after the load event.
     // Bound initial readiness separately from the selection assertions below.
@@ -52,13 +51,14 @@ test('an older snapshot cannot replace a newer acknowledged selection', async ({
     await host.publish(); await expect(page.getByText('Newer save acknowledged', { exact: true })).toBeVisible();
     await expect(selected).toBeChecked(); expect(saves).toHaveLength(2);
     releaseEnd(); visibleState = structuredClone(saves[1]); await host.publish();
-    await expect(page.locator('.save-state')).toHaveText('Saved');
+    // The header names a save only while it runs or needs attention.
+    await expect(page.locator('.save-state')).toHaveCount(0);
     // A genuinely later host edit must still be applied.
     visibleState = { ...visibleState, revision: 4, values: { selection: [] } };
     snapshot.userStates[0] = visibleState; await host.publish();
     await expect(selected).not.toBeChecked();
     // Observe beyond the 500 ms autosave debounce: host updates must stay clean.
-    expect(await quiescent(page, 650, async () => [saves.length, await page.locator('.save-state').textContent()])).toHaveLength(1);
-    await expect(page.locator('.save-state')).toHaveText('Saved'); expect(saves).toHaveLength(2);
+    expect(await quiescent(page, 650, async () => [saves.length, await page.locator('.save-state').count()])).toHaveLength(1);
+    await expect(page.locator('.save-state')).toHaveCount(0); expect(saves).toHaveLength(2);
   } finally { releaseFirst(); releaseEnd(); }
 });

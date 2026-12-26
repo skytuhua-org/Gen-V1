@@ -105,19 +105,10 @@ jobs:
             'tests/memory-checkpoint-worker-ownership-v3.test.ts',
             'tests/memory-source-reuse-v3.test.ts',
             'tests/request-preparation-service-v3.test.ts',
-            'tests/source-selection-dom-v3.test.ts',
             'tests/source-composer-v3.test.ts',
-            'tests/source-draft-transfer-v3.test.ts',
             'tests/activity-output-v3.test.ts',
-            'tests/workbench-input-recovery-v3.test.ts',
-            'tests/workbench-performance-v3.test.ts',
-            'tests/workbench-recovery-v3.test.ts',
-            'tests/source-handoff-v3.test.ts',
             'tests/agents-workspace-composer.test.ts',
             'tests/agents-workspace-dispatch.test.ts',
-            'tests/saved-drafts.test.ts',
-            'tests/draft-transfer.test.ts',
-            'tests/compact-draft-transfer.test.ts',
             'tests/journal.test.ts',
             'tests/editor-handoff.test.ts',
             'tests/public-source.test.ts',
@@ -126,7 +117,6 @@ jobs:
             'tests/hermes-client.test.ts',
             'tests/hermes-original-integration.test.ts',
             'tests/hermes-multi-original.test.ts',
-            'tests/dev-plugin-runtime.test.ts',
             'tests/skill-catalog.test.ts',
             'tests/desktop-host.test.ts',
             '--maxWorkers=2',
@@ -346,29 +336,9 @@ jobs:
         id: build
         run: pnpm build
 
-      - name: Exercise source selection and output
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-workbench-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite workbench
-
-      - name: Exercise the production App workbench integration
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-workbench-app-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite workbench-app
-
-      - name: Exercise the owning project memory review in Chromium
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-project-memory-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite project-memory
-
       - name: Exercise current main composer and workspace regressions in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
         run: node scripts/m15-record.mjs "c4-windows-frontend-refinement-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite frontend-refinement
-
-      - name: Exercise saved drafts
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-saved-drafts-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite saved-drafts
-
-      - name: Exercise canonical chat layout and Escape ownership
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-chat-view-modes-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite chat-view-modes
 
       - name: Exercise artifact acknowledgment ordering
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
@@ -377,38 +347,9 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/m15/artifact-acknowledgment/results.json
         run: node scripts/m15-record.mjs "c4-windows-artifact-acknowledgment-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source node_modules/@playwright/test/cli.js test --config playwright.config.ts tests/e2e/artifact-acknowledgment.spec.ts --trace retain-on-failure --output test-results/m15/artifact-acknowledgment/artifacts --reporter=list,json
 
-      - name: Exercise scoped conversations in Edge
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-scoped-conversation-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite scoped-conversation
-
       - name: Exercise shared shell interaction overlays and controls in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
         run: node scripts/m15-record.mjs "c4-windows-ui-shell-core-interaction-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite ui-shell-core-interaction
-
-      - name: Exercise usage and context in Edge
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-usage-context-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite usage-context
-
-      - name: Exercise the agents workspace in Edge
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        env:
-          AGENTSUI_EVIDENCE_DIR: test-results/m15/agents-candidate
-        run: |
-          $env:GITHUB_SHA = (git rev-parse HEAD)
-          node scripts/m15-record.mjs "c4-windows-agents-workspace-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite agents-workspace
-
-      - name: Exercise agents against the actual App in Edge
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        env:
-          GEN_E2E: '1'
-          AGENTSUI_APP_CANDIDATE: '0'
-          AGENTSUI_EVIDENCE_DIR: test-results/m15/agents-actual-app
-          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/m15/agents-actual-app/results.json
-        run: node scripts/m15-record.mjs "c4-windows-agents-actual-app-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source node_modules/@playwright/test/cli.js test --config tests/e2e/agents-workspace.playwright.config.ts tests/e2e/agents-workspace.spec.ts --output test-results/m15/agents-actual-app/artifacts --reporter=list,json
-
-      - name: Exercise retained workspace ownership in Edge
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-workspace-host-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite workspace-host
 
       - name: Exercise project and saved-layout pickers in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
@@ -421,44 +362,6 @@ jobs:
       - name: Exercise declared desktop bridge browser fixtures in Chromium
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
         run: node scripts/m15-record.mjs "c4-windows-desktop-surfaces-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite desktop-surfaces
-
-      - name: Exercise both explicitly enabled split browser suites in Edge
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: |
-          $testCommand = @'
-          $ErrorActionPreference = 'Stop'
-          $env:GEN_SPLIT_RENDERER_BROWSER = '1'
-          $env:GEN_SPLIT_APP_BROWSER = '1'
-          $env:GEN_TEST_BROWSER_CHANNEL = 'msedge'
-          $node = (Get-Command node).Source
-          $head = git rev-parse HEAD
-          if ($head -ne $env:GITHUB_SHA) { throw 'The split browser source does not match the pushed head.' }
-          New-Item -ItemType Directory -Force test-results/m15 | Out-Null
-          [ordered]@{
-            head = $head
-            tree = (git rev-parse 'HEAD^{tree}')
-            event = $env:GITHUB_EVENT_NAME
-            ref = $env:GITHUB_REF
-            runId = $env:GITHUB_RUN_ID
-            runAttempt = $env:GITHUB_RUN_ATTEMPT
-            runner = "$($env:RUNNER_OS)-$($env:RUNNER_ARCH)"
-            nodeExecutable = $node
-            node = (& $node --version)
-            edgePath = $env:M15_EDGE_PATH
-            edgeVersion = $env:M15_EDGE_VERSION
-            flags = [ordered]@{
-              GEN_SPLIT_RENDERER_BROWSER = $env:GEN_SPLIT_RENDERER_BROWSER
-              GEN_SPLIT_APP_BROWSER = $env:GEN_SPLIT_APP_BROWSER
-              GEN_TEST_BROWSER_CHANNEL = $env:GEN_TEST_BROWSER_CHANNEL
-            }
-            testFiles = @('tests/split-workspace-renderer.test.ts', 'tests/split-app-browser.test.ts')
-            maxWorkers = 1
-            recordedAt = [DateTime]::UtcNow.ToString('o')
-          } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 test-results/m15/split-browser-source.json
-          & $node node_modules/vitest/vitest.mjs run tests/split-workspace-renderer.test.ts tests/split-app-browser.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile=test-results/m15/split-browser-results.json
-          exit $LASTEXITCODE
-          '@
-          node scripts/m15-record.mjs "c4-windows-split-browser-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command pwsh).Source -NoLogo -NoProfile -NonInteractive -Command $testCommand
 
       - name: Retain browser evidence
         if: always()

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Snapshot, Thread } from '../../../packages/contracts';
 import { formatTurnDuration } from './time-format';
 import { useTurnElapsed } from './TurnDuration';
+import { plainSummary } from './plain-summary';
 
 export const RUN_ACTIVITY_LABELS: Record<string, string> = {
   queued: 'Queued for account…',
@@ -82,6 +83,7 @@ function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
   return {
     working,
     stalled,
+    activity,
     activityLabel: label,
     statusText: (fallback: string) =>
       stalled ? `Still working, no update for ${formatElapsed(quietFor)}` : label ?? fallback,
@@ -89,33 +91,22 @@ function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
   };
 }
 
-function RunSpinner({ size }: { size: number }) {
-  return <span className="run-spinner" style={{ width: size, height: size }} aria-hidden="true" />;
+/** What the agent is doing right now, in its own words when it has said so. */
+function currentStep(thread: Thread, snapshot: Pick<Snapshot, 'messages'>) {
+  const last = snapshot.messages.findLast(message => message.threadId === thread.id);
+  return last?.role === 'activity' && last.runId === thread.runId ? plainSummary(last.content) : '';
 }
 
-export function RunProgressCard({ thread, snapshot, onStop }: { thread: Thread | undefined; snapshot: Snapshot; onStop: () => void }) {
+/** One quiet line while a run works. The composer owns Stop, so `onStop` is
+ * only for a read-only conversation that has no composer. */
+export function RunStrip({ thread, snapshot }: { thread: Thread; snapshot: Snapshot }) {
   const progress = useRunProgress(thread, snapshot);
+  const fallback = currentStep(thread, snapshot) || 'Thinking';
   return (
-    <div className="run-progress-card" role="status">
-      <RunSpinner size={28} />
-      <h1 className="run-progress-title">Working on it…</h1>
-      <p className="run-progress-status" aria-live="polite"><span aria-hidden="true">{progress.statusText('Thinking')}</span><span className="sr-only">{runProgressSpeechText(progress.stalled, progress.activityLabel, 'Thinking')}</span></p>
-      <p className="run-progress-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</p>
-      <button type="button" className="secondary run-progress-stop" onClick={onStop}>Stop agent</button>
-    </div>
-  );
-}
-
-export function RunStrip({ thread, snapshot, onStop }: { thread: Thread | undefined; snapshot: Snapshot; onStop: () => void }) {
-  const progress = useRunProgress(thread, snapshot);
-  return (
-    <div className="working-status run-strip" role="status">
-      <RunSpinner size={12} />
-      <span className="run-strip-label"><span aria-hidden="true">{`Agent is working · ${progress.statusText('Working…')}`}</span><span className="sr-only">{`Agent is working · ${runProgressSpeechText(progress.stalled, progress.activityLabel, 'Working…')}`}</span></span>
-      <span className="run-strip-right">
-        <span className="run-strip-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</span>
-        <button type="button" className="quiet run-strip-stop" onClick={onStop}>Stop</button>
-      </span>
+    <div className="run-strip" role="status">
+      <span className="run-dot" aria-hidden="true" />
+      <span className="run-strip-label"><span aria-hidden="true">{progress.stalled || progress.activityLabel && progress.activity !== 'tool' && progress.activity !== 'generating' ? progress.statusText(fallback) : fallback}</span><span className="sr-only">{`Agent is working · ${runProgressSpeechText(progress.stalled, progress.activityLabel, 'Working…')}`}</span></span>
+      <span className="run-strip-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</span>
     </div>
   );
 }

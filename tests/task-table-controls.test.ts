@@ -1,19 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { columnWidth, cycleSort, keyboardWidth, moveColumn, reconcileOrder, tableIdentity, tableCellText, tableText, tableView, tableRowWindow, measuredRowSample } from '../apps/web/src/task-table-model';
+import { cycleSort, tableIdentity, tableCellText, tableText, tableView, tableRowWindow } from '../apps/web/src/task-table-model';
 const columns = [{ key: 'value', label: 'Value' }, { key: 'other', label: 'Value' }];
 describe('local table controls', () => {
-  it('clamps resize and applies the panel keyboard step and endpoints', () => {
-    expect([columnWidth(-20), columnWidth(900), columnWidth(500, 600)]).toEqual([90, 420, 600]);
-    expect(['ArrowLeft', 'ArrowRight', 'Home', 'End'].map(key => keyboardWidth(140, key))).toEqual([120, 160, 90, 420]);
-    expect(keyboardWidth(95, 'ArrowLeft')).toBe(90);
-  });
-  it('moves every data column by key without changing the input; reconciles live columns', () => {
-    const order = Object.freeze(['a', 'b', 'c']);
-    expect(moveColumn([...order], 'a', 2)).toEqual(['b', 'c', 'a']);
-    expect(moveColumn([...order], 'c', 0)).toEqual(['c', 'a', 'b']);
-    expect(reconcileOrder(['c', 'removed', 'a'], ['a', 'new', 'c'])).toEqual(['c', 'a', 'new']);
-    expect(order).toEqual(['a', 'b', 'c']);
-  });
   it('cycles one sort through asc, desc and none, and changes columns by key', () => {
     const asc = cycleSort(null, 'value'), desc = cycleSort(asc, 'value');
     expect(asc?.direction).toBe('ascending'); expect(desc?.direction).toBe('descending');
@@ -100,14 +88,4 @@ it('bounds rendered rows to a paged window with the remainder reported', () => {
   expect(tableRowWindow(view, 0).rows).toHaveLength(0);
   expect(tableRowWindow(view.slice(0, 5), 200).remaining).toBe(0);
   expect(tableRowWindow(view, 950.7).rows).toHaveLength(950); // clamp+floor
-});
-
-it('bounds per-update minima measurement to a strided sample covering the ends', () => {
-  const rows = Array.from({length: 5000}, (_, i) => i);
-  const sample = measuredRowSample(rows, 500);
-  expect(sample.length).toBeLessThanOrEqual(501);
-  expect(sample[0]).toBe(0);
-  expect(sample.at(-1)).toBe(4999);
-  const small = Array.from({length: 50}, (_, i) => i);
-  expect(measuredRowSample(small, 500)).toEqual(small); // small sets pass through untouched
 });

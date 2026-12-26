@@ -21,6 +21,7 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
   const store = useStateStore(), scroll = useRef<HTMLDivElement>(null), sweep = useRef<HTMLElement>(null);
   const [following, setFollowing] = useState(true);
   const overflowing = useTableOverflow(scroll);
+  const interactive = Boolean(props.stateKey);
   const followMotion = useRef({ frame: 0, target: null as number | null, velocity: 0, position: 0, time: 0, started: 0 });
   const stopScroll = () => { const motion = followMotion.current; cancelAnimationFrame(motion.frame); motion.frame = 0; motion.target = null; motion.velocity = 0; motion.position = scroll.current?.scrollTop ?? 0; };
   const takeOver = () => { if (inline) return; stopScroll(); setFollowing(false); };
@@ -30,7 +31,7 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
   const changes = parsed.success ? parsed.data : undefined;
   const rowChanges = useMemo(() => new Map(changes?.rows.map(row => [row.id, row]) ?? []), [changes]);
   const sourceColumns = useMemo(() => array(props.columns).length ? array(props.columns).map(column => { const value = typeof column === 'string' ? { key: column, label: column } : object(column); return { key: String(value.key), label: String(value.label ?? value.key), type: value.type === 'number' ? 'number' as const : undefined }; }) : Object.keys(object(rows[0])).map(key => ({ key, label: key })), [props.columns, rows]);
-  const controls = useTableControls(sourceColumns, rows, scroll, takeOver, Boolean(props.stateKey));
+  const controls = useTableControls(sourceColumns, rows, takeOver, interactive);
   const columns = controls.columns;
   const identity = useMemo(() => tableIdentity(rows, String(props.rowKey ?? 'id')), [rows, props.rowKey]);
   // A large bound table must never mount every matched row: render a paged
@@ -55,15 +56,15 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
   const selected = array(store.get(selectionPath));
   const previousIdentity = useRef(identity);
   useLayoutEffect(() => {
-    if ((!identity.stable || !previousIdentity.current.stable) && previousIdentity.current.rowOrderKey !== identity.rowOrderKey && selected.length) store.set(selectionPath, []);
+    if (interactive && (!identity.stable || !previousIdentity.current.stable) && previousIdentity.current.rowOrderKey !== identity.rowOrderKey && selected.length) store.set(selectionPath, []);
     previousIdentity.current = identity;
-  }, [identity, selectionPath, store, selected]);
+  }, [interactive, identity, selectionPath, store, selected]);
   const animatedChanges = useRef(new Map<string, string>());
   const sourceIdentity = `${String(props.rowsBinding ?? '')}:${String(props.changesBinding ?? '')}`;
   const previousSource = useRef(sourceIdentity);
-  const previousValues = useRef(new Map<string, string>()), previousColumns = useRef(new Map<string, { x: number; width: number }>());
+  const previousValues = useRef(new Map<string, string>());
   const activeAnimations = useRef(new Map<HTMLElement, { animations: Animation[]; overlay?: HTMLElement }>());
-  const columnAnimations = useRef<Animation[]>([]), sweepAnimation = useRef<Animation | undefined>(undefined);
+  const sweepAnimation = useRef<Animation | undefined>(undefined);
   const columnKey = JSON.stringify(columns.map(column => column.key));
   const rowOrderKey = identity.rowOrderKey;
   const viewOrderKey = JSON.stringify(page.rows.map(row => identity.ids[row.index]));
@@ -78,33 +79,15 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
     }
     return counts;
   }, [rowChanges, identity]);
+  const hasChangeCounts = changeCounts.added > 0 || changeCounts.updated > 0 || changeCounts.removed > 0;
+  const captionText = String(props.title ?? props.caption ?? '');
+  const showCaption = Boolean(captionText) && captionText !== artifactTitle;
   // biome-ignore lint/correctness/useExhaustiveDependencies: unmount cleanup reads the mounted table refs.
   useLayoutEffect(() => () => {
     for (const active of activeAnimations.current.values()) { active.animations.forEach(animation => { animation.cancel(); }); active.overlay?.remove(); }
     activeAnimations.current.clear();
-    columnAnimations.current.forEach(animation => { animation.cancel(); }); sweepAnimation.current?.cancel(); stopScroll();
+    sweepAnimation.current?.cancel(); stopScroll();
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: source and column identities trigger DOM geometry reconciliation.
-  useLayoutEffect(() => {
-    const container = scroll.current, table = container?.querySelector('table'); if (!container || !table) return;
-    const offsets = new Map<string, number>();
-    for (const header of table.querySelectorAll<HTMLElement>('th[data-column-key]')) offsets.set(header.dataset.columnKey!, new DOMMatrixReadOnly(getComputedStyle(header).transform).m41);
-    columnAnimations.current.forEach(animation => { animation.cancel(); }); columnAnimations.current = [];
-    const bounds = visibleBounds(container, inline), origin = table.getBoundingClientRect(), next = new Map<string, { x: number; width: number }>();
-    for (const header of table.querySelectorAll<HTMLElement>('th[data-column-key]')) {
-      const box = header.getBoundingClientRect(), key = header.dataset.columnKey!; next.set(key, { x: box.x - origin.x, width: box.width });
-      if (!previousColumns.current.size || reducedMotion() || controls.skipMotion.current) continue;
-      const old = previousColumns.current.get(key);
-      for (const cell of table.querySelectorAll<HTMLElement>('[data-column-key]')) {
-        if (cell.dataset.columnKey !== key) continue;
-        const rect = cell.getBoundingClientRect(); if (rect.bottom < bounds.top || rect.top > bounds.bottom || rect.right < bounds.left || rect.left > bounds.right) continue;
-        const delta = old ? old.x + (offsets.get(key) ?? 0) - (box.x - origin.x) : 0;
-        const animation = old && Math.abs(delta) > .5 ? animateTask(cell, [{ transform: `translateX(${delta}px)` }, { transform: 'translateX(0)' }], 280) : !old ? animateTask(cell, [{ opacity: 0, clipPath: 'inset(0 100% 0 0)' }, { opacity: 1, clipPath: 'inset(0 0% 0 0)' }], 220) : undefined;
-        if (animation) columnAnimations.current.push(animation);
-      }
-    }
-    previousColumns.current = next; controls.skipMotion.current = false;
-  }, [columnKey, sourceIdentity, inline]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only accepted source data triggers change animations.
   useLayoutEffect(() => {
     if (previousSource.current !== sourceIdentity) { animatedChanges.current.clear(); previousValues.current.clear(); previousSource.current = sourceIdentity; }
@@ -121,8 +104,7 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
       const box = cell.getBoundingClientRect(); if (!area || box.right < area.left || box.left > area.right) continue;
       animated++;
       const prior = activeAnimations.current.get(cell); prior?.animations.forEach(animation => { animation.cancel(); }); prior?.overlay?.remove();
-      const animations: Animation[] = [], highlight = animateTask(cell, [{ backgroundColor: 'color-mix(in srgb,var(--success) 15%,var(--surface))' }, { backgroundColor: 'transparent' }], 400);
-      if (highlight) animations.push(highlight);
+      const animations: Animation[] = [];
       const content = cell.querySelector<HTMLElement>('.task-table-value'), previous = previousValues.current.get(key);
       let overlay: HTMLElement | undefined;
       if (content && previous !== undefined && previous !== value && !reducedMotion()) {
@@ -131,8 +113,11 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
           const outgoing = animateTask(overlay, [{ opacity: .7, transform: 'translateY(0)' }, { opacity: 0, transform: 'translateY(-2px)' }], 160);
           if (outgoing) animations.push(outgoing);
         }
-        const incoming = animateTask(content, [{ opacity: .2, transform: 'translateY(2px)' }, { opacity: 1, transform: 'translateY(0)' }], 400);
+        const incoming = animateTask(content, [{ opacity: .2, transform: 'translateY(2px)' }, { opacity: 1, transform: 'translateY(0)' }], 280);
         if (incoming) animations.push(incoming);
+      } else if (content) {
+        const pulse = animateTask(content, [{ opacity: .45 }, { opacity: 1 }], 220);
+        if (pulse) animations.push(pulse);
       }
       const active = { animations, overlay }; activeAnimations.current.set(cell, active);
       void Promise.allSettled(animations.map(animation => animation.finished)).then(() => { overlay?.remove(); if (activeAnimations.current.get(cell) === active) activeAnimations.current.delete(cell); });
@@ -193,25 +178,24 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
     preference.addEventListener('change', preferenceChanged);
     return () => { observer.disconnect(); preference.removeEventListener('change', preferenceChanged); };
   }, [activeRow, following, rowOrderKey, columnKey, sourceIdentity, inline]);
-  return <div className="task-table" data-column-controls={columns.length > 0}>
-    <div className="task-table-summary"><span>{controls.view.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}</span>{(Object.keys(changeCounts) as (keyof typeof changeCounts)[]).filter(status => changeCounts[status]).map(status => <span key={status} data-change={status}>{' '}{changeCounts[status]} {status}</span>)}{columns.length > 0 && controls.filter}</div>
+  return <div className="task-table">
+    {(controls.filter || hasChangeCounts) && <div className="task-table-summary">{controls.filter && <span>{controls.view.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}</span>}{(Object.keys(changeCounts) as (keyof typeof changeCounts)[]).filter(status => changeCounts[status]).map(status => <span key={status} data-change={status}>{' '}{changeCounts[status]} {status}</span>)}{columns.length > 0 && controls.filter}</div>}
     {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the overflow region must be keyboard-scrollable. */}
-    <section ref={scroll} className="table-scroll task-table-scroll" tabIndex={overflowing ? 0 : undefined} aria-label={String(props.caption ?? props.title ?? 'Table records')} data-following={!inline && following} onWheel={takeOver} onTouchStart={takeOver} onPointerDown={takeOver} onScroll={event => { if (following && Math.abs(event.currentTarget.scrollTop - followMotion.current.position) > 1) takeOver(); }} onKeyDown={event => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) takeOver(); }}>
-      <table data-numeric={columns.some(column => column.type === 'number') || undefined} style={columns.length ? { width: controls.widths.reduce((total, value) => total + value, Boolean(props.stateKey) ? 40 : 0) } : undefined}><caption className={artifactTitle === String(props.title ?? props.caption ?? '') ? 'sr-only' : undefined}>{String(props.title ?? props.caption ?? '')}</caption>
-        {columns.length > 0 && <colgroup>{Boolean(props.stateKey) && <col style={{ width: 40 }} />}{columns.map((column, index) => <col key={column.key} style={{ width: controls.widths[index] }} />)}</colgroup>}
-        <thead><tr>{Boolean(props.stateKey) && <th scope="col" className="task-table-select"><span className="sr-only">Selected</span></th>}{controls.headers}</tr></thead>
+    <section ref={scroll} className="table-scroll task-table-scroll" tabIndex={overflowing ? 0 : undefined} aria-label={captionText || 'Table records'} data-following={!inline && following} onWheel={takeOver} onTouchStart={takeOver} onPointerDown={takeOver} onScroll={event => { if (following && Math.abs(event.currentTarget.scrollTop - followMotion.current.position) > 1) takeOver(); }} onKeyDown={event => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) takeOver(); }}>
+      <table data-numeric={columns.some(column => column.type === 'number') || undefined}>
+        {showCaption && <caption>{captionText}</caption>}
+        <thead><tr>{interactive && <th scope="col" className="task-table-select"><span className="sr-only">Selected</span></th>}{controls.headers}</tr></thead>
         <tbody>{renderedRows.map(({ id, change, cells, index }) => {
           return <tr key={id} data-row-id={id} data-change={change?.status} data-active={activeRow === id}>
-            {Boolean(props.stateKey) && <td className="task-table-select"><input aria-label={`Select row ${index + 1}`} type="checkbox" checked={selected.includes(id)} onChange={event => store.set(selectionPath, event.target.checked ? [...selected, id] : selected.filter(key => key !== id))} /></td>}
+            {interactive && <td className="task-table-select"><input aria-label={`Select row ${index + 1}`} type="checkbox" checked={selected.includes(id)} onChange={event => store.set(selectionPath, event.target.checked ? [...selected, id] : selected.filter(key => key !== id))} /></td>}
             {cells}
           </tr>;
         })}
-          {page.remaining > 0 && <tr className="task-table-more-row"><td colSpan={columns.length + (props.stateKey ? 1 : 0)}><button type="button" className="task-table-more" onClick={() => setShown(value => value + TABLE_ROW_PAGE)}>Show {Math.min(TABLE_ROW_PAGE, page.remaining)} more of {page.remaining} rows</button></td></tr>}
+          {page.remaining > 0 && <tr className="task-table-more-row"><td colSpan={columns.length + (interactive ? 1 : 0)}><button type="button" className="task-table-more" onClick={() => setShown(value => value + TABLE_ROW_PAGE)}>Show {Math.min(TABLE_ROW_PAGE, page.remaining)} more of {page.remaining} rows</button></td></tr>}
         </tbody>
       </table>
-      {controls.decorations}
       <i ref={sweep} className="task-table-sweep" aria-hidden="true" hidden={!activeRow} />
-      {!controls.view.length && <p className="muted table-empty">{rows.length ? <>No matching rows. <button type="button" className="task-table-clear" onClick={controls.clear}>Clear filter</button></> : String(props.emptyText ?? 'No rows in this data source.')}</p>}
+      {!controls.view.length && <p className="muted table-empty">{rows.length && interactive ? <>No matching rows. <button type="button" className="task-table-clear" onClick={controls.clear}>Clear filter</button></> : String(props.emptyText ?? 'No rows yet.')}</p>}
     </section>
     {controls.live}
     {Boolean(props.changesBinding) && !inline && !following && <button type="button" className="quiet task-table-follow" onClick={() => setFollowing(true)}>Resume following changes</button>}

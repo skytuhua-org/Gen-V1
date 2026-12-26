@@ -28,29 +28,6 @@ test('capture after rename uses the current terminal name',async({page})=>{
  await expect(page.getByRole('button',{name:'Terminal selection · Build server',exact:true})).toBeVisible();
  expect(f.terminalCommands).toEqual(expect.arrayContaining([expect.objectContaining({type:'rename',name:'Build server'})]));
 });
-for(const cancel of ['button','Escape'] as const)test(`scoped ${cancel} cancel aborts a stalled transport and retains the draft for retry`,async({page})=>{
- const f=await setup(page,'?scoped=1'),input=page.getByRole('textbox',{name:'Message',exact:true}),failures:string[]=[];
- page.on('requestfailed',request=>{if(request.url().endsWith('/api/commands'))failures.push(request.failure()?.errorText??'');});
- await input.fill('Keep this cancelled message');f.hold();
- try{
-  await page.getByRole('button',{name:'Send message',exact:true}).click();await expect.poll(()=>f.sends.length).toBe(1);
-  await expect(page.getByRole('button',{name:'Cancel send',exact:true})).toBeEnabled();
-  if(cancel==='button')await page.getByRole('button',{name:'Cancel send',exact:true}).click();else await input.press('Escape');
-  await expect(page.getByRole('alert')).toContainText('Send canceled. Your draft was kept.');
-  await expect(input).toHaveValue('Keep this cancelled message');await expect(page.getByRole('button',{name:'Retry send',exact:true})).toBeEnabled();expect(f.sends).toHaveLength(1);
-  await expect.poll(()=>failures.some(error=>/abort/i.test(error))).toBe(true);
- }finally{f.release();}
- await page.getByRole('button',{name:'Retry send',exact:true}).click();await expect.poll(()=>f.sends.length).toBe(2);
- expect(f.sends[1]).toEqual(f.sends[0]);await expect(input).toHaveValue('');await expect(page.getByRole('button',{name:'Cancel send',exact:true})).toBeHidden();
-});
-test('scoped composer sends a retained selected skill instead of blocking send',async({page})=>{
- const ref={version:1,scope:{kind:'personal'},sourceId:'personal:test',skillId:'procedure',locator:'a'.repeat(64),revision:'b'.repeat(64),digest:'c'.repeat(64),sourceBinding:'d'.repeat(64)},binding={id:'75ca7aab-c47b-4350-8b62-5a1776d17f3e',name:'Procedure 03',source:'Personal',ref};
- await page.addInitScript(binding=>{localStorage.setItem('harness:journal-pending:'+encodeURIComponent('draft-skills:one'),JSON.stringify({value:[binding],generation:'seeded-skills',updatedAt:Date.now()}));},binding);
- const f=await setup(page,'?scoped=1'),input=page.getByRole('textbox',{name:'Message',exact:true});await expect(page.getByRole('group',{name:'Selected skills',exact:true})).toContainText('Procedure 03');
- await input.fill('Use the selected procedure');await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Send message',exact:true}).click();await expect.poll(()=>f.payloads.length).toBe(1);
- expect(f.payloads[0]).toMatchObject({content:'Use the selected procedure',skills:[ref]});await expect(page.getByRole('group',{name:'Selected skills',exact:true})).toBeHidden();await expect(input).toHaveValue('');
-});
 test('real xterm selection is copied before focus/scroll, edited and persisted without terminal input or Send',async({page})=>{
  const f=await setup(page);await add(page);expect(f.sends).toEqual([]);expect(f.terminalCommands).toEqual([]);
  await page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true}).click();await expect(page.getByLabel('Excerpt text')).toContainText('Expected: 3 panels');await page.getByLabel('Excerpt text').fill('Reviewed failure output');await page.getByRole('button',{name:'Save excerpt'}).click();await expect(page.getByRole('dialog')).toBeHidden();await page.reload();await expect(page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true})).toBeVisible();await page.getByRole('button',{name:'Send',exact:true}).click();await expect.poll(()=>f.sends.length).toBe(1);expect(f.sends[0].content).toContain('Reviewed failure output');expect(f.sends[0].content).not.toContain('Expected:');await expect(page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true})).toBeHidden();
@@ -109,9 +86,4 @@ test('uncertain retry retains a newer A to B to A generation from another window
  const other=await context.newPage();await setup(other);await editExcerpt(other,'B');await editExcerpt(other,original);const newer=await excerptRecord(other);expect(newer.generation).not.toBe(sent.generation);expect(newer.value).toEqual(sent.value);
  await page.reload();await expect(page.getByRole('button',{name:'Retry send',exact:true})).toBeEnabled();const previous=f.sends.length;f.accept();await page.getByRole('button',{name:'Retry send',exact:true}).click();await expect.poll(()=>f.sends.length).toBe(previous+1);await expect(page.getByRole('button',{name:'Retry send',exact:true})).toBeHidden();
  expect(f.sends.at(-1)).toEqual(f.sends[0]);await expect(page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true})).toBeVisible();expect((await excerptRecord(page)).generation).toBe(newer.generation);
-});
-test('real scoped retry permits review, edit and removal without changing the frozen send',async({page})=>{
- const f=await setup(page,'?scoped=1');await add(page);f.uncertain();await page.getByRole('button',{name:'Send message',exact:true}).click();await expect(page.getByRole('button',{name:'Retry send',exact:true})).toBeVisible();
- await expect(page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true})).toBeEnabled();await expect(page.getByRole('button',{name:'Remove terminal excerpt capture-terminal',exact:true})).toBeEnabled();await editExcerpt(page,'Reviewed while retrying');await page.getByRole('button',{name:'Remove terminal excerpt capture-terminal',exact:true}).click();await expect(page.getByRole('group',{name:'Attachments',exact:true})).toBeHidden();
- const previous=f.sends.length;f.accept();f.hold();await page.getByRole('button',{name:'Retry send',exact:true}).click();await expect.poll(()=>f.sends.length).toBe(previous+1);try{await add(page);await expect(page.getByRole('button',{name:'Terminal selection · capture-terminal',exact:true})).toBeEnabled();await editExcerpt(page,'Edited during held retry');await page.getByRole('button',{name:'Remove terminal excerpt capture-terminal',exact:true}).click();await expect(page.getByRole('group',{name:'Attachments',exact:true})).toBeHidden();}finally{f.release();}await expect.poll(()=>page.evaluate(async()=>{const path='/apps/web/src/journal.ts';return (await (await import(path)).journalReadRecord('agents-pending:one'))?.value;})).toBeNull();expect(f.sends.at(-1)).toEqual(f.sends[0]);expect((await excerptRecord(page)).value).toEqual([]);
 });

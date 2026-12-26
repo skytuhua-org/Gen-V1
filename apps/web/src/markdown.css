@@ -15,7 +15,7 @@
 @media (hover:none) { .markdown-code>.copy-button { opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .markdown-code>.copy-button { transition:none; } .markdown-code[data-tint] pre code span { animation:none; } }
 
-.markdown-file-ref { all:unset; font:inherit; color:var(--accent-text); cursor:pointer; overflow-wrap:anywhere; text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--accent-text) 35%,transparent); text-underline-offset:3px; border-radius:4px; transition:color var(--ui-motion-hover) var(--ui-ease-move),background-color var(--ui-motion-hover) var(--ui-ease-move),text-decoration-color var(--ui-motion-hover) var(--ui-ease-move); }
+.markdown-file-ref { all:unset; font:inherit; color:var(--accent-text); cursor:pointer; overflow-wrap:anywhere; text-decoration:underline; text-decoration-color:color-mix(in srgb,var(--accent-text) 35%,transparent); text-underline-offset:3px; border-radius:4px; }
 .markdown-file-ref code { color:inherit; }
 .markdown-file-ref:hover,.markdown-file-ref:focus-visible { text-decoration-color:var(--accent-text); }
 .markdown-file-ref:hover code { background:var(--accent-soft); }
@@ -61,5 +61,8 @@
 .markdown-code .tok-emphasis { font-style:italic; }
 .markdown-code .tok-strong { font-weight:600; }
 
-@keyframes markdown-code-tint { from { color:var(--text); } }
+@keyframes markdown-code-tint { from { opacity:.65; } to { opacity:1; } }
 .markdown-code[data-tint] pre span { animation:markdown-code-tint var(--ui-motion-status) var(--ui-ease-move) backwards; }
+:root:is([data-motion="reduced"],[data-motion="off"]) :is(.markdown-code>.copy-button,.markdown-file-ref) { transition:none; }
+:root:is([data-motion="reduced"],[data-motion="off"]) :is(.markdown-file-ref:active) { transform:none; }
+:root:is([data-motion="reduced"],[data-motion="off"]) .markdown-code[data-tint] pre span { animation:none; }

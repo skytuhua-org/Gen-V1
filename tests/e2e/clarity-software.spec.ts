@@ -18,27 +18,6 @@ test('diagnostic values only use error color when the supplied result failed',as
  expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 
-test('patch review identifies removed and added code before the hunk without relying on color',async({page})=>{
- const host=await open(page,'ChangeSet');
- const legend=page.getByLabel('Patch legend',{exact:true});
- await expect(legend).toBeVisible();await expect(legend).toContainText('Removed');await expect(legend).toContainText('Added');
- await expect(page.locator('.software-patch-heading')).toContainText('Before');await expect(page.locator('.software-patch-heading')).toContainText('After');
- expect(await page.locator('.software-patch-heading').evaluate(node=>parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(11);
- await expect(page.getByLabel('Selected patch',{exact:true}).locator('[data-line-kind=removed] .patch-gutter')).toHaveText('−');
- await expect(page.getByLabel('Selected patch',{exact:true}).locator('[data-line-kind=added] .patch-gutter')).toHaveText('+');
- expect(host.snapshot.data[0].value).toEqual(SOFTWARE_FIXTURE_DATA.ChangeSet);
-});
-
-test('API contract labels both examples and explains common response codes without executing them',async({page})=>{
- const requests:string[]=[];page.on('request',request=>{if(new URL(request.url()).pathname.startsWith('/orders'))requests.push(request.url());});
- const host=await open(page,'ApiExplorer');
- await expect(page.getByRole('heading',{name:'Request example',exact:true})).toBeVisible();await expect(page.getByRole('heading',{name:'Response example',exact:true})).toBeVisible();
- await expect(page.getByRole('tab',{name:'Response 201',exact:true})).toContainText('Created');await expect(page.getByRole('tab',{name:'Response 409',exact:true})).toContainText('Conflict');
- await page.getByRole('tab',{name:'Response 201',exact:true}).focus();await page.keyboard.press('ArrowRight');
- await expect(page.getByRole('tab',{name:'Response 409',exact:true})).toBeFocused();await expect(page.getByRole('region',{name:'Response example',exact:true})).toContainText('idempotency_conflict');
- expect(requests).toEqual([]);expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
-});
-
 test('pipeline arrows show dependency direction and blocked output names what it waits for',async({page})=>{
  const host=await open(page,'Pipeline');
  const paths=page.locator('.software-stage-connections path[data-from]');

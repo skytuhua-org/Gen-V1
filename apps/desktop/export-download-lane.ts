@@ -37,8 +37,8 @@ function exportOwnerCurrent(entry: Pick<ExportPermit, 'owner' | 'frame'>): boole
   } catch {return false;}
 }
 
-export function surfaceOwnsThread(surface: DesktopSurface, threadId: string): boolean {
-  return surface.kind === 'main' || (surface.kind === 'thread' || surface.kind === 'plan' || surface.kind === 'workspace') && surface.threadId === threadId;
+export function surfaceIsMain(surface: DesktopSurface): boolean {
+  return surface.kind === 'main';
 }
 
 /** Deny-by-default one-use download admission shared by every export lane: the

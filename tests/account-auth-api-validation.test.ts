@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {cancelAccountPredictions,getAccountAuth,signOutAccount} from '../apps/web/src/account-api';
+import {getAccountAuth,signOutAccount} from '../apps/web/src/account-api';
 import {accountAuthStatusSchema,accountLoginFlowSchema} from '../packages/contracts/authentication.ts';
 
 vi.mock('../apps/web/src/api',()=>{
@@ -41,11 +41,7 @@ it.each(['foreign-shape','bad-provider','control-identity','oversized-message'])
  await expect(getAccountAuth({providerId:'openai',accountId:null})).rejects.toThrow('account status response is invalid');
 });
 
-it('validates prediction cancellation and login-flow evidence shapes',async()=>{
- respond({cancelled:true});
- await expect(cancelAccountPredictions()).resolves.toEqual({cancelled:true});
- respond({cancelled:'yes'});
- await expect(cancelAccountPredictions()).rejects.toThrow('cancellation response is invalid');
+it('validates login-flow evidence shapes',()=>{
  expect(accountLoginFlowSchema.parse(flow)).toEqual(flow);
  expect(accountLoginFlowSchema.safeParse({...flow,unexpected:true}).success).toBe(false);
  expect(accountLoginFlowSchema.safeParse({...flow,providerId:'invented-provider'}).success).toBe(false);

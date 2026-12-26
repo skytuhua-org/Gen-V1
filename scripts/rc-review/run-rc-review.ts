@@ -11,7 +11,7 @@ import {restoreProfile} from './profile-archive.ts';
 import {installedCommandArguments,verifyInstalledDesktop} from '../verify-installed-desktop.ts';
 import {terminateProcessTree} from '../../packages/runtime-pi/process-tree.ts';
 
-const phases=['build','clean','native','flags','dpapi','physical','upgrade','failed-setup'];
+const phases=['build','clean','native','flags','dpapi','upgrade','failed-setup'];
 /** Node timers coerce delays above 2^31-1 ms to 1 ms; reject before an operator value silently mistimes the interruption. */
 export function parseInterruptMs(value:string):number{const milliseconds=Number(value);if(!Number.isInteger(milliseconds)||milliseconds<1||milliseconds>2147483647)throw Error('Invalid --interrupt-ms: positive integer at most 2147483647.');return milliseconds;}
 export async function collectNativeVerification(capture:()=>Promise<string>,collect:(log:string,writeLog:boolean)=>Promise<void>){let log:string;try{log=await capture();}catch(error){const stdout=(error as {stdout?:string}|null)?.stdout;if(stdout){try{await collect(stdout,false);}catch{/* The primary failure and stdout were already saved by capture. */}}throw error;}await collect(log,true);}
@@ -65,7 +65,6 @@ export async function runRcReview(options:Record<string,string>){
  }
  if(phase==='flags')await flagsOff(install,out);
  if(phase==='dpapi')await capture(['exec','vitest','run','tests/host-effect-authenticator-v3.test.ts','tests/protected-effect-host-v3.test.mjs','--maxWorkers=1'],'dpapi');
- if(phase==='physical')await capture(['exec','tsx','scripts/verify-physical-displays.ts',exe,join(out,'physical')],'physical');
  if(phase==='upgrade'){
   authorize();assertCleanLifecycle(JSON.parse(await readFile(join(out,'clean.json'),'utf8')),build.setup.sha256,options['continue-after-clean-failure']==='true');
   for(const path of [install,profile,host])if((await readdir(path).catch(error=>{if(error.code==='ENOENT')return [];throw error;})).length)throw Error('Upgrade starts with empty default profiles and install directory. Uninstall owned native run and manually relocate its profiles first.');

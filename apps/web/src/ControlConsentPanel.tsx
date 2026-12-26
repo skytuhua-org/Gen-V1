@@ -71,7 +71,7 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
         <ul className="control-consent-modes">
           {model.modes.map(mode => <li key={mode.mode}>{MODE_LABEL[mode.mode] ?? mode.mode}: unavailable{mode.reason ? ` (${mode.reason})` : ''}</li>)}
         </ul>
-        <p>Observe and Interact are separate permissions; neither is granted. Screenshots can include private data and are not automatically redacted.</p>
+        <p>Observe lets the agent see your screen. Interact lets it click and type. Neither is on yet. Screenshots can include private data and are not automatically redacted.</p>
         <button type="button" disabled>Stop</button>
       </section>
     );

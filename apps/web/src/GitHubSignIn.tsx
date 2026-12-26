@@ -90,7 +90,7 @@ export function GitHubSignIn({active=true,onAuthenticated,timeFormat='system'}:{
   <div className="github-sign-in-actions"><button disabled={!active||starting||cancelling||!!cancelId} onClick={()=>void start()}>{flow?'Start new sign-in':'Sign in to GitHub'}</button>{(flow||starting)&&<button onClick={()=>stop()}>Cancel sign-in</button>}{cancelId&&<button disabled={cancelling} onClick={()=>void cancel(cancelId,'Sign-in cancelled',epoch.current)}>Retry cancellation</button>}</div>
   {status&&<p role="status">{copied?'Copied code. ':''}{cancelling?'Cancelling sign-in…':status}</p>}
   {error&&<p className="error-text" role="status">{error}</p>}
-  {flow&&<><p>Enter this code on GitHub to sign in to this Gen V1 profile.</p><div className="github-device-code"><code>{flow.userCode}</code><button onClick={()=>void copy()}>Copy code</button></div>
+  {flow&&<><p>Enter this code on GitHub.</p><div className="github-device-code"><code>{flow.userCode}</code><button onClick={()=>void copy()}>Copy code</button></div>
    <a href={GITHUB_DEVICE_URL} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" onClick={openDevicePage}>{GITHUB_DEVICE_URL}</a><p className="github-sign-in-expiry">Expires at {formatLocalClock(flow.expiresAt,timeFormat)}.</p></>}
  </section>;
 }

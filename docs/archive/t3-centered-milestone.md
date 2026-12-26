@@ -22,7 +22,7 @@ This record tracks the requested centered T3 shell, detachable multi-monitor wor
 
 The [public integration contract](../integration-contract.md) documents progressive ui_discover pages, metadata-first ui_inspect, explicit dataId/revision/JSON Pointer source paging, ui_present patches and task_memory. The relevant source entry points are:
 
-- [Shell layout defaults](../../apps/web/src/shell-layout.ts), [on-demand task-tool layout](../../apps/web/src/FloatingRail.tsx) and [live Usage](../../apps/web/src/UsageFooter.tsx).
+- [Shell layout defaults](../../apps/web/src/shell-layout.ts), on-demand task-tool layout (`FloatingRail.tsx`, since removed) and live Usage (`UsageFooter.tsx`, since removed).
 - [Native display geometry](../../apps/desktop/display-layout.ts) and [multi-monitor behavior](../native-multi-monitor.md).
 - [Trusted work-object schemas](../../packages/ui-catalog/work-objects.ts) and [lazy renderer registry](../../apps/web/src/registry.tsx).
 - [Progressive discovery](../../packages/core/discovery.ts), [bounded task/source inspection](../../packages/core/task-inspection.ts) and [Pi tool schemas](../../packages/runtime-pi/tool-definitions.ts).

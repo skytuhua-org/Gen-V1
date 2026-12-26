@@ -3,7 +3,6 @@ import {getPreferences} from '../../../packages/contracts/preferences';
 import {SettingsView, type SettingsActions} from './Settings';
 import {EnvironmentSettings} from './EnvironmentSettings';
 import {loadCompactSettings} from './compact-settings-data';
-import {getDraftTransferReferences} from './shell-read-api';
 import type {SettingsData} from './settings-data';
 import {useAppearance} from './useAppearance';
 import {LoadingState} from './LoadingState';
@@ -14,7 +13,7 @@ import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
 
-export type CompactSettingsProps = Pick<SettingsActions, 'close' | 'addResource' | 'initialSection' | 'openBrowser' | 'environmentSettings' | 'leaveGuard'> & {
+export type CompactSettingsProps = Pick<SettingsActions, 'close' | 'addResource' | 'initialSection' | 'environmentSettings'> & {
   /** Host identity. Changing it disposes this Settings view and its metadata scope. */
   scopeKey: string;
   /** Dialog heading that receives focus when the bounded load enters its error state. */
@@ -49,16 +48,10 @@ function ScopedSettings({headingRef, ...actions}: Omit<CompactSettingsProps, 'sc
     return () => {generation.current++; read.current?.abort(); lifetime.current?.abort();};
   }, [refresh]);
   useEffect(() => {if (error) headingRef?.current?.focus({preventScroll: true});}, [error, headingRef]);
-  const draftReferences = useCallback(async (keys: string[]) => {
-    const signal = lifetime.current!.signal;
-    signal.throwIfAborted();
-    const result = await getDraftTransferReferences(keys, signal);
-    signal.throwIfAborted(); return result;
-  }, []);
   return <>
     {error && <ErrorState className="notice error-text" message={error} retryLabel="Reload settings" busy={loading} onRetry={() => void refresh().catch(() => {})}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState>}
     <LoadingState pending={loading} hasContent={Boolean(data)} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state">
-    {data && <AcceptedSettings {...actions} data={data} draftReferences={draftReferences} modelError="" refresh={refresh} loadModels={async () => {}} environmentSettings={actions.environmentSettings ?? <EnvironmentSettings/>}/>}
+    {data && <AcceptedSettings {...actions} data={data} modelError="" refresh={refresh} loadModels={async () => {}} environmentSettings={actions.environmentSettings ?? <EnvironmentSettings/>}/>}
     </LoadingState>
   </>;
 }

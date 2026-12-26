@@ -46,7 +46,7 @@ test('a render crash stays inside its artifact boundary with bounded shell diagn
  const spec={root:'broken',elements:{broken:null}} as unknown as Parameters<typeof taskFixture>[0];
  const snapshot=taskFixture(spec);await serveTaskFixture(page,snapshot);const consoleMessages:string[]=[];page.on('console',message=>consoleMessages.push(message.text()));
  await page.goto('/');const draft=page.getByRole('textbox',{name:'Message',exact:true});await expect(draft).toBeEnabled();
- await expect(page.locator('.notice').filter({hasText:'This artifact could not be displayed.'})).toBeVisible();
+ await expect(page.locator('.notice').filter({hasText:'This artifact could not be shown.'})).toBeVisible();
  await expect(page.getByText('Surface error',{exact:true})).toBeVisible();
  await draft.fill('Composer state survives artifact crashes');await expect(draft).toHaveValue('Composer state survives artifact crashes');
  const diagnostic=consoleMessages.find(message=>message.startsWith('[surface-boundary]'));

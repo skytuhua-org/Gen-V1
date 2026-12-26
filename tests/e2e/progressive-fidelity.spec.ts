@@ -110,7 +110,7 @@ test('the compact popover stays quota-free when categories are unreported and re
   await expect(inspector.locator('.context-quota')).toHaveCount(0);
   await expect(inspector.getByRole('progressbar', { name: 'Session limit' })).toHaveCount(0);
   await expect(inspector.getByRole('progressbar', { name: 'Weekly limit' })).toHaveCount(0);
-  await expect(inspector.getByText('Category breakdown not reported')).toBeVisible();
+  await expect(inspector.getByText('No breakdown available')).toBeVisible();
   initial.usage['task-thread'] = usage({ contextTokens: 76_700, contextBreakdown: undefined, sessionPercent: null, weeklyPercent: null }); await fixture.publish();
   await expect(inspector.locator('.context-inspector-total')).toContainText('76.7K');
 });
