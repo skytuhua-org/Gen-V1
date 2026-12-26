@@ -1,6 +1,5 @@
 import {useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {ProjectContextSurface} from '../../apps/web/src/ProjectContextSurface';
 import {ContextInspector, type ContextInspectorProps} from '../../apps/web/src/ContextInspector';
 import {useProjectMemoryPreparation} from '../../apps/web/src/useProjectMemoryPreparation';
 import {command} from '../../apps/web/src/api';
@@ -17,7 +16,7 @@ function Fixture() {
   Object.assign(window, {switchMemoryOwner: () => setOwner(thread('thread-b'))});
   const snapshot = {seq: 1, threads: [owner], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: {theme: 'dark', modelId: null}, activeThreadId: owner.id} as Snapshot;
   const optional = {memoryRecall: {threadId: 'thread-a', accountId: 'account-a', projectId: 'project-a', projectIdentity: 'a'.repeat(64), requestId: 'prepared-request', contextGeneration: 7, recall, items: [recalled], injectedBytes: 240}} as Partial<ContextInspectorProps>;
-  return <main style={{padding: 16, maxWidth: 900}}><p>Synthetic memory API fixture. Production review and context components.</p><ProjectContextSurface thread={owner} snapshot={snapshot}/><button ref={anchor} onClick={() => setContext(true)}>Inspect prepared context</button>{context && <ContextInspector {...optional} thread={owner} usage={undefined} anchor={anchor} close={() => setContext(false)} refresh={async () => {}}/>}</main>;
+  return <main style={{padding: 16, maxWidth: 900}}><p>Synthetic memory API fixture. Production review and context components.</p><button ref={anchor} onClick={() => setContext(true)}>Inspect prepared context</button>{context && <ContextInspector {...optional} thread={owner} usage={undefined} anchor={anchor} close={() => setContext(false)} refresh={async () => {}}/>}</main>;
 }
 function PreparedFixture() {
   const [owner, setOwner] = useState(thread('thread-a')), [context, setContext] = useState(false), [draft, setDraft] = useState('Export the next UTC report.'), [attached, setAttached] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');

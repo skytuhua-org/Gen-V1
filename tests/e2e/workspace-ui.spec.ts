@@ -5,7 +5,6 @@ import {taskFixture,serveTaskFixture} from './task-interface-fixture';
 import {planDataId,PLANNING_PROVENANCE} from '../../packages/contracts/planning';
 import type {WorkspaceEnvelope,PanelPlacement} from '../../packages/contracts/workspace';
 import type {DesktopSurface} from '../../packages/desktop-contract';
-import {panelDesktopSurface} from '../../apps/web/src/workspace-native';
 
 const fixtureModule='/@fs/'+encodeURI(resolve(import.meta.dirname,'workspace-app-fixture.tsx').replaceAll('\\','/'));
 

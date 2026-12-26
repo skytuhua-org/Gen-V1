@@ -2,7 +2,6 @@ import {test,expect,type Page} from '@playwright/test';
 import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture';
 import {EMPTY_USAGE} from '../../packages/contracts';
 import {planDataId,PLANNING_PROVENANCE} from '../../packages/contracts/planning';
-import {CHAT_LAYOUT_KEY} from '../../packages/ui-shell/chat-layout';
 import type {DesktopContext} from '../../packages/desktop-contract';
 const fixture=()=>{const s=taskFixture({root:'field',elements:{field:{type:'Input',props:{stateKey:'name',label:'Review name'}}}});s.usage['task-thread']={...EMPTY_USAGE,inputTokens:1234};s.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:'2026-10-30T00:00:00Z',value:{version:1,title:'Repair checkout failures',steps:[{id:'inspect',title:'Inspect the task boundary',status:'working',requirements:[],agentIds:[]}],agents:[]}});return s;};
 async function bridge(page:Page,surface:Record<string,unknown>={kind:'main'}){

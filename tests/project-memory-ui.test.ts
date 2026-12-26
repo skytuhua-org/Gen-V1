@@ -20,57 +20,14 @@ function responses(body: unknown) {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input) === '/api/bootstrap' ? Response.json({csrfToken: 'csrf'}) : Response.json(body)));
 }
 
-it('makes project memory reachable from an owning main project context without making a request', async () => {
-  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
-  const {ProjectContextSurface} = await import('../apps/web/src/ProjectContextSurface');
-  const thread = {id: 'thread-a', title: 'Project conversation', projectId: 'project-a', kind: 'main', accountId: 'account-a'} as Thread;
-  const snapshot = {threads: [thread], data: [], messages: [], artifacts: [], operations: [], requests: []} as unknown as Snapshot;
-  expect(renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot}))).toContain('Project memory');
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-const memoryThread = () => ({id: 'thread-a', title: 'Project conversation', projectId: 'project-a', kind: 'main', accountId: 'account-a'} as Thread);
-const memorySnapshot = (thread: Thread) => ({threads: [thread], data: [], messages: [], artifacts: [], operations: [], requests: []} as unknown as Snapshot);
-const launcherDisabled = (markup: string) => /<button[^>]*disabled[^>]*>Project memory<\/button>/.test(markup);
-
-it.each([
-  ['missing root path', {id: 'project-a', authority: {kind: 'local'}}, true],
-  ['an empty root path', {id: 'project-a', authority: {kind: 'local'}, rootPath: ''}, true],
-  ['a connected root path', {id: 'project-a', authority: {kind: 'local'}, rootPath: '/connected'}, false],
-  ['plug-in authority', {id: 'project-a', authority: {kind: 'plugin', pluginId: 'plugin-a', scopeId: 'scope-a'}, rootPath: '/not-local'}, true],
-] as const)('keeps the memory launcher disabled for an envelope project with %s', async (_label, project, disabled) => {
-  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
-  const {ProjectContextSurface} = await import('../apps/web/src/ProjectContextSurface');
-  const thread = memoryThread();
-  const markup = renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot: memorySnapshot(thread), workspaceProjects: [project]}));
-  expect(markup).toContain('Project memory');
-  expect(launcherDisabled(markup)).toBe(disabled);
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-it('uses the same-thread context root only when no matching envelope project exists', async () => {
-  const context = (projectId: string, threadId: string, rootPath?: string): ProjectContext => ({project: {id: projectId, name: 'Project A', authority: {kind: 'local'}, ...(rootPath === undefined ? {} : {rootPath}), createdAt: '2026-11-15T00:00:00Z'}, threadId, machineName: 'Fixture', editor: {available: false, label: 'Editor'}, branch: null, head: null, changes: {added: null, removed: null, files: null}, lineage: [], scripts: [], capabilities: {git: false, terminal: false, pullRequests: false}});
-  for (const [value, disabled] of [[context('project-a', 'thread-a', '/connected'), false], [context('project-a', 'thread-a'), true], [context('project-a', 'other-thread', '/connected'), true], [context('other-project', 'thread-a', '/connected'), true]] as const) {
-    vi.resetModules();
-    vi.doMock('../apps/web/src/project-api', async importOriginal => ({...await importOriginal(), useProjectContext: () => ({context: value, loading: false, error: '', action: async () => undefined, refresh: () => undefined})}));
-    const {ProjectContextSurface} = await import('../apps/web/src/ProjectContextSurface');
-    const thread = memoryThread();
-    expect(launcherDisabled(renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot: memorySnapshot(thread), workspaceProjects: []})))).toBe(disabled);
-    vi.doUnmock('../apps/web/src/project-api');
-  }
-});
-
-it.each([undefined, 'project-a'])('shows overview inside the project picker only for a selected project: %s', async selectedProjectId => {
+it.each([undefined, 'project-a'])('renders search and project list without color or overview editors: %s', async selectedProjectId => {
   const {ProjectPicker} = await import('../apps/web/src/ProjectPicker');
-  const markup = renderToStaticMarkup(createElement(ProjectPicker, {open:true, authority:{kind:'local'}, projects:[], selectedProjectId, colors:{}, overview:createElement('p', null, 'Existing project content'), onClose:()=>{}, onSelect:()=>{}, onAddProject:()=>{}, onColorChange:()=>{}}));
-  expect(markup.includes('aria-label="Project overview"')).toBe(Boolean(selectedProjectId));
-  expect(markup.includes('Existing project content')).toBe(Boolean(selectedProjectId));
+  const markup = renderToStaticMarkup(createElement(ProjectPicker, {open:true, authority:{kind:'local'}, projects:[], selectedProjectId, onClose:()=>{}, onSelect:()=>{}, onAddProject:()=>{}}));
+  expect(markup).not.toContain('aria-label="Project overview"');
   expect(markup).toContain('aria-label="Search projects"');
   expect(markup).toContain('aria-label="Projects"');
-  expect(markup.includes('>Current project</h3>')).toBe(Boolean(selectedProjectId));
-  expect(markup).toContain('>Switch project</h3>');
-  expect(markup).not.toContain('>Cancel</button>');
-  expect(markup).toContain('Change color');
+  expect(markup).not.toContain('Change color');
+  expect(markup).toContain('Add project');
 });
 
 it.each(['projectId', 'threadId', 'accountId'] as const)('rejects a view returned for a different %s', async field => {
