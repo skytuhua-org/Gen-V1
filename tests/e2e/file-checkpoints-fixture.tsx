@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import { renderFixture } from './fixture-render';
-import {FileCheckpoints} from '../../apps/web/src/FileCheckpoints';
-import {disabledCheckpointAdapter,type CheckpointOwner,type FileCheckpoint,type FileCheckpointAdapter} from '../../apps/web/src/file-checkpoint-api';
+import {CheckpointHistory,CheckpointHistoryUnavailable} from '../../apps/web/src/FileCheckpoints';
+import {checkpointOwnerKey,disabledCheckpointAdapter,type CheckpointOwner,type FileCheckpoint,type FileCheckpointAdapter} from '../../apps/web/src/file-checkpoint-api';
 import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
 import {GitHistory} from '../../apps/web/src/GitHistory';
 import {ComposerTaskActions} from '../../apps/web/src/ComposerToolbar';
@@ -70,10 +70,10 @@ function Fixture(){
    <strong>Audit the workspace</strong><p className="panel-note">Example content</p><p>Review the workspace, sidebar and composer. This is synthetic audit content.</p>
    <div className="wo5-checkpoints-composer"><textarea aria-label="Prompt" placeholder="Ask anything…"/><ComposerTaskActions onChanges={()=>{}} onCreatePR={()=>{}}/></div>
   </section><section className="wo5-checkpoints-tool" aria-label="Changes">
-   <FileCheckpoints owner={currentOwner} preferences={{...DEFAULT_PREFERENCES,diffDefaultExpanded:true}} initialSource="History" adapter={state==='unavailable'?undefined:adapter} checkpointSupport={query.get('support')==='unavailable'?'unavailable':'available'}
-    current={<div className="panel-empty"><strong>Live working-copy changes</strong><p>Synthetic current Git source · work-one</p></div>}
-    recorded={<RecordedDiffPanel snapshot={snapshot} threadId={state==='unbound-recorded'?undefined:state==='unavailable-recorded'?'missing-thread':'task-thread'} preferences={recordedPreferences}/>}
-    history={<GitHistory base="/api/projects/project-one" query={new URLSearchParams({threadId:'task-thread'})} preferences={recordedPreferences}/>}/>
+   <div className="file-checkpoints">{query.get('view')==='recorded'?<RecordedDiffPanel snapshot={snapshot} threadId={state==='unbound-recorded'?undefined:state==='unavailable-recorded'?'missing-thread':'task-thread'} preferences={recordedPreferences}/>
+    :query.get('view')==='git'?<GitHistory base="/api/projects/project-one" query={new URLSearchParams({threadId:'task-thread'})} preferences={recordedPreferences}/>
+    :query.get('support')==='unavailable'?<CheckpointHistoryUnavailable support="unavailable"/>
+    :<CheckpointHistory key={checkpointOwnerKey(currentOwner)} owner={currentOwner} preferences={DEFAULT_PREFERENCES} adapter={state==='unavailable'?disabledCheckpointAdapter:adapter}/>}</div>
   </section></div>
  </main>;
 }

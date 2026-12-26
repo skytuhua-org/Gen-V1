@@ -4,9 +4,8 @@
 // real disabledCheckpointAdapter restore seam (enabled:false + reason note).
 // Adapter calls are mirrored to window.__restoreCalls for order assertions.
 import { renderFixture } from './fixture-render';
-import {FileCheckpoints} from '../../apps/web/src/FileCheckpoints';
+import {CheckpointHistory} from '../../apps/web/src/FileCheckpoints';
 import {disabledCheckpointAdapter,type CheckpointOwner,type FileCheckpoint,type FileCheckpointAdapter} from '../../apps/web/src/file-checkpoint-api';
-import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
 import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences';
 declare global { interface Window { __restoreCalls: { kind: string; [key: string]: unknown }[] } }
 import {taskFixture} from './task-interface-fixture';
@@ -42,9 +41,7 @@ function Fixture(){
  return <main className="wo5-checkpoints-fixture"><header><strong>Gen V1</strong><span>Workspace</span></header>
   <div className="wo5-checkpoints-workarea"><section className="wo5-checkpoints-conversation" aria-label="Conversation"><strong>Audit the workspace</strong></section>
   <section className="wo5-checkpoints-tool" aria-label="Changes">
-   <FileCheckpoints owner={owner} preferences={{...DEFAULT_PREFERENCES,diffDefaultExpanded:true}} initialSource="History" adapter={adapter}
-    current={<div className="panel-empty"><strong>Live working-copy changes</strong></div>}
-    recorded={<RecordedDiffPanel snapshot={snapshot} threadId="task-thread" preferences={DEFAULT_PREFERENCES}/>}/>
+   <div className="file-checkpoints"><CheckpointHistory owner={owner} preferences={DEFAULT_PREFERENCES} adapter={adapter}/></div>
   </section></div></main>;
 }
 renderFixture(Fixture);

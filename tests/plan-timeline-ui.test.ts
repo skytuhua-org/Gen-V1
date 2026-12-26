@@ -47,31 +47,16 @@ const withStorage = <T,>(
 };
 
 describe("plan timeline presentation", () => {
-  it("keeps plan authority on the list without a duplicate Start bar", () => {
+  it("renders the step list only without progress essays or repeated titles", () => {
     const html = render();
     expect(html).toContain('class="plan-steps" aria-label="Proposed plan"');
     expect(html).not.toContain('Start <span>');
-    expect(html).toContain('End of published plan');
-    expect(html).toContain('aria-label="Completed or accepted steps"');
-  });
-  it("renders the existing nested delegated transcript from its complete canonical plan", () => {
-    const html = renderToStaticMarkup(createElement(DelegatedAgentTranscript, {snapshot: timelineSnapshot(), threadId: 'thread-a', agentId: 'child'}));
-    expect(html).toContain('Evidence helper');
-    expect(html).toContain('Completed');
-    expect(html).not.toContain('Plan unavailable');
-    expect(html).not.toContain('data-agent-id="core"');
-    expect(html).not.toContain('Read-only delegated transcript');
-  });
-  it("keeps the summary compact: completion count first, completed details closed, active and waiting work open", () => {
-    const html = render();
-    expect(html).not.toContain("<h3>Improve the workspace</h3>");
-    expect(html).toContain('aria-label="Task plan: Improve the workspace"');
-    expect(html).toContain("Keep reading position during updates.");
-    // The summary leads with the completion count; revision stays on the
-    // completion tooltip instead of a chrome pill, and agent count is not
-    // repeated beside it.
-    expect(html.indexOf("1/4 complete")).toBeGreaterThan(-1);
-    expect(html).toContain('title="Plan revision 1"');
+    expect(html).not.toContain('End of published plan');
+    expect(html).not.toContain('aria-label="Completed or accepted steps"');
+    expect(html).not.toContain('Live status of the running plan');
+    expect(html).not.toContain("Improve the workspace");
+    expect(html).toContain('aria-label="Task plan"');
+    expect(html).not.toContain("1/4 complete");
     expect(html).not.toContain("Rev 1");
     expect(html).not.toContain("4 agents");
     // Completed step and agent details start closed.
@@ -89,6 +74,31 @@ describe("plan timeline presentation", () => {
       expect(summaryState(html, marker)).toBe("true");
     expect(html.match(/aria-expanded="true"/g)).toHaveLength(6);
   });
+  it("renders the existing nested delegated transcript from its complete canonical plan", () => {
+    const html = renderToStaticMarkup(createElement(DelegatedAgentTranscript, {snapshot: timelineSnapshot(), threadId: 'thread-a', agentId: 'child'}));
+    expect(html).toContain('Evidence helper');
+    expect(html).toContain('Completed');
+    expect(html).not.toContain('Plan unavailable');
+    expect(html).not.toContain('data-agent-id="core"');
+    expect(html).not.toContain('Read-only delegated transcript');
+  });
+  it("keeps completed details closed while active and waiting work stay open", () => {
+    const html = render();
+    expect(html).toContain("Keep reading position during updates.");
+    // Completed step and agent details start closed.
+    expect(summaryState(html, 'data-step-id="scope"')).toBe("false");
+    expect(summaryState(html, 'data-agent-id="child"')).toBe("false");
+    // Active and waiting work remains visible without user overrides.
+    for (const marker of [
+      'data-step-id="build"',
+      'data-step-id="audit"',
+      'data-step-id="verify"',
+      'data-agent-id="ui"',
+      'data-agent-id="core"',
+      'data-agent-id="available"',
+    ])
+      expect(summaryState(html, marker)).toBe("true");
+  });
   it("renders precise states, dependency joins and nested canonical assignments", () => {
     const html = render();
     expect(html).toContain("Review required");
@@ -105,7 +115,6 @@ describe("plan timeline presentation", () => {
     const html = render();
     expect(html).toContain("100%");
     expect(html).toContain("Needs review");
-    expect(html).toContain("1/4 complete");
     expect(html).not.toContain("checks verified");
   });
   it("distinguishes absent, invalid and empty plans", () => {
@@ -116,7 +125,7 @@ describe("plan timeline presentation", () => {
     const empty = timelineSnapshot();
     (empty.data[0].value as { steps: unknown[]; agents: unknown[] }).steps = [];
     (empty.data[0].value as { agents: unknown[] }).agents = [];
-    expect(render(empty)).toContain("No steps published");
+    expect(render(empty)).toContain("No steps yet");
   });
   it("does not render another thread’s plan", () => {
     expect(

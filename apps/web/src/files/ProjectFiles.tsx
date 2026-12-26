@@ -13,7 +13,7 @@ import { Spinner } from "../../../../packages/ui-shell/Feedback";
 import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import { matchesShortcut } from "../shell-layout";
 import { chordFor } from "../keyboard-bindings";
-import { FilesView, displayFilePath, type FilesEntry } from "./FilesView";
+import { FilesView, type FilesEntry } from "./FilesView";
 import type { FileMenuAction } from "./FileContextMenu";
 import { FilesMarkdownPreview } from "./MarkdownPreview";
 import { isMarkdownFileName } from "./markdown-references";

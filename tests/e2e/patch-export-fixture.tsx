@@ -67,7 +67,6 @@ window.fetch = async (input: RequestInfo | URL, options?: RequestInit): Promise<
   }
   if (url.pathname.includes('/checkpoints/capability')) return Response.json({ available: false, restore: false });
   if (url.pathname === '/api/projects/project-one/git/sync') return Response.json({ branch: 'work/layout', head: HEAD, revision: REVISION, remote: null, upstream: null, ahead: 0, behind: 0, state: 'no-remote', lastFetchedAt: '2026-11-23T12:00:00+00:00', blockers: ['NO_REMOTE'] });
-  if (url.pathname.includes('/code-intelligence')) return Response.json({});
   console.warn('fixture passthrough:', url.pathname);
   return realFetch(input, options);
 };

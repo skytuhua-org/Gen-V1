@@ -225,7 +225,6 @@ describe('appearance theme contrast audit', () => {
       ['agents-workspace/agents-workspace.css', '.agents-board-post select'],
       ['files/files.css', '.files-filter input'],
       ['files/files.css', '.files-error button'],
-      ['files/files.css', '.project-search-more'],
       ['model-picker.css', '.model-picker-search'],
       ['map-view.css', '.task-map-themes'],
       ['context-inspector.css', '.context-request-tabs>button[aria-selected="true"]'],
@@ -301,7 +300,7 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/terminal-excerpts.css': ['.terminal-excerpt-chip'],
       'apps/web/src/map-view.css': ['.task-map-point', '.task-map-themes'],
       'apps/web/src/agents-workspace/agents-workspace.css': ['.agents-new-output', '.agents-virtual-reveal', '.agents-work-send input', '.agents-board-post select', '.agents-board-post input'],
-      'apps/web/src/files/files.css': ['.files-filter input', '.files-error button', '.project-search-more'],
+      'apps/web/src/files/files.css': ['.files-filter input', '.files-error button'],
       'apps/web/src/relationship-graph.css': ['.task-graph-check'],
       'apps/web/src/styles.css': ['.jump-latest'],
     };

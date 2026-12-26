@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { GitBranch, TriangleAlert } from "lucide-react";
 import type { Snapshot, Thread } from "../../../packages/contracts";
 import type { AgentJob } from "../../../packages/contracts/planning";
@@ -150,7 +150,6 @@ export function PlanStatus({ snapshot, threadId, loading, error, onRetry, focusA
       return { timeline: null };
     }
   }, [record, owner]);
-  const sectionRef = useRef<HTMLElement | null>(null);
   const invalid =
     unavailable || invalidLinks ||
     Boolean(
@@ -201,7 +200,6 @@ export function PlanStatus({ snapshot, threadId, loading, error, onRetry, focusA
   return (
     <ReadingPosition updateKey={`${record.revision}:${owner?.runId}:${owner?.epoch}`} key={threadId}>
       <section
-        ref={sectionRef}
         className="plan-status"
         aria-label="Task plan"
         aria-busy={loading || undefined}

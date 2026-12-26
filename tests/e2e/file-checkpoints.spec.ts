@@ -3,11 +3,12 @@ import {expect,test,type Page} from '@playwright/test';
 const flushFrames=(page:Page)=>page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
 
 test.beforeEach(async({page})=>{await page.addInitScript(()=>{const calls:unknown[]=[];Object.defineProperty(window,'checkpointCalls',{value:calls});window.addEventListener('checkpoint-call',event=>calls.push((event as CustomEvent).detail));});await page.route('**/api/**',route=>route.abort('blockedbyclient'));});
+const openView=(page:Page,view:string)=>{const url=new URL(page.url());url.searchParams.set('view',view);return page.goto(url.toString());};
 for(const width of [1440,1024,768])test(`History and existing diff review fit ${width}`,async({page},testInfo)=>{
  await page.setViewportSize({width,height:1000});await page.goto('/file-checkpoints');
  await expect(page.getByRole('heading',{name:'File checkpoints',exact:true})).toBeVisible();
  await expect(page.locator('time').first()).toHaveAttribute('datetime','2026-11-10T18:42:00Z');
- await expect(page.getByRole('tabpanel')).toContainText('2 captured files');
+ await expect(page.locator('.file-checkpoints')).toContainText('2 captured files');
  await page.screenshot({path:testInfo.outputPath(`5-after-${width}.png`),fullPage:true});
  await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
  await expect(page.getByRole('button',{name:'Back to History'})).toBeFocused();
@@ -19,19 +20,8 @@ for(const width of [1440,1024,768])test(`History and existing diff review fit ${
  await expect(page.getByRole('button',{name:'Review Before updating workspace layout',exact:true})).toBeFocused();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
-test('Current and Recorded remain separate, keyboard reachable sources',async({page})=>{
- await page.goto('/file-checkpoints');const history=page.getByRole('tab',{name:'History',exact:true});await history.focus();
- await history.press('Home');await expect(page.getByRole('tab',{name:'Current',exact:true})).toBeFocused();
- await expect(page.getByText('Live working-copy changes',{exact:true})).toBeVisible();
- await page.keyboard.press('ArrowRight');await expect(page.getByText('Synthetic recorded executor comparison',{exact:true})).toBeVisible();
- await page.getByRole('tab',{name:'Recorded',exact:true}).dispatchEvent('keydown',{key:'ArrowRight',isComposing:true});
- await expect(page.getByRole('tab',{name:'Recorded',exact:true})).toHaveAttribute('aria-selected','true');
- const last=page.getByRole('tab',{name:'Git history',exact:true});
- await page.keyboard.press('End');await expect(last).toBeFocused();
- expect(await last.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');
-});
 test('Recorded empty state explains what appears there (#2767)',async({page})=>{
- await page.goto('/file-checkpoints?state=empty-recorded');await page.getByRole('tab',{name:'Recorded',exact:true}).click();
+ await page.goto('/file-checkpoints?state=empty-recorded');await openView(page,'recorded');
  const empty=page.locator('.panel-empty').filter({hasText:'No recorded diffs'});await expect(empty.getByText('No recorded diffs',{exact:true})).toBeVisible();await expect(empty).toContainText('Diffs the agent records while working in this conversation appear here.');
  expect(await empty.getByText('Diffs the agent records while working in this conversation appear here.',{exact:true}).evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
 });
@@ -44,7 +34,7 @@ test('Git history unavailable states are informational while real failures keep 
   if(failure.code==='LIST_OK')return route.fulfill({json:{snapshotId:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
   return route.fulfill({status:400,json:{error:failure}});
  });
- await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();
+ await page.goto('/file-checkpoints');await openView(page,'git');
  const unavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
  await expect(unavailable).toBeVisible();
  await expect(unavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
@@ -52,7 +42,7 @@ test('Git history unavailable states are informational while real failures keep 
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toHaveCount(0);
  failure={code:'HTTP_ERROR',message:'The history service is unavailable.'};
- await page.reload();await page.getByRole('tab',{name:'Git history',exact:true}).click();
+ await page.reload();await openView(page,'git');
  await expect(page.getByRole('alert')).toContainText('The history service is unavailable.');
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toBeVisible();
  await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toBeVisible();
@@ -70,7 +60,7 @@ test('Git history unavailable states are informational while real failures keep 
 test('Git history stale errors keep the header refresh available (#3158)',async({page})=>{
  await page.route('**/api/bootstrap',route=>route.fulfill({json:{csrfToken:'fixture'}}));
  await page.route('**/api/projects/project-one/git/history**',route=>route.fulfill({status:400,json:{error:{code:'HISTORY_CHANGED',message:'History changed.'}}}));
- await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();
+ await page.goto('/file-checkpoints');await openView(page,'git');
  await expect(page.getByRole('alert')).toContainText('History changed. Refresh history to continue.');
  await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toBeVisible();
 });
@@ -212,7 +202,7 @@ test('recorded comparison columns respond to their panel and long code scrolls l
  for(const [theme,prefs] of [['dark','split'],['light','colors']] as const){
   await page.goto('/file-checkpoints?long-pair&prefs='+prefs);
   await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
-  await page.getByRole('tab',{name:'Recorded',exact:true}).click();
+  await openView(page,'recorded');
   const pair=page.locator('.workspace-diff-pair').first();
   const columns=()=>pair.evaluate(node=>getComputedStyle(node).gridTemplateColumns.split(' ').length);
   await resize(340);
@@ -234,8 +224,8 @@ test('recorded comparison columns respond to their panel and long code scrolls l
 test('recorded comparison preferences have real renderer effects with explicit scope (T07)',async({page})=>{
  const recorded=async(query:string)=>{
   await page.goto('/file-checkpoints'+query);
+  await openView(page,'recorded');
   await page.locator('.wo5-checkpoints-workarea').evaluate(node=>{(node as HTMLElement).style.gridTemplateColumns='minmax(0,1fr) 720px';});
-  await page.getByRole('tab',{name:'Recorded',exact:true}).click();
  };
  await recorded('?ws=1');
  await expect(page.getByText('Layout, whitespace and color preferences apply to recorded before/after comparisons. Unified source patches are shown verbatim.')).toHaveCount(0);
@@ -244,94 +234,20 @@ test('recorded comparison preferences have real renderer effects with explicit s
  const unifiedText=await page.locator('.workspace-diff').filter({hasText:'Repository diff'}).locator('.unified-diff').evaluate(node=>node.textContent);
  expect(unifiedText).toContain('@@ -1 +1 @@');
  const defaultTint=await page.locator('.workspace-diff-pair section').first().evaluate(node=>getComputedStyle(node).backgroundColor);
+ // Layout and whitespace are fixed; an old saved preference no longer changes them.
  await recorded('?ws=1&prefs=ws');
- const wsHidden=page.locator('.workspace-diff').filter({hasText:'whitespace.ts'});
- expect(await wsHidden.locator('section').first().locator('pre').evaluate(node=>node.textContent)).toBe('beta');
- expect(await wsHidden.locator('section').nth(1).locator('pre').evaluate(node=>node.textContent)).toBe('beta changed');
- expect(await page.locator('.workspace-diff').filter({hasText:'Repository diff'}).locator('.unified-diff').evaluate(node=>node.textContent)).toBe(unifiedText);
- const splitColumns=await page.locator('.workspace-diff-pair').first().evaluate(node=>getComputedStyle(node).gridTemplateColumns);
- expect(splitColumns.split(' ').length).toBe(2);
+ expect(await wsPair.locator('section').first().locator('pre').evaluate(node=>node.textContent)).toBe('alpha\n \nbeta');
  await recorded('?ws=1&prefs=stacked');
- const stackedColumns=await page.locator('.workspace-diff-pair').first().evaluate(node=>getComputedStyle(node).gridTemplateColumns);
- expect(stackedColumns.split(' ').length).toBe(1);
- expect(stackedColumns).not.toBe(splitColumns);
+ expect((await page.locator('.workspace-diff-pair').first().evaluate(node=>getComputedStyle(node).gridTemplateColumns)).split(' ')).toHaveLength(2);
  await recorded('?ws=1&prefs=colors');
  const altTint=await page.locator('.workspace-diff-pair section').first().evaluate(node=>getComputedStyle(node).backgroundColor);
  expect(altTint).not.toBe(defaultTint);
 });
 
-test('each Changes source owns a unique panel and only the selected panel is tabbable', async ({page}) => {
- await page.goto('/file-checkpoints');
- const tablist=page.getByRole('tablist',{name:'Changes source'});
- const sources=['Current','Recorded','History','Git history'];
- await expect(tablist.getByRole('tab')).toHaveCount(sources.length);
- await expect(page.getByRole('tabpanel',{includeHidden:true})).toHaveCount(sources.length);
- for (const source of sources) {
-  const tab=tablist.getByRole('tab',{name:source,exact:true});
-  await tab.click();
-  const panel=page.getByRole('tabpanel',{name:source,exact:true});
-  await expect(panel).toBeVisible();
-  const pairs=await tablist.getByRole('tab').evaluateAll(tabs=>tabs.map(tab=>{
-   const target=tab.getAttribute('aria-controls')??'';
-   const panel=document.getElementById(target);
-   return {target,paired:panel?.getAttribute('aria-labelledby')===tab.id,hidden:panel?.hidden,tabIndex:panel?.tabIndex,selected:tab.getAttribute('aria-selected')==='true'};
-  }));
-  expect(new Set(pairs.map(pair=>pair.target)).size).toBe(sources.length);
-  expect(pairs.every(pair=>pair.paired&&pair.hidden===!pair.selected&&pair.tabIndex===(pair.selected?0:-1))).toBe(true);
-  await tab.focus();
-  await page.keyboard.press('Tab');
-  await expect(panel).toBeFocused();
- }
-});
-
-test('unavailable checkpoint History stays keyboard reachable and explains the reason without loading', async ({page}) => {
- await page.goto('/file-checkpoints?support=unavailable');
- const history=page.getByRole('tab',{name:'History',exact:true});
- await expect(history).toHaveAttribute('aria-disabled','true');
- expect(await history.evaluate(node=>node.hasAttribute('disabled'))).toBe(false);
- await expect(history).toHaveAttribute('title','Checkpoint history is unavailable: no checkpoint service is connected');
- const panel=page.getByRole('tabpanel',{name:'History',exact:true});
- await expect(panel).toBeVisible();
- await expect(panel).toContainText('Checkpoint history unavailable');
- await expect(panel).toContainText("No checkpoint service is connected, so earlier versions can't be listed here.");
- const emptyStyles=await panel.locator('.file-checkpoints-history-empty').evaluate(node=>{
-  const icon=node.querySelector('svg'),strong=node.querySelector('strong'),copy=node.querySelector('p');
-  return {icon:[icon?.getAttribute('width'),icon?.getAttribute('height')],strong:[getComputedStyle(strong!).fontSize,getComputedStyle(strong!).fontWeight],copy:[getComputedStyle(copy!).fontSize,getComputedStyle(copy!).lineHeight],maxWidth:parseFloat(getComputedStyle(copy!).maxWidth),focusable:node.querySelectorAll('a,button,input,select,textarea,[tabindex]').length};
- });
- expect(emptyStyles.icon).toEqual(['20','20']);
- expect(emptyStyles.strong).toEqual(['14px','600']);
- expect(emptyStyles.copy).toEqual(['13px','19.5px']);
- expect(emptyStyles.focusable).toBe(0);
- expect(emptyStyles.maxWidth).toBeGreaterThan(250);
- expect(emptyStyles.maxWidth).toBeLessThan(310);
- expect(await page.evaluate(()=>(window as unknown as {checkpointCalls:unknown[]}).checkpointCalls.length)).toBe(0);
- await history.focus();
- await page.keyboard.press('ArrowRight');
- await expect(page.getByRole('tab',{name:'Git history',exact:true})).toBeFocused();
- await page.keyboard.press('ArrowLeft');
- await expect(history).toBeFocused();
- await page.keyboard.press('ArrowLeft');
- await expect(page.getByRole('tab',{name:'Recorded',exact:true})).toBeFocused();
- await page.keyboard.press('End');
- await expect(page.getByRole('tab',{name:'Git history',exact:true})).toBeFocused();
- await page.keyboard.press('Home');
- await expect(page.getByRole('tab',{name:'Current',exact:true})).toBeFocused();
- await history.click({force:true});
- await expect(panel).toContainText('Checkpoint history unavailable');
- expect(await page.evaluate(()=>(window as unknown as {checkpointCalls:unknown[]}).checkpointCalls.length)).toBe(0);
- await page.setViewportSize({width:320,height:1000});
- await expect(history).toBeVisible();
- const wrap=await page.getByRole('tablist',{name:'Changes source'}).evaluate(node=>{
-  const tabs=[...node.querySelectorAll('[role="tab"]')].map(tab=>Math.round(tab.getBoundingClientRect().top));
-  return {overflow:node.scrollWidth<=node.clientWidth+1,rows:new Set(tabs).size};
- });
- expect(wrap.rows).toBeGreaterThan(1);
- expect(wrap.overflow).toBe(true);
-});
 test('intraline marks emphasize changed runs in Recorded and History without changing text (#1582)',async({page},testInfo)=>{
  await page.goto('/file-checkpoints?ws=1&prefs=ws');await flushFrames(page);
  // Recorded tab: paired lines mark only the changed digits.
- await page.getByRole('tab',{name:'Recorded',exact:true}).click();
+ await openView(page,'recorded');
  const pair=page.locator('.workspace-diff').first();
  await expect(pair.locator('.intraline-mark-removed')).toHaveText('36');
  await expect(pair.locator('.intraline-mark-added')).toHaveText('42');
@@ -342,7 +258,7 @@ test('intraline marks emphasize changed runs in Recorded and History without cha
  // Marks are plain spans: not focusable, no tooltip.
  expect(await page.locator('.intraline-mark[tabindex],.intraline-mark[title]').count()).toBe(0);
  // History tab: unified rows keep identical textContent with marks inside.
- await page.getByRole('tab',{name:'History',exact:true}).click();
+ await openView(page,'history');
  await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
  const diff=page.locator('.file-checkpoints-review .unified-diff').first();
  await expect(diff).toContainText('const panelWidth = 360;');
@@ -363,8 +279,8 @@ for (const [state,copy] of [
   ['unavailable-recorded','Changes recorded for an unavailable conversation.'],
 ]) test(`Recorded keeps the ${state} owner empty`,async({page})=>{
   await page.goto('/file-checkpoints?state='+state);
-  await page.getByRole('tab',{name:'Recorded',exact:true}).click();
-  const panel=page.getByRole('tabpanel',{name:'Recorded',exact:true});
+  await openView(page,'recorded');
+  const panel=page.locator('.file-checkpoints');
   await expect(panel).toContainText(copy);
   await expect(panel).toContainText('No recorded diffs');
   await expect(panel.locator('details')).toHaveCount(0);
