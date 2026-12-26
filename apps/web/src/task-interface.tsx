@@ -191,7 +191,7 @@ export function Status({ element: { props } }: ComponentRenderProps) {
   const raw = typeof props.dataBinding === 'string' ? store.get(inputPath(props.dataBinding)) : { status: props.status, label: props.label, detail: props.detail };
   const parsed = statusData.safeParse(raw);
   const operation = operationStatusData.safeParse(raw);
-  if (!parsed.success && !operation.success) return <p className="task-unavailable">Status is unavailable from the connected source.</p>;
+  if (!parsed.success && !operation.success) return <p className="task-unavailable">Status is not available.</p>;
   const labels: Record<string, string> = { prepared: 'Prepared · not run', running: 'Running', succeeded: 'Completed', failed: 'Failed', cancelled: 'Cancelled', unknown: 'Outcome unknown' };
   const op = operation.success ? operation.data : undefined;
   const receipt = op?.result && typeof op.result === 'object' ? op.result as Record<string, unknown> : undefined;

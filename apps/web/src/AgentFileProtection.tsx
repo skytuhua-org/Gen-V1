@@ -96,8 +96,8 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
       <label className="field afp-editor">Deny rules (one pattern per line)<textarea ref={field} data-setting-id="agent-file-deny-rules" aria-describedby="afp-errors afp-hint" aria-invalid={errors.length>0} spellCheck={false} disabled={busy||working} value={draft} onChange={event=>setDraft(event.target.value)} placeholder={'.env\n.env.*\nsecrets/**\n*.pem'}/>
       </label>
       {errors.length>0&&<ul id="afp-errors" className="afp-errors" role="alert">{errors.map(error=><li key={error.line}>Line {error.line}: {error.message}</li>)}</ul>}
-      <p id="afp-hint" className="afp-footer">Blocks supported file tools, project search, and file references. It doesn't sandbox terminals or remove content already shared.</p>
-      {conflict&&<p role="alert" className="afp-conflict">Save blocked by a newer revision.</p>}
+      <p id="afp-hint" className="afp-footer">The agent can't open these files. Terminal commands still can.</p>
+      {conflict&&<p role="alert" className="afp-conflict">These rules changed elsewhere. Reload, then save.</p>}
       <div className="settings-inline-controls">
         {conflict?<button type="button" className="secondary" disabled={working} onClick={reload}>Reload</button>:<>
           <button type="button" className="primary" data-setting-id="agent-file-save-rules" disabled={busy||working||!dirty} onClick={submit}>Save rules</button>

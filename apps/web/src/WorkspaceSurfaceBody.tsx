@@ -255,11 +255,11 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
    <ActionMenu hideTrigger anchorRef={moreTrigger} label="More changes actions" open={moreOpen} onOpenChange={setMoreOpen} items={menuItems}/>
   </div>
   {error&&value&&<div className="changes-error-banner" role="alert"><p className="error-text">{error}</p><button type="button" onClick={refreshAll}>Retry</button></div>}
-  {legacy&&<p className="panel-note">Original working copy · tracked changes only. Git actions are available in an agent’s isolated working copy.</p>}
+  {legacy&&<p className="panel-note">Showing your project folder. You can commit from an agent’s own copy.</p>}
   {!value&&!error&&<div className="panel-empty" role="status"><Loader2 size={18} className="spinning" aria-hidden="true"/><strong>Loading changes…</strong></div>}
   {!value&&error&&<div className="panel-empty" role="alert"><strong>Could not load changes</strong><p>{error}</p>{errorCode==='CAPABILITY_DENIED'&&<p className="panel-note file-access-guidance">This folder can't be opened safely here. Connect a different folder for this project and try again.</p>}<button type="button" onClick={refreshAll}>Retry</button></div>}
   {value&&<>
-   {files.length===0?<div className="panel-empty"><strong>No changes yet</strong><p>Edits in this working copy appear here.</p><button type="button" onClick={refreshAll}><RefreshCw size={14} aria-hidden="true"/>Refresh</button></div>:<>
+   {files.length===0?<div className="panel-empty"><strong>No changes yet</strong><p>Changes in this project appear here.</p><button type="button" onClick={refreshAll}><RefreshCw size={14} aria-hidden="true"/>Refresh</button></div>:<>
     <ul className="live-change-list" aria-label="Changed files">{files.map(file=>{
      const isSelected=selectedFile?.path===file.path;
      return <li key={file.path} data-selected={isSelected||undefined} data-leaving={leaving===file.path||undefined}>
@@ -344,10 +344,10 @@ export function ChangesBody({base,projectId,query,active,preferences,onConnect,c
 export type ReviewRequest = {id:number;repo:string;number:number;threadId:string;projectId:string;panelId:string};
 export function WorkspaceSurfaceBody({kind,binding,snapshot,refresh,active=true,preferences,onSelectThread,onOpenTool,onConnect,panelId,excerptComposer,reviewRequest,onReviewHandled,fileReveal,onFileRevealHandled,onOpenTerminalInDirectory}:{fileReveal?:FileRevealRequest|null;onFileRevealHandled?:(id:number)=>void;reviewRequest?:ReviewRequest;onReviewHandled?:(id:number)=>void;excerptComposer?:TerminalExcerptComposer;kind:WorkspacePanelKind;binding:PanelBinding;snapshot:Snapshot;refresh:()=>Promise<void>;active?:boolean;preferences?:UiPreferences;panelId?:string;onSelectThread?:(id:string)=>void|Promise<void>;onOpenTool?:(kind:WorkspacePanelKind)=>void|Promise<void>;onConnect?:()=>void;onOpenTerminalInDirectory?:(projectId:string,threadId:string|undefined,dir:{path:string;proof:string})=>Promise<void>}){
  const threadId=binding.threadId??snapshot.activeThreadId??undefined,thread=snapshot.threads.find(item=>item.id===threadId),projectId=binding.projectId??thread?.projectId,connectable=canConnectFolder(thread);
- if(binding.authority.kind!=='local')return <p className="panel-note">This panel requires its owning plug-in adapter.</p>;
+ if(binding.authority.kind!=='local')return <p className="panel-note">This panel is no longer available.</p>;
  const prefs=preferences??getPreferences(snapshot.settings);
  if(kind==='plan')return <PlanStatus snapshot={snapshot} threadId={threadId} onRetry={()=>void refresh().catch(cause=>toast(message(cause),{tone:'error'}))}/>;
- if(kind==='notes')return binding.threadId&&snapshot.threads.some(item=>item.id===binding.threadId)?<TaskMemory key={binding.threadId} snapshot={snapshot} threadId={binding.threadId}/>:<p className="panel-note">Choose the owning conversation to use these notes.</p>;
+ if(kind==='notes')return binding.threadId&&snapshot.threads.some(item=>item.id===binding.threadId)?<TaskMemory key={binding.threadId} snapshot={snapshot} threadId={binding.threadId}/>:<p className="panel-note">Open a thread to use notes.</p>;
  if(kind==='usage')return <UsageSummary usage={threadId?snapshot.usage[threadId]:undefined}/>;
  if(kind==='artifact')return <ArtifactSurface binding={binding} snapshot={snapshot} refresh={refresh} active={active}/>;
  if(kind==='output')return <OutputPanel snapshot={snapshot} threadId={threadId} preferences={prefs}/>;
@@ -363,13 +363,13 @@ export function WorkspaceSurfaceBody({kind,binding,snapshot,refresh,active=true,
  if(kind==='diff')return <ChangesBody key={base+'?'+query} base={base} projectId={projectId} query={query} active={active} preferences={prefs} onConnect={onConnect} connectable={connectable} runActive={isRunActive(thread)} onOpenTool={onOpenTool}/>;
  if(kind==='terminal')return <TerminalBody key={projectId+':'+threadId+':'+binding.terminalId} projectId={projectId} threadId={threadId} terminalId={binding.terminalId} active={active} excerptComposer={excerptComposer} openAnother={onOpenTool?()=>onOpenTool('terminal'):undefined} onConnect={onConnect} connectable={connectable} attachOnly={binding.terminalAttachOnly===true}/>;
  if(kind==='pull-request'||kind==='linked-pull-requests'){const journalKey='pr-panel:'+JSON.stringify(['local',projectId,threadId??null,kind,panelId??'sidebar']);return <PullRequestsBody key={journalKey} journalKey={journalKey} base={base} projectId={projectId} query={query} active={active} threadId={threadId} reviewRequest={kind==='linked-pull-requests'&&reviewRequest&&reviewRequest.threadId===threadId&&reviewRequest.projectId===projectId&&reviewRequest.panelId===(panelId??'sidebar')?reviewRequest:undefined} onReviewHandled={onReviewHandled} onConnect={onConnect} connectable={connectable} timeFormat={prefs.timeFormat}/>;}
- return <p className="panel-note">Select this surface from the workspace.</p>;
+ return <p className="panel-note">Open this from the side panel.</p>;
 }
 function ArtifactSurface({binding,snapshot,refresh,active}:{binding:PanelBinding;snapshot:Snapshot;refresh:()=>Promise<void>;active:boolean}){
  const[systemDark,setSystemDark]=useState(()=>matchMedia('(prefers-color-scheme: dark)').matches);
  useEffect(()=>{const query=matchMedia('(prefers-color-scheme: dark)'),change=()=>setSystemDark(query.matches);query.addEventListener('change',change);return()=>query.removeEventListener('change',change);},[]);
  const artifact=snapshot.artifacts.find(item=>item.id===binding.artifactId&&item.threadId===binding.threadId&&item.lifecycle==='active');
- if(!artifact)return <p className="panel-note">This artifact is no longer available in its owning conversation.</p>;
+ if(!artifact)return <p className="panel-note">This view is no longer in its thread.</p>;
  const theme=snapshot.settings.theme==='system'?(systemDark?'dark':'light'):snapshot.settings.theme;
  return <SurfaceBoundary resetKey={`${artifact.id}:${artifact.revision}`} label="artifact"><Artifact embedded artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} active={active}/></SurfaceBoundary>;
 }
@@ -480,8 +480,8 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
    <button type="button" disabled={busy} onClick={()=>void refresh()}><RefreshCw size={13} aria-hidden="true"/>Refresh</button>
   </div>
   {reviewRequest&&value&&value.repo.toLowerCase()!==reviewRequest.repo.toLowerCase()&&<p role="status" className="error-text">The requested pull request belongs to a different repository.</p>}
-  {!ready&&<p className="panel-note">Recovering the saved pull request draft. Editing is disabled until recovery succeeds. <button type="button" onClick={()=>setRecovery(value=>value+1)}>Retry draft recovery</button></p>}
-  {saved.pending&&<div className="changes-error-banner" role="status"><p className="panel-note">The previous request has not been confirmed. Recover its result before sending another.</p><button type="button" disabled={busy||!ready} onClick={()=>void perform(async()=>{await sendPending(saved.pending!);await refresh();})}>Retry original PR action</button></div>}
+  {!ready&&<p className="panel-note">Restoring your draft… <button type="button" onClick={()=>setRecovery(value=>value+1)}>Retry draft recovery</button></p>}
+  {saved.pending&&<div className="changes-error-banner" role="status"><p className="panel-note">The last request has no answer yet. Check it before sending another.</p><button type="button" disabled={busy||!ready} onClick={()=>void perform(async()=>{await sendPending(saved.pending!);await refresh();})}>Retry original PR action</button></div>}
   <GitHubSignIn active={active} onAuthenticated={refresh} timeFormat={timeFormat}/>
   {!value&&!error&&!git.error&&<div className="panel-empty" role="status"><Loader2 size={18} className="spinning" aria-hidden="true"/><strong>Loading pull request…</strong></div>}
   {(error||git.error)&&!value&&<div className="panel-empty" role="alert"><strong>Could not load pull request</strong><p>{error||git.error}</p><button type="button" onClick={()=>void refresh()}>Retry</button></div>}
@@ -507,7 +507,7 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
     {prStale?<p className="pr-compose-note">To send a review, switch your local copy to this pull request’s latest version, then press Refresh.</p>:!currentDetails.canReview?<p className="pr-compose-note">To send a review, open an editable local copy at this pull request’s latest version.</p>:review&&!reviewMatches?<p className="pr-compose-note">Your draft comment was started on an earlier version of the pull request. <button type="button" disabled={!canWrite||busy} onClick={()=>update({comments:{...saved.comments,[currentDetails.item.number]:{...review,head:currentDetails.item.headRefOid,revision:currentDetails.revision}}})}>Move it to the latest version</button></p>:!canWrite&&<p className="pr-compose-note">This copy is read-only, so reviews can’t be sent from here.</p>}
    </div>}
   </section>}
-  {value&&!hasPr&&!canWrite&&!showingDraft&&<div className="pr-empty-state"><GitPullRequest size={20} aria-hidden="true"/><strong>No pull request yet</strong><p>This thread’s pull request appears here. Creating one needs an isolated working copy.</p><button type="button" onClick={()=>void refresh()}>Refresh</button></div>}
+  {value&&!hasPr&&!canWrite&&!showingDraft&&<div className="pr-empty-state"><GitPullRequest size={20} aria-hidden="true"/><strong>No pull request yet</strong><p>This thread’s pull request appears here.</p><button type="button" onClick={()=>void refresh()}>Refresh</button></div>}
   {showingDraft&&<form className="pr-draft-form" onSubmit={event=>{event.preventDefault();if(!ready||!canWrite||!git.value||saved.pending)return;const captured=latest.current,basis={head:git.value.head,revision:git.value.revision};void perform(async()=>{const status=await verify(basis);if(status.files.length)throw Error('Commit current changes before creating the pull request.');await runCreatePr({title:captured.title,body:captured.body,base:captured.baseBranch,push:captured.push,head:basis.head,revision:basis.revision});});}}>
    <strong>Create draft pull request</strong>
    {git.value&&<p className="panel-note">{git.value.branch} · {git.value.head.slice(0,10)}{!cleanWorkingCopy?' · Commit current changes first':''}</p>}

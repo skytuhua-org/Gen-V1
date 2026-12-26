@@ -14,7 +14,7 @@ import {DiffText} from './DiffText';
 
 export function CheckpointHistoryUnavailable({support,onRetry}:{support:'loading'|'unavailable';onRetry?:()=>void}){
   if(support==='loading')return <p role="status" className="file-checkpoints-note">Checking checkpoint support…</p>;
-  return <div className="file-checkpoints-history-empty"><History size={20} aria-hidden="true"/><strong>Checkpoint history unavailable</strong><p>No checkpoint service is connected, so earlier versions can't be listed here.</p>{onRetry&&<button type="button" className="secondary" onClick={onRetry}>Retry</button>}</div>;
+  return <div className="file-checkpoints-history-empty"><History size={20} aria-hidden="true"/><strong>Checkpoint history unavailable</strong><p>Earlier versions are not available here.</p>{onRetry&&<button type="button" className="secondary" onClick={onRetry}>Retry</button>}</div>;
 }
 export const checkpointErrorFallback='Checkpoints could not load. Try again.';
 export const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
@@ -57,7 +57,7 @@ export function CheckpointHistory({owner,adapter,preferences,onBack}:{owner:Chec
   return <div className="file-checkpoints-history">
     <div hidden={Boolean(checkpoint)}>
       <div className="file-checkpoints-heading">{onBack&&<button type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back</button>}<h3>File checkpoints</h3>{adapter.available&&<><button type="button" className="file-checkpoints-quiet" disabled={saving||loading} onClick={()=>void save()}>{saving?'Saving…':'Save checkpoint'}</button><button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={()=>{setCursor(undefined);setAttempt(value=>value+1);}}><RotateCw size={13} aria-hidden="true"/>Refresh</button></>}</div>
-      <p className="file-checkpoints-caption">Copies of your files saved before each change. Open one to compare it with your files and bring back what you need.</p>
+      <p className="file-checkpoints-caption">Saved before each change. Open one to compare or restore.</p>
       {loading&&items.length===0&&<p role="status" className="file-checkpoints-note">Loading checkpoints…</p>}
       {loading&&items.length>0&&<p role="status" className="file-checkpoints-note">Loading more checkpoints…</p>}
       {error&&<ErrorState message={error} onRetry={adapter.available?()=>setAttempt(value=>value+1):undefined}/>}

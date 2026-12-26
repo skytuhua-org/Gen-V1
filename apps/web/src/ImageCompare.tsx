@@ -119,7 +119,7 @@ function ImageCompare(props: ImageCompareProps) {
   const evidence = useDocumentEvidence();
   const firstKey = useRef<string | undefined>(undefined);
   const parsed = IMAGE_COMPARE_SCHEMAS.ImageCompare.safeParse(props);
-  if (!parsed.success) return <p className="error-text" role="status">Choose two granted images to compare.</p>;
+  if (!parsed.success) return <p className="error-text" role="status">Choose two images to compare.</p>;
   const grants = [props.beforeResourceId, props.afterResourceId].map(id => evidence?.resources.find(resource => resource.id === id && resource.threadId === evidence.threadId && resource.kind !== 'project' && resource.kind !== 'database'));
   if (grants.some(grant => !grant)) return <p className="error-text" role="status">One of these images is no longer available to this thread. Attach it again to compare.</p>;
   const key = JSON.stringify(grants.map(grant => [grant!.id, grant!.threadId, grant!.path, grant!.identity ?? null]));

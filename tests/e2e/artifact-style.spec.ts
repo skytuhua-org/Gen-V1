@@ -405,7 +405,7 @@ test('status reads actual host operation states and keeps receipt details availa
   await reloadApp(page); await expect(page.locator('.task-status')).toHaveClass(/status-success/);
   await expect(page.getByRole('status').filter({ hasText: 'Fixture checks' })).toContainText('Exit code 0');
   record.value = { operationId: 'fixture-operation', kind: 'command.run', approved: true, result: { exitCode: 0 } };
-  await reloadApp(page); await expect(page.getByText('Status is unavailable from the connected source.')).toBeVisible();
+  await reloadApp(page); await expect(page.getByText('Status is not available.')).toBeVisible();
 });
 
 test('catalog Delivery heading and choice group have distinct accessible names',async({page})=>{

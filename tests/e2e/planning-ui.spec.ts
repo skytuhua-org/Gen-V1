@@ -143,7 +143,7 @@ test('an accepted planning request leaves a receipt bound to the original reques
   await expect(page.getByText('Answer accepted',{exact:true})).toBeVisible();
   await expect(page.getByText('Focused repair',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Continue',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Withdraw',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Skip',exact:true})).toHaveCount(0);
   expect(host.commands.filter(command=>command.type==='request.respond')).toHaveLength(1);
   // The authoritative receipt survives a reload and stays in its own thread.
   await page.reload();

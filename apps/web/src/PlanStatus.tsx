@@ -189,7 +189,7 @@ export function PlanStatus({ snapshot, threadId, loading, error, onRetry, focusA
     const lanes = [...timeline.steps.flatMap(step => step.agents), ...timeline.unassignedAgents];
     for (const lane of lanes) lanes.push(...lane.children);
     const lane = lanes.find(item => item.job.id === focusAgentId);
-    return lane ? <section className="plan-status" aria-label={`Agent plan: ${lane.job.name}`}><ul className="plan-agent-lanes"><AgentLane lane={lane} {...agentProps}/></ul></section> : <p role="status">This subagent record is no longer available.</p>;
+    return lane ? <section className="plan-status" aria-label={`Agent plan: ${lane.job.name}`}><ul className="plan-agent-lanes"><AgentLane lane={lane} {...agentProps}/></ul></section> : <p role="status">This agent's details are no longer available.</p>;
   }
   return (
     <ReadingPosition updateKey={`${record.revision}:${owner?.runId}:${owner?.epoch}`} key={threadId}>

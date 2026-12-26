@@ -97,14 +97,14 @@ it('keeps a thread with unsaved widget edits mounted while another thread is ope
   await pw(page.getByText('Reply in b')).toBeVisible();
   await pw(widget).toBeHidden();
   expect(await element!.evaluate(node => node.isConnected)).toBe(true);
-  await pw(page.getByText('Widget edits remain open in another conversation.')).toBeVisible();
+  await pw(page.getByText('Another thread has unsaved edits.')).toBeVisible();
   await openThread(page, 'First');
   await pw(widget).toBeVisible();
   await pw(widget).toHaveValue('unsaved');
   expect(await element!.evaluate(node => node.isConnected)).toBe(true);
   // Archiving must ask before it can discard them.
   await page.getByRole('button', {name: 'Archive First', exact: true}).click({force: true});
-  await pw(page.getByRole('dialog', {name: 'Uncheckpointed widget edits'})).toBeVisible();
+  await pw(page.getByRole('dialog', {name: 'Unsaved edits'})).toBeVisible();
   expect(host.commands.some(command => command.type === 'thread.archive')).toBe(false);
 });
 

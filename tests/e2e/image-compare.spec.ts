@@ -27,8 +27,8 @@ const ready = async (page: Page) => { await bootstraps.get(page); await expect(p
 test('malformed registry props render the existing fallback instead of throwing', async ({ page }) => {
   const spec = { root: 'compare', elements: { compare: { type: 'ImageCompare', props: { beforeResourceId: null, afterResourceId: 'after', stateKey: 'comparison' } } } } as unknown as Parameters<typeof taskFixture>[0];
   const snapshot = taskFixture(spec); await serveTaskFixture(page, snapshot); await page.goto('/');
-  await expect(page.getByRole('status').filter({ hasText: 'Choose two granted images to compare.' })).toBeVisible();
-  await expect(page.getByText('Choose two granted images to compare.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Choose two images to compare.' })).toBeVisible();
+  await expect(page.getByText('Choose two images to compare.', { exact: true })).toBeVisible();
 });
 async function startComparisonDrag(page: Page) {
   const stage = page.locator('.image-compare-stage');

@@ -1187,7 +1187,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
     <>
       {confirmArchive && (
         <Dialog title="Archive thread?" close={() => setConfirmArchive(null)}>
-          <p>The saved conversation will move to Archive in Settings. Restore it there whenever you need it.</p>
+          <p>You can restore it under Settings, About.</p>
           <footer className="dialog-actions">
             <button className="quiet" onClick={() => setConfirmArchive(null)}>Cancel</button>
             <button className="primary" onClick={() => { const id = confirmArchive; setConfirmArchive(null); void archive(id, false, true); }}>Archive thread</button>
@@ -1195,11 +1195,11 @@ export function App({ chat }: { chat?: ChatOnly }) {
         </Dialog>
       )}
       {archiveThread && (
-        <Dialog title="Uncheckpointed widget edits" close={() => setArchiveThread(null)}>
-          <p>Checkpoint your widget edits before archiving this thread, or explicitly discard them.</p>
+        <Dialog title="Unsaved edits" close={() => setArchiveThread(null)}>
+          <p>This thread has unsaved edits. Save them first, or discard them.</p>
           {error && <p role="status" className="error-text">{error}</p>}
           <footer className="dialog-actions">
-            <button className="secondary" onClick={() => { select(archiveThread); setArchiveThread(null); }}>Return to checkpoint</button>
+            <button className="secondary" onClick={() => { select(archiveThread); setArchiveThread(null); }}>Open the thread</button>
             <button className="quiet" onClick={() => void archive(archiveThread, true)}>Discard edits and archive</button>
           </footer>
         </Dialog>
@@ -1245,7 +1245,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
                 onChange={event => setProjectName(event.target.value)}
               />
             </label>
-            <small id="connect-project-name-hint" className="field-hint">Shown in the project picker · up to 100 characters</small>
+            <small id="connect-project-name-hint" className="field-hint">Shown in the project list</small>
             <label className="field">
               Local folder{' '}
               <input
@@ -1261,7 +1261,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
                 onChange={event => { setProjectPath(event.target.value); setProjectConnectError(''); }}
               />
             </label>
-            <p id="connect-project-path-hint" className="field-hint">Absolute path on the host machine</p>
+            <p id="connect-project-path-hint" className="field-hint">Full path to the folder</p>
             {projectConnectFormError && <p role="alert" className="error-text">{projectConnectFormError}</p>}
             {projectPathError ? (
               <p role="alert" id="connect-project-path-error" className="error-text">Enter an absolute folder path. It must start with / (or a drive letter on Windows).</p>
@@ -1444,8 +1444,8 @@ export function App({ chat }: { chat?: ChatOnly }) {
                 open={Object.values(dirtyWidgets).some(id => id !== thread?.id)}
                 render={(leaving, onExitEnd) => (
                   <div className="workspace-error retained-widget-notice" {...(leaving ? { 'data-leaving': true, 'aria-hidden': true, inert: true, onAnimationEnd: onExitEnd } : {})}>
-                    <span>Widget edits remain open in another conversation.</span>
-                    <button className="quiet" onClick={() => void discardHiddenWidgets()}>Discard hidden widget edits</button>
+                    <span>Another thread has unsaved edits.</span>
+                    <button className="quiet" onClick={() => void discardHiddenWidgets()}>Discard them</button>
                   </div>
                 )}
               />

@@ -61,11 +61,11 @@ export function ActionDetails({ threadId, invocationId, observationKey }: { thre
     if (next) setAttempt(value => value + 1);
   }}><summary>Action details</summary>
     {!current && <p role="status" className="muted">Loading execution evidence…</p>}
-    {current?.error && <p role="status" className="error-text">Execution evidence could not be loaded.</p>}
+    {current?.error && <p role="status" className="error-text">The details could not be loaded.</p>}
     {data && (effect
       ? <pre>{JSON.stringify({ action: effect.publicRedactedSummary, tool: effect.toolId, targets: effect.targetPreconditions, owner: effect.owner, approval: data.approval ? { id: data.approval.approvalId, issuer: data.approval.issuer, expiresAt: data.approval.expiresAt, remainingUses: data.approval.remainingUses } : effect.approvalId, state: effect.state, receipt: effect.providerReceiptRef, freshness: data.freshness, transitions: effect.transitions, outcome: effect.outcome }, null, 2)}</pre>
-      : <p className="muted">No execution-ledger record for this action yet.</p>)}
-    {effect?.state === 'UNKNOWN_EXTERNAL_OUTCOME' && <p className="muted">Inspect outcome: view evidence before deciding; this effect has no generic retry.</p>}
+      : <p className="muted">Nothing recorded yet.</p>)}
+    {effect?.state === 'UNKNOWN_EXTERNAL_OUTCOME' && <p className="muted">Check what happened before you decide. This can't be retried automatically.</p>}
     {(data?.coverage ?? []).map(note => <p key={note} className="muted coverage-note">{note}</p>)}
     <button type="button" className="quiet" disabled={!current} onClick={() => setAttempt(value => value + 1)}>Reload evidence</button>
   </details>;
@@ -73,5 +73,5 @@ export function ActionDetails({ threadId, invocationId, observationKey }: { thre
 
 export function OperationExecutionPolicy({ kind }: { kind: string }) {
   if (kind !== 'repository.test' && kind !== 'integration.context7') return null;
-  return <p className="muted" role="note" aria-label="Execution policy"><strong>Unrestricted host</strong>. Uses your local user privileges, including your account's file and network access. This operation has no isolated execution backend.</p>;
+  return <p className="muted" role="note" aria-label="Execution policy">Runs with full access to your files and network.</p>;
 }

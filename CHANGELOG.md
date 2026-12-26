@@ -8,7 +8,9 @@ Changes are grouped by release. Verification scopes are recorded separately from
 - Finished work folds into one line, and a running turn shows one status line and one Stop button.
 - Settings went from twelve sections to five, and changes save at once.
 - A small model menu with favourites first replaces the large picker.
-- Removed split panes, saved layouts, the All Agents workspace, floating and detached windows, quick ask, side chat, prompt snippets, next-message prediction and the plug-in interface. Saved data is kept.
+- Open up to three chats side by side, or any chat in its own window.
+- The thread list shows "Needs you" while an approval or question is waiting. Approval cards are short, with the technical parts under "Details".
+- Removed saved layouts, the All Agents workspace, detached tool windows, quick ask, side chat, prompt snippets, next-message prediction and the plug-in interface. Saved data is kept.
 - Removed 17 generated views that were unreliable or duplicated another view. Saved conversations that use them still open and show the data.
 
 ## 0.6.6 — Unsigned Windows prerelease candidate

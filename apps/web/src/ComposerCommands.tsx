@@ -196,7 +196,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
 export function ComposerSkillBindings({bindings, onRemove, disabled = false, retry = false}: {bindings: readonly SkillBinding[]; onRemove(id: string): void; disabled?: boolean; retry?: boolean}) {
   if (!bindings.length && !retry) return null;
   return <>
-    {retry && <p role="status" className="composer-command-status">Retry keeps the original message and skill selections, including selections removed from this draft.</p>}
+    {retry && <p role="status" className="composer-command-status">Retry sends the original message and skills again.</p>}
     {Boolean(bindings.length) && <div role="group" aria-label="Selected skills" className="composer-skill-bindings">{bindings.map(binding => <span className="composer-skill-chip" key={binding.id}><Bot size={13} aria-hidden="true"/><span title={binding.source}>{binding.name}</span><button type="button" aria-label={`Remove skill ${binding.name}`} disabled={disabled} onClick={() => onRemove(binding.id)}><X size={12}/></button></span>)}</div>}
   </>;
 }

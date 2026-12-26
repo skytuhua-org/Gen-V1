@@ -113,7 +113,7 @@ test('Connect project opens from Project overview with Linux placeholder and nam
   await expect(folder).toHaveAttribute('placeholder','/home/you/projects/my-project');
   const name=dialog.getByLabel('Project name',{exact:true});
   await expect(name).toHaveAttribute('aria-describedby','connect-project-name-hint');
-  await expect(dialog.locator('#connect-project-name-hint')).toHaveText('Shown in the project picker · up to 100 characters');
+  await expect(dialog.locator('#connect-project-name-hint')).toHaveText('Shown in the project list');
 });
 
 for(const dismissal of ['cancel','escape','close','backdrop'] as const)test(`Connect project ${dismissal} dismissal from Project overview restores overview focus`,async({page})=>{
@@ -221,7 +221,7 @@ test('Connect project validates an absolute folder before submit',async({page})=
   const name=dialog.getByLabel('Project name',{exact:true});
   const folder=dialog.getByLabel('Local folder',{exact:true});
   const hint=dialog.locator('#connect-project-path-hint');
-  await expect(hint).toHaveText('Absolute path on the host machine');
+  await expect(hint).toHaveText('Full path to the folder');
   await expect(hint).toHaveCSS('font-size','12px');
   await expect(hint).toHaveCSS('margin-bottom','0px');
   await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-hint');

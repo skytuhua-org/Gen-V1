@@ -255,7 +255,7 @@ test('durable decision validation and acceptance continue the same owning runtim
   await expect(rationale).toHaveAccessibleDescription('Enter at least 10 characters.');
   await rationale.fill('short');
   await decision.getByRole('button', { name: 'Continue', exact: true }).click();
-  await expect(decision.getByRole('status')).toContainText('The response does not match the requested schema. Check the required fields and values.');
+  await expect(decision.getByRole('status')).toContainText('Fill in the required fields and try again.');
   await expect(rationale).toHaveValue('short');
   expect(host.snapshot().requests[0]?.status).toBe('pending');
   expect(host.runtime.deliveries).toHaveLength(1);

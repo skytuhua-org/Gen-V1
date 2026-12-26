@@ -45,13 +45,13 @@ export function NetworkProxySettings(){
  };
  return <section className="settings-card network-proxy-card" aria-labelledby="network-proxy-heading">
   <h2 id="network-proxy-heading"><Globe size={16} aria-hidden="true"/> Network proxy</h2>
-  <p className="settings-card-intro">One proxy for this profile's Browser, sign-in and provider traffic.</p>
+  <p className="settings-card-intro">Used for the browser, sign-in and model traffic.</p>
   <p className="network-proxy-status" role="status">{notice||(loading?'Loading…':state?.url?'Configured':'Not configured')}</p>
   {problem&&<p className="error-text" role="alert">{problem}</p>}
   {state&&!loading&&<>
    {editing?<form autoComplete="off" onSubmit={event=>{event.preventDefault();void save();}}>
     <label className="field">Proxy URL<input ref={urlField} data-setting-id="network-proxy-url" required type="password" autoComplete="off" spellCheck={false} maxLength={4096} value={url} disabled={busy} placeholder="https://proxy.example:8443" onChange={event=>setUrl(event.target.value)}/><small>Credentials are stored separately; keep them out of the URL.</small></label>
-    <label className="field">Bypass list<input data-setting-id="network-proxy-bypass-list" spellCheck={false} maxLength={4096} value={bypass} disabled={busy} placeholder=".example.org, build.example.net:443" onChange={event=>setBypass(event.target.value)}/><small>Hosts and suffixes that connect directly. The Browser only reaches public HTTP/HTTPS pages.</small></label>
+    <label className="field">Bypass list<input data-setting-id="network-proxy-bypass-list" spellCheck={false} maxLength={4096} value={bypass} disabled={busy} placeholder=".example.org, build.example.net:443" onChange={event=>setBypass(event.target.value)}/><small>These addresses connect directly.</small></label>
     <label className="field">Credentials<input data-setting-id="network-proxy-credentials" aria-label="Proxy credentials" type="password" autoComplete="new-password" spellCheck={false} maxLength={512} value={credentials} disabled={busy||clearSavedCredentials} placeholder="user:password (optional)" onChange={event=>{setCredentials(event.target.value);if(event.target.value)setClearSavedCredentials(false);}}/><small>{state.secretStorageAvailable?'Stored in protected storage; sent only to the proxy hop.':'Protected storage is unavailable. Credentials cannot be saved on this host.'}</small></label>
     {state.hasCredentials&&<label className="check-field"><input data-setting-id="network-proxy-remove-credentials" type="checkbox" checked={clearSavedCredentials} disabled={busy} onChange={event=>{setClearSavedCredentials(event.target.checked);if(event.target.checked)setCredentials('');}}/>Remove saved credentials</label>}
     {validation()&&<p className="error-text" role="status">{validation()}</p>}

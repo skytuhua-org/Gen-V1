@@ -298,7 +298,7 @@ function Chart({ element: { props } }: ComponentRenderProps) {
   </figure>;
 }
 function TreeNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
-  if (depth > 12) return <span className="muted">Nested content exceeds display depth.</span>;
+  if (depth > 12) return <span className="muted">Too many levels to show.</span>;
   const item = obj(value);
   const label = string(item.label, string(item.name, string(item.title, 'Item')));
   const children = list(item.children);
@@ -473,7 +473,7 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
     return () => { observer.disconnect(); listElement.removeEventListener('scroll', settle); };
   }, [active, labels.length, duplicateLabels]);
   useLayoutEffect(() => () => { travel.current?.cancel(); if (scrollRestoreFrame.current !== undefined) cancelAnimationFrame(scrollRestoreFrame.current); }, []);
-  if (duplicateLabels) return <p role="alert">This saved tab view is invalid because its labels are not unique.</p>;
+  if (duplicateLabels) return <p role="alert">These tabs can't be shown because two have the same name.</p>;
   return <div className={source ? 'task-tabs-operation' : undefined}>
     {source && (source.title || source.detail || source.status) && <header className="task-tabs-operation-header"><div>{source.title && source.title !== artifactTitle && <strong>{source.title}</strong>}{source.detail && <span>{source.detail}</span>}</div>{source.status && <StatusIcon status={source.status} />}</header>}
     <div ref={tablist} className="surface-tabs" role="tablist" aria-label={string(props.label, 'Views')} data-overflows={overflows || undefined}>{labels.map((label, i) => {

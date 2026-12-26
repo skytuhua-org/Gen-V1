@@ -140,7 +140,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, expa
         <div className="connection-row" hidden={!isOpen}>
           <AccountReadiness key={key} target={{providerId,accountId}} label={selectedAccount?.label??connection.label} busy={!!busy||otherFlow} flow={desktop?.flows[key]} desktop={desktop} login={()=>void login(connection.id,accountId??undefined)} onAuthChanged={onAuthChanged} onStateChange={updateState}/>
           <AccountPicker connection={connection} accounts={snapshot.accounts??[]} selectedAccountId={snapshot.settings.selectedAccounts?.[providerId]} selectedMethodId={accountId??LEGACY} select={id=>{setChoices(current=>({...current,[connection.id]:id}));setNotice('');setError('');}} busy={busy} run={run}/>
-          <details><summary>Provider details</summary><p>{connection.description}</p><p className="connection-policy">No automatic account switching or API billing fallback. Provider Extra Usage settings still apply.</p><a href={connection.sources[0]} target="_blank" rel="noreferrer" aria-label={`View source: ${connection.sources[0].split('/').pop()}`}>Connection details<ExternalLink size={12}/></a></details>
+          <details><summary>Provider details</summary><p>{connection.description}</p><p className="connection-policy">Gen V1 never switches accounts or bills an API key on its own.</p><a href={connection.sources[0]} target="_blank" rel="noreferrer" aria-label={`View source: ${connection.sources[0].split('/').pop()}`}>Connection details<ExternalLink size={12}/></a></details>
         </div>
       </article>;
     })}

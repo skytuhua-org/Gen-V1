@@ -11,8 +11,10 @@ The Gen V1 mark is a G built from halftone dots, followed by dotted lettering in
 ## Layout
 
 - **Sidebar, 256px.** Brand, search, new thread, threads, Settings. A thread is two lines: project, then status or age; title below. Threads sort by recent activity, pinned first. Threads idle for more than seven days sit in a closed "Older" group. Row actions appear on hover, on focus and in the right-click menu.
-- **Header, 48px.** `project / title` on the left. The side panel button is always in the top-right corner. On Windows this bar is also the title bar.
+- **Header, 48px.** `project / title` on the left. Buttons on the right: open a chat beside this one, open in a new window, side panel. On Windows this bar is also the title bar.
 - **Conversation, 760px by default.** User messages are bubbles; the agent writes plain text. Finished work folds into one line, "Worked for 2m". A running turn has one status line and one Stop button.
+- **More than one chat.** Up to three chats sit side by side, and any chat can move to its own window. A chat is open in one place at a time; clicking it in the list goes there. The side panel and Stop belong to the chat used last.
+- **Approvals.** The card says what will happen, whether it has full access, then Decline and Approve. Everything technical is under "Details". The thread list shows "Needs you" until it is answered.
 - **Message box.** Text, a `+` menu, the context ring, one model button and one Send or Stop button.
 - **Side panel.** Closed until opened. An empty panel shows "Open a surface": a centred list with one-letter keys that work while the panel has focus. Open surfaces are tabs.
 - **Settings.** General, Appearance, Accounts, Agent and About. Rare options sit under "Advanced". Changes save at once.

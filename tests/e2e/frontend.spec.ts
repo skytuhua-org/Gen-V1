@@ -437,7 +437,7 @@ test('reported context categories and accepted compaction remain anchored and ke
   await expect(inspector.getByRole('button', { name: 'Compacting…', exact: true })).toBeDisabled();
   compaction.release();
   await expect(inspector.getByRole('progressbar', { name: 'Context used' })).toHaveAttribute('value', '26');
-  await expect(inspector).toContainText('Category breakdown not reported');
+  await expect(inspector).toContainText('No breakdown available');
   expect(state.commands.filter(item => item.type === 'run.compact')).toHaveLength(1);
   await anchor.focus();
   await expect(anchor).toBeFocused();
@@ -997,8 +997,8 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible(); expect(await unloadIsGuarded(page)).toBe(true);
   await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' })).toBeVisible(); expect(state.commands.filter(cmd => cmd.type === 'thread.archive')).toHaveLength(0);
-  await page.getByRole('button', { name: 'Return to checkpoint' }).click();
+  await expect(page.getByRole('dialog', { name: 'Unsaved edits' })).toBeVisible(); expect(state.commands.filter(cmd => cmd.type === 'thread.archive')).toHaveLength(0);
+  await page.getByRole('button', { name: 'Open the thread' }).click();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Preserve before archive'); expect(state.mounts).toBe(1);
   expect(await page.getByText('Checkpoint widget edits before moving this artifact.',{exact:true}).count()).toBe(0);
   await frame.getByRole('button', { name: 'Checkpoint note' }).click(); await expect(frame.locator('#receipt')).toHaveText('Saved revision 1'); expect(await unloadIsGuarded(page)).toBe(false);
@@ -1006,7 +1006,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   state.failRelease=true;await page.getByRole('button',{name:'Discard edits and archive',exact:true}).click();
-  await expect(page.getByRole('dialog', { name: 'Uncheckpointed widget edits' }).getByText('Lease release failed; retain your draft.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Unsaved edits' }).getByText('Lease release failed; retain your draft.', { exact: true })).toBeVisible();
   expect(state.commands.filter(cmd=>cmd.type==='thread.archive')).toHaveLength(0);expect(await unloadIsGuarded(page)).toBe(true);
   await expect(frame.getByRole('textbox',{name:'Widget note'})).toHaveValue('Explicitly discarded');
   state.failRelease=false;
@@ -1178,9 +1178,9 @@ for (const protection of ['pinned', 'edit lease'] as const) test(`archive remain
 test('dirty widget artifact archive retains its mount until explicit discard', async ({ page }) => {
   const state = await host(page, widgetWorkspace()); await page.goto('/'); const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Keep artifact draft'); await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click(); await expect(page.getByRole('button', { name: 'Return to checkpoint' })).toBeVisible();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click(); await expect(page.getByRole('button', { name: 'Open the thread' })).toBeVisible();
   expect(state.commands.filter(cmd => cmd.type === 'artifact.archive')).toHaveLength(0);
-  await page.getByRole('button', { name: 'Return to checkpoint' }).click(); await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep artifact draft'); expect(state.mounts).toBe(1);
+  await page.getByRole('button', { name: 'Open the thread' }).click(); await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep artifact draft'); expect(state.mounts).toBe(1);
   await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click(); await page.getByRole('button', { name: 'Discard edits and archive', exact: true }).click();
   await expect(page.locator('iframe')).toHaveCount(0); expect(state.snapshot.userStates[0].values).toEqual({ note: 'Original checkpoint' }); expect(await unloadIsGuarded(page)).toBe(false);
 });
@@ -1469,7 +1469,7 @@ test('arbitrary sandboxed widget checkpoints only through its current authentica
   expect(await page.getByText('Checkpoint widget edits before moving this artifact.', { exact: true }).count()).toBe(0);
   expect(await page.evaluate(() => document.querySelector('iframe.widget-frame') === (window as unknown as { __retainedWidget: Element }).__retainedWidget)).toBe(true);
   expect(await unloadIsGuarded(page)).toBe(true);
-  await expect(page.getByText('Widget edits remain open in another conversation.')).toBeVisible();
+  await expect(page.getByText('Another thread has unsaved edits.')).toBeVisible();
   expect(state.mounts).toBe(1);
   await page.getByRole('tab', { name: 'First task', exact: true }).click();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Edited inside the sandbox');
@@ -1494,12 +1494,12 @@ test('arbitrary sandboxed widget checkpoints only through its current authentica
   await page.getByRole('button', { name: 'Return artifact to conversation', exact: true }).click();
   await page.getByRole('button', { name: 'Second task Ready' }).click();
   state.failRelease = true;
-  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard them', exact: true }).click();
   await expect(page.locator('.workspace-error[role="status"]')).toContainText('The edits for 1 widget could not be discarded. Reopen the conversation and try again.');
   expect(state.mounts).toBe(2); expect(await unloadIsGuarded(page)).toBe(true);
   state.failRelease = false;
   await page.evaluate(() => Object.assign(window, { __discardedWidget: document.querySelector('iframe.widget-frame') }));
-  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard them', exact: true }).click();
   await expect.poll(() => state.mounts).toBe(3);
   expect(await page.evaluate(() => document.querySelector('iframe.widget-frame') === (window as unknown as { __discardedWidget: Element }).__discardedWidget)).toBe(false);
   expect(await unloadIsGuarded(page)).toBe(false);
@@ -1534,7 +1534,7 @@ test('hidden widget discard accepts its unchanged owner after an unrelated commi
   await page.getByRole('button', { name: 'Second task Ready' }).click();
   const requested = gate(), acknowledgment = gate();
   state.afterCommand = async command => { if (command.type === 'edit.end') { requested.release(); await acknowledgment.promise; } };
-  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click(); await requested.promise;
+  await page.getByRole('button', { name: 'Discard them', exact: true }).click(); await requested.promise;
   state.snapshot.settings.theme = 'light'; state.snapshot.seq++; await emit(page, state.snapshot.seq);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light'); expect(state.mounts).toBe(1);
   acknowledgment.release(); await expect.poll(() => state.mounts).toBe(2);
@@ -1550,7 +1550,7 @@ test('hidden widget discard preserves edits made while its lease release acknowl
   await page.getByRole('button', { name: 'Second task Ready' }).click();
   const requested = gate(), acknowledgment = gate();
   state.afterCommand = async command => { if (command.type === 'edit.end') { requested.release(); await acknowledgment.promise; } };
-  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard them', exact: true }).click();
   await requested.promise;
   await page.getByRole('button', { name: 'First task Ready' }).click();
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Newer edit after discard started');
@@ -1575,7 +1575,7 @@ test('simultaneous workspace banners keep roles, stack without overlap and exit 
   const notice = page.locator('.workspace-error.retained-widget-notice');
   await expect(notice).toBeVisible();
   state.failRelease = true;
-  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard them', exact: true }).click();
   const error = page.locator('.workspace-error[role="status"]');
   await expect(error).toContainText('could not be discarded');
   // Both channels live concurrently: distinct roles, non-overlapping rectangles.
@@ -1604,7 +1604,7 @@ test('a leaving workspace banner unmounts when panel animations turn off mid-exi
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Exit cancellation fixture');
   await page.getByRole('button', { name: 'Second task Ready' }).click();
   state.failRelease = true;
-  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard them', exact: true }).click();
   const error = page.locator('.workspace-error[role="status"]');
   await expect(error).toContainText('could not be discarded');
   await error.getByRole('button', { name: 'Dismiss error', exact: true }).click();
@@ -1623,14 +1623,14 @@ test('a fresh error re-added during the exit animation is never removed by the s
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Opposite-order fixture');
   await page.getByRole('button', { name: 'Second task Ready' }).click();
   state.failRelease = true;
-  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard them', exact: true }).click();
   const error = page.locator('.workspace-error[role="status"]');
   await expect(error).toContainText('could not be discarded');
   await error.getByRole('button', { name: 'Dismiss error', exact: true }).click();
   await expect(page.locator('.workspace-error[data-leaving]')).toHaveCount(1);
   // Re-add the same channel while the first shell is still leaving, then let
   // every pending exit timer elapse: the live banner must survive.
-  await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard them', exact: true }).click();
   await expect(page.locator('.workspace-error[role="status"]')).toContainText('could not be discarded');
   await page.waitForTimeout(700);
   await expect(page.locator('.workspace-error[role="status"]')).toBeVisible();

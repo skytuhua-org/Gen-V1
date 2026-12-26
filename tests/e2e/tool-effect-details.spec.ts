@@ -43,7 +43,7 @@ async function fixture(page: Page) {
       await page.goto('/');
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
       const drawer = page.locator('.action-details');
-      await drawer.locator('summary').click();
+      await page.locator('.operation-details > summary').click(); await drawer.locator('summary').click();
       return drawer;
     },
   };
@@ -52,7 +52,7 @@ async function fixture(page: Page) {
 test('failed evidence reads stay visibly unavailable and a reload performs no action', async ({ page }) => {
   const value = await fixture(page); value.fail('HOST_UNAVAILABLE');
   const drawer = await value.open();
-  await expect(drawer.getByRole('status')).toContainText('Execution evidence could not be loaded.');
+  await expect(drawer.getByRole('status')).toContainText('The details could not be loaded.');
   await expect(drawer).not.toContainText('No execution-ledger record');
   value.fail(null);
   await drawer.getByRole('button', { name: 'Reload evidence', exact: true }).click();
@@ -64,14 +64,14 @@ test('failed evidence reads stay visibly unavailable and a reload performs no ac
 test('malformed evidence responses fail closed instead of rendering host data', async ({ page }) => {
   const value = await fixture(page); value.corrupt(true);
   const drawer = await value.open();
-  await expect(drawer.getByRole('status')).toContainText('Execution evidence could not be loaded.');
+  await expect(drawer.getByRole('status')).toContainText('The details could not be loaded.');
   await expect(drawer.locator('pre')).toHaveCount(0);
 });
 
 test('an absent ledger record retains its host coverage note', async ({ page }) => {
   const value = await fixture(page); value.fail('NOT_FOUND');
   const drawer = await value.open();
-  await expect(drawer).toContainText('No execution-ledger record for this action');
+  await expect(drawer).toContainText('Nothing recorded yet.');
   await expect(drawer).toContainText(coverage);
   await expect(drawer.getByRole('button', { name: 'Reload evidence', exact: true })).toBeEnabled();
 });
@@ -150,8 +150,7 @@ test('repository test approval visibly discloses unrestricted host execution', a
     description: 'Run the approved project test.' });
   await value.open();
   const review = page.getByRole('region', { name: 'Operation approval', exact: true });
-  await expect(review.getByRole('note', { name: 'Execution policy', exact: true })).toContainText('Unrestricted host');
-  await expect(review.getByRole('note', { name: 'Execution policy', exact: true })).toContainText('local user privileges');
+  await expect(review.getByRole('note', { name: 'Execution policy', exact: true })).toContainText('full access');
   await expect(review.getByRole('button', { name: 'Approve operation', exact: true })).toBeEnabled();
   expect(value.host.commands.filter(command => command.type.startsWith('operation.'))).toEqual([]);
 });
@@ -163,7 +162,7 @@ test('repository test receipts retain the actual unrestricted execution policy',
   await page.goto('/');
   const receipt = page.getByRole('region', { name: 'Operation outcome', exact: true });
   await receipt.locator('.operation-receipt > summary').click();
-  await expect(receipt.getByRole('note', { name: 'Execution policy', exact: true })).toContainText('Unrestricted host');
+  await expect(receipt.getByRole('note', { name: 'Execution policy', exact: true })).toContainText('full access');
   await expect(receipt.getByRole('button', { name: 'Approve operation', exact: true })).toHaveCount(0);
   expect(value.host.commands.filter(command => command.type.startsWith('operation.'))).toEqual([]);
 });
