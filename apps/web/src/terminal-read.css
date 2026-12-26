@@ -12,7 +12,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
-  flex: 0 1 auto;
+  /* Zero basis: a wrapping toolbar would move the hovered link away. */
+  flex: 1 1 0;
   animation: terminal-link-hint-in var(--ui-motion-hover) var(--ui-ease-enter);
 }
 .terminal-link-hint[data-state=failed] { color: var(--danger); }

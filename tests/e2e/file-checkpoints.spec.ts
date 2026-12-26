@@ -246,18 +246,18 @@ test('recorded comparison preferences have real renderer effects with explicit s
 
 test('intraline marks emphasize changed runs in Recorded and History without changing text (#1582)',async({page},testInfo)=>{
  await page.goto('/file-checkpoints?ws=1&prefs=ws');await flushFrames(page);
- // Recorded tab: paired lines mark only the changed digits.
+ // Recorded: paired lines mark only the changed digits.
  await openView(page,'recorded');
  const pair=page.locator('.workspace-diff').first();
  await expect(pair.locator('.intraline-mark-removed')).toHaveText('36');
  await expect(pair.locator('.intraline-mark-added')).toHaveText('42');
- // Whitespace-only rows stay hidden; the changed row keeps its marks.
+ // Every row stays visible; the changed row keeps its marks.
  const ws=page.locator('.workspace-diff').nth(1);
- await expect(ws.locator('section').first().locator('pre')).toHaveText('beta');
+ await expect(ws.locator('section').first().locator('pre')).toContainText('beta');
  await expect(ws.locator('section').last().locator('pre')).toContainText('beta changed');
  // Marks are plain spans: not focusable, no tooltip.
  expect(await page.locator('.intraline-mark[tabindex],.intraline-mark[title]').count()).toBe(0);
- // History tab: unified rows keep identical textContent with marks inside.
+ // History: unified rows keep identical textContent with marks inside.
  await openView(page,'history');
  await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
  const diff=page.locator('.file-checkpoints-review .unified-diff').first();

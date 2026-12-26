@@ -172,3 +172,5 @@
 .terminal-more-trigger{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:4px 8px;min-height:28px}
 .desktop-browser-more-trigger{display:inline-flex;align-items:center;justify-content:center}
 .changes-commit-note{grid-column:1 / -1;margin:0;padding:0}
+.desktop-browser-failure{display:flex;align-items:center;gap:8px;min-width:0}
+.desktop-browser-failure .error-text{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

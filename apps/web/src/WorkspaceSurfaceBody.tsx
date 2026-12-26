@@ -105,10 +105,10 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
  const[moreOpen,setMoreOpen]=useState(false),moreTrigger=useRef<HTMLButtonElement>(null);
  const[stashOpen,setStashOpen]=useState(false),[stashRefresh,setStashRefresh]=useState(0);
  const[undoOpen,setUndoOpen]=useState(false),[undoState,setUndoState]=useState<{loading:boolean;info:ProjectContext['undo']|null;error:string}>({loading:false,info:null,error:''}),[undoPending,setUndoPending]=useState(false);
- const[patchBusy,setPatchBusy]=useState<string|null>(null);
+ const[patchBusy,setPatchBusy]=useState(false);
  const patchRef=useRef<{controller:AbortController;timer:ReturnType<typeof setTimeout>|null}|null>(null);
  useEffect(()=>()=>{patchRef.current?.controller.abort();if(patchRef.current?.timer)clearTimeout(patchRef.current.timer);},[]);
- useEffect(()=>{patchRef.current?.controller.abort();patchRef.current=null;setPatchBusy(null);},[value?.revision]);
+ useEffect(()=>{patchRef.current?.controller.abort();patchRef.current=null;setPatchBusy(false);},[value?.revision]);
  const gitSync=useGitSync({base,query,active:active&&value?.gitWrite===true,tick:syncTick,onChanged:load});
  const files=value?.files??[];
  useEffect(()=>{
@@ -117,8 +117,7 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
   setSelectedPath(files[0]?.path??null);
  },[value,files,selectedPath]);
  const selectedFile=files.find(file=>file.path===selectedPath)??null;
- const hasUnstaged=Boolean(selectedFile&&(selectedFile.untracked||selectedFile.worktree!==' '));
- const selectedScope:'staged'|'worktree'=selectedFile?.staged&&!hasUnstaged?'staged':'worktree';
+ const unstaged=(file:GitFile)=>Boolean(file.untracked||file.worktree!==' '),hasUnstaged=selectedFile!==null&&unstaged(selectedFile);
  const selectedDiff=useMemo(()=>{
   if(!value||!selectedFile)return '';
   if(selectedFile.binary||selectedFile.untracked)return '';
@@ -202,27 +201,28 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
  };
  const runPatch=async(purpose:'copy'|'save')=>{
   if(!value||patchBusy)return;
-  const targetPath=selectedFile?.path;
-  const key=purpose+':'+(targetPath??''),controller=new AbortController(),entry={controller,timer:null as ReturnType<typeof setTimeout>|null};
+  // The whole view: unstaged edits when there are any, otherwise what is staged.
+  const scope=files.some(unstaged)?'worktree':'staged',omitted=scope==='worktree'&&stagedCount?' Staged changes are not included.':'';
+  const controller=new AbortController(),entry={controller,timer:null as ReturnType<typeof setTimeout>|null};
   patchRef.current=entry;
-  entry.timer=setTimeout(()=>setPatchBusy(key),150);
+  entry.timer=setTimeout(()=>setPatchBusy(true),150);
   try{
-   const patch=await requestPatch(base,{scope:selectedScope,purpose,revision:value.revision,path:targetPath,threadId},controller.signal);
+   const patch=await requestPatch(base,{scope,purpose,revision:value.revision,threadId},controller.signal);
    const bytes=await decodePatch(patch),summary=skippedSummary(patch.skipped);
    if(controller.signal.aborted)return;
    if(purpose==='copy'){
     if(!patch.bytes){toast('No changes in this view.',{tone:'error'});return;}
     await navigator.clipboard.writeText(new TextDecoder().decode(bytes));
-    toast((targetPath?'File patch copied to the clipboard.':'Patch copied to the clipboard.')+(summary?' '+summary:''));
+    toast('Patch copied to the clipboard.'+(summary?' '+summary:'')+omitted);
    }else{
-    const name=patchFilename(undefined,value.branch,value.head,patch.scope,targetPath);
-    if(await savePatchBytes(name,patch,bytes,threadId)==='saved')toast('Patch saved as '+name+(summary?' '+summary:''));
+    const name=patchFilename(undefined,value.branch,value.head,patch.scope);
+    if(await savePatchBytes(name,patch,bytes,threadId)==='saved')toast('Patch saved as '+name+(summary?' '+summary:'')+omitted);
    }
   }catch(cause){
    if(controller.signal.aborted)return;
    if(cause instanceof ApiError&&cause.code==='STALE_REVISION'){toast('The changes list is stale. Refreshed — try again.',{tone:'error'});void load();return;}
    toast(message(cause),{tone:'error'});
-  }finally{if(patchRef.current===entry){patchRef.current=null;setPatchBusy(null);}if(entry.timer)clearTimeout(entry.timer);}
+  }finally{if(patchRef.current===entry){patchRef.current=null;setPatchBusy(false);}if(entry.timer)clearTimeout(entry.timer);}
  };
  const menuItems:ActionMenuItem[]=[
   ...(!selectedFile||hasUnstaged?[{id:'stage',label:'Stage selected',icon:<Check size={14} aria-hidden="true"/>,disabled:!selectedFile||!canWrite||pending,title:!selectedFile?'Select a file first':!canWrite?'Git writes are disabled for this project':undefined,onSelect:()=>{if(selectedFile)void apply('stage',selectedFile.path);}}]:[]),
@@ -232,8 +232,8 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
   {id:'undo',label:'Undo last commit',icon:<Undo2 size={14} aria-hidden="true"/>,disabled:!canWrite||pending||runActive===true,title:!canWrite?'Git writes are disabled for this project':runActive?'Wait for the run to finish.':undefined,onSelect:()=>void openUndo()},
   {id:'history',label:'History',icon:<History size={14} aria-hidden="true"/>,onSelect:onOpenHistory},
   {id:'checkpoints',label:'Restore a checkpoint',icon:<RotateCcw size={14} aria-hidden="true"/>,onSelect:onOpenCheckpoints},
-  {id:'copy-patch',label:'Copy patch',icon:<Copy size={14} aria-hidden="true"/>,disabled:!value||files.length===0||patchBusy!==null,title:files.length===0?'No changes to export.':undefined,onSelect:()=>void runPatch('copy')},
-  {id:'save-patch',label:'Save patch',icon:<Download size={14} aria-hidden="true"/>,disabled:!value||files.length===0||patchBusy!==null,title:files.length===0?'No changes to export.':undefined,onSelect:()=>void runPatch('save')},
+  {id:'copy-patch',label:'Copy patch',icon:<Copy size={14} aria-hidden="true"/>,disabled:!value||files.length===0||patchBusy,title:files.length===0?'No changes to export.':undefined,onSelect:()=>void runPatch('copy')},
+  {id:'save-patch',label:'Save patch',icon:<Download size={14} aria-hidden="true"/>,disabled:!value||files.length===0||patchBusy,title:files.length===0?'No changes to export.':undefined,onSelect:()=>void runPatch('save')},
  ];
  if(errorCode==='PROJECT_NOT_CONNECTED')return fallback;
  const legacy=(value as (GitStatus&{mode?:string})|null)?.mode==='legacy';
@@ -503,8 +503,8 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
    {currentDetails&&<div className="pr-checks" aria-label="Checks">
     <div className="pr-checks-head"><strong>Checks</strong>{checks.length>0&&<small>{checkSummary(checks)}</small>}{observation&&<small title={`Observed head ${observation.headOid}`}>{observationStale?'Stale source observation':'Source observation'} · {new Date(observation.observedAt).toLocaleString()} · tested {observation.headOid.slice(0,10)}{observation.attempt?` · retry ${observation.attempt}`:''}{observationStale?` · next provider retry ${new Date(observation.nextEligibleAt).toLocaleTimeString()}`:''}</small>}{ciFix&&<CiFixSection hasFailed={checks.some(check=>check.state==='fail')} threadId={threadId} prStale={prStale} staleText={checks.length>0?'These checks ran on the pull request’s latest version. Your local copy is on a different version, so your files may not match what was checked.':'Your local copy is on a different version of this pull request.'} failures={ciFailures}/>}</div>
     {prStale&&<p className="pr-checks-stale" title={`Pull request: ${currentDetails.item.headRefOid}\nYour copy: ${currentDetails.head}`}>{checks.length>0?'These checks ran on the pull request’s latest version. Your local copy is on a different version, so your files may not match what was checked.':'Your local copy is on a different version of this pull request.'}</p>}
-    {checks.length>0?<ul className="pr-check-list">{checks.map((check,index)=><li key={index} data-state={check.state}><span>{check.name}</span><small>{check.label}</small>{ciFix&&<CiCheckLogDisclosure checkName={check.name} checkState={check.state} detailsUrl={check.detailsUrl} repo={value.repo} failures={ciFailures}/>}</li>)}</ul>:<p className="panel-note">No checks have reported for this pull request yet.</p>}
-    {review&&!reviewMatches&&currentDetails.canReview&&<p className="pr-compose-note">Your draft review comment was started on an earlier version. <button type="button" disabled={!canWrite||busy} onClick={()=>update({comments:{...saved.comments,[currentDetails.item.number]:{...review,head:currentDetails.item.headRefOid,revision:currentDetails.revision}}})}>Move it to the latest version</button></p>}
+    {checks.length>0?<ul className="pr-check-list">{checks.map((check,index)=><li key={index} data-state={check.state}><span>{check.name}</span><small>{check.label}</small>{ciFix&&<CiCheckLogDisclosure checkName={check.name} checkState={check.state} detailsUrl={check.detailsUrl} repo={value.repo} failures={ciFailures}/>}</li>)}</ul>:<p className="panel-note">No checks have reported for this pull request’s latest version yet.</p>}
+    {prStale?<p className="pr-compose-note">To send a review, switch your local copy to this pull request’s latest version, then press Refresh.</p>:!currentDetails.canReview?<p className="pr-compose-note">To send a review, open an editable local copy at this pull request’s latest version.</p>:review&&!reviewMatches?<p className="pr-compose-note">Your draft comment was started on an earlier version of the pull request. <button type="button" disabled={!canWrite||busy} onClick={()=>update({comments:{...saved.comments,[currentDetails.item.number]:{...review,head:currentDetails.item.headRefOid,revision:currentDetails.revision}}})}>Move it to the latest version</button></p>:!canWrite&&<p className="pr-compose-note">This copy is read-only, so reviews can’t be sent from here.</p>}
    </div>}
   </section>}
   {value&&!hasPr&&!canWrite&&!showingDraft&&<div className="pr-empty-state"><GitPullRequest size={20} aria-hidden="true"/><strong>No pull request yet</strong><p>This thread’s pull request appears here. Creating one needs an isolated working copy.</p><button type="button" onClick={()=>void refresh()}>Refresh</button></div>}

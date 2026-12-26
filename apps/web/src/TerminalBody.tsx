@@ -295,7 +295,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
  const menuItems:ActionMenuItem[]=[
   {id:'find',label:'Find',icon:<Search size={14} aria-hidden="true"/>,disabled:!findAvailable,title:!findAvailable?'Find is still loading.':undefined,onSelect:()=>findOpen?closeFind():openFind()},
   {id:'rename',label:'Rename',icon:<Pencil size={14} aria-hidden="true"/>,disabled:!canRename,title:!canRename?'Wait for the terminal to start running.':undefined,onSelect:()=>{setDraft(termName??'');setRenameError('');setEditing(true);}},
-  {id:'save',label:capturing?'Preparing…':'Save output',icon:<Save size={14} aria-hidden="true"/>,disabled:!canSave,title:altBuffer?'Leave the full-screen terminal application to save primary-buffer output.':!canSave?'Output cannot be saved right now.':undefined,onSelect:()=>void actions.current?.capture()},
+  {id:'save',label:capturing?'Preparing…':'Save output',icon:<Save size={14} aria-hidden="true"/>,disabled:!canSave,description:altBuffer?'Leave the full-screen terminal application to save primary-buffer output.':undefined,onSelect:()=>void actions.current?.capture()},
   {id:'stop',label:'Stop',icon:<Square size={14} aria-hidden="true"/>,disabled:!canStop,onSelect:()=>void actions.current?.stop()},
  ];
  if(errorCode==='PROJECT_NOT_CONNECTED')return <div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect} connectable={connectable}/></div>;
