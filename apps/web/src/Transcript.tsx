@@ -70,7 +70,6 @@ export interface TranscriptProps {
   onDirtyWidget: (id: string, threadId: string, dirty: boolean, discard?: () => Promise<void>) => void;
   onConnectModel: () => void;
   onSelectProject: (threadId?: string) => void;
-  onAddProject: () => void;
 }
 
 export function Transcript({
@@ -98,7 +97,6 @@ export function Transcript({
   onDirtyWidget,
   onConnectModel,
   onSelectProject,
-  onAddProject,
 }: TranscriptProps) {
   const localNow = useLocalNow();
   const conversation = useRef<HTMLDivElement>(null);
@@ -446,12 +444,10 @@ export function Transcript({
                     ) : (
                       <EmptyWorkspace
                         key={panelThread?.id ?? 'empty'}
-                        working={panelThread?.status === 'working'}
                         needsSetup={!models.length}
                         projectName={panelThread?.projectName ?? (isActivePanel ? draftProjectName : undefined)}
                         onConnect={onConnectModel}
                         onProject={() => onSelectProject(panelThread?.id)}
-                        onAddProject={onAddProject}
                       />
                     )
                   )}

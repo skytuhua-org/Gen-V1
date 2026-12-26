@@ -433,7 +433,6 @@ export function ShellSidebar({
               >
                 <ChevronRight size={11} aria-hidden="true" />
                 <span>Pinned</span>
-                <small>{pinned.length}</small>
               </button>
             </h2>
             <MotionRegion open={!(layout.folded.pinned ?? false)} animate={animateFold} className="thread-group-content">
@@ -456,7 +455,6 @@ export function ShellSidebar({
                 >
                   <ChevronRight size={11} aria-hidden="true" />
                   <span className="thread-group-project-label">{bucket.label}</span>
-                  <small>{bucket.rows.length}</small>
                 </button>
                 <button
                   type="button"
@@ -511,7 +509,6 @@ export function ShellSidebar({
           <Settings size={15} aria-hidden="true" />
           <span>Settings</span>
           {update.available && <span className="sidebar-update-dot" role="status" aria-label="Update available" />}
-          <kbd className="sidebar-settings-shortcut" aria-hidden="true">{shortcutKeys(preferences.keybindings.openSettings)}</kbd>
         </button>
       </div>
     </aside>

@@ -550,15 +550,17 @@ export function WorkspacePanel({
             <ChevronRight size={14} aria-hidden="true" />
           </button>
         )}
-        <ActionMenu
-          label="Add surface"
-          icon={<Plus size={14} aria-hidden="true" />}
-          iconOnly
-          menuClassName="workspace-add-menu"
-          open={addOpen}
-          onOpenChange={setAddOpen}
-          items={addItems}
-        />
+        {openTabs.length > 0 && (
+          <ActionMenu
+            label="Add surface"
+            icon={<Plus size={14} aria-hidden="true" />}
+            iconOnly
+            menuClassName="workspace-add-menu"
+            open={addOpen}
+            onOpenChange={setAddOpen}
+            items={addItems}
+          />
+        )}
       </header>
       <div
         ref={content}

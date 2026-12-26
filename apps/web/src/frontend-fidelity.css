@@ -25,7 +25,6 @@
 }
 .artifact[data-artifact-inline=true] .document-preview-scroll { overflow:hidden; overscroll-behavior:auto; scrollbar-width:none; }
 .artifact[data-artifact-inline=true] .task-map-carousel { overflow:hidden; overscroll-behavior:auto; }
-.artifact[data-artifact-inline=true] .schedule-selection { padding:16px; border:0; border-radius:10px; background:var(--subtle); align-self:start; }
 .artifact[data-artifact-inline=true] .review-queue-layout { border:0; overflow:visible; gap:20px; }
 .artifact[data-artifact-inline=true] .review-queue-layout nav { border:0; border-radius:10px; background:var(--subtle); }
 .artifact[data-artifact-inline=true] .review-item-detail { padding:8px 0 0; position:sticky; top:12px; align-self:start; }

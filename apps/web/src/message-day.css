@@ -1,9 +1,8 @@
 .sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
 .message-time { display:block; font-size:11px; color:var(--muted); line-height:1.4; transition:opacity var(--ui-motion-hover) var(--ui-ease-move); }
-.side-message>.message-time,.scoped-conversation-role>.message-time { margin-top:4px; }
 @media (hover:hover) {
   .message-time { opacity:0; }
-  .message:hover .message-time,.message:focus-within .message-time,.scoped-conversation-message:hover .message-time,.scoped-conversation-message:focus-within .message-time,.side-message:hover .message-time,.side-message:focus-within .message-time { opacity:1; }
+  .message:hover .message-time,.message:focus-within .message-time { opacity:1; }
 }
 @media (prefers-reduced-motion:reduce) {
   .message-time { transition:none; }

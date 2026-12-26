@@ -1,6 +1,5 @@
 .personal-workarea{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;position:relative;overflow:hidden}.personal-workarea[hidden]{display:none}
 .environment-settings{max-width:760px}.environment-settings form{display:grid;gap:12px;padding:16px;border:1px solid var(--border);border-radius:10px;margin-top:16px}.environment-settings .settings-row small{display:block;margin-top:4px;color:var(--muted)}
-.workspace-layout-workarea>.plugin-workspace{flex:1;min-height:0}.workspace-layout-workarea>.plugin-workspace iframe{min-height:0}
 .workspace-layout-workarea{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
 .shell-workarea[data-tool-layout=stacked] .chat-view-slot{flex:1 0 240px;min-height:240px}
 /* An artifact opened in the side panel stays mounted in the conversation and paints over the panel. */

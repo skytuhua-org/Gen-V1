@@ -11,7 +11,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { Folder, Menu, PanelLeftOpen, PanelRight, WifiOff, X } from 'lucide-react';
+import { Menu, PanelLeftOpen, PanelRight, WifiOff, X } from 'lucide-react';
 import type { CompactionOutcomeV1, Snapshot, Thread, WorkspaceEvent } from '../../../packages/contracts';
 import { getPreferences } from '../../../packages/contracts/preferences';
 import type { PanelBinding } from '../../../packages/contracts/workspace.ts';
@@ -1104,7 +1104,6 @@ export function App() {
                         <div className="breadcrumb">
                           {projectLabel && (
                             <span className="breadcrumb-project" title={projectLabel}>
-                              <Folder size={12} aria-hidden="true" />
                               <span>{projectLabel}</span>
                               <span className="breadcrumb-slash" aria-hidden="true">/</span>
                             </span>
@@ -1150,7 +1149,6 @@ export function App() {
                           onDirtyWidget={onDirtyWidget}
                           onConnectModel={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
                           onSelectProject={threadId => openProjectSelection(threadId)}
-                          onAddProject={() => openProjectConnect({ threadId: thread?.id, projectId: thread?.projectId })}
                         />
                       </SurfaceBoundary>
                       {thread && delegatedThread(thread) ? (
