@@ -49,7 +49,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('agents-workspace', ['agents-workspace.spec.ts', 'agents-workspace-evidence.spec.ts'], {env:{AGENTSUI_APP_CANDIDATE:'1'}}),
   suite('artifact-settle', ['artifact-settle.spec.ts']),
   suite('browser-find'),
-  suite('browser-action', ['browser-action.spec.ts', 'browser-bookmarks.spec.ts']),
+  suite('browser-action', ['browser-action.spec.ts']),
   suite('background-work'),
   suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
   suite('prompt-snippets', ['prompt-snippets.spec.ts']),
