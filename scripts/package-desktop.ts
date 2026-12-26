@@ -35,7 +35,6 @@ const credentialAddon=await buildWindowsCredentialLease(resolve(host,'packages/c
 const controlAddon=await buildWindowsControlBridge(resolve(host,'packages/core'));
 const controlAddonSha256=sha256Hex(await readFile(controlAddon));
 async function copyTree(source:string,target:string){await mkdir(target,{recursive:true});for(const entry of await readdir(source,{withFileTypes:true})){if(entry.isSymbolicLink())throw Error('Asset links are unsupported');const input=join(source,entry.name),output=join(target,entry.name);if(entry.isDirectory())await copyTree(input,output);else await copyFile(input,output);}}
-await copyTree(resolve('dist/plugin-runtime'),resolve(host,'dist/plugin-runtime'));
 await copyTree(resolve('dist/plugin-worker'),resolve(host,'dist/plugin-worker'));
 await mkdir(resolve(host,'docs/implementation/v3'),{recursive:true});
 await copyFile(resolve('docs/implementation/v3/m03-windows-container-proof.json'),resolve(host,'docs/implementation/v3/m03-windows-container-proof.json'));

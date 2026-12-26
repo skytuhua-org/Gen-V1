@@ -1,8 +1,7 @@
 import {describe,it,expect,beforeEach,afterEach,vi} from 'vitest';
 import {EventEmitter} from 'node:events';
-import {desktopSurfaceKey,parseDesktopSurface} from '../packages/desktop-contract/index.ts';
-import {allowRemoteBrowserUrl,clampDesktopBounds,externalLinkUrl,pluginDesktopChannelAllowed,desktopSurfaceAllowed,isTrustedDesktopSender,needsEditorHandoff,parseBrowserCommand,publicAddress,remoteBrowserUrl,trustedDesktopUrl} from '../apps/desktop/window-policy.ts';
-import {DESKTOP_CHANNELS,PERSONAL_INSTRUCTIONS_CHANNEL} from '../packages/desktop-contract/index.ts';
+import {parseDesktopSurface} from '../packages/desktop-contract/index.ts';
+import {allowRemoteBrowserUrl,clampDesktopBounds,externalLinkUrl,isTrustedDesktopSender,parseBrowserCommand,publicAddress,remoteBrowserUrl,trustedDesktopUrl} from '../apps/desktop/window-policy.ts';
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
@@ -165,17 +164,7 @@ describe('native desktop surface authority',()=>{
  it('retains the original personal sidecar and immutable native document URL',()=>{
   expect(nodeSidecarArguments(resolve('.'))[4]).toBe(resolve('apps/server/main.ts'));
   expect(trustedDesktopUrl('http://127.0.0.1:4317','main:1')).toBe('http://127.0.0.1:4317/?desktopWindow=main%3A1');
- });
- it('restricts plug-in native IPC to its window lifecycle',()=>{
-  const allowed=new Set<string>([DESKTOP_CHANNELS.theme,DESKTOP_CHANNELS.context,DESKTOP_CHANNELS.ready,DESKTOP_CHANNELS.list,DESKTOP_CHANNELS.control,DESKTOP_CHANNELS.minimize,DESKTOP_CHANNELS.reset,DESKTOP_CHANNELS.focus,DESKTOP_CHANNELS.closeAnswer,DESKTOP_CHANNELS.detach,DESKTOP_CHANNELS.reattach,DESKTOP_CHANNELS.zoom]);
-  for(const channel of [...Object.values(DESKTOP_CHANNELS),PERSONAL_INSTRUCTIONS_CHANNEL])expect(pluginDesktopChannelAllowed(channel),channel).toBe(allowed.has(channel));
-  expect(pluginDesktopChannelAllowed('harness-desktop:unknown')).toBe(false);
- });
- it('keeps plug-in task ownership distinct from personal surfaces',()=>{
-  const task={kind:'plugin',pluginId:'example-plugin',scopeId:'alpha',surfaceId:'plan',resourceId:'order-alpha'} as const;
-  expect(desktopSurfaceAllowed(task)).toBe(true);
-  for(const personal of [{kind:'thread',threadId:'alpha'},{kind:'browser',browserId:'alpha'},{kind:'workspace'}] as const)expect(needsEditorHandoff(task,personal)).toBe(false);
-  expect(needsEditorHandoff(task,{kind:'main'})).toBe(true);expect(needsEditorHandoff(task,task)).toBe(true);expect(needsEditorHandoff(task,{...task,resourceId:'order-beta'})).toBe(false);
+  expect(trustedDesktopUrl('http://127.0.0.1:4317','a:b')).toBe('http://127.0.0.1:4317/?desktopWindow=a%3Ab');
  });
  it('passes only an explicitly supported subscription provider into the fixed sign-in helper',()=>{
   for(const provider of ['openai','openai-codex','github-copilot','xai'] as const)expect(desktopSignInArguments(resolve('.'),resolve('isolated-data'),provider).slice(-2)).toEqual(['--provider',provider]);
@@ -188,26 +177,26 @@ describe('native desktop surface authority',()=>{
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
   expect(execFileSync(process.execPath,[...args.slice(0,2),'--eval','process.stdout.write("SIDECAR_LOADER_READY")'],{encoding:'utf8',windowsHide:true,env})).toBe('SIDECAR_LOADER_READY');
  });
- it('admits only bounded typed identities and registered surface properties',()=>{
-  expect(parseDesktopSurface({kind:'workspace',tab:'terminal'})).toEqual({kind:'workspace',tab:'terminal'});
-  expect(parseDesktopSurface({kind:'artifact',threadId:'task-1',artifactId:'artifact-1'})).toEqual({kind:'artifact',threadId:'task-1',artifactId:'artifact-1'});
-  for(const value of [{kind:'artifact',artifactId:'a'},{kind:'agent',threadId:'t'},{kind:'usage'},{kind:'browser',browserId:'../host'},{kind:'workspace',tab:'unknown'},{kind:'plan',threadId:'t',url:'file:///secret'},{kind:'plan',threadId:'constructor'},{kind:'main',nodeIntegration:true},[],null,Object.create(null)])expect(()=>parseDesktopSurface(value)).toThrow();
- });
- it('keeps task-specific windows distinct without accepting arbitrary window URLs',()=>{
-  expect(desktopSurfaceKey({kind:'plan',threadId:'task-a'})).not.toBe(desktopSurfaceKey({kind:'plan',threadId:'task-b'}));
-  expect(desktopSurfaceKey({kind:'workspace',threadId:'task-a',tab:'files'})).not.toBe(desktopSurfaceKey({kind:'workspace',threadId:'task-a',tab:'diff'}));
-  expect(desktopSurfaceKey({kind:'workspace',threadId:'task-a',tab:'artifact',artifactId:'artifact-a'})).toBe(desktopSurfaceKey({kind:'artifact',threadId:'task-a',artifactId:'artifact-a'}));
-  expect(trustedDesktopUrl('http://127.0.0.1:4317','a:b')).toBe('http://127.0.0.1:4317/?desktopWindow=a%3Ab');
+ it('admits only the main window surface and rejects detached or malformed descriptors',()=>{
+  expect(parseDesktopSurface({kind:'main'})).toEqual({kind:'main'});
+  for(const value of [
+   {kind:'thread',threadId:'task-1'},
+   {kind:'artifact',threadId:'task-1',artifactId:'artifact-1'},
+   {kind:'plan',threadId:'task-1'},
+   {kind:'usage',threadId:'task-1'},
+   {kind:'agent',threadId:'task-1',agentId:'child-1'},
+   {kind:'navigation'},
+   {kind:'workspace',tab:'terminal'},
+   {kind:'plugin',pluginId:'example-plugin',scopeId:'alpha',surfaceId:'plan'},
+   {kind:'browser',browserId:'b1'},
+   {kind:'quick-ask'},
+   {kind:'main',nodeIntegration:true},[],null,Object.create(null),
+  ])expect(()=>parseDesktopSurface(value)).toThrow();
  });
  it('requires the original main frame, exact URL and webContents identity',()=>{
   const expected={id:11,url:'http://127.0.0.1:4317/?desktopWindow=main'};
   expect(isTrustedDesktopSender(expected,{...expected,mainFrame:true})).toBe(true);
   for(const sender of [{...expected,mainFrame:false},{...expected,id:12,mainFrame:true},{...expected,url:'https://example.org/',mainFrame:true},{...expected,url:expected.url+'#fake',mainFrame:true},{...expected,url:'http://127.0.0.1:4317/',mainFrame:true}])expect(isTrustedDesktopSender(expected,sender)).toBe(false);
- });
- it('requires the actual matching editor to flush when detachment starts in a sidebar',()=>{
-  const target={kind:'artifact',threadId:'task-a',artifactId:'artifact-a'} as const;
-  expect(needsEditorHandoff(target,{kind:'main'})).toBe(true);expect(needsEditorHandoff(target,{kind:'thread',threadId:'task-a'})).toBe(true);expect(needsEditorHandoff(target,{kind:'workspace',threadId:'task-a',tab:'artifact',artifactId:'artifact-a'})).toBe(true);
-  expect(needsEditorHandoff(target,{kind:'thread',threadId:'task-b'})).toBe(false);expect(needsEditorHandoff(target,{kind:'navigation'})).toBe(false);expect(needsEditorHandoff({kind:'plan',threadId:'task-a'},{kind:'main'})).toBe(false);
  });
 });
 describe('pinned outbound browser transport',()=>{
@@ -259,7 +248,6 @@ describe('isolated built-in browser',()=>{
   expect(externalLinkUrl('http://localhost:5173/').href).toBe('http://localhost:5173/');
   expect(externalLinkUrl('http://192.168.1.10:8080/x').href).toBe('http://192.168.1.10:8080/x');
   for(const raw of ['javascript:alert(1)','file:///etc/passwd','ftp://x.example','mailto:a@b.c','https://user:pw@example.com','https://example.com/a b','https://example.com/a\nb','https://'+'a'.repeat(2050),'','not a url',42,null,{},['https://x']])expect(()=>externalLinkUrl(raw),String(raw)).toThrow();
-  expect(pluginDesktopChannelAllowed(DESKTOP_CHANNELS.openExternal)).toBe(false);
  });
  it('fails closed for DNS failures and mixed public/private DNS responses',async()=>{
   expect(await allowRemoteBrowserUrl('https://example.org/',async()=>[{address:'93.184.216.34'}])).toBe(true);
@@ -274,7 +262,7 @@ describe('isolated built-in browser',()=>{
   expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'});
   for(const preset of [390,768])expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset});
  });
- it('parses bookmark and overlay commands strictly',()=>{
+ it('parses bookmark commands strictly',()=>{
   const id='1c9a3f2e-4b5d-4e6f-8a0b-1c2d3e4f5a6b',bookmark={id,url:'https://example.org/guide',title:'Guide',createdAt:'2026-11-21T22:00:00.000Z',updatedAt:'2026-11-21T22:00:00.000Z'};
   expect(parseBrowserCommand({type:'bookmark-add'})).toEqual({type:'bookmark-add'});
   expect(parseBrowserCommand({type:'bookmark-add',keepQuery:true})).toEqual({type:'bookmark-add',keepQuery:true});
@@ -284,7 +272,6 @@ describe('isolated built-in browser',()=>{
   expect(parseBrowserCommand({type:'bookmark-open',id})).toEqual({type:'bookmark-open',id});
   expect(parseBrowserCommand({type:'bookmark-restore',bookmark})).toEqual({type:'bookmark-restore',bookmark});
   expect(parseBrowserCommand({type:'bookmark-notice-dismiss'})).toEqual({type:'bookmark-notice-dismiss'});
-  expect(parseBrowserCommand({type:'overlay',open:true})).toEqual({type:'overlay',open:true});
   for(const value of [
    {type:'bookmark-add',url:'https://example.org'},
    {type:'bookmark-add',keepQuery:'yes'},
@@ -297,8 +284,7 @@ describe('isolated built-in browser',()=>{
    {type:'bookmark-restore',bookmark:{...bookmark,id:'x'}},
    {type:'bookmark-restore',bookmark:{...bookmark,extra:true}},
    {type:'bookmark-notice-dismiss',id},
-   {type:'overlay',open:'yes'},
-   {type:'overlay'},
+   {type:'overlay',open:true},
   ])expect(()=>parseBrowserCommand(value)).toThrow();
  });
  it('rejects unknown preview presets without relaxing legacy bounds validation',()=>{

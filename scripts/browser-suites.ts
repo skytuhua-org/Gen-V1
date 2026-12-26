@@ -119,7 +119,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('composer-press', ['composer-press.spec.ts']),
   suite('connect-project'),
   suite('context-connections'),
-  suite('desktop-surfaces', ['desktop-surfaces.spec.ts', 'quick-ask.spec.ts']),
+  suite('desktop-surfaces', ['desktop-surfaces.spec.ts']),
   suite('inline-surfaces'),
   suite('native-browser-bounds'),
   suite('personal-instructions'),

@@ -86,7 +86,7 @@ describe('desktop distribution custody',()=>{
   }finally{await rm(directory,{recursive:true,force:true,maxRetries:5});}
  });
  it('requires the generic plugin runtime and updater while excluding private implementation',()=>{
-  expect(REQUIRED_RUNTIME_FILES).toEqual(expect.arrayContaining(['host/packages/plugins/host.ts','host/node_modules/electron-updater/out/main.js','host/dist/plugin-runtime/runtime.js']));
+  expect(REQUIRED_RUNTIME_FILES).toEqual(expect.arrayContaining(['host/packages/plugins/host.ts','host/node_modules/electron-updater/out/main.js']));
   expect(REQUIRED_RUNTIME_FILES.some(path=>path.includes('company'))).toBe(false);
  });
  it('executes a native Windows pnpm binary directly and JavaScript launchers through Node',()=>{expect(packageManagerInvocation('C:/tools/pnpm.exe','C:/node.exe',['install'])).toEqual({file:'C:/tools/pnpm.exe',args:['install']});expect(packageManagerInvocation('C:/tools/pnpm.cjs','C:/node.exe',['install'])).toEqual({file:'C:/node.exe',args:['C:/tools/pnpm.cjs','install']});});
@@ -215,7 +215,7 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
   mkdirSync(join(root,'scripts'));
   mkdirSync(join(root,'bin'));
   copyFileSync(new URL('../scripts/build.mjs',import.meta.url),join(root,'scripts','build.mjs'));
-  for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker']){
+  for(const name of ['build-widgets','build-plugin-worker']){
    writeFileSync(join(root,'scripts',name+'.mjs'),`import {writeFileSync} from 'node:fs';writeFileSync('${name}.node-path',process.execPath);`);
   }
   mkdirSync(join(root,'node_modules/vite/bin'),{recursive:true});
@@ -226,7 +226,7 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
    chmodSync(file,0o755);
   }
   expect(()=>execFileSync(process.execPath,['scripts/build.mjs'],{cwd:root,env:{...process.env,PATH:join(root,'bin')},stdio:'pipe'})).not.toThrow();
-  for(const name of ['build-widgets','build-plugin-runtime','build-plugin-worker','vite']){
+  for(const name of ['build-widgets','build-plugin-worker','vite']){
    expect(readFileSync(join(root,name+'.node-path'),'utf8')).toBe(process.execPath);
   }
  }finally{

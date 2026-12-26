@@ -5,7 +5,6 @@ import { fileURLToPath } from 'node:url';
 const viteEntry = fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url));
 const steps = [
   [process.execPath, ['scripts/build-widgets.mjs']],
-  [process.execPath, ['scripts/build-plugin-runtime.mjs']],
   [process.execPath, ['scripts/build-plugin-worker.mjs']],
   [process.execPath, [viteEntry, 'build']],
 ];

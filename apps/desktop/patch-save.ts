@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {sha256Hex} from '../../packages/core/hash.ts';
 import type {DownloadItem, Session, WebContents, WebFrameMain} from 'electron';
 import {addExportDownloadPending,hasExportDownloadPending} from './export-download-pending.ts';
-import {surfaceOwnsThread} from './export-download-lane.ts';
+import {surfaceIsMain} from './export-download-lane.ts';
 import type {DesktopPatchSaveResult, DesktopSurface} from '../../packages/desktop-contract/index.ts';
 
 const MAX_BYTES = 4 * 1024 * 1024, MAX_PENDING = 4, ADMISSION_MS = 10_000, SAVE_MS = 300_000;
@@ -83,7 +83,7 @@ export function createPatchSaveDownloads() {
   }
   async function savePatch(owner: PatchSaveOwner, payload: unknown): Promise<DesktopPatchSaveResult> {
     const prepared = prepare(payload), frame = owner.contents.mainFrame;
-    if (!surfaceOwnsThread(owner.surface, prepared.threadId ?? '')) throw error('the native surface does not own this save.');
+    if (!surfaceIsMain(owner.surface)) throw error('the native surface does not own this save.');
     if (!current({owner, frame})) throw error('the native surface does not own this save.');
     if (pending.has(owner.contents) || pending.size >= MAX_PENDING) throw error('another save must finish before opening this dialog.');
     guard(owner.contents.session);

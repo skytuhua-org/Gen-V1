@@ -1,6 +1,4 @@
 import { expect, it, vi } from 'vitest';
-import { DESKTOP_CHANNELS } from '../packages/desktop-contract/index.ts';
-import { pluginDesktopChannelAllowed } from '../apps/desktop/window-policy.ts';
 import { buildSpellcheckMenuTemplate, parseSpellcheckState, resolveAppliedSpellcheckLanguages, resolveSpellcheckLanguages, spellcheckLanguagesInfo } from '../apps/desktop/spellcheck.ts';
 import { readFileSync } from 'node:fs';
 
@@ -60,11 +58,6 @@ it('shows a disabled placeholder with no suggestions and no dictionary item with
   const plain = buildSpellcheckMenuTemplate(baseParams, true, contents(), session([]))!;
   expect(plain.some(item => item.label === 'Add to dictionary')).toBe(false);
   expect(plain.slice(1).map(item => item.role)).toEqual(['cut', 'copy', 'paste', 'selectAll']);
-});
-
-it('keeps the spellcheck channels out of the plug-in allow-list', () => {
-  expect(pluginDesktopChannelAllowed(DESKTOP_CHANNELS.spellcheck)).toBe(false);
-  expect(pluginDesktopChannelAllowed(DESKTOP_CHANNELS.spellcheckLanguages)).toBe(false);
 });
 
 it('keeps the manual browser and notification popup spellcheck disabled', () => {

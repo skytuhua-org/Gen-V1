@@ -98,8 +98,8 @@ describe('createSettingsExportDownloads', () => {
     const {item} = f.download(); item.emit('done', {}, 'cancelled');
     expect((await pending).result?.status).toBe('cancelled');
   });
-  it.each<DesktopSurface>([{kind: 'thread', threadId: 'a'}, {kind: 'plugin', pluginId: 'p', scopeId: 's', surfaceId: 'v'}, {kind: 'browser', browserId: 'b'}, {kind: 'navigation'}])('refuses a non-main surface: %j', async surface => {
-    const f = await fixture(surface); expect((await f.request()).error).toBeInstanceOf(Error); expect(f.contents.requests).toHaveLength(0);
+  it.each([{kind: 'thread', threadId: 'a'}, {kind: 'plugin', pluginId: 'p', scopeId: 's', surfaceId: 'v'}, {kind: 'browser', browserId: 'b'}, {kind: 'navigation'}])('refuses a non-main surface: %j', async surface => {
+    const f = await fixture(surface as DesktopSurface); expect((await f.request()).error).toBeInstanceOf(Error); expect(f.contents.requests).toHaveLength(0);
   });
   it.each([{serialized: '{', filename}, {serialized: JSON.stringify({format: 'other', version: 1}), filename}, {serialized: serialized(), filename: 'settings.json'}])('rejects an invalid payload %j', async bad => {
     const f = await fixture(); expect((await f.request(bad.serialized, bad.filename)).error).toBeInstanceOf(Error); expect(f.contents.requests).toHaveLength(0);
