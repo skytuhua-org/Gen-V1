@@ -27,7 +27,8 @@ import { SUBSCRIPTION_CONNECTIONS } from '../../../packages/contracts/connection
 import { SkillLibrary } from './SkillLibrary';
 import { IntegrationSettings } from './IntegrationSettings';
 import { UpdateControl } from './UpdateControl';
-import { AppearanceSettings, NotificationSettings, DiscardAppearanceDialog, type AppearanceLeaveGuard } from './AppearanceSettings';
+import { AppearanceSettings } from './AppearanceSettings';
+import { usagePercent } from './usage-presentation';
 import { StartupSettings } from './StartupSettings';
 import { NetworkProxySettings } from './NetworkProxySettings';
 import { AgentFileProtection } from './AgentFileProtection';
@@ -125,22 +126,10 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
   </span>;
 
 }
-export interface LeaveGuardChannel { current: {dirty: () => boolean; pending: () => boolean; confirm: (proceed: () => void) => void} | null; }
-function SpellcheckLanguageControl({ item, preferences, update, busy, desktop }: { item: SettingsInventoryRow; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; desktop: ReturnType<typeof useDesktop> }) {
-  const [languages, setLanguages] = useState<{ platformManaged: boolean; available: string[] } | null>(null);
-  useEffect(() => { let active = true; void desktop?.bridge.spellcheckLanguages?.().then(value => { if (active) setLanguages(value); }).catch(() => { if (active) setLanguages({ platformManaged: false, available: [] }); }); return () => { active = false; }; }, [desktop?.bridge]);
-  const displayNames = new Intl.DisplayNames([navigator.language], { type: 'language' });
-  if (!desktop) return <span className="settings-note muted">Your browser chooses the spelling language.</span>;
-  if (languages?.platformManaged) return <span className="settings-note muted">macOS uses the languages set in System Settings &gt; Keyboard &gt; Text Input.</span>;
-  const labels = (languages?.available ?? []).map(tag => ({ tag, label: displayNames.of(tag) ?? tag }));
-  const collisions = new Set(labels.map((a, i) => labels.some((b, j) => i !== j && a.label === b.label)).map((hit, i) => hit ? labels[i]!.tag : '').filter(Boolean));
-  const options = [{ value: '', label: 'Match system' }, ...[...labels].sort((a, b) => a.label.localeCompare(b.label)).map(({ tag, label }) => ({ value: tag, label: collisions.has(tag) ? `${label} (${tag})` : label }))];
-  return <Select aria-label={item.title} disabled={busy} value={preferences.spellcheckLanguage ?? ''} onValueChange={next => void update({ spellcheckLanguage: next === '' ? null : next })} options={options}/>;
-}
 export interface SettingsActions {
   environmentSettings?: ReactNode; openBrowser?: (url: string) => Promise<void>;
   modelError: string; refresh: () => Promise<void>; loadModels: (refresh?: boolean, target?: AccountAuthTarget) => Promise<void>;
-  close: () => void; addResource: () => void; initialSection?: string; leaveGuard?: LeaveGuardChannel; keybindings?: UiPreferences['keybindings'];
+  close: () => void; addResource: () => void; initialSection?: string; keybindings?: UiPreferences['keybindings'];
 }
 export function Settings({snapshot, ...actions}: SettingsActions & {snapshot: Snapshot}) {
   return <SettingsView {...actions} data={settingsDataFromSnapshot(snapshot)} draftReferences={() => Promise.resolve(snapshotDraftReferences(snapshot))}/>;
@@ -252,7 +241,30 @@ export function resolveSettingsFocusTarget(root: HTMLElement, target: Pick<Pendi
   return owner;
 }
 
-export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard, keybindings}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
+function NotificationSettings({ preferences, busy, update, desktop = true }: { preferences: UiPreferences; busy: boolean; update: (patch: Partial<UiPreferences>) => Promise<void>; desktop?: boolean }) {
+  const hours = preferences.notificationQuietHours;
+  const previewSound = async () => { const Audio = window.AudioContext; if (!Audio) return; const context = new Audio(); try { const tone = context.createOscillator(), gain = context.createGain(); tone.type = 'sine'; tone.frequency.value = 660; gain.gain.setValueAtTime(0, context.currentTime); gain.gain.linearRampToValueAtTime(preferences.notificationVolume * .12, context.currentTime + .025); gain.gain.exponentialRampToValueAtTime(.0001, context.currentTime + .25); tone.connect(gain).connect(context.destination); tone.start(); tone.stop(context.currentTime + .28); tone.onended = () => { void context.close(); }; } catch { await context.close(); } };
+  return <fieldset className="settings-card"><legend id="notification-options-heading">Notification preferences</legend>
+    {!desktop && <p className="panel-note">Desktop only.</p>}
+    <div className="settings-card-row"><div><strong>Sound</strong></div><div className="settings-inline-controls"><output htmlFor="notification-volume">{usagePercent(preferences.notificationVolume * 100)}</output><label className="settings-range"><input id="notification-volume" type="range" aria-label="Notification volume" min="0" max="1" step=".05" disabled={busy||!desktop} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" disabled={busy||!desktop} onClick={() => void previewSound()}>Preview</button></div></div>
+    <div className="settings-card-row"><div><strong>Preview privacy</strong></div><div className="settings-inline-controls"><Select aria-label="Preview privacy" disabled={busy||!desktop} value={preferences.notificationPreview} options={[{ value: 'full', label: 'Message preview' }, { value: 'title', label: 'Title only' }, { value: 'private', label: 'Private' }]} onValueChange={value => void update({ notificationPreview: value as UiPreferences['notificationPreview'] })}/></div></div>
+    <div className="settings-card-row"><div><strong>Quiet hours</strong></div><div className="settings-inline-controls"><button type="button" role="switch" className="settings-switch" data-setting-id="notification-quiet-hours" aria-label="Quiet hours" aria-checked={hours.enabled} disabled={busy||!desktop} onClick={() => void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } })}><span/></button></div></div>
+    {hours.enabled && <div className="settings-card-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy||!desktop} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy||!desktop} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label></div>}
+  </fieldset>;
+}
+function SpellcheckLanguageControl({ item, preferences, update, busy, desktop }: { item: SettingsInventoryRow; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; desktop: ReturnType<typeof useDesktop> }) {
+  const [languages, setLanguages] = useState<{ platformManaged: boolean; available: string[] } | null>(null);
+  useEffect(() => { let active = true; void desktop?.bridge.spellcheckLanguages?.().then(value => { if (active) setLanguages(value); }).catch(() => { if (active) setLanguages({ platformManaged: false, available: [] }); }); return () => { active = false; }; }, [desktop?.bridge]);
+  const displayNames = new Intl.DisplayNames([navigator.language], { type: 'language' });
+  if (!desktop) return <span className="settings-note muted">Your browser chooses the spelling language.</span>;
+  if (languages?.platformManaged) return <span className="settings-note muted">macOS uses the languages set in System Settings &gt; Keyboard &gt; Text Input.</span>;
+  const labels = (languages?.available ?? []).map(tag => ({ tag, label: displayNames.of(tag) ?? tag }));
+  const collisions = new Set(labels.map((a, i) => labels.some((b, j) => i !== j && a.label === b.label)).map((hit, i) => hit ? labels[i]!.tag : '').filter(Boolean));
+  const options = [{ value: '', label: 'Match system' }, ...[...labels].sort((a, b) => a.label.localeCompare(b.label)).map(({ tag, label }) => ({ value: tag, label: collisions.has(tag) ? `${label} (${tag})` : label }))];
+  return <Select aria-label={item.title} disabled={busy} value={preferences.spellcheckLanguage ?? ''} onValueChange={next => void update({ spellcheckLanguage: next === '' ? null : next })} options={options}/>;
+}
+
+export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, keybindings}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
   const desktop = useDesktop();
   useLayoutEffect(() => registerEditorHandoff('settings-writes', settleSettingsOperations), []);
   const navigation = useRef<HTMLElement>(null), content = useRef<HTMLDivElement>(null);
@@ -261,11 +273,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const target = legacySections[initialSection] ?? initialSection;
   const [section, setSection] = useState(visibleSections.some(([id]) => id === target) ? target : 'general');
   const [query, setQuery] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(false);
-  const appearanceGuard = useRef<AppearanceLeaveGuard | null>(null);
-  const [leaveRequest, setLeaveRequest] = useState<null | {proceed: () => void}>(null), [applying, setApplying] = useState(false);
-  const leaveRequestRef = useRef(leaveRequest); leaveRequestRef.current = leaveRequest;
-  const requestLeave = (proceed: () => void) => { if (appearanceGuard.current?.dirty()) setLeaveRequest({ proceed }); else proceed(); };
-  const keepEditing = () => { setLeaveRequest(null); if (section === 'appearance') { setQuery(''); setPendingTarget({targetId: 'harness-personalization'}); } };
   // The "Saved" chip only describes the save just performed (issue #1929):
   // it clears on section/search change, on any refresh that did not come
   // from the save itself, and after 4000ms so it never lingers.
@@ -299,7 +306,6 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   useEffect(() => { const off = desktop?.bridge.onQuickAskRegistration?.(setQuickAskStatus); if (desktop?.bridge.setQuickAskConfig) void desktop.bridge.setQuickAskConfig({enabled: preferences.quickAskEnabled, shortcut: preferences.keybindings.quickAsk}).then(setQuickAskStatus).catch(() => {}); return off; }, [desktop?.bridge, preferences.quickAskEnabled, preferences.keybindings.quickAsk]);
   useEffect(() => { if (!desktop && section === 'browser') setSection('general'); }, [desktop, section]);
   useLayoutEffect(() => { navigation.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); content.current?.scrollTo(0, 0); }, [section]);
-  useLayoutEffect(() => { if (leaveGuard) leaveGuard.current = { dirty: () => appearanceGuard.current?.dirty() ?? false, pending: () => leaveRequestRef.current !== null, confirm: (proceed) => setLeaveRequest({ proceed }) }; return () => { if (leaveGuard) leaveGuard.current = null; }; }, [leaveGuard]);
   // A selected search result opens its section, resolves the exact nested control,
   // then measures after one frame so lazy children have laid out.
   useLayoutEffect(() => {
@@ -381,7 +387,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const powerLabel = powerState?.state === 'holding' ? powerHoldingCopy[powerState.reason ?? 'both'] : (powerStatusCopy[powerState?.state ?? 'off'] ?? powerStatusCopy.off);
   const powerScheduleLocked = Boolean(!preferences.keepAwakeSchedules && powerState?.state === 'holding' && (powerState.reason === 'tasks' || powerState.reason === 'both'));
   const customRows = new Set(['quick-ask-enabled', 'quick-ask-shortcut', 'harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'settings-transfer', 'start-at-sign-in', 'explorer-integration', 'keep-awake-tasks', 'keep-awake-schedules', 'agent-file-protection', 'network-proxy', 'hooks-enabled', 'hooks-list', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
-  const chooseSection = (id: string, after?: () => void) => { if (id === section) { if(id==='providers')setConnectionsOpened(true);setQuery(''); after?.(); return; } requestLeave(() => { if(id==='providers')setConnectionsOpened(true);setQuery(''); setSection(id); after?.(); }); };
+  const chooseSection = (id: string, after?: () => void) => { if (id === section) { if(id==='providers')setConnectionsOpened(true);setQuery(''); after?.(); return; } if(id==='providers')setConnectionsOpened(true);setQuery(''); setSection(id); after?.(); };
   const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
   customRows.add('harness-personal-instructions');
   const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
@@ -423,8 +429,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
     <div ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><span className="settings-heading-icon"><HeadingIcon size={21} aria-hidden="true"/></span><div><h1>{heading}</h1></div><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
       {error && <p role="status" className="notice error-text">{error}</p>}
       {connectionsOpened && <div data-setting-id="harness-accounts" hidden={searching||section!=='providers'}><Connections snapshot={data} refresh={guardedRefresh} loadModels={refreshModels} onAuthChanged={notifyAccountAuthChanged} providerId={connectionProvider} onProviderChange={setConnectionProvider}/></div>}
-      {section === 'appearance' && <div data-setting-id="harness-personalization" hidden={searching}><AppearanceSettings preferences={preferences} theme={data.settings.theme} projects={data.projects} busy={busy} save={(patch, theme, onAccepted) => persist({ preferences: patch, ...(theme ? { theme } : {}) }, onAccepted)} registerLeaveGuard={guard => { appearanceGuard.current = guard; }}/></div>}
-      <DiscardAppearanceDialog open={!!leaveRequest} applying={applying} onKeep={keepEditing} onDiscard={() => { appearanceGuard.current?.discard(); const proceed = leaveRequest?.proceed; setLeaveRequest(null); proceed?.(); }} onApply={() => { const proceed = leaveRequest?.proceed; setApplying(true); void appearanceGuard.current?.apply().then(ok => { setApplying(false); if (ok) { setLeaveRequest(null); proceed?.(); } else keepEditing(); }).catch(() => { setApplying(false); keepEditing(); }); }}/>
+      {section === 'appearance' && <div data-setting-id="harness-personalization" hidden={searching}><AppearanceSettings preferences={preferences} theme={data.settings.theme} busy={busy} save={(patch, theme) => persist({ preferences: patch, ...(theme ? { theme } : {}) })}/></div>}
       {searching && <>
         <div className="settings-results">
           {rows.map(item => <button type="button" key={item.id} className="settings-result" onClick={() => revealTarget(item)}><strong>{item.title}</strong><span className="settings-result-section">{item.group} · {item.sectionLabel}</span></button>)}
