@@ -1,7 +1,7 @@
 import {SecureArtifactProvider} from './secure-artifact-context';
 import {ArtifactDiffPrefs, ArtifactInline} from './task-context';
 import {getPreferences} from '../../../packages/contracts/preferences';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { StateProvider } from '@json-render/react';
 import {ArtifactPresentation} from './ArtifactPresentation';
 import { Archive, Check, CircleDot, Info, LoaderCircle, TriangleAlert, Code2, Maximize2, Minimize2, Pin, X, PanelRightOpen } from 'lucide-react';
@@ -14,8 +14,7 @@ import { ArtifactActions, ArtifactTitle } from './registry';
 import { Widget, type WidgetHandle } from './Widget';
 import { useModalRegion } from './focus';
 import { useWorkspace } from './workspace-context';
-import { DocumentAssetProvider, hasPendingDocumentAssets } from './signature-assets';
-import { DocumentEvidenceProvider, type DocumentHandoffState } from './document-evidence';
+import { DocumentEvidenceProvider } from './document-evidence';
 import { animateTask, useArtifactEntrance } from './task-motion';
 import {ARTIFACT_STATUS_FLASH, type ArtifactStatusFlash} from './task-status';
 import { readMotionPolicy } from './motion-policy';
@@ -115,11 +114,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const holding = widgetDirty || stateDirty.current?.current;
   if (!holding) heldArtifact.current = incoming;
   const artifact = holding ? heldArtifact.current : incoming;
-  const [handoffs, setHandoffs] = useState<Record<string, DocumentHandoffState>>({});
-  const handoffChanged = useCallback((id: string, phase: DocumentHandoffState) => setHandoffs(previous => previous[id] === phase ? previous : { ...previous, [id]: phase }), []);
-  const documentEvidence = useMemo(() => ({ threadId: artifact.threadId, operations: snapshot.operations.filter(op => op.threadId === artifact.threadId), resources: snapshot.resources.filter(resource => resource.threadId === artifact.threadId), onHandoffState: handoffChanged }), [artifact.threadId, snapshot.operations, snapshot.resources, handoffChanged]);
-  const exportIds = Object.values(artifact.spec?.elements ?? {}).filter(node => node.type === 'DocumentPreview' && typeof node.props.exportOperationId === 'string').map(node => node.props.exportOperationId as string);
-  const documentHandoff = exportIds.length ? exportIds.some(id => !handoffs[id] || handoffs[id] === 'pending') ? 'pending' : exportIds.some(id => handoffs[id] === 'error') ? 'error' : 'ready' : undefined;
+  const documentEvidence = useMemo(() => ({ threadId: artifact.threadId, operations: snapshot.operations.filter(op => op.threadId === artifact.threadId), resources: snapshot.resources.filter(resource => resource.threadId === artifact.threadId) }), [artifact.threadId, snapshot.operations, snapshot.resources]);
   const blockedRevision = holding && incoming.revision !== artifact.revision ? incoming.revision : null;
   const [noticeRevision, setNoticeRevision] = useState<number | null>(null);
   useEffect(() => {
@@ -213,7 +208,6 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     }
   }, [expanded, snapshot.seq]);
   const submit = async (actionId: string, payload: unknown = {}, clientId: string = state.clientId) => {
-    if (hasPendingDocumentAssets(artifact.threadId, artifact.stateId)) throw new Error('Wait for the signature mark to finish saving before submitting.');
     const definition = artifact.actions[actionId];
     if (!definition) throw new Error('This action is no longer available.');
     if (definition.schema && !validateSchema(definition.schema, payload)) throw new Error('The action values do not match its schema.');
@@ -251,7 +245,6 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   };
   const effectiveRecord = widgetRecord && widgetRecord.revision > (record?.revision ?? -1) ? widgetRecord : record;
   const prepareDetach=async()=>{
-    if(hasPendingDocumentAssets(artifact.threadId,artifact.stateId))throw new Error('Wait for the signature mark to finish saving before moving this artifact.');
     if(artifact.kind==='widget'){if(widgetDirty)throw new Error('Checkpoint widget edits before moving this artifact.');await widget.current?.releaseLease();}else await state.release();
     await journalFlush();
   };
@@ -283,7 +276,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   };
   // Mount the inert tree immediately so disclosure reservations precede journal I/O.
   const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || state.status.startsWith('Recovered draft') ? 'pending' : 'attention';
-  return <ArtifactInline value={inline}><section ref={section} className={`artifact artifact-width-${artifact.presentation?.width ?? 'standard'} artifact-frame-${artifact.presentation?.frame ?? 'card'} ${expanded ? 'artifact-expanded' : ''} ${inWorkspace ? 'artifact-in-workspace' : ''} ${incoming.lifecycle === 'archived' ? 'artifact-archived' : ''}`} aria-label={artifact.title} role={expanded ? 'dialog' : undefined} aria-modal={expanded || undefined} data-artifact-id={artifact.id} data-artifact-inline={inline} data-artifact-measuring={!restored || undefined} data-artifact-pending={!ready || undefined} data-document-handoff={documentHandoff}>
+  return <ArtifactInline value={inline}><section ref={section} className={`artifact artifact-width-${artifact.presentation?.width ?? 'standard'} artifact-frame-${artifact.presentation?.frame ?? 'card'} ${expanded ? 'artifact-expanded' : ''} ${inWorkspace ? 'artifact-in-workspace' : ''} ${incoming.lifecycle === 'archived' ? 'artifact-archived' : ''}`} aria-label={artifact.title} role={expanded ? 'dialog' : undefined} aria-modal={expanded || undefined} data-artifact-id={artifact.id} data-artifact-inline={inline} data-artifact-measuring={!restored || undefined} data-artifact-pending={!ready || undefined}>
     <header ref={chromeHeader} className="artifact-header"><span className="artifact-title"><strong>{artifact.title}</strong></span><div className="artifact-tools">
       <ArtifactStatusNotice owner={section} enabled={ready && active && !editorHeld}/>
       
@@ -296,6 +289,6 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     {error && <div role="alert" className="notice">{error}<button className="icon-button" aria-label="Dismiss artifact error" onClick={() => setError('')}><X size={14} /></button></div>}
     {archiveGuard && <div className="notice" role="alert"><div>Checkpoint your widget edits before archiving, or explicitly discard them.<div className="decision-actions"><button className="secondary" onClick={() => { setArchiveGuard(false); section.current?.querySelector<HTMLElement>('.widget-container button, .widget-container iframe')?.focus(); }}>Return to checkpoint</button><button className="quiet" disabled={archiving} onClick={() => void discardAndArchive()}>Discard edits and archive</button></div></div></div>}
     {blockedRevision !== null && noticeRevision === blockedRevision && <p className="notice">An updated interface is ready. Save your edits to load it; this version remains open.</p>}
-    {detached&&<p className="notice">Editing in a detached window.</p>}<div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><SurfaceBoundary label="artifact" resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={submit}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} onEscape={() => { if (expanded) void act('artifact.expand', { expanded: false }); }} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentAssetProvider threadId={artifact.threadId} stateId={artifact.stateId} artifactId={artifact.id} artifactTitle={artifact.title} active={ready}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{artifactId:artifact.id,threadId:artifact.threadId,revision:artifact.revision,active:active&&ready,editable:!editorHeld&&ready,saveStatus:state.status}}><ArtifactDiffPrefs value={{hideWhitespace:getPreferences(snapshot.settings).hideWhitespace,diffColors:getPreferences(snapshot.settings).diffColors}}><ArtifactPresentation spec={artifact.spec}/></ArtifactDiffPrefs></SecureArtifactProvider></DocumentEvidenceProvider></DocumentAssetProvider></StateProvider>}</ArtifactActions></SurfaceBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
+    {detached&&<p className="notice">Editing in a detached window.</p>}<div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><SurfaceBoundary label="artifact" resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={submit}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} onEscape={() => { if (expanded) void act('artifact.expand', { expanded: false }); }} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{artifactId:artifact.id,threadId:artifact.threadId,revision:artifact.revision,active:active&&ready,editable:!editorHeld&&ready,saveStatus:state.status}}><ArtifactDiffPrefs value={{hideWhitespace:getPreferences(snapshot.settings).hideWhitespace,diffColors:getPreferences(snapshot.settings).diffColors}}><ArtifactPresentation spec={artifact.spec}/></ArtifactDiffPrefs></SecureArtifactProvider></DocumentEvidenceProvider></StateProvider>}</ArtifactActions></SurfaceBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
   </section></ArtifactInline>;
 }

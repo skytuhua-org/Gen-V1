@@ -11,7 +11,6 @@ import { useSecureArtifact } from './secure-artifact-context';
 import { ARTIFACT_STATUS_FLASH, StatusIcon, operationStatusKind, type ArtifactStatusFlash, type StatusKind } from './task-status';
 import { animateTask, reducedMotion, TASK_MOTION } from './task-motion';
 import './task-motion.css';
-import './document-preview.css';
 import {createSpringValue} from './motion-spring';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

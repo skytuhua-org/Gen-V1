@@ -23,15 +23,7 @@ export const COMPOSITION_EXAMPLES:CompositionExample[]=[
   options:node('Comparison',{dataBinding:'kits',stateKey:'chosenKit',actionId:'reviewKit',actionLabel:'Review selected kit'}),
   next:node('Markdown',{dataBinding:'kitNext'}),
  }}},
- {id:'document-signing',purpose:'Pair the granted PDF with bound editable details and one signature. Omit routine banners and the whole source/signature explanation section. Replace example resource/field names and signature coordinates only from the actual granted document; preparing review never saves or delivers it.',components:['DocumentPreview','SignaturePad','Form','Input','Stack','Split'],spec:{root:'signing',elements:{
-  signing:node('Split',{ratio:.55,gap:'md'},['pdf','details']),
-  pdf:node('DocumentPreview',{resourceId:'granted-agreement',fieldStateKeys:{Name:'name',Title:'title',Email:'email',SignedDate:'signedDate'},signatureStateKey:'signature',signatureBox:{page:1,x:72,y:120,width:180,height:40}}),
-  details:node('Form',{actionId:'reviewAgreement',submitLabel:'Review agreement',payloadFromState:{name:'name',title:'title',email:'email',signedDate:'signedDate',signature:'signature'}},['name','title','email','date','signature']),
-  name:node('Input',{label:'Signer',stateKey:'name'}),title:node('Input',{label:'Title',stateKey:'title'}),
-  email:node('Input',{label:'Notices email',stateKey:'email'}),date:node('Input',{label:'Signed date',stateKey:'signedDate'}),
-  signature:node('SignaturePad',{stateKey:'signature',nameStateKey:'name',label:'Signature'}),
- }}},
- {id:'document-edit',purpose:'Edit the supplied handoff text in place and keep its draft attached to the source.',components:['Document'],spec:{root:'handoff',elements:{handoff:node('Document',{dataBinding:'handoffText',editableStateKey:'handoffDraft',presentation:'window',title:'Handoff',linkLabel:'Edit handoff'})}}},
+ {id:'document-edit',purpose:'Display the supplied handoff text inline with its source binding.',components:['Document'],spec:{root:'handoff',elements:{handoff:node('Document',{dataBinding:'handoffText',title:'Handoff'})}}},
  {id:'preferences-single',purpose:'Collect one delivery preference and note in the same decision, with one explicit submission.',components:['Form','Select','Input'],spec:{root:'prefs',elements:{prefs:node('Form',{actionId:'submitPreference',submitLabel:'Submit preference',payloadFromState:{method:'method',note:'note'}},['method','note']),method:node('Select',{stateKey:'method',label:'Delivery',options:[{label:'In conversation',value:'chat'},{label:'Download',value:'download'}]}),note:node('Input',{stateKey:'note',label:'Review note',inputType:'textarea'})}}},
  {id:'image-feedback',purpose:'Attach feedback to points on the supplied image and keep each note with its source pin.',components:['ImageAnnotator'],spec:{root:'pins',elements:{pins:node('ImageAnnotator',{resourceId:'source-image-grant',alt:'Delivery screen',stateKey:'imageNotes',actionId:'sendFeedback',actionLabel:'Send feedback'})}}},
 ];

@@ -3,7 +3,6 @@ import type { Store } from '../storage/store.ts';
 import { checkedDurableState, durableStateRow } from '../storage/durable-rows.ts';
 import { HarnessError, type ActionDefinition, type ArtifactPresentation, type ArtifactRecord, type DataBinding, type DataRecord, type InputRequest, type Operation, type ResourceGrant, type SurfaceSpec } from '../contracts/index.ts';
 import { admitSchema } from './widgets.ts';
-import { documentExportEvidence } from '../ui-catalog/document-export-evidence.ts';
 
 
 function invalidUiState(): never {throw new HarnessError('UI_STORE_INVALID','Durable UI admission state is invalid.');}
@@ -83,14 +82,6 @@ export function admitArtifactContents(store: Store, threadId: string, args: Reco
     for (const resourceKey of ['resourceId', 'beforeResourceId', 'afterResourceId']) if (typeof node.props[resourceKey] === 'string') {
       const resource = storedUiResource(store, node.props[resourceKey] as string);
       if (!resource || resource.threadId !== threadId) throw new HarnessError('CAPABILITY_DENIED', 'Component resource is not granted to this thread');
-    }
-    if (node.type === 'DocumentPreview' && typeof node.props.exportOperationId === 'string') {
-      const operation = storedUiOperation(store, node.props.exportOperationId);
-      const old = existing?.spec?.elements[nodeId];
-      try {
-        const ids = operation ? operation.resourceIds : [];
-        documentExportEvidence(threadId, node.props.exportOperationId, operation ? [operation] : [], ids.map(id => storedUiResource(store, id)).filter((grant): grant is ResourceGrant => Boolean(grant)), { resourceId: String(node.props.resourceId), resourcePath: node.props.resourcePath as string | undefined }, old?.type === 'DocumentPreview' ? { resourceId: String(old.props.resourceId), resourcePath: old.props.resourcePath as string | undefined } : undefined);
-      } catch { throw new HarnessError('CAPABILITY_DENIED', 'Completed PDF export is not available for this preview'); }
     }
     for (const key of ['actionId', 'onOpenActionId', 'feedbackActionId']) if (typeof node.props[key] === 'string' && !Object.hasOwn(actions, node.props[key])) throw new HarnessError('INVALID_SPEC', 'Component references an undeclared action');
     for (const key of ['rowsBinding', 'dataBinding', 'changesBinding']) if (typeof node.props[key] === 'string' && !Object.hasOwn(bindings, node.props[key] as string)) throw new HarnessError('INVALID_DATA_REF', 'Component references an undeclared binding');

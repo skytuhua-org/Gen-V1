@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { HarnessError, type Capability } from "../contracts/index.ts";
 import { WORKFLOW_SCHEMAS, WORKFLOW_EXAMPLES, payloadFromState } from './workflow.ts';
-import { DOCUMENT_SCHEMAS, DOCUMENT_EXAMPLES } from './documents.ts';
 import {IMAGE_COMPARE_SCHEMAS,IMAGE_COMPARE_EXAMPLES,IMAGE_COMPARE_DESCRIPTIONS} from './image-compare.ts';
 import {EVERYDAY_SCHEMAS,EVERYDAY_EXAMPLES,EVERYDAY_DESCRIPTIONS,EVERYDAY_DATA_SCHEMAS} from './everyday.ts';
 import {INTERACTION_SCHEMAS,INTERACTION_EXAMPLES,INTERACTION_DESCRIPTIONS,INTERACTION_DATA_SCHEMAS} from './interactions.ts';
@@ -25,7 +24,6 @@ const column = z.strictObject({ key, label: text, type: z.enum(["text", "number"
 // All strings are literal content. The trusted renderer must never eval strings or render raw HTML.
 const schemas = {
   ...WORKFLOW_SCHEMAS,
-  ...DOCUMENT_SCHEMAS,
   ...SOFTWARE_SCHEMAS,
   ...IMAGE_COMPARE_SCHEMAS,
   ...EVERYDAY_SCHEMAS,
@@ -54,7 +52,7 @@ const schemas = {
   Button: z.strictObject({ label: text, actionId: key, disabled: z.boolean().optional(), tone: z.enum(["default", "primary", "danger"]).optional(), payload: z.record(key, z.unknown()).optional(), payloadFromState }),
   Code: z.strictObject({ code: optionalText, language: z.string().max(40).optional(), dataBinding: binding }),
   Diff: z.strictObject({ before: optionalText, after: optionalText, diff: optionalText, content: optionalText, language: z.string().max(40).optional(), dataBinding: binding }),
-  Document: z.strictObject({ text: optionalText, dataBinding: binding, resourceId: opaqueId.optional(), resourcePath: z.string().min(1).max(1024).refine(path => !/[\u0000-\u001f:]/.test(path) && !/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)).optional(), title: optionalText, linkLabel: z.string().max(200).optional(), download: z.boolean().optional(), presentation: z.enum(['inline','window']).optional(), editableStateKey: key.optional() }).refine(value => !value.editableStateKey || value.presentation === 'window', 'Editable documents use window presentation'),
+  Document: z.strictObject({ text: optionalText, dataBinding: binding, resourceId: opaqueId.optional(), resourcePath: z.string().min(1).max(1024).refine(path => !/[\u0000-\u001f:]/.test(path) && !/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)).optional(), title: optionalText, linkLabel: z.string().max(200).optional(), download: z.boolean().optional() }),
   Image: z.strictObject({ src: z.string().max(2048).refine(s => {
     try { const url = new URL(s); return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !/[\u0000-\u0020\\]/.test(s); } catch { return false; }
   }, "Only safe HTTP(S) image URLs are allowed").optional(), resourceId: opaqueId.optional(), alt: text }).refine(value => !(value.src && value.resourceId), 'An Image accepts only one source'),
@@ -62,7 +60,6 @@ const schemas = {
 type ComponentName = keyof typeof schemas;
 const examples: Record<ComponentName, Record<string, unknown>> = {
   ...WORKFLOW_EXAMPLES,
-  ...DOCUMENT_EXAMPLES,
   ...SOFTWARE_EXAMPLES,
   ...IMAGE_COMPARE_EXAMPLES,
   ...EVERYDAY_EXAMPLES,
@@ -88,9 +85,7 @@ const descriptions: Partial<Record<ComponentName, string>> = {
   Disclosure: 'A concise independent question with a retained answer and nested child questions. Multiple roots and branches may remain open. Bind {status: idle|pending|ready|error, answer?, error?, followupsPending?} through dataBinding; onOpenActionId requests missing content once while pending. Opening is immediate and local. Stream actual answer text; followupsPending shows a separate skeleton while a related question is being prepared. Patch child elements without replacing older branches. Answer first in plain everyday words, followed by decision facts and the next action. Use short sentences without dropping hours, deadlines, guest/safety limits or booking distinctions. Prefer concrete totals to formulas; make calculations and original passages available on request, without routine source/fixture essays. Signing flows omit the entire routine source/signature explanation section, including under a renamed Details heading. Show action consequences and decision-blocking facts beside their controls; requested explanations may be longer. Retain saved answer text and state unless the user requests a revision.',
   RelationshipGraph: 'Source-bound relationships with distinct vertical commit rows or horizontal branch lanes. For schematic branches supply stable node.column values and lane identity; kind:point makes a small intermediate commit, kind:endpoint makes a compact merge endpoint. Optional node.tone retains branch identity independently of status. Edges may be prospective. Data may include branchLabels, checks, summary and merged tone. Hover/focus exposes hashes, metadata and paired conflict excerpts. Optional children are contextual footer controls displayed beside the summary, not a second report. Use compact presentation for commit review. All status comes from source evidence, never clicks or elapsed time.',
   ChoiceList: 'One contextual question with compact choices. Optional custom:{label,placeholder?} replaces its last choice with an inline input when selected, writing the same durable stateKey. Restore custom values without a second permanent field. Use short choice labels and detail for secondary information.',
-  DocumentPreview: 'A persistent PDF canvas paired with contextual controls. Bound fields update immediately while a canonical draft is prepared. Use width fit for editing and fit:page for a completed whole-document review. Keep the same resource, field bindings and component identity during local edits and navigation. exportOperationId permits continuous handoff only to that same-thread approved successful PDF export with matching source/destination grants and byte hashes. Place a concise source-backed Status receipt and granted Document download beside the completed page. Omit routine review/notices/no-file-saved banners and the whole Source and signature details section. Keep notices in the actual editable field, original source access and actionable source/grant/render/export errors; never change PDF bytes or signature bindings for copy cleanup.',
-  SignaturePad: 'One stable signature well shared by Generate, Draw and Upload. nameStateKey supplies the known signer name; Edit name and Another style are contextual controls. Multi-stroke marks and saved bounded PNG resources use the same durable state and approved export path. No certificate-signature claim.',
-  Document: 'Prepared text or a granted source document. presentation:window shows a local Open document control and opens the actual declared text/dataBinding or granted UTF-8 text resource beside chat. editableStateKey retains a durable draft in that artifact; editing never writes the source file or delivers it. A new source does not overwrite edits. Keep export/delivery a separately approved operation. Use concise linkLabel such as Open handoff. Default inline and granted PDF downloads remain compatible.',
+  Document: 'Prepared inline text or a granted source document download link. Default inline and granted PDF downloads remain supported.',
   Tabs: 'Mounted tab panels with durable selection and keyboard navigation. Requires unique labels using exact string equality; the selected label is the durable identity. Optional statusBinding names validated source metadata {title?,detail?,status?,items:[{label,status?,detail?,code?}],footer?:{label,detail?,code?}} for a persistent operation header, per-tab checks and compact SQL/result footer. This is display metadata; it never establishes execution or changes the selected tab.',
   Status: 'A concise explicit or source-bound operation status. presentation:receipt centers a success receipt for completed document/task handoff; source details remain inspectable. Use actual operation results for completion. Do not expose hashes or long raw receipts in the initial view.',
   Table: 'Use columns[].type="number" for known numeric fields; numeric-looking strings remain text. A source-bound grid with a stable header; inline rows grow with chat instead of trapping scroll. rowsBinding supplies row values; rowKey defaults to id. Optional changesBinding supplies {revision?,activeRowId?,rows:[{id,status?,cells:[{key,status?,before?,detail?}]}]} with added/updated/removed metadata; it highlights accepted changes; inline changes never move the chat. Explicit bounded views may follow active rows until manual scrolling. Use Tabs around adjacent Tables for migration phases; preserve every completed tab for inspection. Table metadata never changes row data or proves a database operation.',

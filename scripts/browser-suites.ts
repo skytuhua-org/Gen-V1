@@ -11,10 +11,10 @@ export const rootBrowserSpecs = [
   'operation-execution-advice.spec.ts',
   'artifact-acknowledgment.spec.ts', 'clarity-data-work.spec.ts', 'dark-default.spec.ts',
   'integration-secret-references.spec.ts',
-  'document-window.spec.ts', 'host-loop.spec.ts', 'background-work-host.spec.ts', 'journal-reload.spec.ts',
+  'host-loop.spec.ts', 'background-work-host.spec.ts', 'journal-reload.spec.ts',
   'map-theme.spec.ts', 'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',
   'plan-timeline.spec.ts', 'review-capture-theme.spec.ts', 'shell-micro-motion.spec.ts',
-  'signing-motion.spec.ts', 'skills.spec.ts', 'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
+  'skills.spec.ts', 'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
 ];
 
 // Lane assignment is mandatory classification (#3703): suites default to the
@@ -91,11 +91,11 @@ export const browserSuites:BrowserSuite[] = [
   suite('visual-matrix'),
   suite('memory-recovery-app', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'app'}}),
   suite('memory-recovery-journal', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'journal'}}),
-  suite('frontend-refinement', ['artifact-style.spec.ts', 'canvas-clarity.spec.ts', 'composer-app-refinement.spec.ts', 'context-compact.spec.ts', 'document-smoothness.spec.ts', 'drag-detach.spec.ts', 'floating-windows.spec.ts', 'free-floating.spec.ts', 'frontend-refinement.spec.ts', 'no-detach-canvas.spec.ts', 'reserved-rail.spec.ts', 'right-tools.spec.ts'], {lane:'gate'}),
+  suite('frontend-refinement', ['artifact-style.spec.ts', 'canvas-clarity.spec.ts', 'composer-app-refinement.spec.ts', 'context-compact.spec.ts', 'drag-detach.spec.ts', 'floating-windows.spec.ts', 'free-floating.spec.ts', 'frontend-refinement.spec.ts', 'no-detach-canvas.spec.ts', 'reserved-rail.spec.ts', 'right-tools.spec.ts'], {lane:'gate'}),
   suite('conversation-find', ['conversation-find.spec.ts', 'message-day-headers.spec.ts']),
   suite('conversation-scroll'),
   suite('micro-motion', ['composer-image-paste.spec.ts', 'composer-integration.spec.ts', 'composer-motion.spec.ts', 'markdown-math-leaf.spec.ts', 'markdown.spec.ts', 'micro-motion.spec.ts', 'proactive-copy.spec.ts', 'progressive-fidelity.spec.ts', 'shared-motion.spec.ts', 'shared-smoothness.spec.ts']),
-  suite('motion-tokens', ['document-pair-layout.spec.ts', 'motion-tokens.spec.ts']),
+  suite('motion-tokens', ['motion-tokens.spec.ts']),
   suite('changes-remote-sync'),
   suite('patch-export'),
   suite('clarity-software', ['clarity-software.spec.ts', 'software-clarity.spec.ts', 'software-development.spec.ts', 'task-software.spec.ts']),
@@ -104,9 +104,9 @@ export const browserSuites:BrowserSuite[] = [
   // The app-core groups sort adjacently, so round-robin shard assignment separates
   // them; their lexicographic order places lighter groups where the ui-shell pairs land.
   suite('app-core-flow',['plan-presentation.spec.ts','history-menu.spec.ts','resume-interruption.spec.ts','network-proxy-settings.spec.ts']),
-  suite('app-core-media',['graph-fidelity.spec.ts','signing-fidelity.spec.ts','planning-ui.spec.ts','operational-smoothness.spec.ts','image-compare.spec.ts','t3-centered.spec.ts']),
+  suite('app-core-media',['graph-fidelity.spec.ts','planning-ui.spec.ts','operational-smoothness.spec.ts','image-compare.spec.ts','t3-centered.spec.ts']),
   suite('app-core-shell',['frontend.spec.ts']),
-  suite('app-core-tasks',['document-preview.spec.ts','everyday-ui.spec.ts','task-interface.spec.ts']),
+  suite('app-core-tasks',['everyday-ui.spec.ts','task-interface.spec.ts']),
   suite('model-picker', ['composer-reference.spec.ts', 'model-picker.spec.ts']),
   suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts', 'code-intelligence.spec.ts']),
   suite('pasted-text'),
