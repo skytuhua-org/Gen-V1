@@ -277,50 +277,14 @@ test('disabled composer controls expose their reasons through aria-describedby',
  await expect(page.locator('.composer-caption')).toContainText('The model used by this conversation is unavailable.');
  await expect(page.locator('.composer-caption')).not.toContainText('Enhance is unavailable for this model.');
 });
-test('the disabled new-conversation saved-drafts trigger exposes its reason through aria-describedby',async({page})=>{
- const snapshot=taskFixture(spec);snapshot.threads=[];snapshot.activeThreadId=null;snapshot.messages=[];
- await serveTaskFixture(page,snapshot);
- await page.goto('/');
- const drafts=page.getByRole('button',{name:'Saved drafts',exact:true});
- await expect(drafts).toBeDisabled({timeout:15000});
- expect(await drafts.getAttribute('title')).toBe('Start a conversation to save named drafts.');
- const draftsDesc=await drafts.getAttribute('aria-describedby');
- expect(draftsDesc).toBeTruthy();
- await expect(page.locator('[id="'+draftsDesc+'"]')).toHaveText('Start a conversation to save named drafts.');
-});
-
-test('project-dependent composer task actions appear only with project context',async({page})=>{
+test('redesigned composer shows four controls without overflow or deleted actions at 390px',async({page})=>{
  const empty=taskFixture(spec);empty.threads=[];empty.activeThreadId=null;empty.messages=[];empty.artifacts=[];empty.userStates=[];
- await serveTaskFixture(page,empty);await page.goto('/');
+ await serveTaskFixture(page,empty);await page.setViewportSize({width:390,height:760});await page.goto('/');
+ await expect(page.getByRole('button',{name:'Add to message',exact:true})).toBeVisible({timeout:15000});
+ await expect(page.getByRole('button',{name:'Saved drafts',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Create PR',exact:true})).toHaveCount(0);
- await expect(page.locator('.composer-secondary-actions')).toHaveCount(0);
- await page.getByRole('button',{name:'Attach files',exact:true}).focus();await page.keyboard.press('Tab');
- await expect(page.getByRole('button',{name:/Select project$/})).toBeFocused();
- await page.setViewportSize({width:390,height:760});
- await page.getByRole('button',{name:'More composer actions',exact:true}).click();
- const compactMenu=page.getByRole('menu',{name:'More composer actions',exact:true});
- await expect(compactMenu).toBeVisible();
- await expect(compactMenu.getByRole('menuitem',{name:'Inspect changes',exact:true})).toHaveCount(0);
- await expect(compactMenu.getByRole('menuitem',{name:'Create PR',exact:true})).toHaveCount(0);
-
- const browserContext=page.context();await page.close();const connectedPage=await browserContext.newPage();
- const projectless=taskFixture(spec);projectless.threads[0].projectName=null;
- const host=await serveTaskFixture(connectedPage,projectless);
- await connectedPage.route('**/api/projects/project/context*',route=>route.fulfill({json:{project:{id:'project',name:'Fixture project',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00Z'},threadId:'task-thread',machineName:'Fixture',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:0,removed:0,files:0},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:true}}}));
- await connectedPage.goto('/');
- await expect(connectedPage.getByRole('button',{name:'Inspect changes',exact:true})).toHaveCount(0);
- await expect(connectedPage.getByRole('button',{name:'Create PR',exact:true})).toHaveCount(0);
- const draft=connectedPage.getByRole('textbox',{name:'Message',exact:true});
- await draft.fill('draft must stay');await draft.evaluate(node=>(node as HTMLTextAreaElement).setSelectionRange(5,5));
- projectless.threads[0].projectId='project';projectless.threads[0].projectName='Fixture project';await host.publish();
- const changes=connectedPage.getByRole('button',{name:'Inspect changes',exact:true}),createPR=connectedPage.getByRole('button',{name:'Create PR',exact:true});
- await expect(changes).toBeVisible();await expect(createPR).toBeVisible();await expect(changes).toBeEnabled();await expect(createPR).toBeEnabled();
- await expect(draft).toHaveValue('draft must stay');await expect(draft).toBeFocused();
- expect(await draft.evaluate(node=>[(node as HTMLTextAreaElement).selectionStart,(node as HTMLTextAreaElement).selectionEnd])).toEqual([5,5]);
- await createPR.focus();await expect(createPR).toBeFocused();
- delete projectless.threads[0].projectId;projectless.threads[0].projectName=null;await host.publish();
- await expect(changes).toHaveCount(0);await expect(createPR).toHaveCount(0);await expect(connectedPage.locator('.composer-secondary-actions')).toHaveCount(0);
- await expect(connectedPage.getByRole('button',{name:/Select project$/})).toBeFocused();
- await expect(draft).toHaveValue('draft must stay');
+ await expect(page.getByRole('button',{name:'More composer actions',exact:true})).toHaveCount(0);
+ await expect(page.locator('.composer-footer-main button')).toHaveCount(4);
+ await expect(page.locator('.composer-project-row .composer-project')).toBeVisible();
 });

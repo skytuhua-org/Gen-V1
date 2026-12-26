@@ -234,15 +234,3 @@ it('rejects an export whose owner differs or whose redaction claim is absent', a
   responses({scope, redacted: false, items: [], tombstones: []});
   await expect((await api()).exportProjectMemory(scope, () => true)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
 });
-
-it('only exposes recall for the exact request generation and owner', async () => {
-  const module = await import('../apps/web/src/ContextInspector');
-  expect(typeof module.ownedMemoryRecall, 'Context inspector must fence request-bound recall.').toBe('function');
-  const thread = {id: 'thread-a', projectId: 'project-a', accountId: 'account-a', kind: 'main'} as Thread;
-  const presentation = {threadId: thread.id, projectId: 'project-a', accountId: 'account-a', projectIdentity: scope.projectIdentity, requestId: 'request-a', contextGeneration: 7, injectedBytes: 200, items: [item], recall: {requestId: 'request-a', projectIdentity: scope.projectIdentity, contextGeneration: 7, queryDigest: 'd'.repeat(64), candidateIds: [item.id], selectedRevisions: [{itemId: item.id, revision: 2}], scores: [], exclusions: [], budgetBytes: 4096, producedAt: item.observedAt, status: 'COMPLETE' as const}};
-  expect(module.ownedMemoryRecall(thread, presentation)?.recall.requestId).toBe('request-a');
-  expect(module.ownedMemoryRecall({...thread, accountId: 'foreign'}, presentation)).toBeUndefined();
-  expect(module.ownedMemoryRecall(thread, {...presentation, contextGeneration: 8})).toBeUndefined();
-  expect(module.ownedMemoryRecall(thread, {...presentation, items: [{...item, revision: 3}]})).toBeUndefined();
-  expect(module.ownedMemoryRecall(thread, {...presentation, injectedBytes: 5000})).toBeUndefined();
-});

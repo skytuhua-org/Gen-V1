@@ -22,6 +22,7 @@ import type {SharedAgentComposers, ComposerState, ConversationComposerTarget} fr
 import {ComposerCommands, ComposerSkillBindings, type ComposerCommandsHandle} from './ComposerCommands';
 import type {ModelPickerHandle} from './ModelPicker';
 import {useComposerSkills, skillDraftKey, readSkillBindings, clearAcceptedSkills} from './composer-skill-drafts';
+import {migrateComposerDraftKeys} from './composer-draft-migration';
 import {delegatedThread} from './workspace-canvas-layout';
 import {changeTerminalExcerpts, clearAcceptedExcerpts, editTerminalExcerpt, excerptDraftKey, readTerminalExcerpts, type TerminalExcerpt} from './terminal-excerpts';
 import {changePastedTexts, clearAcceptedPastes, insertDraftText, pasteDraftKey, readPastedTexts, serializeComposerPrompt, shouldCollapse, normalizePaste, countLines, lineLabel, PASTED_TEXT_MAX_COUNT, PASTED_TEXT_MAX_BYTES, type PastedText} from './pasted-text';
@@ -213,28 +214,17 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     } : null;
     return () => { starterInput.current = null; };
   });
-  const migrateDraft = async (id: string, fallback = draft, retireSource = false) => {
-    const source = id !== key ? await journalReadRecord<string>(`draft:${key}`) : undefined;
-    // New keystrokes follow the copied draft while snapshot/selection is pending.
-    draftTarget.current = id;setSkillOwner(id);
-    if(id!==key){
-      await journalWrite('thinking:'+id,thinkingLatest.current);
-      const chosen=await journalReadRecord(modelChoiceKey(key));
-      if(chosen){await journalWrite(modelChoiceKey(id),chosen.value);if(retireSource)await journalCompareAndSwap(modelChoiceKey(key),chosen.generation,'');}
-      const explicit=await journalReadRecord(thinkingExplicitKey(key));
-      if(explicit){await journalWrite(thinkingExplicitKey(id),explicit.value);if(retireSource)await journalCompareAndSwap(thinkingExplicitKey(key),explicit.generation,'');}
-      const selected=await journalReadRecord(skillDraftKey(key));
-      await journalWrite(skillDraftKey(id),readSkillBindings(selected?.value));
-      if(retireSource&&selected)await journalCompareAndSwap(skillDraftKey(key),selected.generation,[]);
-      const pasted=await journalReadRecord(pasteDraftKey(key));
-      await journalWrite(pasteDraftKey(id),readPastedTexts(pasted?.value));
-      if(retireSource&&pasted)await journalCompareAndSwap(pasteDraftKey(key),pasted.generation,[]);
-      if(!thread&&draftMode==='plan')await command('thread.mode',{mode:'plan'},id);
-    }
-    const generation = id !== key ? await journalWrite(`draft:${id}`, source?.value ?? fallback) : journalGeneration(`draft:${key}`);
-    if (id !== key && retireSource && source) await journalCompareAndSwap(`draft:${key}`, source.generation, '');
-    return { source, generation };
-  };
+  const migrateDraft = (id: string, fallback = draft, retireSource = false) =>
+    migrateComposerDraftKeys({
+      fromKey: key,
+      toId: id,
+      fallbackDraft: fallback,
+      thinkingLevel: thinkingLatest.current,
+      retireSource,
+      isNewThread: !thread,
+      draftMode,
+      onTargetChanged: nextId => { draftTarget.current = nextId; setSkillOwner(nextId); },
+    });
   const fail = (cause: unknown) => { setError(messageOf(cause)); setLocalResumeRequired(cause instanceof ApiError && cause.code === 'RESUME_REQUIRED'); setHookBlock(cause instanceof ApiError && cause.code === 'HOOK_BLOCKED'); };
   const dismissError = () => { setError(''); setLocalResumeRequired(false); setHookBlock(false); if (sharedComposers && sharedTarget) sharedComposers.clearError(sharedTarget); };
   const [resuming, setResuming] = useState(false);

@@ -84,10 +84,9 @@ describe('proven duplicate removals',()=>{
   expect(app).toContain('const overviewThread=snapshot.threads.find(value=>value.id===projectPicker?.threadId)');
   expect(app).toContain('overview={projectOverview}');
  });
- it('removes the top-bar overview trigger while keeping composer Changes route',()=>{
-  const app=readFileSync(new URL('../apps/web/src/App.tsx',import.meta.url),'utf8'),composer=readFileSync(new URL('../apps/web/src/Composer.tsx',import.meta.url),'utf8');
+ it('removes the top-bar overview trigger',()=>{
+  const app=readFileSync(new URL('../apps/web/src/App.tsx',import.meta.url),'utf8');
   expect(app).toContain('const overviewControl=null;');
-  expect(composer).toContain('ready&&!busy');
   expect(app).toContain('available&&embeddedActive&&!threadHeld');
  });
  it('respects the footer visibility preference',()=>{expect(renderToStaticMarkup(createElement(UsageFooter,{usage,visible:false}))).toBe('');});

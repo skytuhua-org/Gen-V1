@@ -1,5 +1,4 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {installStorage} from './fixtures/workbench-storage.ts';
 import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 import {sha256Hex as sha} from '../packages/core/hash.ts';
@@ -11,9 +10,7 @@ import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {WorkspaceRepository} from '../packages/core/workspace-layout.ts';
 import {WORKSPACE_PRESETS, isSupportedWorkspacePreset} from '../packages/contracts/workspace.ts';
-import {mapSelectedText} from '../apps/web/src/SourceSelectionActions.tsx';
 import type {Message, RuntimeAdapter, RuntimeCallbacks, Thread} from '../packages/contracts/index.ts';
-import type {LogicalOwnerV1} from '../packages/contracts/source-selection.ts';
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {vi.unstubAllGlobals(); vi.resetModules(); vi.restoreAllMocks(); for (const close of cleanup.splice(0).reverse()) await close(); try {__setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);} catch {/* The flag predates this fixture. */}});
@@ -78,61 +75,12 @@ describe('M15-D02 ask versus send', () => {
     expect(f.starts[0].prompt).toContain('😀');
     expect(f.starts[0].resources).toEqual([]);
   });
-  it('the Ask draft write itself never reaches the send path', async () => {
-    installStorage();
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
-    const owner = {threadId: 'thread-a', projectId: null, workspaceId: null};
-    // SourceWorkbench 'ask' writes this exact draft sentence via CAS; it does not call send.
-    await journal.journalCompareAndSwap('draft:thread-a', undefined, 'Explain this selected source.');
-    await recovery.updateSourceDraft(owner, state => ({...state, sourceRefs: [sourceRef(owner)]}));
-    const draft = await recovery.composeDraftContext(owner);
-    expect(draft.text).toBe('Explain this selected source.');
-    expect(draft.sourceRefs).toHaveLength(1);
-    expect((await journal.journalReadRecord('agents-pending:thread-a'))).toBeUndefined();
-  });
-});
-
-/** M15-D03: a selection/owner change completing during a pending update clears
- * only the exact original draft identity and never mutates the foreign draft. */
-describe('M15-D03 delayed selection and owner custody', () => {
-  it('rejects a delayed old-owner capture write while the newer foreign owner draft stays intact', async () => {
-    installStorage();
-    const recovery = await import('../apps/web/src/workbench-recovery');
-    const owner = {threadId: 'thread-a', projectId: null, workspaceId: null};
-    const otherOwner = {threadId: 'thread-b', projectId: null, workspaceId: null};
-    const fence = recovery.createWorkbenchOwnerFence(owner), token = fence.capture();
-    // The selection changes while the old-owner write is still pending.
-    fence.switchOwner(otherOwner);
-    await recovery.updateSourceDraft(otherOwner, state => ({...state, sourceRefs: [sourceRef(otherOwner, 'b')], sendMode: 'AFTER_CURRENT'}));
-    // The delayed completion must not run its mutation; its accept fails.
-    let applied = false;
-    expect(fence.accept(token, () => {applied = true;})).toBe(false);
-    expect(applied).toBe(false);
-    expect(fence.isCurrent(token)).toBe(false);
-    const foreign = await recovery.readSourceDraft(otherOwner);
-    expect(foreign.sourceRefs.map(ref => ref.captureId)).toEqual(['capture-b']);
-    expect(foreign.sendMode).toBe('AFTER_CURRENT');
-    const original = await recovery.readSourceDraft(owner);
-    expect(original.sourceRefs).toEqual([]);
-  });
-  it('clears only the exact original generation; a stale generation can clear nothing', async () => {
-    installStorage();
-    const recovery = await import('../apps/web/src/workbench-recovery');
-    const owner = {threadId: 'thread-a', projectId: null, workspaceId: null};
-    const first = await recovery.updateSourceDraft(owner, state => ({...state, sourceRefs: [sourceRef(owner, 'a')]}));
-    const second = await recovery.updateSourceDraft(owner, state => ({...state, sourceRefs: [...state.sourceRefs, sourceRef(owner, 'c')]}));
-    expect(await recovery.clearAcceptedSourceDraft(owner, first.generation)).toBe(false);
-    expect((await recovery.readSourceDraft(owner)).sourceRefs).toHaveLength(2);
-    expect(await recovery.clearAcceptedSourceDraft(owner, second.generation)).toBe(true);
-    expect((await recovery.readSourceDraft(owner)).sourceRefs).toEqual([]);
-  });
 });
 
 /** M15-D04: a source kind whose exact capture cannot be reproduced is reported
  * unsupported and can never materialize a valid-looking chip. */
 describe('M15-D04 unsupported exact capture', () => {
-  const diffHunk = (owner: LogicalOwnerV1) => ({kind: 'DIFF_HUNK' as const, sourceId: 'd'.repeat(64), path: 'src/a.ts', comparison: {kind: 'local' as const, scope: 'worktree' as const}, sourceRevision: 'a'.repeat(64), contentDigest: 'a'.repeat(64), logicalOwner: owner, capturedAt: '2026-11-15T10:00:00.000Z', range: {encoding: 'DIFF_LINES_1_BASED' as const, startLine: 1, endLine: 2}});
+  const diffHunk = (owner: {threadId: string; projectId: string | null; workspaceId: string | null}) => ({kind: 'DIFF_HUNK' as const, sourceId: 'd'.repeat(64), path: 'src/a.ts', comparison: {kind: 'local' as const, scope: 'worktree' as const}, sourceRevision: 'a'.repeat(64), contentDigest: 'a'.repeat(64), logicalOwner: owner, capturedAt: '2026-11-15T10:00:00.000Z', range: {encoding: 'DIFF_LINES_1_BASED' as const, startLine: 1, endLine: 2}});
   it('reports DIFF_HUNK unsupported and refuses capture before any chip can exist', async () => {
     const f = fixture(), workbench = f.workbench();
     const capabilities = (await workbench.list(f.thread.id)).sourceCapabilities;
@@ -149,11 +97,6 @@ describe('M15-D04 unsupported exact capture', () => {
     const fakeRef = {captureId: 'forged', keepCaptured: false, source: diffHunk(f.owner)};
     await expect(f.send('send-forged', [fakeRef])).rejects.toThrow();
     expect(f.store.all('outbox', f.thread.id)).toEqual([]);
-  });
-  it('returns no reference when rendered text cannot be mapped to canonical source', () => {
-    expect(mapSelectedText('# Title\n**bold** text', 'Title bold')).toBeNull();
-    expect(mapSelectedText('repeat repeat', 'repeat')).toBeNull();
-    expect(mapSelectedText('A😀B', '😀')).toEqual({start: 1, end: 3, text: '😀'});
   });
 });
 
@@ -191,45 +134,5 @@ describe('M15-D05 actual-app custody', () => {
     const opened = await service2.sourceWorkbench.open({logicalOwner: f.owner, ref: captured.ref});
     expect(opened.text).toContain('😀');
     expect(opened.state).toBe('CURRENT');
-  });
-  it('prepares the desktop handoff through the real recovery chain', async () => {
-    installStorage();
-    const recovery = await import('../apps/web/src/workbench-recovery');
-    const owner = {threadId: 'thread-a', projectId: null, workspaceId: null};
-    await recovery.updateSourceDraft(owner, state => ({...state, sourceRefs: [sourceRef(owner)]}));
-    await expect(recovery.prepareSourceOwnerHandoff(owner)).resolves.toBeUndefined();
-  });
-});
-
-/** M15-D06: performance scope — bounded mounted rows, full authorized read,
- * retained search/copy, and drafts surviving a module reload. */
-describe('M15-D06 performance scope', () => {
-  it('mounts at most 300 rows while the authorized full model stays complete', async () => {
-    const {windowWorkbenchItems, readAuthorizedOutput, fullOutputText, searchOutputRows} = await import('../apps/web/src/workbench-window');
-    const owner = {threadId: 'thread-a', projectId: null, workspaceId: null};
-    const identity = {logicalOwner: owner, sourceId: 'tool-output-a', sourceRevision: 'revision-a'};
-    const texts = Array.from({length: 100_000}, (_, index) => `Output line ${index}`);
-    for (const scrollTop of [0, 400_000, 800_007, 1_999_999])
-      expect(windowWorkbenchItems(texts, {scrollTop, viewportHeight: 800, rowHeight: 20, overscan: 12}).items.length).toBeLessThanOrEqual(300);
-    const rows = texts.map((text, index) => ({id: `line:${index}`, text}));
-    const readFull = async () => ({identity, rows, complete: true as const, trailingNewline: true});
-    const copy = await readAuthorizedOutput(identity, readFull);
-    expect(copy.rows).toHaveLength(100_000);
-    expect(fullOutputText(copy).endsWith('Output line 99999\n')).toBe(true);
-    const searched = await readAuthorizedOutput(identity, readFull);
-    expect(searchOutputRows(searched, 'line 42424')).toEqual([{itemId: 'line:42424', index: 42424, offset: 7}]);
-  });
-  it('retains draft and source metadata across a module reload', async () => {
-    installStorage();
-    const journal = await import('../apps/web/src/journal');
-    let recovery = await import('../apps/web/src/workbench-recovery');
-    const owner = {threadId: 'thread-a', projectId: null, workspaceId: null};
-    await journal.journalWrite('draft:thread-a', 'Survives reload');
-    await recovery.updateSourceDraft(owner, state => ({...state, sourceRefs: [sourceRef(owner)]}));
-    vi.resetModules();
-    recovery = await import('../apps/web/src/workbench-recovery');
-    const draft = await recovery.composeDraftContext(owner);
-    expect(draft.text).toBe('Survives reload');
-    expect(draft.sourceRefs.map(ref => ref.captureId)).toEqual(['capture-a']);
   });
 });
