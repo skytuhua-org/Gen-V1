@@ -1,4 +1,4 @@
-import {app,BrowserWindow,WebContentsView,globalShortcut,ipcMain,session,screen,dialog,Menu,Tray,nativeImage,powerMonitor,powerSaveBlocker,shell,type IpcMainInvokeEvent,type Session} from 'electron';
+import {app,BrowserWindow,WebContentsView,ipcMain,session,screen,dialog,Menu,Tray,nativeImage,powerMonitor,powerSaveBlocker,shell,type IpcMainInvokeEvent,type Session} from 'electron';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {readFile,writeFile,mkdir,rename,stat,lstat,unlink} from 'node:fs/promises';
@@ -11,7 +11,7 @@ import {bindBrowserNavigationFence,createControlBridge,loadWindowsWindowBridge,t
 import {resolve,join,dirname} from 'node:path';
 import {resolveDataDir,resolvePluginDir} from '../../packages/host-environment/index.ts';
 import {fileURLToPath} from 'node:url';
-import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,parseDesktopSettingsExportRequest,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type DesktopPowerState,type DesktopSpellcheckState,type QuickAskConfig,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
+import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,parseDesktopSettingsExportRequest,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type DesktopPowerState,type DesktopSpellcheckState,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
 
 import {createLoginItem,LOGIN_ITEM_ARG} from './login-item.ts';
 import {runProjectPath} from './project-path.ts';
@@ -43,7 +43,6 @@ import {parseOpenProjectArgs} from './open-project-args.ts';
 import {createOpenProjectDelivery} from './open-project-delivery.ts';
 import {createExplorerIntegration} from './explorer-integration.ts';
 import {createAttentionPopups,attentionPopupHtml,type AttentionPopupAction,type AttentionPopupWindow} from './attention-popups.ts';
-import {createQuickAskHost,quickAskConfigValid,quickAskContextValid,clampQuickAskHeight,type QuickAskWindow} from './quick-ask.ts';
 import {readBoundFile} from '../../packages/core/file-access.ts';
 import {attentionDeliverySchema} from '../../packages/contracts/attention.ts';
 const trayMark16='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABmUlEQVR4nKRSz0sCURD+3u6akmRdRAgUuiXUKahrlw5C0Sm69yd0SkQRMqVLPy7RLSI6CUGIdO5Q0CEIL0UgHYoK8pBEWbnta976Vnd1LaIPhjc7876Zb+atgn9C+ykZn+HD4swV2FW3O6w9kJjlYcaxBgNTlO03gxxV8otcwdLKIbt1LZCe5Fo9gEUip+jT36XhK1kyU8AGUblzBD8ibeQvskvpR8lUshqpOLPIAorZfY736Ar2beRd3UAwU2CjwoRPUrOagQka4bRjBLEstdXtpe5DeDXPqk71nNk7W9CkjAFb7MROFkv16PDIIs1L1V48rOdZzSxgAM9qq4DPIdHAMY031N7ZX8MCHTvmDrxjuKbjTeaiYif4BYqCO6melpimPsCezIX0d2ylYzyAxuTbpHyT3FJLFi6IeNNwJeIxHlQ1lMntkyG3ZxSoaEJlgVWaCgRyR+yJVpSyqRSEEWnNFdE7JC2yQ4GFxDQfZwx5ciOOBEeZyPPLRXZuD3cUgLkTrnyWEFI/MGjO4sV99gCPbv+Ba4G/4BsAAP//kHXAcgAAAAZJREFUAwCek3yWjk772wAAAABJRU5ErkJggg==';
@@ -140,8 +139,8 @@ function workAreas(){return screen.getAllDisplays().map(display=>display.workAre
 function displays():DesktopDisplay[]{const primary=screen.getPrimaryDisplay(),all=screen.getAllDisplays();return (all.length?all:[primary]).map(display=>({id:String(display.id),workArea:display.workArea,label:display.label,scaleFactor:display.scaleFactor,primary:display.id===primary.id}));}
 function info(record:WindowRecord):DesktopWindowInfo{return {id:record.id,surface:record.surface,ready:record.ready,minimized:record.window.isMinimized(),visible:record.visible,alwaysOnTop:record.window.isAlwaysOnTop(),bounds:record.window.getNormalBounds(),displayId:record.placement?.displayId};}
 function persistedVisible(record:WindowRecord){return record.launchHidden?saved.find(entry=>desktopSurfaceKey(entry.surface)===desktopSurfaceKey(record.surface))?.visible!==false:record.visible;}
-function captureLayout():DesktopLayout{return {version:1,windows:[...windows.values()].filter(record=>!record.window.isDestroyed()&&record.surface.kind!=='quick-ask').map(record=>({surface:record.surface,bounds:record.normalBounds.read(),visible:persistedVisible(record),alwaysOnTop:record.window.isAlwaysOnTop(),...(record.dockedBrowser?{dockedBrowserId:record.dockedBrowser.id}:{}),...(record.placement?{displayId:record.placement.displayId,placement:record.placement}:{})}))};}
-function snapshot(record:WindowRecord):DesktopState{return {windows:[...windows.values()].filter(entry=>entry.surface.kind!=='quick-ask').map(info),...(record.browser?{browser:record.browser.state}:{}),...(record.dockedBrowser?{dockedBrowser:{browserId:record.dockedBrowser.id,state:record.dockedBrowser.state}}:{}),...(record.surface.kind==='main'||record.surface.kind==='browser'?{browserBookmarks:{revision:bookmarkRevision,items:bookmarks,limit:BOOKMARK_LIMIT,...(bookmarkNotice?{notice:bookmarkNotice}:{})}}:{}),...(backendError?{backendError}:{}),...(layoutError?{layoutError}:{}),update:updateStatus,nativeTitleBar:process.platform==='win32',appZoom:{factor:appZoom,sequence:zoomSequence},power:powerState};}
+function captureLayout():DesktopLayout{return {version:1,windows:[...windows.values()].filter(record=>!record.window.isDestroyed()).map(record=>({surface:record.surface,bounds:record.normalBounds.read(),visible:persistedVisible(record),alwaysOnTop:record.window.isAlwaysOnTop(),...(record.dockedBrowser?{dockedBrowserId:record.dockedBrowser.id}:{}),...(record.placement?{displayId:record.placement.displayId,placement:record.placement}:{})}))};}
+function snapshot(record:WindowRecord):DesktopState{return {windows:[...windows.values()].map(info),...(record.browser?{browser:record.browser.state}:{}),...(record.dockedBrowser?{dockedBrowser:{browserId:record.dockedBrowser.id,state:record.dockedBrowser.state}}:{}),...(record.surface.kind==='main'||record.surface.kind==='browser'?{browserBookmarks:{revision:bookmarkRevision,items:bookmarks,limit:BOOKMARK_LIMIT,...(bookmarkNotice?{notice:bookmarkNotice}:{})}}:{}),...(backendError?{backendError}:{}),...(layoutError?{layoutError}:{}),update:updateStatus,nativeTitleBar:process.platform==='win32',appZoom:{factor:appZoom,sequence:zoomSequence},power:powerState};}
 function broadcast(focusSurface?:DesktopSurface,zoomOrigin?:string){
  for(const record of windows.values()){
   if(record.window.isDestroyed())continue;
@@ -161,7 +160,7 @@ function persist(){
  if(quitPending||quitting)return;
  clearTimeout(saveTimer);saveTimer=setTimeout(()=>{void persistence.enqueue(async()=>{await mkdir(dirname(stateFile),{recursive:true});await writeFile(stateFile,JSON.stringify({version:1,startHiddenAtLogin,appZoom,windows:saved.slice(-24)}),{encoding:'utf8',mode:0o600});if(!restoringLayout&&!hostLayoutInvalid&&!layoutRestoreFailed&&(!layoutError||layoutError===layoutWriteError)){await backendRequest('harness.layout.save',{layout:captureLayout()});const resolved=layoutWriteError;if(resolved){layoutWriteError=undefined;if(layoutError===resolved)layoutError=undefined;broadcast();}}}).catch(error=>{layoutError=layoutWriteError='Workspace layout could not be saved: '+String(error instanceof Error?error.message:error).slice(0,300);broadcast();});},180);
 }
-function remember(record:WindowRecord,open=true){if(record.window.isDestroyed()||record.surface.kind==='quick-ask')return;
+function remember(record:WindowRecord,open=true){if(record.window.isDestroyed())return;
  const normal=!record.window.isMaximized()&&!record.window.isMinimized()&&!record.window.isFullScreen();
  // Windows/macOS provide manual intent events. Other platforms retain their
  // normal-state geometry fallback; passive Windows frame reports never persist.
@@ -221,7 +220,7 @@ function watchZoomKeys(contents:Electron.WebContents,origin:()=>WindowRecord|und
  contents.on('before-input-event',(event,input)=>{const command=zoomCommandFor({type:input.type,key:input.key,code:input.code,ctrlKey:input.control,metaKey:input.meta,altKey:input.alt,shiftKey:input.shift});if(command&&!origin()?.zoomPassthrough){event.preventDefault();zoom(command,origin());}});
 }
 function installApplicationMenu(){const all=displays();Menu.setApplicationMenu(Menu.buildFromTemplate([{label:'File',submenu:[{label:'Restore chat',click:()=>{void mainWindow();}},{type:'separator'},{label:'Quit Gen V1',accelerator:'Control+Shift+Q',click:()=>app.quit()}]},{label:'View',submenu:[{label:'Zoom In',accelerator:'CmdOrCtrl+=',registerAccelerator:false,click:()=>zoom('in',focusedRecord())},{label:'Zoom Out',accelerator:'CmdOrCtrl+-',registerAccelerator:false,click:()=>zoom('out',focusedRecord())},{label:'Actual Size',accelerator:'CmdOrCtrl+0',registerAccelerator:false,click:()=>zoom('reset',focusedRecord())}]},{label:'Window',submenu:[{role:'minimize'},{role:'zoom'},{label:'Move to Display',submenu:all.map((display,index)=>({label:(display.label||'Display '+(index+1))+(display.primary?' (Primary)':''),click:()=>{const record=focusedRecord();if(record)moveWindowToDisplay(record,display.id);}}))},{label:'Move to Next Display',accelerator:'Control+Alt+Right',enabled:all.length>1,click:()=>moveToAdjacentDisplay(1)},{label:'Move to Previous Display',accelerator:'Control+Alt+Left',enabled:all.length>1,click:()=>moveToAdjacentDisplay(-1)},{label:'Reset window position',click:()=>{const record=focusedRecord();if(record)resetWindowPosition(record);}}]}]));}
-function displayTitle(surface:DesktopSurface){return surface.kind==='plugin'?'Plug-in view':({main:'Gen V1',plan:'Task plan',usage:'Live usage',thread:'Chat',artifact:'Task artifact',agent:'Subagent',navigation:'Projects and threads',workspace:'Workspace',browser:'Browser','quick-ask':'Quick ask'})[surface.kind];}
+function displayTitle(surface:DesktopSurface){return surface.kind==='plugin'?'Plug-in view':({main:'Gen V1',plan:'Task plan',usage:'Live usage',thread:'Chat',artifact:'Task artifact',agent:'Subagent',navigation:'Projects and threads',workspace:'Workspace',browser:'Browser'})[surface.kind];}
 function browserState(record:BrowserRecord){const contents=record.view.webContents;if(contents.isDestroyed())return;record.state={...record.state,url:(contents.getURL()||'about:blank').slice(0,4096),title:(contents.getTitle()||'Browser').slice(0,500),canGoBack:contents.navigationHistory.canGoBack(),canGoForward:contents.navigationHistory.canGoForward(),loading:contents.isLoading()};broadcast();}
 const configuredBrowserSessions=new WeakMap<Session,Promise<void>>();
 function secureBrowserSession(value:Session){
@@ -359,39 +358,6 @@ async function openSurface(raw:unknown,sourceBounds?:DesktopBounds,fromTray=fals
  return readyPromise;
 }
 function trustedUrl(id:string){return trustedDesktopUrl(backendOrigin,id,launchToken||undefined);}
-let quickAsk:ReturnType<typeof createQuickAskHost>|undefined;
-/** The quick-ask window registers a WindowRecord so the standard bridge (context/ready/state)
- * authorizes it, but it is filtered out of snapshot/captureLayout/remember so it never lands in the layout. */
-async function createQuickAskWindow(signal:AbortSignal):Promise<QuickAskWindow>{
- const id=randomUUID(),url=trustedUrl(id);
- const native=new BrowserWindow({width:640,height:72,show:false,frame:false,resizable:false,movable:true,minimizable:false,maximizable:false,fullscreenable:false,alwaysOnTop:true,skipTaskbar:true,title:'Quick ask',backgroundColor:'#0f0f0f',autoHideMenuBar:true,webPreferences:{preload,partition:'persist:harness',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,spellcheck:false}});
- native.setAlwaysOnTop(true,'floating');
- let resolveReady!:(value:DesktopWindowInfo)=>void,rejectReady!:(error:Error)=>void;const readyPromise=new Promise<DesktopWindowInfo>((accept,reject)=>{resolveReady=accept;rejectReady=reject;});void readyPromise.catch(()=>{});
- const record:WindowRecord={id,surface:{kind:'quick-ask'},window:native,url,ready:false,settled:false,visible:false,normalBounds:createNormalBounds({x:0,y:0,width:640,height:72}),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(!record.ready){record.settled=true;record.rejectReady(Error('The quick-ask window did not become ready.'));}},20000)};
- windows.set(id,record);
- native.webContents.setWindowOpenHandler(()=>({action:'deny'}));native.webContents.on('will-attach-webview',event=>event.preventDefault());native.webContents.once('did-finish-load',()=>{if(!native.isDestroyed())native.webContents.setZoomFactor(appZoom);});watchZoomKeys(native.webContents,()=>record);
- native.webContents.on('will-navigate',(event,next)=>{if(next!==url)event.preventDefault();});native.webContents.on('will-redirect',(event,next)=>{if(next!==url)event.preventDefault();});
- native.webContents.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));native.webContents.session.setPermissionCheckHandler(()=>false);
- native.on('close',event=>{if(record.ready&&!quitting){event.preventDefault();native.hide();}});
- native.on('closed',()=>{clearTimeout(record.readyTimer);windows.delete(id);if(!record.settled){record.settled=true;record.rejectReady(Error('The quick-ask window closed before it was ready.'));}});
- native.on('blur',()=>{if(!native.isDestroyed()&&!quitting)quickAsk?.hide();});
- const abort=()=>{if(!native.isDestroyed())native.destroy();};
- signal.addEventListener('abort',abort,{once:true});
- try{
-  signal.throwIfAborted();
-  void native.loadURL(url).catch(()=>{if(!record.settled){record.settled=true;record.rejectReady(Error('The quick-ask window failed to load.'));}});
-  await readyPromise;
-  return {window:native,webContents:native.webContents};
- }catch(error){abort();throw error;}finally{signal.removeEventListener('abort',abort);}
-}
-const quickAskCacheFile=()=>join(app.getPath('userData'),'quick-ask.json');
-async function readQuickAskCache():Promise<QuickAskConfig|null>{
- try{const value=JSON.parse((await readBoundFile(quickAskCacheFile(),64*1024)).toString('utf8')) as unknown;return quickAskConfigValid(value)?value:null;}catch{return null;}
-}
-async function writeQuickAskCache(config:QuickAskConfig):Promise<void>{
- await mkdir(dirname(quickAskCacheFile()),{recursive:true});await writeFile(quickAskCacheFile(),JSON.stringify(config),{encoding:'utf8',mode:0o600});
-}
-function quickAskHost(){if(!quickAsk)quickAsk=createQuickAskHost({createWindow:createQuickAskWindow,register:(accelerator,action)=>globalShortcut.register(accelerator,action),unregister:accelerator=>globalShortcut.unregister(accelerator),readCache:readQuickAskCache,writeCache:writeQuickAskCache,cursorArea:()=>screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea,sendToWindow:(channel,value)=>{const record=[...windows.values()].find(entry=>entry.surface.kind==='quick-ask'&&!entry.window.isDestroyed());if(record)record.window.webContents.send(channel,value);},sendToMain:(channel,value)=>{for(const record of windows.values())if(record.surface.kind==='main'&&!record.window.isDestroyed())record.window.webContents.send(channel,value);},mainFocused:()=>{const focused=BrowserWindow.getFocusedWindow();return [...windows.values()].some(entry=>entry.surface.kind==='main'&&entry.window===focused);},focusMainAndSelect:async threadId=>{const record=[...windows.values()].find(entry=>entry.surface.kind==='main'&&!entry.window.isDestroyed());if(record){if(record.window.isMinimized())record.window.restore();record.window.show();record.window.focus();record.window.webContents.send(channels.attentionSelected,{threadId});}}});return quickAsk;}
 function requestClose(record:WindowRecord):Promise<boolean>{
  if(record.window.isDestroyed())return Promise.resolve(true);
  return requestNativeClose(record,id=>record.window.webContents.send(channels.closeRequest,id));
@@ -404,14 +370,13 @@ function backendRequest(type:'harness.stopAll'|'harness.layout.save'|'harness.pl
  return new Promise((resolve,reject)=>{const finish=(error?:Error,value?:Record<string,unknown>)=>{clearTimeout(timer);child.removeListener('message',receive);child.removeListener('exit',exited);child.removeListener('disconnect',exited);if(error)reject(error);else resolve(value!);};const receive=(raw:unknown)=>{if(!raw||typeof raw!=='object'||Array.isArray(raw))return;const value=raw as Record<string,unknown>;if(value.type===reply&&value.token===token&&value.requestId===requestId){if(value.error)finish(Error(String(value.error).slice(0,500)));else finish(undefined,value);}};const exited=()=>finish(Error('The local backend disconnected before acknowledging the action.'));const timer=setTimeout(()=>finish(Error('The local backend did not acknowledge the action. Restore the workspace and retry.')),15000);child.on('message',receive);child.once('exit',exited);child.once('disconnect',exited);try{child.send({type,token,requestId,...extra},error=>{if(error)finish(error);});}catch(error){finish(error instanceof Error?error:Error(String(error)));}});
 }
 function showTrayWorkspaceWindow(record:WindowRecord){
- // Showing an active workspace window dismisses an open Quick Ask through its native blur handler.
- if(quickAsk?.visible())record.window.showInactive();
- else{if(record.window.isMinimized())record.window.restore();record.window.show();}
+ if(record.window.isMinimized())record.window.restore();
+ record.window.show();
 }
 async function restoreWorkspaceFromTray(){
  const main=mainWindowRecord();
  for(const record of windows.values()){
-  if(record.surface.kind==='quick-ask'||record.window.isDestroyed())continue;
+  if(record.window.isDestroyed())continue;
   delete record.launchHidden;record.visible=true;
   if(record.ready)showTrayWorkspaceWindow(record);
   else record.trayRestorePending=true;
@@ -419,7 +384,7 @@ async function restoreWorkspaceFromTray(){
  }
  if(main)await main.readyPromise;
  else await openSurface({kind:'main'},undefined,true);
- if(!quickAsk?.visible())mainWindowRecord()?.window.focus();
+ mainWindowRecord()?.window.focus();
  broadcast();
 }
 function installTray(){
@@ -458,11 +423,6 @@ function registerIpc(){
  handle(channels.attentionOpen,async(record,value)=>{if(record.surface.kind!=='main'||typeof value!=='string')throw Error('Notification action denied.');await openAttention(value);});
  handle(channels.context,record=>context(record));
  handle(channels.settingsExport,(record,value)=>{if(record.surface.kind!=='main')throw Error('Settings export denied.');const request=parseDesktopSettingsExportRequest(value);return settingsExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},request.serialized,request.filename);});
- handle(channels.quickAskConfig,(record,value)=>{if(record.surface.kind!=='main'||!quickAskConfigValid(value))throw Error('Invalid quick-ask config.');return quickAskHost().applyConfig(value);});
- handle(channels.quickAskContext,(record,value)=>{if(record.surface.kind!=='main'||!quickAskContextValid(value))throw Error('Invalid quick-ask context.');quickAskHost().setContext(value);});
- handle(channels.quickAskHide,record=>{if(record.surface.kind!=='quick-ask')throw Error('This action is unavailable outside the quick-ask window.');quickAskHost().hide();});
- handle(channels.quickAskResize,(record,value)=>{if(record.surface.kind!=='quick-ask')throw Error('This action is unavailable outside the quick-ask window.');quickAskHost().resize(clampQuickAskHeight(value));});
- handle(channels.quickAskSent,(record,value)=>{if(record.surface.kind!=='quick-ask')throw Error('This action is unavailable outside the quick-ask window.');if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==2||!desktopId((value as Record<string,unknown>).threadId)||!['new','current'].includes(String((value as Record<string,unknown>).target)))throw Error('Invalid quick-ask result.');quickAskHost().sent(value as {threadId:string;target:'new'|'current'});});
  handle(PERSONAL_INSTRUCTIONS_CHANNEL,async(_record,value)=>{
    const file=join(backendDataDir,'personal-instructions','AGENTS.md');
    if(value==='reveal'){shell.showItemInFolder(file);return;}
@@ -608,7 +568,6 @@ function registerIpc(){
   else if(command.type==='reload'){browser.state.error=undefined;contents.reload();}
   else if(command.type==='stop')contents.stop();
  });
- app.on('will-quit',()=>{quickAsk?.destroy();globalShortcut.unregisterAll();});
 }
 const backendRestarts=createBackendRestartSupervisor({
  launch:startBackend,
@@ -792,7 +751,7 @@ async function closeApplication(){
  savedStateFlushed=!layoutError;
  try{await backendRequest('harness.layout.save',{layout:captureLayout()});}catch{savedStateFlushed=false;}
  if(!activeWorkAtClose&&savedStateFlushed&&updater){try{if((await backendRequest('harness.update.prepare')).idle!==true)activeWorkAtClose=true;}catch{activeWorkAtClose=true;}}
- quitting=true;powerKeeper?.dispose();powerKeeper=undefined;powerState={state:'off'};backendRestarts.shutdown();attentionPopups?.stop();attentionPopups=undefined;quickAsk?.stop();for(const record of [...windows.values()])destroyWindow(record);clearTimeout(saveTimer);
+ quitting=true;powerKeeper?.dispose();powerKeeper=undefined;powerState={state:'off'};backendRestarts.shutdown();attentionPopups?.stop();attentionPopups=undefined;for(const record of [...windows.values()])destroyWindow(record);clearTimeout(saveTimer);
  try{await persistence.enqueue(async()=>{await mkdir(dirname(stateFile),{recursive:true});await writeFile(stateFile,JSON.stringify({version:1,startHiddenAtLogin,appZoom,windows:saved.slice(-24)}),{encoding:'utf8',mode:0o600});});}catch{savedStateFlushed=false;}
  const backendStoppedCleanly=await stopBackend();
  for(const browser of browsers.values())if(!browser.view.webContents.isDestroyed())browser.view.webContents.close({waitForBeforeUnload:false});
@@ -815,7 +774,7 @@ if(!app.requestSingleInstanceLock()){app.exit(0);}else{
   powerMonitor.on('resume',()=>powerKeeper?.schedule());
   installApplicationMenu();installTray();startupDiagnostic('shell-ready');
   hiddenLaunch=process.argv.includes(LOGIN_ITEM_ARG)&&startHiddenAtLogin&&tray!==undefined;if(hiddenLaunch)startupDiagnostic('hidden-start');
-  await startBackend();if(quitting)return;powerKeeper=createPowerKeeper({api:powerSaveBlocker,read:async()=>await backendRequest('harness.power.read') as unknown as {tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean},onChange:state=>{powerState=state;tray?.setToolTip(trayTooltip());broadcast();}});void quickAskHost().start().catch(error=>console.warn('Quick ask startup failed:',String(error instanceof Error?error.message:error).slice(0,200)));if(hostLayout)saved=reconcileSavedWindows(saved,hostLayout.windows.map(entry=>({...entry,open:true})));const initial=structuredClone(saved.filter(entry=>entry.open&&entry.surface.kind!=='main')),savedDocked=saved.find(entry=>entry.surface.kind==='main')?.dockedBrowserId;startupDiagnostic('main-opening');const main=await mainWindow();startupDiagnostic('main-ready');if(savedDocked)moveBrowser(browserRecord(savedDocked),main,true);
+  await startBackend();if(quitting)return;powerKeeper=createPowerKeeper({api:powerSaveBlocker,read:async()=>await backendRequest('harness.power.read') as unknown as {tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean},onChange:state=>{powerState=state;tray?.setToolTip(trayTooltip());broadcast();}});if(hostLayout)saved=reconcileSavedWindows(saved,hostLayout.windows.map(entry=>({...entry,open:true})));const initial=structuredClone(saved.filter(entry=>entry.open&&entry.surface.kind!=='main')),savedDocked=saved.find(entry=>entry.surface.kind==='main')?.dockedBrowserId;startupDiagnostic('main-opening');const main=await mainWindow();startupDiagnostic('main-ready');if(savedDocked)moveBrowser(browserRecord(savedDocked),main,true);
   const failures:string[]=[];for(const entry of initial)try{await openSurface(entry.surface);}catch(error){failures.push(displayTitle(entry.surface)+': '+String(error instanceof Error?error.message:error));}
   restoringLayout=false;if(failures.length){layoutRestoreFailed=true;layoutError='Some saved windows could not restore. Their layout is retained: '+failures.join('; ').slice(0,800);broadcast();}else if(!layoutError)persist();
   startUpdater();startAttention();

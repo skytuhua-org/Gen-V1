@@ -251,62 +251,6 @@ function persistenceWindow() {
   return new Promise(resolve => setTimeout(resolve, 250));
 }
 
-it('disposes a failed quick-ask generation and reuses a successful retry', async () => {
-  const fixture = await launch();
-  desktop.shortcut.mockReturnValue(true);
-  await fixture.invoke(channels.quickAskConfig, { enabled: true, shortcut: 'Alt+Space' });
-  const trigger = desktop.shortcut.mock.calls[0]![1] as () => void;
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-  try {
-    const failed = deferred<FixtureWindow>();
-    desktop.loaded.mockImplementationOnce((window: FixtureWindow) => {
-      failed.resolve(window);
-      throw Error('synthetic main-frame failure');
-    });
-    trigger();
-    const first = await failed.promise;
-    await flushMicrotasks();
-    expect(first.isDestroyed()).toBe(true);
-
-    trigger();
-    const stalled = fixture.windows.at(-1)!;
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(stalled.isDestroyed()).toBe(true);
-
-    trigger();
-    const closed = fixture.windows.at(-1)!;
-    const preventDefault = vi.fn();
-    closed.emit('close', { preventDefault });
-    expect(preventDefault).not.toHaveBeenCalled();
-    closed.destroy();
-    await flushMicrotasks();
-
-    trigger();
-    const abandoned = fixture.windows.at(-1)!;
-    await fixture.invoke(channels.quickAskConfig, { enabled: false, shortcut: 'Alt+Space' });
-    expect(abandoned.isDestroyed()).toBe(true);
-    await expect(fixture.invoke(channels.ready, undefined, abandoned)).rejects.toThrow();
-    expect(abandoned.messages.filter(message => message.channel === channels.quickAskOpen)).toHaveLength(0);
-    await fixture.invoke(channels.quickAskConfig, { enabled: true, shortcut: 'Alt+Space' });
-    trigger();
-    const healthy = fixture.windows.at(-1)!;
-    expect(healthy).not.toBe(closed);
-    expect(healthy.isVisible()).toBe(false);
-    await fixture.invoke(channels.ready, undefined, healthy);
-    await flushMicrotasks();
-    expect(healthy.isVisible()).toBe(true);
-    expect(healthy.messages.filter(message => message.channel === channels.quickAskOpen)).toHaveLength(1);
-    healthy.emit('close', { preventDefault });
-    expect(preventDefault).toHaveBeenCalledOnce();
-    expect(healthy.isVisible()).toBe(false);
-    trigger();
-    await flushMicrotasks();
-    expect(fixture.windows.at(-1)).toBe(healthy);
-    expect(healthy.isVisible()).toBe(true);
-    expect(healthy.isDestroyed()).toBe(false);
-  } finally { warn.mockRestore(); }
-});
-
 it('resumes host layout persistence after a transient save failure', async () => {
   const fixture = await launch();
   vi.useRealTimers();
@@ -574,80 +518,32 @@ it('keeps windows open after a veto and rejects stale approvals on a later retry
 });
 
 
-it('restores only workspace windows from the tray and keeps the Quick Ask shortcut independent', async () => {
+it('restores the main window from the tray', async () => {
   const templates = vi.spyOn((await import('electron')).Menu, 'buildFromTemplate');
   const fixture = await launch();
   const main = fixture.window;
-  const usage = await fixture.openUsageWindow('tray-fixture');
   const items = templates.mock.calls.flatMap(([items]) => items);
   const restoreWorkspace = items.find(item => item.label === 'Restore Workspace')!.click as () => void;
-  desktop.shortcut.mockReturnValue(true);
-  await fixture.invoke(channels.quickAskConfig, {enabled: true, shortcut: 'Alt+Space'});
-  const toggle = desktop.shortcut.mock.calls[0]![1] as () => void;
-  toggle();
-  const quickAsk = fixture.windows.at(-1)!;
-  await fixture.invoke(channels.ready, undefined, quickAsk);
-  await flushMicrotasks();
-  expect(quickAsk.isVisible()).toBe(true);
 
-  const minimized = new Set<FixtureWindow>();
-  for (const window of [main, usage]) {
-    vi.spyOn(window, 'isMinimized').mockImplementation(() => minimized.has(window));
-    vi.spyOn(window, 'restore').mockImplementation(() => { minimized.delete(window); });
-    const showInactive = window.showInactive.bind(window);
-    vi.spyOn(window, 'showInactive').mockImplementation(() => { minimized.delete(window); showInactive(); });
-    const show = window.show.bind(window);
-    vi.spyOn(window, 'show').mockImplementation(() => { quickAsk.emit('blur'); show(); });
-  }
+  let minimized = true;
+  vi.spyOn(main, 'isMinimized').mockImplementation(() => minimized);
+  vi.spyOn(main, 'restore').mockImplementation(() => { minimized = false; });
   const focus = vi.spyOn(main, 'focus');
-  const askShow = vi.spyOn(quickAsk, 'show');
-  const askFocus = vi.spyOn(quickAsk, 'focus');
-  for (const quickVisible of [true, false]) {
-    for (const window of [main, usage]) { minimized.add(window); window.hide(); }
-    restoreWorkspace();
-    await flushMicrotasks();
-    expect([main.isVisible(), usage.isVisible()]).toEqual([true, true]);
-    expect(minimized.size).toBe(0);
-    expect(quickAsk.isVisible()).toBe(quickVisible);
-    expect(askShow).not.toHaveBeenCalled();
-    expect(askFocus).not.toHaveBeenCalled();
-    if (quickVisible) {
-      expect(focus).not.toHaveBeenCalled();
-      toggle();
-      await flushMicrotasks();
-      expect(quickAsk.isVisible()).toBe(false);
-    } else expect(focus).toHaveBeenCalledOnce();
-  }
-
-  toggle();
-  await flushMicrotasks();
-  expect(quickAsk.isVisible()).toBe(true);
-  expect(askFocus).toHaveBeenCalledOnce();
-  expect(fixture.windows.at(-1)).toBe(quickAsk);
-
-  const pendingUsage = fixture.invoke(channels.detach, {kind: 'usage', threadId: 'pending-tray-fixture'});
-  await flushMicrotasks();
-  const loading = fixture.windows.at(-1)!;
-  const loadingShow = vi.spyOn(loading, 'show');
+  main.hide();
   restoreWorkspace();
   await flushMicrotasks();
-  await fixture.invoke(channels.ready, undefined, loading);
-  await pendingUsage;
-  expect(loadingShow).not.toHaveBeenCalled();
-  expect(loading.isVisible()).toBe(true);
-  expect(quickAsk.isVisible()).toBe(true);
+  expect(main.isVisible()).toBe(true);
+  expect(minimized).toBe(false);
+  expect(focus).toHaveBeenCalledOnce();
 
   main.destroy();
   restoreWorkspace();
   await flushMicrotasks();
   const recreated = fixture.windows.at(-1)!;
-  expect(recreated).not.toBe(quickAsk);
-  const initialShow = vi.spyOn(recreated, 'show');
+  expect(recreated).not.toBe(main);
   await fixture.invoke(channels.ready, undefined, recreated);
   await flushMicrotasks();
-  expect(initialShow).not.toHaveBeenCalled();
   expect(recreated.isVisible()).toBe(true);
-  expect(quickAsk.isVisible()).toBe(true);
 });
 
 async function pollUntilIdle(assertion: () => Promise<void>, turns = 200) {

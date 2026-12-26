@@ -43,46 +43,8 @@ it('forwards only serialized project memory through the explicit export channel'
   await bridge.exportProjectMemory!(serialized);
   expect(ipc.invoke).toHaveBeenLastCalledWith(DESKTOP_CHANNELS.memoryExport, serialized);
 });
-it('forwards quick-ask config and context through dedicated channels', async () => {
-  await bridge.setQuickAskConfig!({ enabled: true, shortcut: 'Alt+Space' });
-  expect(ipc.invoke).toHaveBeenLastCalledWith(DESKTOP_CHANNELS.quickAskConfig, { enabled: true, shortcut: 'Alt+Space' });
-  const context = { currentThreadId: 't1', currentThreadTitle: 'Title', currentThreadSendable: true, currentProjectId: null, currentProjectName: null };
-  await bridge.setQuickAskContext!(context);
-  expect(ipc.invoke).toHaveBeenLastCalledWith(DESKTOP_CHANNELS.quickAskContext, context);
-  await expect(bridge.setQuickAskConfig!({ enabled: 'yes' } as never)).rejects.toThrow();
-  await expect(bridge.setQuickAskContext!({ currentThreadId: 't1' } as never)).rejects.toThrow();
-});
-it('rejects malformed quick-ask window actions before they reach main', async () => {
-  await bridge.quickAskResize!(120);
-  expect(ipc.invoke).toHaveBeenLastCalledWith(DESKTOP_CHANNELS.quickAskResize, 120);
-  for (const height of [71, 281, 1.5, Number.NaN]) await expect(bridge.quickAskResize!(height)).rejects.toThrow();
-  await bridge.quickAskSent!({ threadId: 'thread-1', target: 'current' });
-  expect(ipc.invoke).toHaveBeenLastCalledWith(DESKTOP_CHANNELS.quickAskSent, { threadId: 'thread-1', target: 'current' });
-  await expect(bridge.quickAskSent!({ threadId: '__proto__', target: 'current' })).rejects.toThrow();
-  await expect(bridge.quickAskSent!({ threadId: 'thread-1', target: 'later' } as never)).rejects.toThrow();
-  await bridge.quickAskHide!();
-  expect(ipc.invoke).toHaveBeenLastCalledWith(DESKTOP_CHANNELS.quickAskHide);
-});
-it('drops malformed quick-ask open and registration events', () => {
-  const opens: unknown[] = [], states: unknown[] = [];
-  const offOpen = bridge.onQuickAskOpen!(value => opens.push(value)), offReg = bridge.onQuickAskRegistration!(value => states.push(value));
-  const openHandler = ipc.on.mock.calls.find(call => call[0] === DESKTOP_CHANNELS.quickAskOpen)![1] as (event: unknown, value: unknown) => void;
-  const regHandler = ipc.on.mock.calls.find(call => call[0] === DESKTOP_CHANNELS.quickAskRegistration)![1] as (event: unknown, value: unknown) => void;
-  const open = { target: 'new', currentThreadId: null, currentThreadTitle: null, currentThreadSendable: false, currentProjectId: null, currentProjectName: null };
-  openHandler(null, open); openHandler(null, { target: 'elsewhere' }); openHandler(null, null);
-  regHandler(null, 'in-use'); regHandler(null, 'enabled'); regHandler(null, {});
-  expect(opens).toEqual([open]); expect(states).toEqual(['in-use']);
-  offOpen(); offReg();
-  expect(ipc.remove).toHaveBeenCalledWith(DESKTOP_CHANNELS.quickAskOpen, openHandler);
-  expect(ipc.remove).toHaveBeenCalledWith(DESKTOP_CHANNELS.quickAskRegistration, regHandler);
-});
 it('rejects malformed preload inputs before invoking ipcRenderer.invoke', async () => {
   const before = ipc.invoke.mock.calls.length;
-  await expect(bridge.setQuickAskConfig!(null as never)).rejects.toThrow('Invalid quick-ask config.');
-  await expect(bridge.setQuickAskConfig!({ enabled: true, shortcut: '' })).rejects.toThrow('Invalid quick-ask config.');
-  await expect(bridge.setQuickAskContext!([] as never)).rejects.toThrow('Invalid quick-ask context.');
-  await expect(bridge.quickAskResize!(71)).rejects.toThrow('Invalid quick-ask height.');
-  await expect(bridge.quickAskSent!({ threadId: '../bad', target: 'new' })).rejects.toThrow('Invalid quick-ask result.');
   await expect(bridge.personalInstructions!('delete' as never)).rejects.toThrow('Unknown personal instructions action');
   expect(() => bridge.projectPath!({ mode: 'invalid' } as never)).toThrow();
   expect(() => bridge.detach!({ kind: 'unknown' } as never)).toThrow();
@@ -119,11 +81,6 @@ it('denies privileged desktop channels to plugin windows', () => {
     DESKTOP_CHANNELS.update,
     DESKTOP_CHANNELS.settingsExport,
     DESKTOP_CHANNELS.projectPath,
-    DESKTOP_CHANNELS.quickAskConfig,
-    DESKTOP_CHANNELS.quickAskContext,
-    DESKTOP_CHANNELS.quickAskResize,
-    DESKTOP_CHANNELS.quickAskSent,
-    DESKTOP_CHANNELS.quickAskHide,
   ];
   for (const channel of privileged) {
     expect(pluginDesktopChannelAllowed(channel)).toBe(false);
