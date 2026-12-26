@@ -45,7 +45,6 @@ import { focusSidebarSearch, useShellLayout } from './shell-layout';
 import { ShellSidebar } from './ShellSidebar';
 import { useSidebarCollapse } from './sidebar-collapse';
 import { defaultSharedSnapshotRegistry, reduceCompactionFeeds, type CompactionFeed, type SharedSnapshotTransportDeps } from './snapshot-events';
-import { SourceWorkbenchProvider } from './SourceWorkbench';
 import { animateTask, reducedMotion } from './task-motion';
 import type { TerminalExcerptComposer } from './TerminalBody';
 import { delegatedThread, hasPinnedAccount, threadParent } from './thread-helpers';
@@ -1105,12 +1104,6 @@ export function App() {
                 )}
               />
               <div className="shell-workarea" ref={setPanelOwner} data-tool-layout={panelBounds.stacked ? 'stacked' : 'side'}>
-                <SourceWorkbenchProvider
-                  snapshot={snapshot}
-                  active
-                  owner={thread ? { threadId: thread.id, projectId: thread.projectId ?? null, workspaceId: thread.workspaceId ?? null } : undefined}
-                  ownerEpoch={`${thread?.epoch ?? 0}:${thread?.accountId ?? ''}`}
-                >
                   <div ref={findScope} style={{ display: 'contents' }}>
                     <ChatView
                       headerLabel={conversationHeaderLabel}
@@ -1186,17 +1179,13 @@ export function App() {
                           onEditProjectDefaults={modelResolution.projectId ? () => { setSettingsSection('general'); setSettingsOpen(true); } : undefined}
                           snapshot={snapshot}
                           ensureThread={ensureThread}
-                          onNewTask={id => { void newThreadRef.current(undefined, id).catch(cause => reportError(messageOf(cause))); }}
                           dockRef={registerDockNode}
                           busy={composerBusy || threadCreating}
                           runAction={runComposerAction}
                           refresh={refresh}
                           setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
                           openResource={openResourcePicker}
-                          inspectChanges={() => revealWorkspaceTool('diff')}
-                          openPullRequestPanel={() => revealWorkspaceTool('pull-request')}
                           reportError={reportError}
-                          onSide={async () => {}}
                         />
                       ) : (
                         <div className="composer-dock">
@@ -1205,7 +1194,6 @@ export function App() {
                       )}
                     </ChatView>
                   </div>
-                </SourceWorkbenchProvider>
                 {(layout.rightPanelOpen || panelLeaving || Boolean(desktop?.state.dockedBrowser)) && (
                   <div className="workspace-tools">
                     {(layout.rightPanelOpen || panelLeaving) && (
@@ -1330,7 +1318,6 @@ export function App() {
           )}
           {settingsOpen && (
             <SettingsWindow
-              openBrowser={desktop?.context.surface.kind === 'main' ? openManualBrowser : undefined}
               environmentSettings={<EnvironmentSettings />}
               initialSection={settingsSection}
               keybindings={keybindingsForPlatform}

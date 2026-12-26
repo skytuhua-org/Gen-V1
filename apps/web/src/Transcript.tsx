@@ -35,8 +35,8 @@ import { Markdown } from './Markdown';
 import { ConversationDayDivider, dayBreaks, MessageTime, useLocalNow } from './message-day';
 import { MessageAttachments } from './MessageAttachments';
 import { formatMessageTime, messageRoleLabel } from './message-meta';
-import { RunProgressCard, RunStrip, threadWorking } from './run-progress';
-import { SourceMessage } from './SourceWorkbench';
+import { RunStrip, threadWorking } from './run-progress';
+import { delegatedThread } from './thread-helpers';
 import { SurfaceBoundary } from './SurfaceBoundary';
 import { TurnDuration } from './TurnDuration';
 import { UserPromptDisclosure } from './UserPromptDisclosure';
@@ -408,10 +408,18 @@ export function Transcript({
             messageRows.forEach((row, index) => {
               for (const update of row.updates ?? [row.message]) if (update.runId) lastRowByRun.set(update.runId, index);
             });
+            // A finished turn folds its first stretch of work under "Worked for …".
+            const turnFolds = new Map<number, TurnTimingV1>();
+            for (const item of turnTimings) {
+              if (item.threadId !== panelThread?.id || !item.endedAt) continue;
+              const index = messageRows.findIndex(row => row.updates?.some(update => update.runId === item.runId));
+              if (index >= 0) turnFolds.set(index, item);
+            }
+            const folded = new Set([...turnFolds.values()].map(item => item.runId));
             const turnLines = new Map<number, TurnTimingV1[]>();
             const orphanTurns: TurnTimingV1[] = [];
             for (const item of turnTimings) {
-              if (item.threadId !== panelThread?.id || !item.endedAt) continue;
+              if (item.threadId !== panelThread?.id || !item.endedAt || item.outcome === 'completed' || folded.has(item.runId)) continue;
               const index = lastRowByRun.get(item.runId);
               if (index === undefined) {
                 orphanTurns.push(item);
@@ -434,11 +442,7 @@ export function Transcript({
                   {!loaded && !error && <LoadingState pending hasContent={false} label="Opening workspace…" skeleton={<ConversationSkeleton />} />}
                   {loaded && !allMessages.length && !panelArtifacts.length && (
                     panelThread && threadWorking(panelThread) ? (
-                      <RunProgressCard
-                        thread={panelThread}
-                        snapshot={snapshot}
-                        onStop={() => void stopConversation(panelThread, composers).then(() => refresh()).catch(cause => reportError(messageOf(cause)))}
-                      />
+                      null
                     ) : (
                       <EmptyWorkspace
                         key={panelThread?.id ?? 'empty'}
@@ -528,27 +532,16 @@ export function Transcript({
                           <span className="sr-only">{roleLabel}</span>
                           <div className="message-content">
                             {updates ? (
-                              <WorkActivity updates={updates} />
+                              <WorkActivity updates={updates} timing={turnFolds.get(rowIndex)} timeFormat={preferences.timeFormat} />
                             ) : message.role === 'assistant' ? (
-                              <SourceMessage id={message.id} threadId={message.threadId} text={message.content}>
-                                {fileRefContext ? (
-                                  <FileReferenceProvider value={fileRefContext}>
-                                    <AssistantProse
-                                      message={message}
-                                      arrivals={liveMessages.current}
-                                      active={Boolean(panelThread?.runId && panelThread.runId === message.runId)}
-                                      onJump={onReplyJump}
-                                    />
-                                  </FileReferenceProvider>
-                                ) : (
-                                  <AssistantProse
-                                    message={message}
-                                    arrivals={liveMessages.current}
-                                    active={Boolean(panelThread?.runId && panelThread.runId === message.runId)}
-                                    onJump={onReplyJump}
-                                  />
-                                )}
-                              </SourceMessage>
+                              <FileReferenceProvider value={fileRefContext}>
+                                <AssistantProse
+                                  message={message}
+                                  arrivals={liveMessages.current}
+                                  active={Boolean(panelThread?.runId && panelThread.runId === message.runId)}
+                                  onJump={onReplyJump}
+                                />
+                              </FileReferenceProvider>
                             ) : message.role === 'user' ? (
                               <>
                                 <UserPromptDisclosure text={message.content} />
@@ -615,13 +608,10 @@ export function Transcript({
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{alert}</div>
       {loaded && thread && threadWorking(thread) && (
-        snapshot.messages.some(message => message.threadId === thread.id) ||
-        snapshot.artifacts.some(artifact => artifact.threadId === thread.id && artifact.lifecycle === 'active')
-      ) && (
         <RunStrip
           thread={thread}
           snapshot={snapshot}
-          onStop={() => void stopConversation(thread, composers).then(() => refresh()).catch(cause => reportError(messageOf(cause)))}
+          onStop={delegatedThread(thread) ? () => void stopConversation(thread, composers).then(() => refresh()).catch(cause => reportError(messageOf(cause))) : undefined}
         />
       )}
     </>
