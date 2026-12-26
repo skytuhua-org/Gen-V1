@@ -153,7 +153,6 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
 
   // Native dependency: desktop/packaged runtime (3 files)
   desktopRuntime("tests/desktop-host.test.ts"),
-  desktopRuntime("tests/dev-plugin-runtime.test.ts"),
   desktopRuntime("tests/packaged-providers.test.ts"),
 
   // Compatibility defect: measured Linux assertion mismatches awaiting cross-platform fix (5 files)

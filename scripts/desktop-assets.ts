@@ -70,7 +70,6 @@ export const REQUIRED_RUNTIME_FILES=[
  'host/packages/plugins/host.ts','host/packages/plugins/installation.ts','host/packages/plugins/contracts.ts',
  'host/packages/core/gen-appcontainer-launcher.exe','host/packages/core/windows-appcontainer-launcher.cs','host/scripts/prove-windows-appcontainer-backend.ts','host/docs/implementation/v3/m03-windows-appcontainer-packaged-inputs.json',
  'host/node_modules/electron-updater/out/main.js','host/node_modules/semver/index.js',
- 'host/dist/plugin-runtime/runtime.js','host/dist/plugin-runtime/runtime.css',
  'host/third-party/t3code/LICENSE',
  'host/third-party/hermes-agent/LICENSE',
  'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE','host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE',
