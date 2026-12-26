@@ -4,6 +4,7 @@ const node=(type:string,props:Record<string,unknown>,children?:string[])=>({type
 /** Discovery examples only: these are not a task classifier or a production screen router. */
 export const COMPOSITION_EXAMPLES:CompositionExample[]=[
  {id:'investigation-failure',purpose:'Find why a supplied test failed: assertion, related source and evidence first.',components:['Diagnostics'],spec:{root:'failure',elements:{failure:node('Diagnostics',{dataBinding:'failures',stateKey:'failure'})}}},
+ {id:'investigation-trace',purpose:'Inspect latency and failing spans across a supplied trace hierarchy.',components:['TraceWaterfall'],spec:{root:'trace',elements:{trace:node('TraceWaterfall',{dataBinding:'trace',stateKey:'traceView',actionId:'askAboutSpan'})}}},
  {id:'visit-facts',purpose:'Answer a visit question first, expose the decision facts and next step, and keep an optional follow-up independent. Distinguish member hours from visitor windows; bind reservation limits, deadlines, guest/safety limits and booking status; no source essay.',components:['Markdown','Table','Disclosure','Stack'],spec:{root:'visitAnswer',elements:{
   visitAnswer:node('Stack',{gap:'sm'},['answer','facts','next','question']),
   answer:node('Markdown',{dataBinding:'visitAnswer'}),

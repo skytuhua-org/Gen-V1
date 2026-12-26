@@ -12,7 +12,7 @@ export const rootBrowserSpecs = [
   'artifact-acknowledgment.spec.ts', 'clarity-data-work.spec.ts', 'dark-default.spec.ts',
   'integration-secret-references.spec.ts',
   'host-loop.spec.ts', 'background-work-host.spec.ts', 'journal-reload.spec.ts',
-  'map-theme.spec.ts', 'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',
+  'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',
   'plan-timeline.spec.ts', 'review-capture-theme.spec.ts', 'shell-micro-motion.spec.ts',
   'skills.spec.ts', 'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
 ];
@@ -64,7 +64,6 @@ export const browserSuites:BrowserSuite[] = [
 	suite('settings-file-policy'),
   suite('files-editing'),
   suite('generated-selects', ['generated-selects.spec.ts', 'inline-diagrams.spec.ts', 'work-objects.spec.ts'], {project:'generated-controls'}),
-  suite('graph-popovers'),
   suite('inbox-controls', undefined, {lane:'gate'}),
   suite('memory-recovery', undefined, {env:{GEN_MEMORY_MODE:''}}),
   suite('redundant-ui'),
@@ -102,7 +101,7 @@ export const browserSuites:BrowserSuite[] = [
   // The app-core groups sort adjacently, so round-robin shard assignment separates
   // them; their lexicographic order places lighter groups where the ui-shell pairs land.
   suite('app-core-flow',['plan-presentation.spec.ts','history-menu.spec.ts','resume-interruption.spec.ts','network-proxy-settings.spec.ts']),
-  suite('app-core-media',['graph-fidelity.spec.ts','planning-ui.spec.ts','operational-smoothness.spec.ts','image-compare.spec.ts','t3-centered.spec.ts']),
+  suite('app-core-media',['planning-ui.spec.ts','operational-smoothness.spec.ts','image-compare.spec.ts','t3-centered.spec.ts']),
   suite('app-core-shell',['frontend.spec.ts']),
   suite('app-core-tasks',['everyday-ui.spec.ts','task-interface.spec.ts']),
   suite('model-picker', ['composer-reference.spec.ts', 'model-picker.spec.ts']),

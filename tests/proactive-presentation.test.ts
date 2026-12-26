@@ -9,7 +9,7 @@ describe('agent-initiated useful presentation', () => {
     const loader = createHostResourceLoader({ createExtensionRuntime: () => ({}) } as never);
     expect(loader.getSystemPrompt()).toContain(PRESENTATION_POLICY);
     expect(PRESENTATION_POLICY).toContain('Do not wait for the user to ask for UI');
-    expect(CAPABILITIES.find(item => item.name === 'RelationshipGraph')!.description).toContain('vertical');
+    expect(CAPABILITIES.find(item => item.name === 'Diagnostics')!.description).toContain('failures');
     const tools = createHostTools([], async () => null);
     expect(tools.map(tool => tool.name)).toContain('ui_present');
     expect(UI_TOOLS.find(tool => tool.name === 'ui_present')!.description).toContain('proactively');

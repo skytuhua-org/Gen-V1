@@ -42,7 +42,7 @@ it('keeps data contracts on their exact-name list page, including empty pages',a
 
 it('pages detail schemas instead of repeating every capability pack', async () => {
   const index = await discoverCapabilities({});
-  expect(index.components.some(item => item.name === 'DocumentPreview')).toBe(true);
+  expect(index.components.some(item => item.name === 'TraceWaterfall')).toBe(true);
   expect(Buffer.byteLength(JSON.stringify(index))).toBeLessThan(16000);
   expect(JSON.stringify(index)).not.toContain('dataSchemas');
   const first = await discoverCapabilities({ details: true, limit: 3 });
@@ -50,13 +50,13 @@ it('pages detail schemas instead of repeating every capability pack', async () =
   expect(first.nextOffset).toBe(3);
   const second = await discoverCapabilities({ details: true, limit: 3, offset: first.nextOffset });
   expect(second.components.map(c => c.name)).not.toEqual(first.components.map(c => c.name));
-  const specific = await discoverCapabilities({ query: 'DocumentPreview', details: true });
+  const specific = await discoverCapabilities({ query: 'TraceWaterfall', details: true });
   expect(specific.components).toHaveLength(1);
   expect(specific.components[0]).toHaveProperty('props');
 });
 it.each([
- ['ApiExplorer','softwareDevelopment'],['Pipeline','softwareDevelopment'],
- ['ReviewQueue','interactions'],['EditableTable','interactions'],
+ ['Diagnostics','softwareDevelopment'],['Pipeline','softwareDevelopment'],
+ ['Comparison','everyday'],['ArchitectureCanvas','workObjects'],
 ])('retrieves the source contract with an exact %s component query',async(name,pack)=>{
  const detail=await discoverCapabilities({query:name,details:true});
  expect(detail.components).toHaveLength(1);

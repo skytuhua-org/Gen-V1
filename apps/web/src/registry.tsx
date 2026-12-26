@@ -2,10 +2,10 @@ import {ArtifactImage} from './ArtifactImage';
 import {SentenceReveal} from './SentenceReveal';
 import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, useEffect } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
-import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft, LoaderCircle } from 'lucide-react';
+import { ExternalLink, FileText, CornerDownLeft, LoaderCircle } from 'lucide-react';
 import { Markdown } from './Markdown';
 import {splitDiffLines} from './diff-line-kind';
-import { ArtifactTitle, ChoiceList, RelationshipGraph, Status, Steps } from './task-interface';
+import { ArtifactTitle, ChoiceList, Status, Steps } from './task-interface';
 export { ArtifactTitle } from './task-interface';
 
 // Load task families on first use, rather than paying for every possible
@@ -29,8 +29,6 @@ import { Disclosure } from './TaskDisclosure';
 import { animateTask } from './task-motion';
 import { readMotionPolicy } from './motion-policy';
 import { Table } from './TaskTable';
-import { MapView } from './MapView';
-import { TaskHistory } from './TaskHistory';
 import { tabStateData } from '../../../packages/ui-catalog/workflow';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { Select as ShellSelect } from '../../../packages/ui-shell/Select';
@@ -57,15 +55,13 @@ function Layout({ element, children }: ComponentRenderProps) {
   const { props } = element;
   const gaps: Record<string, number> = { none: 0, xs: 4, sm: 8, md: 16, lg: 24 };
   const gap = gaps[string(props.gap)] ?? 14;
-  const layout = <div className={`surface-layout layout-${string(props.direction, 'column')}`} style={{ gap, gridTemplateColumns: props.columns ? `repeat(${Math.min(6, Math.max(1, Number(props.columns) || 1))}, minmax(0, 1fr))` : undefined, alignItems: string(props.align) === 'start' ? 'flex-start' : string(props.align) === 'end' ? 'flex-end' : string(props.align) === 'center' ? 'center' : undefined }}>{children}</div>;
-  return props.scroll === 'bounded' ? <TaskHistory label={string(props.label, 'Question history')}>{layout}</TaskHistory> : layout;
+  return <div className={`surface-layout layout-${string(props.direction, 'column')}`} style={{ gap, gridTemplateColumns: props.columns ? `repeat(${Math.min(6, Math.max(1, Number(props.columns) || 1))}, minmax(0, 1fr))` : undefined, alignItems: string(props.align) === 'start' ? 'flex-start' : string(props.align) === 'end' ? 'flex-end' : string(props.align) === 'center' ? 'center' : undefined }}>{children}</div>;
 }
 function Split({ element, children }: ComponentRenderProps) {
   const ratio = Math.max(.1, Math.min(.9, Number(element.props.ratio) || .5)), columns = `${ratio}fr ${1 - ratio}fr`;
   return <div className="surface-split" style={{ gridTemplateColumns: columns }}>{children}</div>;
 }
 function Text({ element: { props } }: ComponentRenderProps) { return <SentenceReveal text={string(props.text,string(props.content))} animate as="p" className={`surface-text tone-${string(props.tone)} size-${string(props.size)}`}>{string(props.text,string(props.content))}</SentenceReveal>; }
-function Heading({ element: { props } }: ComponentRenderProps) { return <h3>{string(props.text, string(props.title))}</h3>; }
 function Panel({ element: { props }, children }: ComponentRenderProps) { const artifactTitle = useContext(ArtifactTitle); return <section className={`surface-section${props.align === 'center' ? ' surface-section-centered' : ''}`}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}{props.description ? <p className="muted">{string(props.description)}</p> : null}{children}</section>; }
 function Input({ element: { props }, bindings }: ComponentRenderProps) {
   const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy);
@@ -282,8 +278,6 @@ function Document({ element: { props }, children }: ComponentRenderProps) { cons
 function Progress({ element: { props } }: ComponentRenderProps) { const source = useData(props); const value = Number(source ?? props.value); const max = Number(props.max) || 100; return <div className="surface-progress"><div>{string(props.label)}{Number.isFinite(value) && <span>{value} / {max}</span>}</div><progress aria-label={string(props.label, 'Progress')} value={Number.isFinite(value) ? value : undefined} max={max} /></div>; }
 const timelineStatusKind:Record<string,StatusKind>={...operationStatusKind,pending:'pending',working:'running',completed:'success',success:'success',error:'error',stopped:'neutral','needs-input':'pending',awaiting_input:'pending'};
 function Timeline({ element: { props } }: ComponentRenderProps) { const items = list(useData(props) ?? props.items); return <ol className="timeline">{items.map((entry, i) => { const item = obj(entry),status=string(item.status),tone=Object.hasOwn(timelineStatusKind,status)?timelineStatusKind[status]:'neutral'; return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{item.description ? <p>{string(item.description)}</p> : null}</div><small>{string(item.time, string(item.status))}</small></li>; })}</ol>; }
-function Evidence({ element: { props } }: ComponentRenderProps) { const data = useData(props); const href = string(props.href); return <div className="evidence"><Check size={14} /><div>{string(props.label, string(props.title, 'Evidence'))}{props.source ? <small>{string(props.source)}</small> : null}{data !== undefined && <pre>{display(data)}</pre>}</div>{/^https?:\/\//.test(href) && <a aria-label="Open evidence source" href={href} target="_blank" rel="noreferrer"><ExternalLink size={14} /></a>}</div>; }
-function Notice({ element: { props }, children }: ComponentRenderProps) { return <div className={`notice tone-${string(props.tone)}`}><AlertTriangle size={15} /><div>{props.title ? <strong>{string(props.title)}</strong> : null}{props.text ? <p>{string(props.text)}</p> : null}{children}</div></div>; }
 function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) {
   const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
@@ -424,7 +418,6 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
     {typeof props.statusBinding === 'string' && !parsed.success && <small className="muted">Operation details unavailable.</small>}
   </div>;
 }
-function Badge({ element: { props } }: ComponentRenderProps) { return <span className={`badge tone-${string(props.tone)}`}>{string(props.text, string(props.label))}</span>; }
 function Form({ element: { props }, children }: ComponentRenderProps) {
   const submission = useArtifactSubmission(string(props.actionId));
   const store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false);
@@ -475,21 +468,17 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }
-function EvidenceList({ element: { props } }: ComponentRenderProps) { const rows = list(useData(props)); return <section>{props.title ? <h3>{string(props.title)}</h3> : null}<ul className="evidence-list">{rows.map((row, i) => { const item = obj(row); return <li key={i}><Check size={13} /><div>{typeof row === 'string' ? row : string(item.label, string(item.title, string(item.text, display(row))))}{item.source ? <small>{display(item.source)}</small> : null}</div></li>; })}</ul></section>; }
 function Image({ element: { props } }: ComponentRenderProps) { if (typeof props.resourceId === 'string') return <ArtifactImage key={props.resourceId} resourceId={props.resourceId} alt={string(props.alt)} />; const src = /^https?:\/\//.test(string(props.src)) ? string(props.src) : undefined; return src ? <img className="surface-image" src={src} alt={string(props.alt)} loading="lazy" referrerPolicy="no-referrer" /> : <p className="muted">No granted image is available.</p>; }
-function Link({ element: { props } }: ComponentRenderProps) { return /^https?:\/\//.test(string(props.href)) ? <a href={string(props.href)} target="_blank" rel="noreferrer">{string(props.label, string(props.href))}<ExternalLink size={12} /></a> : <span>{string(props.label)}</span>; }
 
 export const registry: ComponentRegistry = {
   ...SOFTWARE_REGISTRY,
   ...IMAGE_COMPARE_REGISTRY,
   ...EVERYDAY_REGISTRY,
   ...WORK_OBJECT_REGISTRY,
-  ChoiceList, Steps, RelationshipGraph, Status, MapView,
-  Stack: Layout, Row: props => <Layout {...props} element={{ ...props.element, props: { ...props.element.props, direction: 'row' } }} />, Grid: Layout, Split, Columns: Layout, Section: Panel, Card: Panel, Panel,
-  Text, Heading, Markdown: BoundMarkdown, Metric, EvidenceList, Image,
-  Input, Textarea: props => <Input {...props} element={{ ...props.element, props: { ...props.element.props, multiline: true } }} />, TextArea: props => <Input {...props} element={{ ...props.element, props: { ...props.element.props, multiline: true } }} />,
-  Checkbox, Toggle: Checkbox, Select, Button, Form, Disclosure, Accordion: Disclosure, Tabs, Table, DataTable: Table, Chart, BarChart: Chart, Tree, FileTree: Tree, Document, Code, CodeBlock: Code, Diff, Progress, Timeline, Evidence, Notice, Alert: Notice, Badge, Link,
-  Divider: () => <hr />, Spacer: () => <div className="surface-spacer" />,
+  ChoiceList, Steps, Status,
+  Stack: Layout, Grid: Layout, Split, Panel,
+  Text, Markdown: BoundMarkdown, Metric, Image,
+  Input, Toggle: Checkbox, Select, Button, Form, Disclosure, Tabs, Table, Chart, Tree, Document, Code, Diff, Progress, Timeline,
 };
 
 export function Unsupported({ element }: ComponentRenderProps) { return <p className="notice">The component “{element.type}” is unavailable in this catalog.</p>; }

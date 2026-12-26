@@ -28,7 +28,7 @@ const schemas = {
   ...IMAGE_COMPARE_SCHEMAS,
   ...EVERYDAY_SCHEMAS,
   ...WORK_OBJECT_SCHEMAS,
-  Stack: z.strictObject({ gap, align: z.enum(["start", "center", "end", "stretch"]).optional(), scroll: z.literal('bounded').optional(), label: z.string().max(500).optional() }),
+  Stack: z.strictObject({ gap, align: z.enum(["start", "center", "end", "stretch"]).optional(), label: z.string().max(500).optional() }),
   Grid: z.strictObject({ columns: z.number().int().min(1).max(6).optional(), gap }),
   Split: z.strictObject({ ratio: z.number().min(0.1).max(0.9).optional(), gap }),
   Tabs: z.strictObject({ labels: z.array(z.string().min(1).max(500)).min(1).max(20).meta({ uniqueItems: true }), stateKey: key, statusBinding: binding }),
@@ -36,7 +36,6 @@ const schemas = {
   Disclosure: z.strictObject({ title: text, text: optionalText, stateKey: key, defaultOpen: z.boolean().optional(), dataBinding: binding, onOpenActionId: key.optional(), payload: z.record(key, z.unknown()).optional(), payloadFromState }),
   Text: z.strictObject({ text, tone: z.enum(["default", "muted", "success", "warning", "danger"]).optional(), size: z.enum(["sm", "md", "lg"]).optional() }),
   Markdown: z.strictObject({ text: optionalText, dataBinding: binding }),
-  EvidenceList: z.strictObject({ rowsBinding: key, title: optionalText }),
   Metric: z.strictObject({ label: text, value: z.union([text, z.number().finite()]).optional(), dataBinding: binding, unit: optionalText }),
   Progress: z.strictObject({ value: z.number().finite().min(0).optional(), max: z.number().positive().optional(), label: optionalText, dataBinding: binding }),
   Timeline: z.strictObject({ rowsBinding: key }),
@@ -63,29 +62,27 @@ const examples: Record<ComponentName, Record<string, unknown>> = {
   ...EVERYDAY_EXAMPLES,
   ...WORK_OBJECT_EXAMPLES,
   Stack: { gap: "md" }, Grid: { columns: 2 }, Split: { ratio: 0.5 }, Tabs: { labels: ["Evidence", "Plan"], stateKey: "tab" }, Panel: { title: "Evidence" }, Disclosure: { title: "Can this be split across destinations?", stateKey: "deliveryOpen", dataBinding: "deliveryAnswer", onOpenActionId: "explainDelivery", payload: { topic: "splitDelivery" } },
-  Text: { text: "Source-backed result" }, Markdown: { text: "## Evidence" }, EvidenceList: { rowsBinding: "evidence" }, Metric: { label: "Rows", dataBinding: "count" },
+  Text: { text: "Source-backed result" }, Markdown: { text: "## Evidence" }, Metric: { label: "Rows", dataBinding: "count" },
   Progress: { value: 2, max: 4, label: "Executed steps" }, Timeline: { rowsBinding: "events" }, Table: { rowsBinding: "rows", columns: [{ key: "title", label: "Title" }], changesBinding: "rowChanges", rowKey: "id" },
   Chart: { rowsBinding: "rows", kind: "bar", xKey: "label", yKey: "count" }, Tree: { rowsBinding: "nodes" }, Form: { title: "Review", actionId: "submit", submitLabel: "Confirm", payloadFromState: { email: "email" } },
   Input: { stateKey: "name", label: "Name" }, Select: { stateKey: "choice", label: "Choice", options: [{ label: "One", value: "one" }] }, Toggle: { stateKey: "accepted", label: "Accept" },
   Button: { label: "Continue", actionId: "continue", payloadFromState: { choice: "deliveryMethod" } }, Code: { code: "const n = 1;", language: "javascript" }, Diff: { before: "old", after: "new" }, Document: { dataBinding: "document", title: "Draft" }, Image: { resourceId: "image", alt: "Granted image" },
 };
-const layouts = new Set<string>(["Stack", "Grid", "Split", "Tabs", "Panel", "Disclosure", "Form", "Steps", "RelationshipGraph"]);
+const layouts = new Set<string>(["Stack", "Grid", "Split", "Tabs", "Panel", "Disclosure", "Form", "Steps"]);
 const descriptions: Partial<Record<ComponentName, string>> = {
   ...SOFTWARE_DESCRIPTIONS,
   ...IMAGE_COMPARE_DESCRIPTIONS,
   ...EVERYDAY_DESCRIPTIONS,
   ...WORK_OBJECT_DESCRIPTIONS,
-  Stack: 'A vertical composition of trusted components. gap controls spacing; align controls cross-axis placement. Inline history grows with the chat, which owns scrolling. scroll:"bounded" only bounds explicitly expanded/workspace history. Do not end a topic with an automatic question form or follow-up input; the user continues through the main conversation composer. Compose different source-bound questions, explanations, maps or controls through the same registry rather than selecting a fixed scenario screen.',
-  Disclosure: 'A concise independent question with a retained answer and nested child questions. Multiple roots and branches may remain open. Bind {status: idle|pending|ready|error, answer?, error?, followupsPending?} through dataBinding; onOpenActionId requests missing content once while pending. Opening is immediate and local. Stream actual answer text; followupsPending shows a separate skeleton while a related question is being prepared. Patch child elements without replacing older branches. Answer first in plain everyday words, followed by decision facts and the next action. Use short sentences without dropping hours, deadlines, guest/safety limits or booking distinctions. Prefer concrete totals to formulas; make calculations and original passages available on request, without routine source/fixture essays. Signing flows omit the entire routine source/signature explanation section, including under a renamed Details heading. Show action consequences and decision-blocking facts beside their controls; requested explanations may be longer. Retain saved answer text and state unless the user requests a revision.',
-  RelationshipGraph: 'Source-bound relationships with distinct vertical commit rows or horizontal branch lanes. For schematic branches supply stable node.column values and lane identity; kind:point makes a small intermediate commit, kind:endpoint makes a compact merge endpoint. Optional node.tone retains branch identity independently of status. Edges may be prospective. Data may include branchLabels, checks, summary and merged tone. Hover/focus exposes hashes, metadata and paired conflict excerpts. Optional children are contextual footer controls displayed beside the summary, not a second report. Use compact presentation for commit review. All status comes from source evidence, never clicks or elapsed time.',
+  Stack: 'A vertical composition of trusted components. gap controls spacing; align controls cross-axis placement. Inline content grows with the chat, which owns scrolling. Do not end a topic with an automatic question form or follow-up input; the user continues through the main conversation composer. Compose different source-bound questions, explanations or controls through the same registry rather than selecting a fixed scenario screen.',
+  Disclosure: 'A concise independent question with a retained answer and nested child questions. Multiple roots and branches may remain open. Bind {status: idle|pending|ready|error, answer?, error?, followupsPending?} through dataBinding; onOpenActionId requests missing content once while pending. Opening is immediate and local. Stream actual answer text; followupsPending shows a separate skeleton while a related question is being prepared. Patch child elements without replacing older branches. Answer first in plain everyday words, followed by decision facts and the next action. Use short sentences without dropping hours, deadlines, guest/safety limits or booking distinctions. Prefer concrete totals to formulas; make calculations and original passages available on request, without routine source/fixture essays. Show action consequences and decision-blocking facts beside their controls; requested explanations may be longer. Retain saved answer text and state unless the user requests a revision.',
   ChoiceList: 'One contextual question with compact choices. Optional custom:{label,placeholder?} replaces its last choice with an inline input when selected, writing the same durable stateKey. Restore custom values without a second permanent field. Use short choice labels and detail for secondary information.',
   Document: 'Prepared inline text or a granted source document download link. Default inline and granted PDF downloads remain supported.',
   Tabs: 'Mounted tab panels with durable selection and keyboard navigation. Requires unique labels using exact string equality; the selected label is the durable identity. Optional statusBinding names validated source metadata {title?,detail?,status?,items:[{label,status?,detail?,code?}],footer?:{label,detail?,code?}} for a persistent operation header, per-tab checks and compact SQL/result footer. This is display metadata; it never establishes execution or changes the selected tab.',
   Status: 'A concise explicit or source-bound operation status. presentation:receipt centers a success receipt for completed document/task handoff; source details remain inspectable. Use actual operation results for completion. Do not expose hashes or long raw receipts in the initial view.',
-  Table: 'Use columns[].type="number" for known numeric fields; numeric-looking strings remain text. A source-bound grid with a stable header; inline rows grow with chat instead of trapping scroll. rowsBinding supplies row values; rowKey defaults to id. Optional changesBinding supplies {revision?,activeRowId?,rows:[{id,status?,cells:[{key,status?,before?,detail?}]}]} with added/updated/removed metadata; it highlights accepted changes; inline changes never move the chat. Explicit bounded views may follow active rows until manual scrolling. Use Tabs around adjacent Tables for migration phases; preserve every completed tab for inspection. Table metadata never changes row data or proves a database operation.',
-  MapView: 'A trusted local vector map, linked point carousel and selected-place detail in one reusable view. Bind {points:[{id,label,x,y,detail?,category?,address?}],routes?:[{id,pointIds,label?}],source?}; x/y are bounded 0..100 coordinates on a schematic local plan. Show the place identity first; secondary addresses/descriptions are behind Place details. Supply only task-relevant sourced facts, never generic filler or invented street labels. No external tile/provider URLs or geographic accuracy are implied. stateKey synchronizes point and detail selection; themeStateKey retains paper/terrain/night choice without losing selection. Optional feedbackActionId sends a registered action with pointId and mapped payload; the UI acknowledges only the request.',
-  Form: 'A durable action form for task decisions, notes, signing and planning fields, composed from Input, ChoiceList and other controls. actionId must name an artifact action; payloadFromState maps saved fields. clearOnSuccess optionally clears only submitted fields that have not been edited again. Keeps controls mounted and focus stable, suppresses IME Enter submission and duplicates while pending. Successful submission is action acceptance, not proof of an external effect.',
-  Steps: 'One current task question with stable keyed panels. Navigation retains all child controls mounted and saves the current step to stateKey. Use for a short decision sequence beside a document or other persistent artifact; defaultStep must match a stable step key. Navigation is local and is never evidence that a task completed.',
+  Table: 'Use columns[].type="number" for known numeric fields; numeric-looking strings remain text. A source-bound table with a stable header that fills the card width; inline rows grow with chat instead of trapping scroll. rowsBinding supplies row values; rowKey defaults to id. Passing stateKey enables sorting, filtering and row selection. Optional changesBinding supplies {revision?,activeRowId?,rows:[{id,status?,cells:[{key,status?,before?,detail?}]}]} with added/updated/removed metadata; it highlights accepted changes; inline changes never move the chat. Use Tabs around adjacent Tables for migration phases; preserve every completed tab for inspection. Table metadata never changes row data or proves a database operation.',
+  Form: 'A durable action form for task decisions, notes and planning fields, composed from Input, ChoiceList and other controls. actionId must name an artifact action; payloadFromState maps saved fields. clearOnSuccess optionally clears only submitted fields that have not been edited again. Keeps controls mounted and focus stable, suppresses IME Enter submission and duplicates while pending. Successful submission is action acceptance, not proof of an external effect.',
+  Steps: 'One current task question with stable keyed panels. Navigation retains all child controls mounted and saves the current step to stateKey. Use for a short decision sequence beside a persistent artifact; defaultStep must match a stable step key. Navigation is local and is never evidence that a task completed.',
 };
 export const CAPABILITIES: Capability[] = Object.entries(schemas).map(([name, schema]) => ({
   name, category: layouts.has(name) ? "layout" : ["Input", "Select", "Toggle", "Button", "ChoiceList"].includes(name) ? "control" : "content",
@@ -112,10 +109,6 @@ export function validateSurface(spec: unknown): void {
       if (node.type === "Steps" && node.children?.length && node.children.length !== (node.props.steps as unknown[]).length) throw new Error("Steps and child panels must match");
       for (const child of node.children ?? []) if (!Object.hasOwn(parsed.elements, child)) throw new Error(`Dangling reference ${child}`);
     }
-    // Child references are ownership edges, not DAG references. Sharing or
-    // repeating one child expands exponentially during rendering even though
-    // the serialized graph itself is small; the root likewise cannot be
-    // admitted as descendant content.
     const childOwner = new Map<string, string>();
     for (const id of ids) {
       for (const child of parsed.elements[id].children ?? []) {
@@ -134,7 +127,6 @@ export function validateSurface(spec: unknown): void {
       active.delete(id); if (depth > SURFACE_LIMITS.depth) throw new Error("Surface exceeds depth 12");
       heights.set(id, depth); return depth;
     }
-    // Validate every component, including disconnected graphs; reject unreachable content.
     height(parsed.root);
     const reachable = new Set(heights.keys());
     for (const id of ids) height(id);

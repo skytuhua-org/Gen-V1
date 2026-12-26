@@ -5,7 +5,6 @@ import { operationStatusData, statusData, WORKFLOW_SCHEMAS } from '../../../pack
 import './task-interface.css';
 
 export { ArtifactTitle } from './task-context';
-export { RelationshipGraph } from './RelationshipGraph';
 import { inputPath, statePath, useChoiceValidation } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
 import { ARTIFACT_STATUS_FLASH, StatusIcon, operationStatusKind, type ArtifactStatusFlash, type StatusKind } from './task-status';
