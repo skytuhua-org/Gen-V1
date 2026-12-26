@@ -34,7 +34,7 @@ import type { FileRevealRequest } from './files/file-reveal';
 import { journalCompareAndSwap, journalFlush, journalReadRecord, journalWrite, settleJournalHandoff } from './journal';
 import { ariaKeyShortcuts, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
 import { LoadingState } from './LoadingState';
-import { readString, remove as removeStored, storageKeys, writeString } from './local-store';
+import { readString, storageKeys, writeString } from './local-store';
 import { resolveMotionDuration } from './motion-policy';
 import { workspacePanelBounds } from './panel-geometry';
 import { modelChoiceKey } from './project-model-defaults';
@@ -165,7 +165,7 @@ export function App() {
   useEffect(() => () => composers.dispose(), [composers]);
 
   const [selectedId, setSelectedId] = useState<string | null>(() => {
-    try { return readString(storageKeys.selectedThread); } catch { return null; }
+    try { return readString(storageKeys.selectedThread) || null; } catch { return null; }
   });
   const [draftProjectId, setDraftProjectId] = useState<string | undefined>(undefined);
   const liveMessages = useRef(new Set<string>());
@@ -331,6 +331,8 @@ export function App() {
       value = { ...value, messages: dedupeReplayedFrames(value.messages) };
       snapshotRef.current = value;
       setSnapshot(value);
+      // First launch on this device: continue the thread the server has open.
+      if (previous.seq === 0 && readString(storageKeys.selectedThread) === null) setSelectedId(value.activeThreadId);
     }
   }, []);
 
@@ -503,8 +505,8 @@ export function App() {
   const selectNow = (id: string | null) => {
     setSelectedId(id);
     setSidebarOpen(false);
-    if (id) writeString(storageKeys.selectedThread, id);
-    else removeStored(storageKeys.selectedThread);
+    // An empty value remembers "new thread"; a missing one means nothing was chosen yet.
+    writeString(storageKeys.selectedThread, id ?? '');
   };
   // Flushing the source journal is enough; editor handoff guards must not block
   // or abort a thread switch.
