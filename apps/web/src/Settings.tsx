@@ -30,7 +30,6 @@ import { AgentFileProtection } from './AgentFileProtection';
 import { HookSettings } from './HookSettings';
 import { version } from '../../../package.json';
 import {settingsDataFromSnapshot, type SettingsData} from './settings-data';
-import { usagePercent } from './usage-presentation';
 import './settings.css';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
@@ -49,7 +48,6 @@ const preferenceRows: Record<string, { key: keyof UiPreferences; options?: reado
 };
 const SUPPORTED_SETTINGS = buildSupportedSettings(SETTINGS_ROWS, SETTINGS_SECTIONS);
 const rowTitle = (id: string) => SETTINGS_ROWS.find(row => row.id === id)!.title;
-const DESKTOP_ONLY = 'Works in the Windows app only.';
 function PreferenceControl({ item, preferences, update, busy, disabled }: { item: Pick<SettingsInventoryRow, 'id' | 'title'>; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; disabled?: boolean }) {
   const definition = preferenceRows[item.id]!, value = preferences[definition.key], off = busy || disabled;
   if (definition.options) return <Select aria-label={item.title} disabled={off} value={String(value)} onValueChange={next => void update({ [definition.key]: next })} options={definition.options.map((option, index) => ({ value: option, label: definition.labels?.[index] ?? option }))}/>;
@@ -297,8 +295,8 @@ export function SettingsView({data, modelError, refresh, loadModels, addResource
   const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section); if (item.advanced) setAdvancedOpen(true); if (item.id.startsWith('provider-')) setConnectionProvider(item.id.slice('provider-'.length)); setPendingTarget(item.id); };
   const row = (id: string, control: ReactNode, description?: ReactNode) => <section className="settings-row" data-setting-id={id} tabIndex={id.startsWith('harness-keybinding-') ? -1 : undefined}><div className="settings-row-copy"><h2>{rowTitle(id)}</h2>{description ? <p>{description}</p> : null}</div><div className="settings-row-control">{control}</div></section>;
   const preference = (id: string, description: ReactNode = preferenceRows[id]!.description, disabled = false) => {
-    const unavailable = preferenceRows[id]!.desktopOnly && !desktop;
-    return row(id, <PreferenceControl item={{id, title: rowTitle(id)}} preferences={preferences} update={update} busy={busy} disabled={disabled || unavailable}/>, unavailable ? DESKTOP_ONLY : description);
+    if (preferenceRows[id]!.desktopOnly && !desktop) return null;
+    return row(id, <PreferenceControl item={{id, title: rowTitle(id)}} preferences={preferences} update={update} busy={busy} disabled={disabled}/>, description);
   };
   const advanced = (children: ReactNode) => <details className="settings-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary>Advanced</summary>{children}</details>;
   const previewSound = async () => { const Audio = window.AudioContext; if (!Audio) return; const context = new Audio(); try { const tone = context.createOscillator(), gain = context.createGain(); tone.type = 'sine'; tone.frequency.value = 660; gain.gain.setValueAtTime(0, context.currentTime); gain.gain.linearRampToValueAtTime(preferences.notificationVolume * .12, context.currentTime + .025); gain.gain.exponentialRampToValueAtTime(.0001, context.currentTime + .25); tone.connect(gain).connect(context.destination); tone.start(); tone.stop(context.currentTime + .28); tone.onended = () => { void context.close(); }; } catch { await context.close(); } };
@@ -337,10 +335,10 @@ export function SettingsView({data, modelError, refresh, loadModels, addResource
           {preference('time-format')}
           {preference('archive-confirmation')}
           {preference('in-app-notifications')}
-          {row('notification-volume', <div className="settings-inline-controls"><output htmlFor="notification-volume">{usagePercent(preferences.notificationVolume * 100)}</output><label className="settings-range"><input id="notification-volume" type="range" aria-label="Sound volume" min="0" max="1" step=".05" disabled={busy || !desktop} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" aria-label="Test sound" disabled={busy || !desktop} onClick={() => void previewSound()}>Test</button></div>, desktop ? undefined : DESKTOP_ONLY)}
+          {desktop && row('notification-volume', <div className="settings-inline-controls"><output htmlFor="notification-volume">{`${Math.round(preferences.notificationVolume * 100)}%`}</output><label className="settings-range"><input id="notification-volume" type="range" aria-label="Sound volume" min="0" max="1" step=".05" disabled={busy} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" aria-label="Test sound" disabled={busy} onClick={() => void previewSound()}>Test</button></div>)}
           {preference('notification-preview')}
-          {row('notification-quiet-hours', <button type="button" role="switch" className="settings-switch" aria-label="Quiet hours" aria-checked={hours.enabled} aria-disabled={busy || undefined} disabled={!desktop} onClick={() => { if (!busy) void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } }); }}><span/></button>, desktop ? 'No popups or sound during these hours.' : DESKTOP_ONLY)}
-          {hours.enabled && <div className="settings-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy || !desktop} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy || !desktop} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label></div>}
+          {desktop && row('notification-quiet-hours', <button type="button" role="switch" className="settings-switch" aria-label="Quiet hours" aria-checked={hours.enabled} aria-disabled={busy || undefined} onClick={() => { if (!busy) void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } }); }}><span/></button>, 'No popups or sound during these hours.')}
+          {desktop && hours.enabled && <div className="settings-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label></div>}
           <div className="settings-row-reveal" data-open={preferences.composerSpellcheck} inert={!preferences.composerSpellcheck}>{row('spellcheck-language', <SpellcheckLanguageControl title={rowTitle('spellcheck-language')} preferences={preferences} update={update} busy={busy} desktop={desktop}/>)}</div>
           <h2 className="settings-subheading">Keyboard shortcuts</h2>
           {EDITABLE_BINDINGS.map(({ preference: action, label }) => <Fragment key={action}>{row(`harness-keybinding-${action}`, <ShortcutInput action={action} label={label} value={keybindingsForPlatform[action]} bindings={keybindingsForPlatform} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/>)}</Fragment>)}

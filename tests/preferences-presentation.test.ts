@@ -29,17 +29,13 @@ describe('compact settings and unified context presentation', () => {
   const delivery = ['Sound volume', 'Preview privacy', 'Quiet hours', 'Quiet hours start', 'Quiet hours end'];
   const control = (html: string, label: string) => html.match(new RegExp(`<(?:input|button)[^>]*aria-label="${label}"[^>]*>`))?.[0];
 
-  it('disables browser delivery preferences without hiding or rewriting their values', () => {
+  it('leaves out the preferences that do nothing in a browser', () => {
     const html = general(quiet, false);
-    expect(html).toContain('Works in the Windows app only.');
-    for (const label of delivery) expect(control(html, label), label).toContain('disabled=""');
-    expect(html).toContain('value="23:00"');
-    expect(html).toContain('Private');
+    for (const label of delivery) expect(control(html, label), label).toBeUndefined();
   });
 
   it('keeps notification controls enabled in the Windows build (#1714 T03)', () => {
     const html = general(quiet, true);
-    expect(html).not.toContain('Works in the Windows app only.');
     for (const label of delivery) { expect(control(html, label), label).toBeDefined(); expect(control(html, label), label).not.toContain('disabled=""'); }
   });
 });

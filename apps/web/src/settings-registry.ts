@@ -8,7 +8,7 @@ export interface SupportedSettingRow extends SettingsInventoryRow {
 }
 
 // Rows whose effect only exists on one platform; everything else is cross-platform.
-const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = { 'start-at-sign-in': 'desktop', 'keep-awake-tasks': 'desktop' };
+const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = Object.fromEntries(['start-at-sign-in', 'keep-awake-tasks', 'thread-notifications', 'in-app-notifications', 'notification-volume', 'notification-preview', 'notification-quiet-hours'].map(id => [id, 'desktop']));
 
 export function buildSupportedSettings(rows: readonly SettingsInventoryRow[], sections: readonly (readonly [string, string])[]): SupportedSettingRow[] {
  const labels = Object.fromEntries(sections);

@@ -40,7 +40,7 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('chat-width', 'Chat width', 'appearance', '680 760 narrow wide full width'),
   row('appearance-motion', 'Motion', 'appearance', 'animation reduced off system', true),
   row('appearance-contrast', 'High contrast', 'appearance', 'contrast accessibility borders standard high', true),
-  row('diff-color-scheme', 'Diff colours', 'appearance', 'diff colors red green blue orange colorblind', true),
+  row('diff-color-scheme', 'Diff colors', 'appearance', 'diff colors red green blue orange colorblind', true),
   row('word-wrap', 'Code line wrap', 'appearance', 'wrap long lines code editor', true),
 
   row('harness-accounts', 'Accounts', 'accounts', 'subscriptions sign in login providers'),
@@ -48,7 +48,7 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('network-proxy', 'Network proxy', 'accounts', 'proxy https bypass credentials corporate', true),
 
   row('harness-personal-instructions', 'Personal instructions', 'agent', 'custom instructions rules preferences every project'),
-  row('project-overview', 'Granted folders and files', 'agent', 'granted resources folders files permissions access add resource'),
+  row('project-overview', 'Folders and files', 'agent', 'granted resources folders files permissions access add resource'),
   row('harness-skills', 'Skills', 'agent', 'skill list enable disable delete proposal approve decline'),
   row('harness-integrations', 'Integrations', 'agent', 'bundled integrations tools enable disable'),
   row('agent-file-protection', 'Protected files', 'agent', 'deny rules secret .env blocked files privacy', true),

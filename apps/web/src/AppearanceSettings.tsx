@@ -26,7 +26,7 @@ export function AppearanceSettings({ preferences, theme, busy, save, advanced }:
     {advanced(<>
       {choices('appearance-motion', 'motion', 'Motion', [['system', 'System'], ['reduced', 'Reduced'], ['off', 'Off']])}
       {toggle('appearance-contrast', 'High contrast', preferences.contrast === 'high', { contrast: preferences.contrast === 'high' ? 'normal' : 'high' })}
-      {choices('diff-color-scheme', 'diffColors', 'Diff colours', [['red-green', 'Red and green'], ['blue-orange', 'Blue and orange']])}
+      {choices('diff-color-scheme', 'diffColors', 'Diff colors', [['red-green', 'Red and green'], ['blue-orange', 'Blue and orange']])}
       {toggle('word-wrap', 'Code line wrap', preferences.wordWrap, { wordWrap: !preferences.wordWrap })}
     </>)}
   </div>;

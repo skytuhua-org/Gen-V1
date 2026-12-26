@@ -25,9 +25,9 @@ describe('simplified settings search and appearance controls', () => {
     for (const deleted of ['Interface font', 'Composer font', 'UI size', 'Chat size', 'Code size', 'Control radius', 'Motion speed', 'Project colors', 'Preview', 'Apply', 'Cancel']) {
       expect(closed).not.toContain(deleted);
     }
-    for (const label of ['Motion', 'High contrast', 'Diff colours', 'Code line wrap']) expect(closed).not.toContain(label);
+    for (const label of ['Motion', 'High contrast', 'Diff colors', 'Code line wrap']) expect(closed).not.toContain(label);
     const open = render(true);
-    for (const label of ['Motion', 'High contrast', 'Diff colours', 'Code line wrap']) expect(open).toContain(label);
+    for (const label of ['Motion', 'High contrast', 'Diff colors', 'Code line wrap']) expect(open).toContain(label);
     for (const id of ['appearance-theme', 'appearance-appearanceAccent', 'appearance-density', 'chat-width', 'appearance-motion', 'appearance-contrast', 'diff-color-scheme', 'word-wrap']) {
       expect(open).toContain(`data-setting-id="${id}"`);
     }

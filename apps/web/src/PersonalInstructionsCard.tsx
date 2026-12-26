@@ -80,7 +80,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
       onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); void save(); } }}/>
     {!enabled && <p className="personal-instructions-off">Off. Saved text is kept but not sent.</p>}
     <div className="personal-instructions-footer">
-      <span id="personal-instructions-counter" className={`personal-instructions-counter${over ? ' over' : bytes >= LIMIT * .9 ? ' warn' : ''}`} role="status" aria-live="polite">{kb(bytes)} of {kb(LIMIT)}{over ? ' · too long' : ''}</span>
+      <span id="personal-instructions-counter" className={`personal-instructions-counter${over ? ' over' : bytes >= LIMIT * .9 ? ' warn' : ''}`} role="status" aria-live="polite">{bytes >= LIMIT * .9 && `${kb(bytes)} of ${kb(LIMIT)}${over ? ' · too long' : ''}`}</span>
       <span className="personal-instructions-actions">
         {desktop?.personalInstructions && <><button type="button" className="secondary" onClick={() => void desktop.personalInstructions!('open').catch(cause => setError(String(cause)))}>Open file</button>
         <button type="button" className="secondary" onClick={() => void desktop.personalInstructions!('reveal').catch(cause => setError(String(cause)))}>Show in folder</button></>}

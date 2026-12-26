@@ -3,7 +3,7 @@ import type {UiPreferences} from '../../../packages/contracts/preferences.ts';
 // Visible labels for every portable key — matching the Settings row titles where a row exists.
 const LABELS: Record<string, string> = {
   theme: 'Theme', appearanceAccent: 'Accent', density: 'Density', chatWidth: 'Chat width',
-  motion: 'Motion', contrast: 'High contrast', diffColors: 'Diff colours', wordWrap: 'Code line wrap',
+  motion: 'Motion', contrast: 'High contrast', diffColors: 'Diff colors', wordWrap: 'Code line wrap',
   sendShortcut: 'Send shortcut', composerSpellcheck: 'Check spelling', spellcheckLanguage: 'Spelling language',
   timeFormat: 'Time format', archiveConfirmation: 'Archive confirmation', keepAwakeTasks: 'Keep the PC awake',
   threadNotifications: 'Task notifications', inAppNotifications: 'In-app notifications', notificationVolume: 'Sound',

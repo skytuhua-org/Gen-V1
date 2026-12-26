@@ -11,5 +11,5 @@ export function useUpdateControl(){
 }
 export function UpdateControl(){
  const {status,message,ready,disabled,run}=useUpdateControl();
- return <section className="settings-row" aria-label="Gen updates"><div className="settings-row-copy"><h2>Updates</h2><p role="status">{message}{status?.state==='downloading'&&status.percent!==undefined?` ${Math.round(status.percent)}%`:''}</p></div><div className="settings-row-control"><button className="secondary" disabled={disabled} onClick={()=>void run()}>{ready?'Restart to update':'Check for updates'}</button></div></section>;
+ return <section className="settings-row" aria-label="Gen updates"><div className="settings-row-copy"><h2>Updates</h2><p role="status">{message}{status?.state==='downloading'&&status.percent!==undefined?` ${Math.round(status.percent)}%`:''}</p></div><div className="settings-row-control">{status&&<button className="secondary" disabled={disabled} onClick={()=>void run()}>{ready?'Restart to update':'Check for updates'}</button>}</div></section>;
 }
