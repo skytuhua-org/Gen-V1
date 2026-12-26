@@ -15,7 +15,7 @@ import { Folder, Menu, PanelLeftOpen, PanelRight, WifiOff, X } from 'lucide-reac
 import type { CompactionOutcomeV1, Snapshot, Thread, WorkspaceEvent } from '../../../packages/contracts';
 import { getPreferences } from '../../../packages/contracts/preferences';
 import type { PanelBinding } from '../../../packages/contracts/workspace.ts';
-import { ApiError, bootstrap, command, getSnapshot, postJson, searchThreadMessages, subscribe } from './api';
+import { ApiError, bootstrap, command, getSnapshot, searchThreadMessages, subscribe } from './api';
 import { createPersonalAgentComposers, type ConversationComposerTarget } from './agents-workspace/composer';
 import { notifyThreadArchived } from './archive-notification';
 import { Dialog, messageOf, SettingsWindow } from './app-panels';
@@ -46,7 +46,6 @@ import { ShellSidebar } from './ShellSidebar';
 import { useSidebarCollapse } from './sidebar-collapse';
 import { defaultSharedSnapshotRegistry, reduceCompactionFeeds, type CompactionFeed, type SharedSnapshotTransportDeps } from './snapshot-events';
 import { SourceWorkbenchProvider } from './SourceWorkbench';
-import { SurfaceBoundary } from './SurfaceBoundary';
 import { animateTask, reducedMotion } from './task-motion';
 import type { TerminalExcerptComposer } from './TerminalBody';
 import { delegatedThread, hasPinnedAccount, threadParent } from './thread-helpers';
@@ -243,6 +242,14 @@ export function App() {
     const panel = document.querySelector<HTMLElement>('.workspace-right');
     if (panel?.contains(document.activeElement)) focusPanelToggle();
   }, [focusPanelToggle]);
+  useEffect(() => {
+    if (!panelFocusOnOpen.current || !layout.rightPanelOpen) return;
+    panelFocusOnOpen.current = false;
+    // The panel mounts in the same commit; focus after paint so the landmark is stable.
+    const frame = requestAnimationFrame(() => panelRegionRef.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [layout.rightPanelOpen]);
+  // Keep the panel mounted through its exit animation after rightPanelOpen flips false.
   const [panelLeaving, setPanelLeaving] = useState(false);
   const panelWasOpen = useRef(layout.rightPanelOpen);
   useEffect(() => {
@@ -339,10 +346,11 @@ export function App() {
   const workareaErrorsRef = useRef<HTMLDivElement>(null);
   const workspaceErrorTops = useRef(new WeakMap<Element, number>());
 
-  const activeProjectId = thread?.projectId ?? draftProjectId;
+  const activeProjectId = (thread ? thread.projectId : draftProjectId) ?? undefined;
   const draftProjectName = !thread && draftProjectId
     ? workspaceEnvelope?.projects.find(item => item.id === draftProjectId)?.name
       ?? snapshot.threads.find(item => item.projectId === draftProjectId)?.projectName
+      ?? undefined
     : undefined;
 
   const modelBinding = hasPinnedAccount(thread, snapshot) ? thread?.accountId ?? null : undefined;
@@ -351,25 +359,26 @@ export function App() {
   );
   const modelOwner = `${thread?.id ?? 'new'}:${thread?.modelId ?? 'unset'}:${modelBinding === undefined ? 'unbound' : modelBinding ?? 'legacy'}`;
   const modelContext = modelBinding === undefined ? `${modelOwner}:${selectedAccountsKey}:${activeProjectId ?? ''}` : modelOwner;
-  const projectModelReady = thread?.projectId
-    ? Boolean(workspaceEnvelope?.projects.some(item => item.id === thread.projectId))
+  // The project default can only resolve once the workspace envelope has the
+  // project; reloading on this flip keeps a just-loaded composer on it.
+  const projectModelReady = activeProjectId
+    ? Boolean(workspaceEnvelope?.projects.some(item => item.id === activeProjectId))
     : true;
-  const projectDefaultsStamp = thread?.projectId
+  // Re-resolve when saved project defaults change so an open, unsent composer
+  // follows the latest default (unless an explicit pick).
+  const projectDefaultsStamp = activeProjectId
     ? JSON.stringify(getPreferences(snapshot.settings).projectModelDefaults)
     : '';
   const { models, modelError, modelId, setModelId, modelResolution, loadModels, markExplicitModelChoice } = useModelCatalog({
     loaded,
     modelThread: thread,
+    projectId: activeProjectId,
     modelOwner,
     modelContext,
     projectModelReady,
     projectDefaultsStamp,
     workspaceEnvelope,
     snapshotRef,
-    navigationOnly: false,
-    pinnedThreadId: undefined,
-    canvasActive: false,
-    splitEnabled: false,
     settingsOpen,
     recoverSignIn: desktop?.recoverSignIn,
   });
@@ -504,6 +513,8 @@ export function App() {
     if (id) writeString(storageKeys.selectedThread, id);
     else removeStored(storageKeys.selectedThread);
   };
+  // Flushing the source journal is enough; editor handoff guards must not block
+  // or abort a thread switch.
   const select = (id: string | null) => {
     selectNow(id);
     void prepareSourceJournal().catch(cause => reportError(messageOf(cause)));
@@ -520,6 +531,8 @@ export function App() {
       const result = receipt.result as { id?: string; threadId?: string; thread?: { id?: string } } | null;
       const id = result?.id ?? result?.threadId ?? result?.thread?.id ?? (await getSnapshot()).threads.find(item => !before.has(item.id))?.id;
       if (!id) throw new Error('The new thread was not returned by the host.');
+      // Migrate before publishing the thread: its keyed composer must recover the
+      // newest draft, and pending actions remain guarded across that remount.
       await prepare?.(id);
       await refresh();
       select(id);
@@ -544,16 +557,17 @@ export function App() {
     });
   };
 
-  const startNewThread = async (projectId?: string, model?: string) => {
+  // An omitted project means the current one; null means no project.
+  const startNewThread = async (projectId?: string | null, model?: string) => {
     if (composerPending.current || creationPending.current) return;
     await prepareWorkspace();
-    const targetProject = projectId ?? threadRef.current?.projectId ?? draftProjectId;
-    setDraftProjectId(targetProject);
+    const current = threadRef.current;
+    setDraftProjectId((projectId === undefined ? (current ? current.projectId : draftProjectId) : projectId) ?? undefined);
     if (model) await journalWrite(modelChoiceKey('new'), model).catch(() => {});
     selectNow(null);
     focusComposerSoon();
   };
-  const newThreadRef = useRef<(projectId?: string, model?: string) => Promise<void>>(startNewThread);
+  const newThreadRef = useRef(startNewThread);
   newThreadRef.current = startNewThread;
 
   const { sidebarRows } = useConversationKeyboardShortcuts({
@@ -764,17 +778,19 @@ export function App() {
       connect: (name, folder) => workspaceStateRef.current.send('workspace.project.connect', { name, path: folder }),
       pendingThread: () => creationPending.current,
       createThread: projectId => explorerActionsRef.current.createThread(undefined, projectId),
-      select: threadId => { select(threadId); },
+      select: threadId => selectRef.current(threadId),
       toast,
     }));
   }
+  // Only the main window consumes Explorer open requests, once a workspace
+  // envelope exists; unsubscribing tells the main process it is not ready again.
   useEffect(() => {
     const dispatch = explorerHandlerRef.current;
     if (desktop?.context.surface.kind !== 'main' || !loaded || !workspaceEnvelope || !dispatch || !desktop?.bridge.onOpenProjectRequest) return;
     return desktop.bridge.onOpenProjectRequest(dispatch);
   }, [desktop?.bridge, desktop?.context.surface.kind, loaded, workspaceEnvelope != null]);
 
-  useEffect(() => desktop?.bridge.onAttentionOpen?.(id => select(id)), [desktop?.bridge]);
+  useEffect(() => desktop?.bridge.onAttentionOpen?.(id => selectRef.current(id)), [desktop?.bridge]);
 
   const archive = async (id: string, discard = false, confirmed = false) => {
     if (!discard && Object.values(dirtyWidgets).includes(id)) { setArchiveThread(id); return; }
@@ -859,12 +875,11 @@ export function App() {
   const workspaceContext: WorkspaceContextValue = {
     activeArtifactId: layout.activeArtifactId,
     requestOpenArtifact: (id: string) => revealWorkspaceTool('artifact', undefined, id),
-    closeArtifact: () => setLayout(value => ({ ...value, activeArtifactId: null })),
+    closeArtifact: () => closeTab('artifact'),
     rightPanelOpen: layout.rightPanelOpen,
     activeTab: layout.activeTab,
     setActiveTab: (activeTab: WorkspaceTab) => openTab(activeTab),
     openTabs: layout.openTabs,
-    pinnedTabs: [],
     openTab,
     closeTab,
   };
@@ -1147,7 +1162,7 @@ export function App() {
                         onDirtyWidget={onDirtyWidget}
                         onConnectModel={() => { setSettingsSection('providers'); setSettingsOpen(true); }}
                         onSelectProject={threadId => openProjectSelection(threadId)}
-                        onAddProject={() => openProjectConnect({})}
+                        onAddProject={() => openProjectConnect({ threadId: thread?.id, projectId: thread?.projectId })}
                       />
                       {thread && delegatedThread(thread) ? (
                         <div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>
@@ -1165,7 +1180,7 @@ export function App() {
                           modelResolution={modelResolution}
                           compactionOutcome={thread ? compactionFeeds[thread.id]?.outcome : undefined}
                           onCompactionInspectorOpenChange={reportCompactionInspectorOpen}
-                          onEditProjectDefaults={() => { setSettingsSection('general'); setSettingsOpen(true); }}
+                          onEditProjectDefaults={modelResolution.projectId ? () => { setSettingsSection('general'); setSettingsOpen(true); } : undefined}
                           snapshot={snapshot}
                           ensureThread={ensureThread}
                           onNewTask={id => { void newThreadRef.current(undefined, id).catch(cause => reportError(messageOf(cause))); }}
@@ -1266,7 +1281,7 @@ export function App() {
               {projectConnectStarted && <p className="panel-note">Connect a project before starting this thread.</p>}
               <form aria-busy={projectConnecting} onSubmit={event => { event.preventDefault(); void connectProject(); }}>
                 <label className="field">
-                  Project name
+                  Project name{' '}
                   <input
                     ref={projectConnectName}
                     required
@@ -1280,7 +1295,7 @@ export function App() {
                 </label>
                 <small id="connect-project-name-hint" className="field-hint">Shown in the project picker · up to 100 characters</small>
                 <label className="field">
-                  Local folder
+                  Local folder{' '}
                   <input
                     ref={projectConnectPath}
                     required
@@ -1343,7 +1358,7 @@ export function App() {
                   .catch(cause => reportError(messageOf(cause)));
               }}>
                 <label className="field">
-                  Thread name
+                  Thread name{' '}
                   <input
                     ref={el => {
                       renameInput.current = el;

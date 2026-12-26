@@ -148,7 +148,8 @@ export function ShellSidebar({
   setFolded: (key: string, folded: boolean) => void;
   onRowOrder?: (ids: string[]) => void;
   select: (id: string) => void;
-  create: (projectId?: string) => void;
+  /** An omitted project means the current one; null means no project. */
+  create: (projectId?: string | null) => void;
   settings: () => void;
   presentation: (thread: Thread, value: NonNullable<Thread['presentation']>) => Promise<boolean>;
   rename: (thread: Thread) => void;
@@ -450,7 +451,7 @@ export function ShellSidebar({
                   aria-label={`New thread in ${bucket.label}`}
                   title={`New thread in ${bucket.label}`}
                   disabled={!loaded || creating}
-                  onClick={() => create(bucket.projectId)}
+                  onClick={() => create(bucket.projectId ?? null)}
                 >
                   <Plus size={13} aria-hidden="true" />
                 </button>

@@ -4,7 +4,7 @@ import {ContextInspector, type ContextInspectorProps} from '../../apps/web/src/C
 import {useProjectMemoryPreparation} from '../../apps/web/src/useProjectMemoryPreparation';
 import {command} from '../../apps/web/src/api';
 import {serializeTerminalExcerpts, type TerminalExcerpt} from '../../apps/web/src/terminal-excerpts';
-import type {Snapshot, Thread} from '../../packages/contracts';
+import type {Thread} from '../../packages/contracts';
 import type {MemoryItemV1, MemoryRecallV1} from '../../packages/contracts/project-memory';
 import '../../apps/web/src/styles.css';
 
@@ -14,7 +14,6 @@ const recall: MemoryRecallV1 = {requestId: 'prepared-request', projectIdentity: 
 function Fixture() {
   const [owner, setOwner] = useState(thread('thread-a')), [context, setContext] = useState(false), anchor = useRef<HTMLButtonElement>(null);
   Object.assign(window, {switchMemoryOwner: () => setOwner(thread('thread-b'))});
-  const snapshot = {seq: 1, threads: [owner], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: {theme: 'dark', modelId: null}, activeThreadId: owner.id} as Snapshot;
   const optional = {memoryRecall: {threadId: 'thread-a', accountId: 'account-a', projectId: 'project-a', projectIdentity: 'a'.repeat(64), requestId: 'prepared-request', contextGeneration: 7, recall, items: [recalled], injectedBytes: 240}} as Partial<ContextInspectorProps>;
   return <main style={{padding: 16, maxWidth: 900}}><p>Synthetic memory API fixture. Production review and context components.</p><button ref={anchor} onClick={() => setContext(true)}>Inspect prepared context</button>{context && <ContextInspector {...optional} thread={owner} usage={undefined} anchor={anchor} close={() => setContext(false)} refresh={async () => {}}/>}</main>;
 }

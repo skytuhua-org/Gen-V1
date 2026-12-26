@@ -43,7 +43,7 @@ function Fixture(){
   <section aria-label="Canvas launcher"><WorkspaceLauncher onOpenTool={kind=>{if(w.__reject)return Promise.reject(new Error('Fixture opener refused'));w.__opened??=[];w.__opened.push(kind);}}/></section>
   <output aria-label="Refresh count">{refreshes}</output>
   {connectCalls>0&&<output aria-label="Connect requests">{connectCalls}</output>}
-  <WorkspacePanel snapshot={snapshot} threadId="task-thread" preferences={DEFAULT_PREFERENCES} layout={layout} close={()=>{}} setWidth={()=>{}} refresh={async()=>{setRefreshes(value=>value+1);}} onConnect={()=>setConnectCalls(value=>value+1)}/>
+  <WorkspacePanel snapshot={snapshot} threadId="task-thread" preferences={DEFAULT_PREFERENCES} layout={layout} setWidth={()=>{}} refresh={async()=>{setRefreshes(value=>value+1);}} onConnect={()=>setConnectCalls(value=>value+1)}/>
  </WorkspaceProvider>;
 }
 

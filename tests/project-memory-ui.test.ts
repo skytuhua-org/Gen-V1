@@ -1,9 +1,8 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
+import type {Thread} from '../packages/contracts';
 import type {MemoryScope, MemoryItemV1, ProjectMemoryView} from '../packages/contracts/project-memory';
-import type {Snapshot, Thread} from '../packages/contracts';
-import type {ProjectContext} from '../packages/contracts/workspace';
 
 const scope: MemoryScope = {projectId: 'project-a', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: 'account-a', bindingDigest: 'b'.repeat(64)};
 const item: MemoryItemV1 = {id: 'memory-a', projectIdentity: scope.projectIdentity, scope: 'PROJECT', kind: 'CONSTRAINT', text: 'Use UTC for exported dates.', revision: 2, state: 'ACCEPTED', sourceRefs: [{ownerThreadId: 'thread-a', sourceKind: 'MESSAGE', sourceId: 'message-a', sourceRevision: '1', capturedSeq: 4, digest: 'c'.repeat(64), observedStatus: 'REPORTED'}], assertedBy: {kind: 'USER', id: 'local-user'}, observedAt: '2026-11-15T00:00:00Z', expiresAt: null, supersedes: [], sensitivity: 'NORMAL', reviewDecision: null};

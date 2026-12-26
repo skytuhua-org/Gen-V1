@@ -9,7 +9,6 @@ const update = async (page: Page, action: string) => {
   await page.evaluate(value => window.dispatchEvent(new CustomEvent('usage-fixture', { detail: value })), action);
 };
 const context = (page: Page) => page.getByRole('dialog', { name: 'Context inspector' });
-const usage = (page: Page) => page.getByRole('dialog', { name: 'Usage', exact: true });
 const verification = (page: Page) => page.getByRole('region', {name: 'Verification', exact: true});
 const verificationResult = (requirement: string, freshness = 'CURRENT') => ({seq: 1, verification: {
   label: 'VERIFIED', staleBanner: false,
@@ -414,43 +413,6 @@ test('first reveal in a short window clears native caption chrome and all viewpo
   expect(bounds.y).toBeGreaterThanOrEqual(50); expect(bounds.x).toBeGreaterThanOrEqual(8);
   expect(bounds.x + bounds.width).toBeLessThanOrEqual(332); expect(bounds.y + bounds.height).toBeLessThanOrEqual(232);
 });
-test('Requests lists measured requests with stage timings, and absent fields stay unknown', async ({ page }) => {
-  await page.goto('/usage-context?requests'); await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  await usage(page).getByRole('tab', { name: 'Requests', exact: true }).click();
-  await expect(usage(page)).toContainText('openai/model'); await expect(usage(page)).toContainText('provider-a');
-  await expect(usage(page)).toContainText('completed');
-  await expect(usage(page)).toContainText('First output'); await expect(usage(page)).toContainText('1980 ms');
-  await expect(usage(page)).toContainText('Cache read'); await expect(usage(page)).toContainText('512');
-  // `queued` is an epoch admission point, not an elapsed duration — it renders
-  // as a time and never as a millisecond figure.
-  const queued = usage(page).locator('.usage-request-stages>li').filter({ hasText: 'Queued' }).first();
-  await expect(queued).not.toContainText('ms');
-  await expect(usage(page)).toContainText('gemini-cli/model'); await expect(usage(page)).toContainText('failed');
-  // Missing measurements render as '—' chips, never as invented zeros.
-  await expect(usage(page)).toContainText('—'); await expect(usage(page)).toContainText('Synthetic request failure.');
-});
-for (const theme of ['dark', 'light']) test(`request outcomes keep fixed semantic colors in ${theme}: completed green, failed red, cancelled neutral (T14/R17)`, async ({ page }) => {
-  await page.goto('/usage-context?requests'); await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
-  await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  await usage(page).getByRole('tab', { name: 'Requests', exact: true }).click();
-  const outcomeColor = (outcome: string) => usage(page).locator(`.usage-request-outcome-${outcome}`).evaluate(node => getComputedStyle(node).color);
-  const tokenColor = (name: string) => page.evaluate(token => { const probe = document.createElement('span'); probe.style.color = `var(${token})`; document.body.appendChild(probe); const color = getComputedStyle(probe).color; probe.remove(); return color; }, name);
-  await expect(usage(page).locator('.usage-request-outcome-cancelled')).toContainText('cancelled');
-  expect(await outcomeColor('completed')).toBe(await tokenColor('--success-fg'));
-  expect(await outcomeColor('failed')).toBe(await tokenColor('--danger-fg'));
-  // A cancelled request is a neutral terminal state, never a warning/needs-input amber.
-  expect(await outcomeColor('cancelled')).toBe(await tokenColor('--muted'));
-  expect(await outcomeColor('cancelled')).not.toBe(await tokenColor('--warning-fg'));
-});
-test('Usage has separate Cost, Tokens and Limits with exact reported data and per-metric unknowns', async ({ page }) => {
-  await page.goto('/usage-context'); await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  await expect(usage(page)).toBeVisible(); await expect(usage(page)).toContainText('0.00123456 USD');
-  await usage(page).getByRole('tab', { name: 'Tokens', exact: true }).click();
-  await expect(usage(page)).toContainText('Input tokens'); await expect(usage(page)).toContainText('Not reported');
-  await usage(page).getByRole('tab', { name: 'Limits', exact: true }).click();
-  await expect(usage(page)).toContainText('23.5%'); await expect(usage(page)).toContainText('2030'); await expect(usage(page)).not.toContainText('2030-01-01T12:34:56Z');
-  await expect(usage(page)).not.toContainText('Compact'); await expect(usage(page)).not.toContainText('Thread memory');
-});
 test('accepted receipt needs exact ownership; measured freed count is optional and reset on restart', async ({ page }) => {
   await page.goto('/usage-context'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
   await update(page, 'foreign'); await expect(context(page)).not.toContainText('Freed'); await expect(context(page)).not.toContainText('Context compacted');
@@ -485,39 +447,6 @@ test('unknown and invalid category measurements never retain stale values', asyn
   await page.goto('/usage-context'); await update(page, 'categories'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
   await expect(context(page)).toContainText('System'); await update(page, 'unknown');
   await expect(context(page)).toContainText("Context use isn't reported for this session yet."); await expect(context(page)).not.toContainText('System'); await expect(context(page)).not.toContainText('6K');
-});
-test('scope/provider filters remain in the owning modal and refresh preserves tab and selection', async ({ page }) => {
-  await page.goto('/usage-context'); await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  await usage(page).getByRole('tab', { name: 'Tokens', exact: true }).focus(); await page.keyboard.press('ArrowRight');
-  await expect(usage(page).getByRole('tab', { name: 'Limits', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await usage(page).getByRole('combobox', { name: 'Usage scope', exact: true }).click();
-  const list = usage(page).getByRole('listbox', { name: 'Usage scope', exact: true }); await expect(list).toBeVisible();
-  await list.getByRole('option', { name: 'Synthetic Alpha', exact: true }).click();
-  await usage(page).getByRole('button', { name: 'Refresh usage', exact: true }).click();
-  await expect(usage(page).getByRole('tabpanel')).not.toContainText('Synthetic Beta');
-  await usage(page).getByRole('combobox', { name: 'Usage provider', exact: true }).click();
-  await page.keyboard.press('Escape'); await expect(usage(page)).toBeVisible(); await page.keyboard.press('Escape'); await expect(usage(page)).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Open Usage', exact: true })).toBeFocused();
-});
-test('loading, empty, provider failure and refresh failure preserve honest per-metric state', async ({ page }) => {
-  await page.goto('/usage-context'); await update(page, 'loading'); await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  await expect(usage(page).getByRole('status')).toContainText('Loading usage'); await expect(usage(page)).not.toContainText('No usage recorded');
-  await update(page, 'empty'); await expect(usage(page)).toContainText('No usage recorded');
-  await update(page, 'error'); await expect(usage(page).getByRole('alert')).toContainText('Synthetic provider failure');
-  await update(page, 'refresh-error'); await usage(page).getByRole('button', { name: 'Refresh usage', exact: true }).click();
-  await expect(usage(page).getByRole('alert')).toContainText('Synthetic refresh failure'); await expect(usage(page)).toContainText('0.00123456 USD');
-});
-for (const theme of ['dark', 'light']) test(`overflow keeps header fixed, rows scroll, short/narrow ${theme}`, async ({ page }, info) => {
-  await page.setViewportSize({ width: 340, height: 320 }); await page.goto('/usage-context?overflow=1');
-  await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
-  await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  const modal = usage(page), rows = modal.getByRole('tabpanel'), header = modal.locator('.ui-modal-header');
-  const before = await header.boundingBox(); await rows.evaluate(node => node.scrollTop = node.scrollHeight);
-  expect(await header.boundingBox()).toEqual(before); expect(await rows.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  const bounds = (await modal.boundingBox())!; expect(bounds.x).toBeGreaterThanOrEqual(8); expect(bounds.y).toBeGreaterThanOrEqual(50);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(332); expect(bounds.y + bounds.height).toBeLessThanOrEqual(312);
-  expect(await modal.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-  await page.screenshot({ path: info.outputPath(`usage-${theme}-short.png`) });
 });
 for (const theme of ['dark', 'light']) test(`context category overflow and details stay reachable in ${theme}`, async ({ page }, info) => {
   await page.setViewportSize({ width: 340, height: 320 }); await page.goto('/usage-context');
@@ -670,12 +599,6 @@ test('accepted transition uses reference timing; reduced motion suppresses trave
   await page.emulateMedia({ reducedMotion: 'reduce' }); await update(page, 'pending');
   await expect(context(page).locator('.context-compaction-shimmer')).toBeHidden();
   expect(await context(page).evaluate(node => getComputedStyle(node).animationName)).toBe('none');
-});
-test('optional summary keeps whole-header disclosure and opens the same Usage through its independent body action', async ({ page }) => {
-  await page.goto('/usage-context'); const summary = page.getByRole('region', { name: 'Live usage', exact: true });
-  const header = summary.getByRole('button', { name: 'Inspect live usage', exact: true });
-  await header.focus(); await page.keyboard.press('Space'); await expect(summary.getByRole('button', { name: 'Open Usage', exact: true })).toBeVisible();
-  await summary.getByRole('button', { name: 'Open Usage', exact: true }).click(); await expect(usage(page)).toBeVisible();
 });
 
 test('invalidating a receipt ends accepted motion immediately and after its timer deadline',async({page})=>{
@@ -907,23 +830,6 @@ test('shows a blocked byte admission even when no provider request was dispatche
   await expect(budget).toContainText('Token budget unavailable');
   await expect(context(page).getByRole('region', { name: 'Last request', exact: true })).toHaveCount(0);
   await update(page, 'thread'); await expect(budget).toHaveCount(0);
-});
-
-test('Requests can filter measured providers even when no usage report exists', async ({ page }) => {
-  await page.goto('/usage-context?requests'); await update(page, 'empty');
-  await page.getByRole('button', { name: 'Open Usage', exact: true }).click();
-  const modal = usage(page);
-  await modal.getByRole('tab', { name: 'Requests', exact: true }).click();
-  const panel = modal.getByRole('tabpanel');
-  await expect(panel).toContainText('openai/model');
-  await expect(panel).toContainText('gemini-cli/model');
-  await modal.getByRole('combobox', { name: 'Usage provider', exact: true }).click();
-  await modal.getByRole('option', { name: 'provider-b', exact: true }).click();
-  await expect(panel).toContainText('gemini-cli/model');
-  await expect(panel).not.toContainText('openai/model');
-  await expect(modal.getByRole('combobox', { name: 'Usage scope', exact: true })).toHaveCount(0);
-  await modal.getByRole('tab', { name: 'Cost', exact: true }).click();
-  await expect(modal.getByRole('combobox', { name: 'Usage scope', exact: true })).toBeVisible();
 });
 
 const compactionCostUrl = '/api/threads/thread-one/compaction/candidate-visible/model-requests';

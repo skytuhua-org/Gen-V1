@@ -4,8 +4,6 @@ import { parseDesktopSurface } from '../../../packages/desktop-contract';
 import { errorMessage } from '../../../packages/ui-shell/format-utils';
 import { App } from './App';
 import { DesktopProvider } from './desktop-context';
-import { Toaster } from '../../../packages/ui-shell/Toast';
-import { TooltipLayer } from '../../../packages/ui-shell/Tooltip';
 import { ZoomIndicator } from './ZoomIndicator';
 import { SurfaceBoundary } from './SurfaceBoundary';
 import './desktop.css';
@@ -33,8 +31,6 @@ export function DesktopEntry() {
       <SurfaceBoundary resetKey="main" label="workspace">
         <App />
       </SurfaceBoundary>
-      <Toaster />
-      <TooltipLayer />
     </DesktopProvider>
   );
 }

@@ -102,8 +102,6 @@ export function Transcript({
 }: TranscriptProps) {
   const localNow = useLocalNow();
   const conversation = useRef<HTMLDivElement>(null);
-  const conversationFrame = useRef<HTMLDivElement>(null);
-  const visibleWrapper = useRef<HTMLDivElement>(null);
   const conversationMotion = useRef<ReturnType<typeof createConversationScroll> | null>(null);
   const conversationElement = useRef<HTMLElement | null>(null);
   const findNavToken = useRef<number | null>(null);
@@ -153,6 +151,12 @@ export function Transcript({
 
   const [historyCounts, setHistoryCounts] = useState<Record<string, number>>({});
   const historyStarts = useRef(new Map<string, number>());
+  // ANC05: one transient record for the current keyboard history-button action.
+  // Arms on detail===0 activation while the button owns focus, or on activation
+  // without the press-focus evidence a genuine pointer press always produces:
+  // assistive technology synthesizes full pointer/click sequences in which the
+  // control never receives focus (#4545). A postcommit effect consumes the record
+  // once to recover focus when the final page removes the button.
   const historyFocusAction = useRef<{
     owner: string;
     control: HTMLButtonElement;
@@ -162,6 +166,7 @@ export function Transcript({
   const historyControlFocusTimes = useRef(new WeakMap<HTMLButtonElement, number>());
   const historyFocusGeneration = useRef(0);
   const [historyAnchor] = useState(createHistoryAnchor);
+  // Older pages fetched once the snapshot's per-thread window is exhausted, by thread id.
   const olderMessages = useRef(new Map<string, Message[]>());
   const lastWindowHeads = useRef(new Map<string, string | undefined>());
   const [olderPageTick, setOlderPageTick] = useState(0);
@@ -193,6 +198,7 @@ export function Transcript({
     if (conversationElement.current !== element || !conversationMotion.current) {
       conversationMotion.current?.dispose();
       conversationMotion.current = createConversationScroll(element, {
+        // ANC04: the visible wrapper is the only reading root; hidden retained owners never resolve one.
         readingRoot: owner => {
           let found: HTMLElement | null = null;
           element.querySelectorAll<HTMLElement>('[data-conversation-owner]').forEach(candidate => {
@@ -239,6 +245,8 @@ export function Transcript({
     if (element?.getClientRects().length) historyAnchor.capture(owner, previousConversation.current, element);
   };
 
+  // ANC05 invalidation: genuine intent departure, blur, hide or owner replacement
+  // drops the pending record. The activation's own Enter/Space must not self-cancel.
   useEffect(() => {
     const dropOnKey = (event: KeyboardEvent) => {
       const record = historyFocusAction.current;
@@ -268,6 +276,8 @@ export function Transcript({
     };
   }, []);
   useEffect(() => { historyFocusAction.current = null; }, [thread?.id]);
+  // ANC05 postcommit consumption: a still-connected button keeps focus; a removed
+  // one recovers it to the scrollport only when every ownership condition holds.
   useEffect(() => {
     const record = historyFocusAction.current;
     if (!record) return;
@@ -357,7 +367,7 @@ export function Transcript({
 
   return (
     <>
-      <div className="conversation-frame" ref={conversationFrame}>
+      <div className="conversation-frame">
         {mainFind.open && mainFind.bar}
         <div
           ref={conversation}
@@ -418,7 +428,6 @@ export function Transcript({
               <div
                 key={panelThread?.id ?? 'new'}
                 hidden={!isActivePanel}
-                ref={isActivePanel ? visibleWrapper : undefined}
                 {...(isActivePanel ? { 'data-conversation-owner': historyId } : {})}
               >
                 <div className={`conversation ${!allMessages.length && !panelArtifacts.length ? 'conversation-empty' : ''}`}>

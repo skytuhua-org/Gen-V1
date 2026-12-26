@@ -18,32 +18,6 @@ async function bridge(page:Page,surface:Record<string,unknown>={kind:'main'}){
    focus:async(id:string)=>{w.__desktopCalls.push(['focus',id]);},browser:async(command:{type:string})=>{w.__desktopCalls.push(['browser',command]);if(w.__desktopFail)throw Error('Native browser action failed');if(command.type==='open')dockedBrowser={browserId:'fixture-browser',state:{url:'about:blank',title:'Browser fixture',canGoBack:false,canGoForward:false,loading:false}};}};
  },surface);
 }
-test('desktop context and usage minimize in the workspace while thread detachment stays available',async({page})=>{
- await bridge(page);
- await serveTaskFixture(page,fixture());
- await serveTaskSplitLayout(page);
- await page.goto('/');
- await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
- const overview=page.getByRole('region',{name:'Project overview window',exact:true});
- await expect(overview).toBeVisible({timeout:15000});
- await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Repair checkout failures');
- await page.getByRole('button',{name:'Collapse Project overview',exact:true}).click();
- const collapsed=page.getByRole('button',{name:'Expand Project overview',exact:true});await expect(collapsed).toHaveAttribute('aria-expanded','false');await collapsed.click();await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Repair checkout failures');
- await page.getByRole('button',{name:'Show live usage',exact:true}).click();
- const usage=page.getByRole('region',{name:'Live usage',exact:true});
- await expect(usage.getByRole('button',{name:'Open Usage details',exact:true})).toBeVisible();
- await expect(usage.locator('.floating-usage-details')).toHaveCount(0);
- await page.getByRole('button',{name:'Hide live usage',exact:true}).click();
- await expect(usage).toBeHidden();
- await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- await expect(page.getByRole('button',{name:/^Detach (thread|artifact|workspace|plan|navigation|browser)|^Minimize chat window$/})).toHaveCount(0);
- await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true})}).hover();
- await page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true}).click();
- await expect(page.getByRole('menuitem',{name:'Detach thread',exact:true})).toBeVisible();
- await page.keyboard.press('Escape');
- expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>['detach','minimize'].includes(call[0])))).toEqual([]);
-});
-test('authoritative detached plan ignores URL descriptors and restores its owning thread',async({page})=>{await bridge(page,{kind:'plan',threadId:'task-thread'});await serveTaskFixture(page,fixture());await page.goto('/?desktopWindow=ignored&threadId=wrong');await expect(page.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Repair checkout failures');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(0);await page.getByRole('button',{name:'Return to workspace',exact:true}).click();expect(await page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['reattach']);});
 test('an artifact stays editable in the main window with no new-detachment entry',async({page})=>{await bridge(page);await serveTaskFixture(page,fixture());await page.goto('/');const input=page.getByRole('textbox',{name:'Review name',exact:true});await input.fill('Ada');await expect(page.getByRole('button',{name:'Detach artifact',exact:true})).toHaveCount(0);await expect(input).toBeEnabled();await expect(input).toHaveValue('Ada');expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='detach'))).toEqual([]);});
 test('browser clients expose no native window controls',async({page})=>{await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('button',{name:'Minimize chat window',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Detach artifact',exact:true})).toHaveCount(0);});
 
@@ -81,35 +55,6 @@ test('browser draft export is explicit and does not clear the source',async({pag
 
 test('native close saves the latest edit and lease before acknowledgment, retaining source DOM',async({page})=>{await bridge(page);const host=await serveTaskFixture(page,fixture());await page.goto('/');const input=page.getByRole('textbox',{name:'Review name',exact:true});await input.fill('Final acknowledged value');const node=await input.elementHandle();expect(await page.evaluate(()=>(window as any).__closeDesktop())).toBe(true);expect(host.snapshot.userStates[0].values.name).toBe('Final acknowledged value');expect(await node!.evaluate(element=>Boolean(element.closest('[inert]')))).toBe(true);expect(await node!.evaluate(element=>element.isConnected)).toBe(true);const saved=host.commands.findIndex(command=>command.type==='state.save'),ended=host.commands.findIndex((command,index)=>index>saved&&command.type==='edit.end');expect(saved).toBeGreaterThanOrEqual(0);expect(ended).toBeGreaterThan(saved);expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='detach'))).toEqual([]);});
 test('native close freezes the same workspace editor alias after acknowledged saving',async({page})=>{await bridge(page);const host=await serveTaskFixture(page,fixture());await page.goto('/');const input=page.getByRole('textbox',{name:'Review name',exact:true});await input.fill('Workspace edit');const node=await input.elementHandle();await page.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();await expect(page.getByRole('button',{name:'Detach workspace',exact:true})).toHaveCount(0);expect(await page.evaluate(()=>(window as any).__closeDesktop())).toBe(true);await expect.poll(()=>node!.evaluate(element=>Boolean(element.closest('[inert]')))).toBe(true);expect(await node!.evaluate(element=>element.isConnected)).toBe(true);expect(host.commands.some(command=>command.type==='state.save'&&(command.payload.values as any).name==='Workspace edit')).toBe(true);expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='detach'))).toEqual([]);});
-test('sidebar detaches a thread into its own window and the main workspace stays usable',async({page})=>{
- await bridge(page);
- const s=fixture();s.threads.push({...s.threads[0],id:'second-thread',title:'Second conversation'});
- await serveTaskFixture(page,s);
- await serveTaskSplitLayout(page);
- await page.goto('/');
- await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
- const input=page.getByRole('textbox',{name:'Review name',exact:true});
- await input.fill('Sidebar edit');
- await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true})}).hover();
- await page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true}).click();
- await page.getByRole('menuitem',{name:'Detach thread',exact:true}).click();
- await expect.poll(()=>page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['detach',{kind:'thread',threadId:'task-thread'}]);
- await expect(page.locator('.notice',{hasText:'Conversation open in another window.'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Focus chat',exact:true})).toBeVisible();
- const heldComposer=page.getByRole('textbox',{name:'Message',exact:true});
- await expect.poll(()=>heldComposer.evaluate(node=>Boolean(node.closest('[inert]')))).toBe(true);
- await expect.poll(()=>input.evaluate(node=>Boolean(node.closest('[inert]')))).toBe(true);
- await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
- expect(await page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['focus','detached-1']);
- await page.getByRole('button',{name:'Second conversation Ready',exact:true}).click();
- await expect(page.getByRole('region',{name:'Reusable task surfaces / Second conversation',exact:true})).toBeVisible();
- await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- await page.evaluate(()=>(window as any).__desktopState({windows:[{id:'main',surface:{kind:'main'},ready:true,minimized:false}],focusSurface:{kind:'thread',threadId:'task-thread'}}));
- await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toHaveValue('Sidebar edit');
- await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toBeEnabled();
-});
-test('detached workspace selection does not acquire an unacknowledged second artifact editor',async({page})=>{await bridge(page,{kind:'workspace',threadId:'task-thread',tab:'artifact',artifactId:'task-surface'});const s=fixture();s.artifacts.push({...s.artifacts[0],id:'second-artifact',stateId:'second-state',title:'Second artifact'});s.userStates.push({...s.userStates[0],id:'second-state'});await serveTaskFixture(page,s);await page.goto('/');const input=page.getByRole('textbox',{name:'Review name',exact:true});await input.fill('Keep the owning editor');await page.getByRole('combobox',{name:'Workspace artifact',exact:true}).click();await page.getByRole('option',{name:'Second artifact',exact:true}).click();await expect(page.getByRole('alert').filter({hasText: 'Open this artifact from the main workspace. Your current editor is kept open.'})).toBeVisible();await expect(page.locator('[data-artifact-id="second-artifact"]')).toHaveCount(0);await expect(input).toBeEnabled();await expect(input).toHaveValue('Keep the owning editor');expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='detach'))).toEqual([]);});
-test('navigation windows never mount hidden editable artifacts or a composer',async({page})=>{await bridge(page,{kind:'navigation'});await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('complementary',{name:'Thread navigation',exact:true})).toBeVisible();await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toHaveCount(0);await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveCount(0);await page.getByRole('button',{name:'Collapse sidebar',exact:true}).click();expect(await page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['reattach']);});
 
 test('native close acknowledges an unrecovered composer workspace without detaching',async({page})=>{await bridge(page);await page.addInitScript(()=>{Object.defineProperty(indexedDB,'open',{value:()=>{throw Error('IDB unavailable');}});const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key.startsWith('harness:journal-pending:'))throw Error('Staging unavailable');return original.call(this,key,value);};});await serveTaskFixture(page,fixture());await page.goto('/');const input=page.getByRole('textbox',{name:'Message',exact:true});await expect(input).toBeDisabled();await expect(page.getByRole('alert').filter({hasText:'Draft recovery failed. Reopen this workspace to retry.'})).toBeVisible();expect(await page.evaluate(()=>(window as any).__closeDesktop())).toBe(true);expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='detach'))).toEqual([]);});
 test('upload preprocessing blocks native close before the canonical PNG is journaled',async({page})=>{await bridge(page);await page.addInitScript(()=>{const original=File.prototype.arrayBuffer;File.prototype.arrayBuffer=function(){const file=this;return new Promise<ArrayBuffer>(resolve=>{(window as any).__releaseUpload=()=>void original.call(file).then(resolve);});};});const s=fixture();s.artifacts[0].spec={root:'signature',elements:{signature:{type:'SignaturePad',props:{stateKey:'signature',initialMode:'upload'}}}};await serveTaskFixture(page,s);await page.goto('/');await page.getByLabel('Upload PNG signature',{exact:true}).setInputFiles({name:'mark.png',mimeType:'image/png',buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')});expect(await page.evaluate(()=>(window as any).__closeDesktop())).toBe(false);await expect(page.getByRole('alert')).toContainText('signature mark');expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='detach').length)).toBe(0);await expect(page.getByLabel('Upload PNG signature',{exact:true})).toBeEnabled();});
@@ -151,22 +96,6 @@ test('review: an existing native browser action remains visible and retryable',a
  await expect(page.getByRole('alert')).toContainText('Native browser action failed');expect(unhandled).toEqual([]);await expect(reload).toBeEnabled();await page.evaluate(()=>(window as any).__desktopFail=false);await reload.click();await expect(page.getByRole('alert')).toHaveCount(0);expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='browser'&&call[1].type==='reload').length)).toBe(2);expect(await page.evaluate(()=>(window as any).__desktopCalls.filter((call:any)=>call[0]==='detach'))).toEqual([]);
 });
 
-test('review: a failed detached workspace close retains the editable surface',async({page})=>{
- await bridge(page,{kind:'workspace',threadId:'task-thread',tab:'artifact',artifactId:'task-surface'});await page.addInitScript(()=>{window.harnessDesktop!.reattach=async()=>{throw Error('Dock destination is unavailable');};});await serveTaskFixture(page,fixture());await page.goto('/');const input=page.getByRole('textbox',{name:'Review name',exact:true});await input.fill('Keep this workspace edit');await page.getByRole('button',{name:'Close workspace panel',exact:true}).click();
- await expect(page.getByRole('alert').filter({hasText: 'Dock destination is unavailable'})).toBeVisible();await expect(input).toHaveValue('Keep this workspace edit');await expect(input).toBeEnabled();
-});
-
-test('review: standalone workspace uses native sizing instead of inactive panel maximize controls',async({page})=>{
- await bridge(page,{kind:'workspace',threadId:'task-thread',tab:'files'});await serveTaskFixture(page,fixture());await page.goto('/');const panel=page.getByRole('complementary',{name:'Workspace panel',exact:true});await expect(panel).toBeVisible();await expect(page.getByRole('button',{name:'Maximize workspace panel',exact:true})).toHaveCount(0);await expect(page.getByRole('separator',{name:'Resize workspace panel',exact:true})).toHaveCount(0);
- await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name:'Diff',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
- await panel.getByRole('button',{name:'Close Diff tab',exact:true}).click();await expect(panel.getByRole('tab',{name:'Diff',exact:true})).toHaveCount(0);await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toHaveAttribute('aria-selected','true');await expect(panel.getByRole('tab',{name:'Artifact',exact:true})).toBeFocused();
-});
-
-test('review: detached browser follows saved theme and subsequent system changes',async({page})=>{
- await page.emulateMedia({colorScheme:'light'});await bridge(page,{kind:'browser',browserId:'theme-review'});const snapshot=fixture();snapshot.settings.theme='dark';const host=await serveTaskFixture(page,snapshot);await page.goto('/');await expect(page.locator('.desktop-browser-toolbar')).toBeVisible();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
- snapshot.settings.theme='light';await host.publish();await expect(page.locator('html')).toHaveAttribute('data-theme','light');snapshot.settings.theme='system';await page.emulateMedia({colorScheme:'dark'});await host.publish();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await page.emulateMedia({colorScheme:'light'});await expect(page.locator('html')).toHaveAttribute('data-theme','light');
-});
-
 async function checkSinglePanelOpener(page:Page,draft:string){
  const composer=page.getByRole('textbox',{name:'Message',exact:true});await composer.fill(draft);
  await expect(composer).toHaveCount(1);const retained=await composer.elementHandle();
@@ -182,14 +111,6 @@ test('M15 panel opener: an ordinary new conversation has one reachable workspace
  const host=await serveTaskFixture(page,snapshot);await serveTaskSplitLayout(page,snapshot);await page.goto('/');
  await checkSinglePanelOpener(page,'Retain the ordinary new-conversation draft');
  expect(host.commands.filter(command=>['message.send','thread.create','run.stop','run.resume'].includes(command.type))).toEqual([]);
-});
-
-test('M15 panel opener: a pinned native thread retains its workspace control',async({page})=>{
- // Scripted native bridge with real App; this does not launch an installed desktop.
- await bridge(page,{kind:'thread',threadId:'task-thread'});const host=await serveTaskFixture(page,fixture());await page.goto('/');
- await checkSinglePanelOpener(page,'Retain the pinned native-thread draft');await expect(page.locator('.workspace-controls')).toHaveCount(0);
- expect(host.commands.filter(command=>['message.send','thread.create','run.stop','run.resume'].includes(command.type))).toEqual([]);
- expect(await page.evaluate(()=>(window as any).__desktopCalls)).toEqual([]);
 });
 
 test('native close waits for a source backup to finish parsing and retains a failed import until retry',async({page})=>{
@@ -260,42 +181,4 @@ test('native close waits for a source backup to finish parsing and retains a fai
  expect(await page.evaluate(()=>(window as unknown as {__closeDesktop:()=>Promise<boolean>}).__closeDesktop())).toBe(true);
  expect(host.commands.filter(command=>['message.send','thread.create','run.stop','run.resume'].includes(command.type))).toEqual([]);
  expect(await page.evaluate(()=>(window as unknown as {__desktopCalls:unknown[][]}).__desktopCalls.filter(call=>call[0]==='detach'))).toEqual([]);
-});
-test('retained native thread header cancels a move on blur',async({page})=>{
- await bridge(page,{kind:'thread',threadId:'task-thread'});await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'Detach chat',exact:true}).click();const handle=page.getByRole('button',{name:'Move chat panel',exact:true});await handle.hover();await page.mouse.down();
- try{const chat=page.getByRole('main',{name:'Chat',exact:true});await expect(chat).toHaveAttribute('data-tracking','true');await page.evaluate(()=>window.dispatchEvent(new Event('blur')));await expect(chat).toHaveAttribute('data-tracking','false');}finally{await page.mouse.up();}
-});
-for(const resize of [{edge:'left',dx:-80,dy:0,cancel:false},{edge:'top',dx:0,dy:-80,cancel:true}])test(`retained native thread reflows during ${resize.edge} resize and ${resize.cancel?'rolls back':'persists'} the result`,async({page})=>{
- await page.emulateMedia({reducedMotion:'reduce'});await bridge(page,{kind:'thread',threadId:'task-thread'});await serveTaskFixture(page,fixture());await page.goto('/');
- const input=page.getByRole('textbox',{name:'Message',exact:true}),chat=page.getByRole('main',{name:'Chat',exact:true});await expect(input).toBeEnabled();await input.fill('Keep this draft and selection');await input.evaluate(element=>(element as HTMLTextAreaElement).setSelectionRange(5,9));
- await page.getByRole('button',{name:'Detach chat',exact:true}).click();await expect(chat).toHaveAttribute('data-chat-mode','popup');await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));const node=await input.elementHandle();
- const measure=()=>chat.evaluate(element=>{const matrix=new DOMMatrixReadOnly(getComputedStyle(element).transform),text=element.querySelector('.message .markdown')!,walker=document.createTreeWalker(text,NodeFilter.SHOW_TEXT),range=document.createRange();const first=walker.nextNode()!;range.setStart(first,0);range.setEnd(first,Math.min(5,first.textContent!.length));const glyph=range.getBoundingClientRect();return {width:element.clientWidth,height:element.clientHeight,x:matrix.a,y:matrix.d,glyphWidth:glyph.width,glyphHeight:glyph.height};});
- const before=await measure(),saved=await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY),handle=page.getByRole('button',{name:`Resize chat ${resize.edge}`,exact:true}),box=(await handle.boundingBox())!;
- await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();
- try{
-  await page.mouse.move(box.x+box.width/2+resize.dx,box.y+box.height/2+resize.dy,{steps:6});await expect(chat).toHaveAttribute('data-tracking','true');
-  await expect.poll(async()=>{const current=await measure();return resize.dx?current.width-before.width:current.height-before.height;}).toBeGreaterThan(40);
-  const during=await measure();expect(during.x).toBeCloseTo(1,5);expect(during.y).toBeCloseTo(1,5);expect(during.glyphWidth).toBeCloseTo(before.glyphWidth,1);expect(during.glyphHeight).toBeCloseTo(before.glyphHeight,1);
-  expect(await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY)).toBe(saved);
-  if(resize.cancel)await page.keyboard.press('Escape');
- }finally{await page.mouse.up();}
- await expect(chat).toHaveAttribute('data-tracking','false');const after=await measure();
- if(resize.cancel){await expect.poll(async()=>(await measure()).width).toBe(before.width);await expect.poll(async()=>(await measure()).height).toBe(before.height);expect(await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY)).toBe(saved);}
- else{expect(after.width).toBeGreaterThan(before.width+40);expect(JSON.parse((await page.evaluate(key=>localStorage.getItem(key),CHAT_LAYOUT_KEY))!).popup.width).toBeGreaterThan(before.width+40);}
- expect(await node!.evaluate(element=>element===document.querySelector('textarea[aria-label="Message"]'))).toBe(true);await expect(input).toHaveCount(1);await expect(input).toHaveValue('Keep this draft and selection');expect(await input.evaluate(element=>[(element as HTMLTextAreaElement).selectionStart,(element as HTMLTextAreaElement).selectionEnd])).toEqual([5,9]);
-});
-test('retained native thread placement animation never scales readable content',async({page})=>{
- await page.emulateMedia({reducedMotion:'no-preference'});await bridge(page,{kind:'thread',threadId:'task-thread'});await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- await page.evaluate(()=>{document.documentElement.dataset.motion='full';const animate=Element.prototype.animate;Element.prototype.animate=function(frames,options){const animation=animate.call(this,frames,options);if(this.matches('.chat-view-surface'))animation.pause();return animation;};});
- await page.getByRole('button',{name:'Detach chat',exact:true}).click();const chat=page.getByRole('main',{name:'Chat',exact:true});
- const scales=await chat.evaluate(element=>{const animations=element.getAnimations();return animations.flatMap(animation=>{const duration=Number(animation.effect!.getTiming().duration),scales=[0,.5].map(progress=>{animation.currentTime=duration*progress;const matrix=new DOMMatrixReadOnly(getComputedStyle(element).transform);return [matrix.a,matrix.d];});animation.finish();return scales;});});
- expect(scales).toHaveLength(2);for(const [x,y]of scales){expect(x).toBeCloseTo(1,5);expect(y).toBeCloseTo(1,5);}
-});
-test('retained native thread has no retired switch-layout control',async({page})=>{
- await bridge(page,{kind:'thread',threadId:'task-thread'});await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();await expect(page.getByRole('button',{name:'Switch layout',exact:true})).toHaveCount(0);
-});
-test('retained native thread ignores the retired layout-cycle shortcut',async({page})=>{
- await bridge(page,{kind:'thread',threadId:'task-thread'});await serveTaskFixture(page,fixture());await page.goto('/');
- const input=page.getByRole('textbox',{name:'Message',exact:true}),chat=page.getByRole('main',{name:'Chat',exact:true});await expect(input).toBeEnabled();await input.focus();await expect(chat).toHaveAttribute('data-chat-mode','full');await page.keyboard.press('Control+Shift+L');await expect(chat).toHaveAttribute('data-chat-mode','full');
 });

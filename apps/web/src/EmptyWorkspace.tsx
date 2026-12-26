@@ -28,8 +28,7 @@ export function EmptyWorkspace({
                 What should we build in{' '}
                 <button type="button" className="empty-project-step" onClick={onProject}>
                   {projectName}
-                </button>
-                ?
+                </button>{'?'}
               </>
             ) : (
               'What should we build?'

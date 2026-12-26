@@ -2,7 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { PlanStatus } from "../apps/web/src/PlanStatus";
-import { DelegatedAgentTranscript } from "../apps/web/src/DelegatedAgentTranscript";
 import { timelineSnapshot } from "./e2e/plan-timeline-fixture";
 import type { PlanRecord } from "../packages/contracts/planning";
 
@@ -53,14 +52,6 @@ describe("plan timeline presentation", () => {
     expect(html).not.toContain('Start <span>');
     expect(html).toContain('End of published plan');
     expect(html).toContain('aria-label="Completed or accepted steps"');
-  });
-  it("renders the existing nested delegated transcript from its complete canonical plan", () => {
-    const html = renderToStaticMarkup(createElement(DelegatedAgentTranscript, {snapshot: timelineSnapshot(), threadId: 'thread-a', agentId: 'child'}));
-    expect(html).toContain('Evidence helper');
-    expect(html).toContain('Completed');
-    expect(html).not.toContain('Plan unavailable');
-    expect(html).not.toContain('data-agent-id="core"');
-    expect(html).not.toContain('Read-only delegated transcript');
   });
   it("keeps the summary compact: completion count first, completed details closed, active and waiting work open", () => {
     const html = render();

@@ -33,7 +33,7 @@ export interface ConversationKeyboardShortcutsInput {
   setLayout: Dispatch<SetStateAction<ShellLayout>>;
   setSearchFocusRequest: Dispatch<SetStateAction<number>>;
   composerPending: MutableRefObject<boolean>;
-  newThreadRef: MutableRefObject<(projectId?: string, model?: string) => Promise<void>>;
+  newThreadRef: MutableRefObject<(projectId?: string | null, model?: string) => Promise<void>>;
   mobile: boolean;
   panelOpenRef: MutableRefObject<boolean>;
   rescuePanelFocus: () => void;
@@ -84,6 +84,8 @@ export function useConversationKeyboardShortcuts(input: ConversationKeyboardShor
         return true;
       };
 
+      // Editable targets own every key: only the stop chord is evaluated, and it
+      // consumes the event only when a working thread was actually stopped.
       if (editableTarget) {
         if (matchesShortcut(event, keybindingsForPlatform.stop) && stopOwner()) event.preventDefault();
         return;

@@ -34,8 +34,6 @@ export interface WorkspaceContextValue {
   openTabs?: WorkspaceTab[];
   openTab?: (tab: WorkspaceTab) => void;
   closeTab?: (tab: WorkspaceTab) => void;
-  pinnedTabs?: WorkspaceTab[];
-  setTabPinned?: (tab: WorkspaceTab, pinned: boolean) => void;
   documentWindow?: OpenDocumentWindow | null;
   requestOpenDocument?: (id:string) => void;
   closeDocument?: (id:string) => void;

@@ -10,7 +10,6 @@ export interface ShellLayout {
   rightPanelWidth: number;
   activeTab: WorkspaceTab;
   openTabs: WorkspaceTab[];
-  pinnedTabs: WorkspaceTab[];
   activeArtifactId: string | null;
   folded: Record<string, boolean>;
 }
@@ -24,7 +23,6 @@ const defaults: ShellLayout = {
   rightPanelWidth: 500,
   activeTab: 'artifact',
   openTabs: [],
-  pinnedTabs: [],
   activeArtifactId: null,
   folded: {},
 };
@@ -40,19 +38,18 @@ export function readShellLayout(): ShellLayout {
     const activeTab = value.activeTab && storedOpen.includes(value.activeTab)
       ? value.activeTab
       : storedOpen[0] ?? 'artifact';
+    // The side panel starts closed on every launch; its tabs and width are kept.
     return {
       ...defaults,
       sidebarCollapsed: value.sidebarCollapsed === true,
       sidebarWidth: typeof value.sidebarWidth === 'number' && Number.isFinite(value.sidebarWidth)
         ? Math.max(232, Math.min(380, value.sidebarWidth))
         : defaults.sidebarWidth,
-      rightPanelOpen: value.rightPanelOpen === true,
       rightPanelWidth: typeof value.rightPanelWidth === 'number' && Number.isFinite(value.rightPanelWidth)
         ? Math.max(280, Math.min(720, value.rightPanelWidth))
         : defaults.rightPanelWidth,
       activeTab,
       openTabs: storedOpen,
-      pinnedTabs: [],
       activeArtifactId: typeof value.activeArtifactId === 'string' ? value.activeArtifactId : null,
       folded: value.folded && typeof value.folded === 'object'
         ? Object.fromEntries(Object.entries(value.folded).filter(([key, state]) => key.length < 220 && typeof state === 'boolean'))
