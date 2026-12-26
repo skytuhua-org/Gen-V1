@@ -3,7 +3,7 @@ import { Markdown } from './Markdown';
 import './task-motion.css';
 import { readMotionPolicy, observeMotionPolicy, resolveMotionDuration } from './motion-policy';
 
-export const TASK_MOTION = Object.freeze({ step: 180, status: 220, height: 180, branch: 180, chunk: 120, sibling: 60, popover: 140, path: 450, check: 90 });
+export const TASK_MOTION = Object.freeze({ step: 180, status: 220, height: 180, branch: 180 });
 export const reducedMotion = () => readMotionPolicy() !== 'full';
 export function animateTask(element: Element | null, frames: Keyframe[], duration: number, tokens?: { duration: string; easing: string }) {
   if (!element) return;

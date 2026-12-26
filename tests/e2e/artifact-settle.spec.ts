@@ -39,7 +39,8 @@ async function settleDisclosure(page: Page, open: boolean) {
 }
 const disclosureExtent = (page: Page) => page.locator('.disclosure-node').first().evaluate(node => {
   const regions = Array.from(node.querySelectorAll<HTMLElement>('.disclosure > .task-motion-region')).concat(Array.from(node.querySelectorAll<HTMLElement>(':scope > .disclosure-branch-region')));
-  return regions.reduce((sum, region) => sum + (region.querySelector('.task-motion-inner')?.getBoundingClientRect().height ?? 0), 0);
+  // A closed region is display:none, so show it for the synchronous measurement.
+  return regions.reduce((sum, region) => { region.style.display = 'block'; const height = region.querySelector('.task-motion-inner')?.getBoundingClientRect().height ?? 0; region.style.display = ''; return sum + height; }, 0);
 });
 
 for (const width of [768, 1024, 1440]) for (const recoveredOpen of [false, true]) for (const failed of [false, true]) {

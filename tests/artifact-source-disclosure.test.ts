@@ -58,6 +58,9 @@ describe('artifact source disclosure behavior', () => {
     await pw(region).toBeHidden();
 
     await menuTrigger.click();
+    await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
+    await pw(region).toBeVisible();
+    await menuTrigger.click();
     await page.getByRole('menuitem', { name: 'Hide source', exact: true }).click();
     await pw(menuTrigger).toBeFocused();
     await pw(region).toBeHidden();

@@ -12,7 +12,7 @@ type CheckStatus='not-run'|'running'|'passed'|'failed'|'skipped'|'blocked'|'unkn
 const statusKind:Record<CheckStatus,StatusKind>={'not-run':'neutral',running:'running',passed:'success',failed:'error',skipped:'neutral',blocked:'pending',unknown:'pending'};
 const statusLabel:Record<CheckStatus,string>={'not-run':'Not run',running:'Running',passed:'Passed',failed:'Failed',skipped:'Skipped',blocked:'Blocked',unknown:'Unknown'};
 const duration=(value:number|undefined)=>value===undefined?'':value>=1000?`${(value/1000).toFixed(value>=10000?0:1)}s`:`${Math.round(value)}ms`;
-export type SoftwareSelectionCause='pointer'|'keyboard';
+type SoftwareSelectionCause='pointer'|'keyboard';
 
 function CheckState({status,entityId,statusDurationMs=120}:{status:CheckStatus;entityId?:string;statusDurationMs?:number}){
   const ref=useRef<HTMLSpanElement>(null),previous=useRef({entityId,status}),handles=useRef<Animation[]>([]);

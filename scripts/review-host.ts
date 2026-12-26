@@ -191,7 +191,7 @@ export class ReviewRuntime implements RuntimeAdapter {
         this.source(input,'metrics',EVERYDAY_REVIEW_DATA.Stats);this.source(input,'choices',EVERYDAY_REVIEW_DATA.Comparison);this.source(input,'schedule',EXPLORATION_REVIEW_DATA.schedule);this.source(input,'logs',EXPLORATION_REVIEW_DATA.logs);
         this.source(input,'reviewItems',INTERACTION_REVIEW_DATA.ReviewQueue);this.source(input,'editableRecords',INTERACTION_REVIEW_DATA.EditableTable);this.source(input,'parameters',INTERACTION_REVIEW_DATA.ParameterControls);
         this.source(input, 'workBoard', WORK_OBJECT_REVIEW_DATA.board); this.source(input, 'workArchitecture', WORK_OBJECT_REVIEW_DATA.architecture); this.source(input, 'workTrace', WORK_OBJECT_REVIEW_DATA.trace);
-         await this.present(input, catalogSpec(grants.pdf, grants.image,grants.annotation || grants.image), 'Component catalog', { inspect: { kind: 'agent', prompt: 'Acknowledge the submitted local choice' } });
+         await this.present(input, catalogSpec(grants.pdf, grants.image), 'Component catalog', { inspect: { kind: 'agent', prompt: 'Acknowledge the submitted local choice' } });
       }
       check(); this.event(input, 'settled', { aborted: false });
     } catch (error) { if (controller.signal.aborted) this.event(input, 'settled', { aborted: true }); else this.event(input, 'error', { message: error instanceof Error ? error.message : String(error) }); }
