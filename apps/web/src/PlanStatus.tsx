@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowDownToLine, GitBranch, MoreHorizontal, TriangleAlert } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { GitBranch, TriangleAlert } from "lucide-react";
 import type { Snapshot, Thread } from "../../../packages/contracts";
 import type { AgentJob } from "../../../packages/contracts/planning";
 import {
@@ -7,10 +7,7 @@ import {
   projectPlanTimeline,
   type PlanSnapshot,
 } from "../../../packages/core/plan-timeline";
-import { ActionMenu } from "../../../packages/ui-shell/ActionMenu";
 import { LoadingState } from "./LoadingState";
-import { animateTask } from "./task-motion";
-import { readMotionPolicy } from "./motion-policy";
 import { TimelineStep, AgentLane } from "./plan-timeline/TimelineRows";
 import { ReadingPosition } from "./plan-timeline/ReadingPosition";
 import "./plan-status.css";
@@ -20,6 +17,7 @@ export interface PlanStatusProps {
   threadId?: string;
   loading?: boolean;
   error?: string;
+  onRetry?: () => void;
   focusAgentId?: string;
   onOpenAgentTranscript?: (job: AgentJob, threadId: string) => void;
 }
@@ -80,7 +78,7 @@ export const togglePlanCollapse = (
   return next;
 };
 
-export function PlanStatus({ snapshot, threadId, loading, error, focusAgentId, onOpenAgentTranscript }: PlanStatusProps) {
+export function PlanStatus({ snapshot, threadId, loading, error, onRetry, focusAgentId, onOpenAgentTranscript }: PlanStatusProps) {
   const prefix = useId();
   const incoming = snapshot.data
     .filter(
@@ -139,7 +137,6 @@ export function PlanStatus({ snapshot, threadId, loading, error, focusAgentId, o
       /* Optional disclosure preferences never block the plan. */
     }
   }, [collapsed]);
-  const [menuOpen, setMenuOpen] = useState(false);
   const identity = (kind: string, id: string) => JSON.stringify([threadId, kind, id]);
   const open = (kind: string, id: string, status?: string) =>
     resolvePlanOpen(collapsed, identity(kind, id), kind, status);
@@ -154,58 +151,6 @@ export function PlanStatus({ snapshot, threadId, loading, error, focusAgentId, o
     }
   }, [record, owner]);
   const sectionRef = useRef<HTMLElement | null>(null);
-  const fillRef = useRef<HTMLSpanElement | null>(null);
-  const progressBaseline = useRef<{ key: string; percent: number } | null>(null);
-  const statusBaseline = useRef(new Map<string, string>());
-  const seenOwner = useRef<string | undefined>(undefined);
-  const publishedOwners = useRef(new Set<string>());
-  const firstEffectDone = useRef(false);
-  useLayoutEffect(() => {
-    const timeline = projection?.timeline;
-    if (!record || !timeline) return;
-    const ownerKey = `${threadId}:${owner?.runId}:${owner?.epoch}`;
-    const steps = timeline.steps;
-    const complete = steps.filter((step) => step.status === "completed" || step.status === "accepted").length;
-    const percent = steps.length ? Math.round((100 * complete) / steps.length) : 0;
-    let accepted = false;
-    if (seenOwner.current !== ownerKey) {
-      seenOwner.current = ownerKey;
-      statusBaseline.current = new Map(steps.map((step) => [step.id, step.status]));
-    } else {
-      for (const step of steps) {
-        const before = statusBaseline.current.get(step.id);
-        statusBaseline.current.set(step.id, step.status);
-        if (before && !["accepted", "completed"].includes(before) && ["accepted", "completed"].includes(step.status)) {
-          accepted = true;
-          const node = sectionRef.current?.querySelector<HTMLElement>(`#${CSS.escape(`${prefix}-step-${step.id}`)} .plan-step-node`);
-          animateTask(node ?? null, [{ opacity: 0.6 }, { opacity: 1 }], 120, { duration: "--ui-motion-none", easing: "--ui-ease-enter" });
-        }
-      }
-    }
-    const fill = fillRef.current;
-    if (fill) {
-      const previous = progressBaseline.current;
-      progressBaseline.current = { key: ownerKey, percent };
-      if (accepted && previous && previous.key === ownerKey && previous.percent !== percent) {
-        const matrix = getComputedStyle(fill).transform.match(/^matrix\(([^,)]+)/);
-        const from = matrix ? parseFloat(matrix[1]) : previous.percent / 100;
-        fill.getAnimations().forEach((animation) => animation.cancel());
-        animateTask(fill, [{ transform: `scaleX(${from})` }, { transform: `scaleX(${percent / 100})` }], 160, { duration: "--ui-motion-none", easing: "--ui-ease-enter" });
-      }
-    }
-    if (!firstEffectDone.current) {
-      firstEffectDone.current = true;
-      // A record present on the first commit is a restore, not a new publication.
-      if (mountedAtBaseline.current) { publishedOwners.current.add(ownerKey); return; }
-    }
-    if (publishedOwners.current.has(ownerKey) || readMotionPolicy() !== "full") return;
-    publishedOwners.current.add(ownerKey);
-    // First publication ornament: the joining line under parallel branches.
-    const join = sectionRef.current?.querySelector<HTMLElement>(".plan-join");
-    if (join) animateTask(join, [{ opacity: 0.55 }, { opacity: 1 }], 140, { duration: "--ui-motion-none", easing: "--ui-ease-enter" });
-  }, [record, owner, projection, prefix, threadId]);
-  const mountedAtBaseline = useRef<boolean | null>(null);
-  if (mountedAtBaseline.current === null) mountedAtBaseline.current = Boolean(record && projection?.timeline);
   const invalid =
     unavailable || invalidLinks ||
     Boolean(
@@ -232,28 +177,20 @@ export function PlanStatus({ snapshot, threadId, loading, error, focusAgentId, o
               {error ||
                 (invalid
                   ? "Ask the agent to refresh the plan."
-                  : "Steps and assigned work appear when a plan is published.")}
+                  : "Steps appear here when the agent creates a plan.")}
             </p>
+            {onRetry && (
+              <button type="button" className="secondary" onClick={onRetry}>
+                {invalid || error ? "Retry" : "Refresh"}
+              </button>
+            )}
           </>
         )}
       </section>
     );
 
   const timeline = projection.timeline;
-  const plan = record.value;
-  const complete = timeline.steps.filter(
-    (step) => step.status === "completed" || step.status === "accepted",
-  ).length;
-  const percent = timeline.steps.length ? Math.round((100 * complete) / timeline.steps.length) : 0;
-  const current =
-    timeline.steps.find((step) => step.status === "running") ??
-    timeline.steps.find((step) =>
-      ["blocked", "review_required", "failed", "interrupted"].includes(step.status),
-    );
   const stepDomId = (id: string) => `${prefix}-step-${id}`;
-  const allOpen =
-    timeline.steps.every((step) => open("step", step.id, step.status)) &&
-    plan.agents.every((job) => open("agent", job.id, job.status));
   const agentProps = { open, toggle, snapshot, threadId: timeline.threadId, onOpenAgentTranscript };
   if (focusAgentId) {
     const lanes = [...timeline.steps.flatMap(step => step.agents), ...timeline.unassignedAgents];
@@ -261,96 +198,50 @@ export function PlanStatus({ snapshot, threadId, loading, error, focusAgentId, o
     const lane = lanes.find(item => item.job.id === focusAgentId);
     return lane ? <section className="plan-status" aria-label={`Agent plan: ${lane.job.name}`}><ul className="plan-agent-lanes"><AgentLane lane={lane} {...agentProps}/></ul></section> : <p role="status">This subagent record is no longer available.</p>;
   }
-  const jump = () => {
-    if (!current) return;
-    setCollapsed((old) => ({ ...old, [identity("step", current.id)]: false }));
-    const target = document.getElementById(stepDomId(current.id));
-    target?.scrollIntoView({ block: "start", behavior: "instant" });
-    target?.querySelector<HTMLButtonElement>(".plan-step-summary")?.focus({ preventScroll: true });
-  };
   return (
     <ReadingPosition updateKey={`${record.revision}:${owner?.runId}:${owner?.epoch}`} key={threadId}>
       <section
         ref={sectionRef}
         className="plan-status"
-        aria-label={`Task plan: ${record.value.title}`}
+        aria-label="Task plan"
         aria-busy={loading || undefined}
       >
-        <p className="surface-purpose">Live status of the running plan. Expand a step or agent to see its work.</p>
-        <header className="plan-status-header">
-          <div className="plan-context-toolbar" aria-label="Plan progress and actions">
-            <span className="plan-completion" title={`Plan revision ${timeline.revision}`}>
-              {complete}/{timeline.steps.length} complete
-            </span>
-            <div className="plan-toolbar-actions">
-              {current && (
-                <button type="button" className="quiet plan-jump" aria-label="Scroll to the step currently running" onClick={jump}>
-                  <ArrowDownToLine size={14} aria-hidden="true" />
-                  <span>Jump to running step</span>
-                </button>
-              )}
-              {timeline.steps.length > 0 && (
-                <div className="plan-toolbar-disclosure">
-                  <ActionMenu
-                    label="Plan actions"
-                    icon={<MoreHorizontal size={16} aria-hidden="true" />}
-                    open={menuOpen}
-                    onOpenChange={setMenuOpen}
-                    items={[
-                      {
-                        id: "disclose",
-                        label: allOpen ? "Collapse all" : "Expand all",
-                        onSelect: () =>
-                          setCollapsed((old) => {
-                            const next = { ...old };
-                            for (const step of timeline.steps) next[identity("step", step.id)] = allOpen;
-                            for (const job of plan.agents) next[identity("agent", job.id)] = allOpen;
-                            return next;
-                          }),
-                      },
-                    ]}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-          <div
-            className="plan-overall-bar"
-            role="progressbar"
-            aria-label="Completed or accepted steps"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            aria-valuetext={`${complete} of ${timeline.steps.length} steps completed or accepted`}
-          >
-            <span className="plan-overall-fill" ref={fillRef} style={{ width: "100%", transform: `scaleX(${percent / 100})` }} />
-          </div>
-        </header>
         {(error || invalid) && (
-          <p className="plan-update-error" role="status">
-            {error ||
-              "The latest plan is invalid. Showing the last valid revision; ask the agent to refresh it."}
-          </p>
+          <div className="changes-error-banner" role="alert">
+            <p className="plan-update-error">
+              {error ||
+                "The latest plan is invalid. Showing the last valid revision; ask the agent to refresh it."}
+            </p>
+            {onRetry && (
+              <button type="button" onClick={onRetry}>
+                Retry
+              </button>
+            )}
+          </div>
         )}
         {timeline.steps.length ? (
-          <>
-            <ol className="plan-steps" aria-label={timeline.authority === "approved" ? "Approved plan" : "Proposed plan"}>
-              {timeline.steps.map((step, index) => (
-                <TimelineStep
-                  key={step.id}
-                  step={step}
-                  index={index}
-                  steps={timeline.steps}
-                  domId={stepDomId(step.id)}
-                  stepDomId={stepDomId}
-                  {...agentProps}
-                />
-              ))}
-            </ol>
-            <p className="plan-boundary plan-end">End of published plan</p>
-          </>
+          <ol className="plan-steps" aria-label={timeline.authority === "approved" ? "Approved plan" : "Proposed plan"}>
+            {timeline.steps.map((step, index) => (
+              <TimelineStep
+                key={step.id}
+                step={step}
+                index={index}
+                steps={timeline.steps}
+                domId={stepDomId(step.id)}
+                stepDomId={stepDomId}
+                {...agentProps}
+              />
+            ))}
+          </ol>
         ) : (
-          <p className="plan-status-note">No steps published.</p>
+          <div className="plan-empty">
+            <p className="plan-status-note">No steps yet.</p>
+            {onRetry && (
+              <button type="button" className="secondary" onClick={onRetry}>
+                Refresh
+              </button>
+            )}
+          </div>
         )}
         {timeline.unassignedAgents.length > 0 && (
           <section className="plan-unassigned" aria-label="Available agents">

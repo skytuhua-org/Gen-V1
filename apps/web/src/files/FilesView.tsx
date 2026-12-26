@@ -384,11 +384,19 @@ export function FilesView({
 									!folder.pending &&
 									!folder.error &&
 									visible.length === 0 && (
-										<p className="files-message">
-											{filter
-												? "No matches."
-												: "Folder is empty."}
-										</p>
+										<div className="files-message files-folder-empty">
+											<p>
+												{filter
+													? "No files match this filter."
+													: "Files in this folder appear here."}
+											</p>
+											<button
+												type="button"
+												onClick={() => (filter ? setFilter("") : onRefresh())}
+											>
+												{filter ? "Clear filter" : "Refresh"}
+											</button>
+										</div>
 									)}
 								{limitNote && (
 									<p className="files-message files-limit">{limitNote}</p>
@@ -482,7 +490,10 @@ export function FilesView({
 						>
 							<File size={22} />
 							<strong>Choose a file</strong>
-							{source === "project" && <p>Shows current working copy content.</p>}
+							{source === "project" && <p>File previews appear here.</p>}
+							<button type="button" onClick={() => (treeOpen ? onRefresh() : setTreeOpen(true))}>
+								{treeOpen ? "Refresh" : "Browse files"}
+							</button>
 						</div>
 					)}
 				</section>
