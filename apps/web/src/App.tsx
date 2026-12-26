@@ -31,7 +31,7 @@ import { createExplorerOpenHandler } from './explorer-open-project';
 import { useFileReferenceContext } from './FileReference';
 import type { FileReference } from './file-references';
 import type { FileRevealRequest } from './files/file-reveal';
-import { journalCompareAndSwap, journalFlush, journalReadRecord, journalWrite } from './journal';
+import { journalCompareAndSwap, journalFlush, journalReadRecord, journalWrite, settleJournalHandoff } from './journal';
 import { ariaKeyShortcuts, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
 import { LoadingState } from './LoadingState';
 import { readString, remove as removeStored, storageKeys, writeString } from './local-store';
@@ -57,7 +57,6 @@ import { useConversationKeyboardShortcuts } from './useConversationKeyboardShort
 import { useModelCatalog } from './useModelCatalog';
 import { useModalRegion } from './focus';
 import { ComposerSkeleton } from './ViewSkeletons';
-import { prepareSourceOwnerHandoff } from './workbench-recovery';
 import { useWorkspaceState } from './workspace-api';
 import { WorkspaceProvider, type WorkspaceContextValue, type WorkspaceTab } from './workspace-context';
 import { createWorkspaceNotifications } from './workspace-notifications';
@@ -460,21 +459,15 @@ export function App() {
     void desktop.bridge.setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage }).catch(() => {});
   }, [desktop, preferences.composerSpellcheck, preferences.spellcheckLanguage]);
 
-  const prepareSourceJournal = async () => {
-    if (thread) {
-      await prepareSourceOwnerHandoff({
-        threadId: thread.id,
-        projectId: thread.projectId ?? null,
-        workspaceId: thread.workspaceId ?? null,
-      });
-    }
+  const saveDrafts = async () => {
+    if (thread) await settleJournalHandoff([`draft:${thread.id}`, `agents-pending:${thread.id}`]);
     await journalFlush();
   };
   const prepareWorkspace = async () => {
-    await prepareSourceJournal();
+    await saveDrafts();
     await prepareEditorHandoff();
   };
-  useDesktopCloseGuard('composer-journal:shell', () => prepareSourceJournal());
+  useDesktopCloseGuard('composer-journal:shell', () => saveDrafts());
 
   const [announcement, setAnnouncement] = useState('');
   const [alert, setAlert] = useState('');
@@ -517,7 +510,7 @@ export function App() {
   // or abort a thread switch.
   const select = (id: string | null) => {
     selectNow(id);
-    void prepareSourceJournal().catch(cause => reportError(messageOf(cause)));
+    void saveDrafts().catch(cause => reportError(messageOf(cause)));
   };
   const selectRef = useRef(select);
   selectRef.current = select;
@@ -1033,7 +1026,7 @@ export function App() {
             create={projectId => void newThreadRef.current(projectId).catch(cause => reportError(messageOf(cause)))}
             settings={() => { setSettingsSection('general'); setSettingsOpen(true); }}
             rename={item => {
-              void prepareSourceJournal().then(() => {
+              void saveDrafts().then(() => {
                 renameSelected.current = false;
                 selectNow(item.id);
                 setTitle(displayThreadTitle(item));
