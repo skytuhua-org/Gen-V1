@@ -1,19 +1,104 @@
-import {Select} from '../../../packages/ui-shell/Select';
-import {settingsOperation} from './settings-operations';
-import {useEffect,useState} from 'react';
-import {integrationInventoryResponseSchema,integrationStatusSchema,type IntegrationStatus,type PonytailMode} from '../../../packages/contracts/integrations.ts';
-import {getJson,postJson} from './api';
-import {checkedResponse} from './response-validation';
-import {errorMessage} from '../../../packages/ui-shell/format-utils';
-import {integrationPlainError,inventoryPlainError} from './integration-errors';
+import { useEffect, useState } from 'react';
+import { integrationInventoryResponseSchema, integrationStatusSchema, type IntegrationStatus } from '../../../packages/contracts/integrations.ts';
+import { errorMessage } from '../../../packages/ui-shell/format-utils';
+import { getJson, postJson } from './api';
+import { integrationPlainError, inventoryPlainError } from './integration-errors';
+import { checkedResponse } from './response-validation';
+import { settingsOperation } from './settings-operations';
 
-export function IntegrationSettings({query=''}:{query?:string}){
- const [items,setItems]=useState<IntegrationStatus[]>([]),[error,setError]=useState(''),[inventoryError,setInventoryError]=useState(''),[busy,setBusy]=useState<string|null>(null),[loading,setLoading]=useState(true);
- const load=()=>getJson<unknown>('/api/integrations').then(value=>checkedResponse(integrationInventoryResponseSchema,value,'The integration inventory response is invalid.')).then(value=>setItems(value.integrations));
- const loadInventory=(alive:()=>boolean)=>getJson<unknown>('/api/integrations').then(value=>checkedResponse(integrationInventoryResponseSchema,value,'The integration inventory response is invalid.')).then(value=>{if(alive())setItems(value.integrations);}).catch(cause=>{if(alive())setInventoryError(errorMessage(cause, 'Integration inventory could not load.'));}).finally(()=>{if(alive())setLoading(false);});
- const recheckInventory=()=>{setInventoryError('');setLoading(true);void loadInventory(()=>true);};
- useEffect(()=>{let alive=true;void loadInventory(()=>alive);return()=>{alive=false;};},[]);
- const update=(id:string,type:string,payload:Record<string,unknown>={})=>{setBusy(id);setError('');void settingsOperation(()=>postJson<unknown>(`/api/integrations/${encodeURIComponent(id)}/commands`,{id:crypto.randomUUID(),type,payload}).then(value=>checkedResponse(integrationStatusSchema,value,'The integration command response is invalid.')).then(load)).catch(cause=>setError(errorMessage(cause, 'Integration could not be updated.'))).finally(()=>setBusy(null));};
- const tokens=query.toLowerCase().trim().split(/\s+/).filter(Boolean),matching=items.filter(item=>tokens.every(token=>`${item.name} ${item.id} ${item.version} ${item.state} ${item.capabilities.skills.join(' ')} ${item.capabilities.commands.join(' ')}`.toLowerCase().includes(token)));
- return <div className="integration-settings">{loading&&<p role="status" className="muted">Reading bundled integrations…</p>}{error&&<p role="status" className="error-text">{error}</p>}{inventoryError&&<div className="integration-error" role="status"><p className="error-text">{inventoryPlainError(inventoryError)}</p><details className="integration-error-details"><summary>Technical details</summary><p>{inventoryError}</p></details><button type="button" className="quiet integration-recheck" onClick={recheckInventory}>Recheck</button></div>}{matching.map(item=><section className="settings-row" key={item.id}><div className="settings-row-copy"><h2>{item.name}</h2><p className="integration-readiness" data-state={item.state}>Status: {item.state}</p><p>Version {item.version} · {item.installed?'Bundled locally':'Payload unavailable'}{item.capabilities.mcp?' · Starts on use':''}{item.id==='context7'?' · Online documentation':''}</p>{item.error&&<div className="integration-error"><p className="error-text">{integrationPlainError(item.error,item.name)}</p><details className="integration-error-details"><summary>Technical details</summary><p>{item.error}</p></details><button type="button" className="quiet integration-recheck" onClick={()=>{void load();}}>Recheck</button></div>}{item.capabilities.skills.length>0&&<p>{item.capabilities.skills.length} skills · {item.capabilities.commands.length} commands{item.capabilities.hooks.length?` · ${item.capabilities.hooks.length} hooks`:''}</p>}</div><div className="settings-row-control">{item.id==='ponytail'&&<Select aria-label="Ponytail mode" disabled={busy===item.id||!item.installed} value={item.mode??'full'} onValueChange={mode=>update(item.id,'configure',{mode:mode as PonytailMode})} options={[{value:'off',label:'Off'},{value:'lite',label:'Lite'},{value:'full',label:'Full'},{value:'ultra',label:'Ultra'}]}/>}<button className="settings-switch" role="switch" aria-label={`${item.name} integration`} aria-checked={item.enabled} disabled={busy===item.id||!item.installed} onClick={()=>update(item.id,item.enabled?'disable':'enable')}><span/></button></div></section>)}</div>;
+export function IntegrationSettings() {
+  const [items, setItems] = useState<IntegrationStatus[]>([]);
+  const [error, setError] = useState('');
+  const [inventoryError, setInventoryError] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = () =>
+    getJson<unknown>('/api/integrations')
+      .then(value => checkedResponse(integrationInventoryResponseSchema, value, 'The integration list is invalid.'))
+      .then(value => { setItems(value.integrations); setInventoryError(''); });
+
+  const reload = () => {
+    setInventoryError('');
+    setError('');
+    setLoading(true);
+    void load()
+      .catch(cause => setInventoryError(errorMessage(cause, 'Could not load integrations.')))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    let alive = true;
+    getJson<unknown>('/api/integrations')
+      .then(value => checkedResponse(integrationInventoryResponseSchema, value, 'The integration list is invalid.'))
+      .then(value => { if (alive) setItems(value.integrations); })
+      .catch(cause => { if (alive) setInventoryError(errorMessage(cause, 'Could not load integrations.')); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
+
+  const toggle = (item: IntegrationStatus) => {
+    setBusy(item.id);
+    setError('');
+    void settingsOperation(() =>
+      postJson<unknown>(`/api/integrations/${encodeURIComponent(item.id)}/commands`, {
+        id: crypto.randomUUID(),
+        type: item.enabled ? 'disable' : 'enable',
+        payload: {},
+      })
+        .then(value => checkedResponse(integrationStatusSchema, value, 'The integration response is invalid.'))
+        .then(load),
+    )
+      .catch(cause => setError(errorMessage(cause, 'Could not update integration.')))
+      .finally(() => setBusy(null));
+  };
+
+  return (
+    <section className="integration-settings" aria-label="Integrations">
+      <div className="skill-library-head">
+        <h2>Integrations</h2>
+      </div>
+      {loading && <p role="status" className="muted">Loading integrations…</p>}
+      {error && <p role="status" className="error-text">{error}</p>}
+      {inventoryError && (
+        <div className="settings-row integration-error" role="status">
+          <div className="settings-row-copy">
+            <p className="error-text">{inventoryPlainError(inventoryError)}</p>
+          </div>
+          <div className="settings-row-control">
+            <button type="button" className="secondary" onClick={reload}>Retry</button>
+          </div>
+        </div>
+      )}
+      {!loading && !inventoryError && items.length === 0 && (
+        <p className="settings-empty">No integrations available.</p>
+      )}
+      {items.map(item => (
+        <section className="settings-row" key={item.id}>
+          <div className="settings-row-copy">
+            <h3>{item.name}</h3>
+            {item.error && (
+              <p className="error-text">
+                {integrationPlainError(item.error, item.name)}{' '}
+                <button type="button" className="quiet" onClick={reload}>Retry</button>
+              </p>
+            )}
+          </div>
+          <div className="settings-row-control">
+            <button
+              type="button"
+              className="settings-switch"
+              role="switch"
+              aria-label={item.name}
+              aria-checked={item.enabled}
+              disabled={busy === item.id || !item.installed}
+              onClick={() => toggle(item)}
+            >
+              <span/>
+            </button>
+          </div>
+        </section>
+      ))}
+    </section>
+  );
 }
