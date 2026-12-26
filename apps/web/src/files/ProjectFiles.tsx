@@ -56,12 +56,6 @@ import {
 	type EditorApi,
 	type EditorUiState,
 } from "./ProjectFileEditor";
-import {
-	emptySlots,
-	transitionSlots,
-	PIN_LIMIT,
-	type PreviewSlots,
-} from "./pinned-previews";
 
 type ProjectFile = ProjectFileResponse;
 type ProjectPreview =
@@ -103,7 +97,7 @@ function ProjectFilesReader({
 	onRevealHandled,
 }: ProjectFilesProps) {
 	const [path, setPath] = useState(""),
-		[slots, setSlots] = useState<PreviewSlots>(emptySlots),
+		[selected, setSelected] = useState<FilesEntry | null>(null),
 		[bindingId, setBindingId] = useState<string | undefined>(),
 		[launching, setLaunching] = useState(false),
 		[launchError, setLaunchError] = useState<string | null>(null),
@@ -116,8 +110,6 @@ function ProjectFilesReader({
 		[revealLine, setRevealLine] = useState<number>(),
 		[revealVersion, setRevealVersion] = useState(0),
 		[imageMode, setImageMode] = useState<FilesMode>("fit"),
-		[capReason, setCapReason] = useState(false),
-		[slotStatus, setSlotStatus] = useState(""),
 		[attributionLine, setAttributionLine] = useState<number | null>(null),
 		[editing, setEditing] = useState(false),
 		[editorUi, setEditorUi] = useState<EditorUiState | null>(null),
@@ -137,11 +129,6 @@ function ProjectFilesReader({
 		} | null>(null),
 		[previewFocusNonce, setPreviewFocusNonce] = useState(0);
 	const wrap = wrapOverride ?? preferences.wordWrap;
-	const activeEntry =
-		slots.transient?.path === slots.activePath
-			? slots.transient
-			: (slots.pins.find((entry) => entry.path === slots.activePath) ?? null);
-	const selected = activeEntry;
 	const imageKind = selected ? imageKindFor(selected.name) : null,
 		useImage = imageKind !== null && imageMode !== "source";
 	const bindingRef = useRef(bindingId);
@@ -157,7 +144,7 @@ function ProjectFilesReader({
 			if (bindingRef.current !== observed) {
 				bindingRef.current = observed;
 				setBindingId(observed);
-				setSlots(emptySlots());
+				setSelected(null);
 				setEditing(false);
 				setEditorUi(null);
 				setConfirm(null);
@@ -302,29 +289,6 @@ function ProjectFilesReader({
 			active,
 			readCapability,
 		);
-	const apply = useCallback(
-		(transition: Parameters<typeof transitionSlots>[1]) => {
-			const result = transitionSlots(slots, transition);
-			setSlots(result.state);
-			setCapReason(result.capped);
-			if (result.refresh && result.state.activePath === slots.activePath)
-				preview.refresh();
-			return result;
-		},
-		[slots, preview],
-	);
-	const announce = useCallback(
-		(transition: Parameters<typeof transitionSlots>[1], verb: string, path: string) => {
-			const result = apply(transition);
-			setSlotStatus(
-				result.capped
-					? "Six files are pinned. Unpin or close one to pin another."
-					: verb + " " + displayFilePath(path),
-			);
-			return result;
-		},
-		[apply],
-	);
 	const previewValue = preview.value,
 		file = previewValue?.kind === "text" ? previewValue.file : null;
 	const canEdit = capability.value?.available === true;
@@ -544,13 +508,10 @@ function ProjectFilesReader({
 					// heading target, request the host focus handoff so keyboard
 					// users land in the preview instead of losing their place.
 					if (!fragment) setPreviewFocusNonce((nonce) => nonce + 1);
-					apply({
-						kind: "open",
-						entry: {
-							name: target.split("/").at(-1)!,
-							path: target,
-							kind: "file",
-						},
+					setSelected({
+						name: target.split("/").at(-1)!,
+						path: target,
+						kind: "file",
 					});
 				};
 				if (editing && editorApi.current?.isDirty())
@@ -558,7 +519,7 @@ function ProjectFilesReader({
 				else open();
 			}
 		},
-		[selected?.path, apply, editing],
+		[selected?.path, editing],
 	);
 	// Reveal requests arrive from assistant file references; one-shot per id.
 	useEffect(() => {
@@ -578,10 +539,10 @@ function ProjectFilesReader({
 		};
 		if (selected?.path === reveal.path) preview.refresh();
 		else if (editing && editorApi.current?.isDirty())
-			setConfirm({ name: selected?.name ?? "file", action: () => apply({ kind: "open", entry }) });
+			setConfirm({ name: selected?.name ?? "file", action: () => { setEditing(false); setSelected(entry); } });
 		else {
 			if (selected?.path !== entry.path) setEditing(false);
-			apply({ kind: "open", entry });
+			setSelected(entry);
 		}
 		setRevealLine(reveal.line);
 		setRevealVersion((value) => value + 1);
@@ -822,26 +783,15 @@ function ProjectFilesReader({
 		const open = () => {
 			setRevealLine(undefined);
 			setImageMode("fit");
-			if (selected?.path !== entry.path) setEditing(false);
-			apply({ kind: "open", entry });
+			if (selected?.path === entry.path) {
+				preview.refresh();
+			} else {
+				setEditing(false);
+				setSelected(entry);
+			}
 		};
 		if (selected?.path === entry.path) open();
 		else guarded(open);
-	};
-	const closeEntry = (entry: FilesEntry) => {
-		const action = () => {
-			if (entry.path === selected?.path) setEditing(false);
-			return announce({ kind: "close", path: entry.path }, "Closed", entry.path)
-				.focus;
-		};
-		if (editing && editorApi.current?.isDirty() && entry.path === selected?.path) {
-			setConfirm({
-				name: selected?.name ?? "file",
-				action: () => void action(),
-			});
-			return null;
-		}
-		return action();
 	};
 	return (
 		<>
@@ -976,26 +926,10 @@ function ProjectFilesReader({
 						setImageMode("fit");
 						setEditing(false);
 						setPath(next);
-						apply({ kind: "directory" });
+						setSelected(null);
 					});
 				}}
 				onSelect={openEntry}
-				projectPreviews={{
-					slots,
-					busy: preview.pending,
-					failed: !!preview.error,
-					status: slotStatus,
-					capped: capReason,
-					capLimit: PIN_LIMIT,
-					onActivate: openEntry,
-					onPinActive: (entry) => {
-						announce({ kind: "pin", entry }, "Pinned", entry.path);
-					},
-					onUnpinActive: (entry) => {
-						announce({ kind: "unpin", path: entry.path }, "Unpinned", entry.path);
-					},
-					onClose: closeEntry,
-				}}
 				onRefresh={() => {
 					folder.refresh();
 					if (!editing) preview.refresh();

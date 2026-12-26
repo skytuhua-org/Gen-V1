@@ -35,13 +35,6 @@ import {
 	type FileMenuAction,
 } from "./FileContextMenu";
 import type { FilesRead } from "./useFilesRead";
-import { slotItems } from "./pinned-previews";
-import {
-	FilesPinControl,
-	FilesPreviewStrip,
-} from "./pinned-preview-ui";
-import type { ProjectPreviews } from "./pinned-preview-ui";
-export type { ProjectPreviews } from "./pinned-preview-ui";
 import "./files.css";
 
 export function FilesView({
@@ -64,7 +57,6 @@ export function FilesView({
 	previewFocusNonce,
 	limitNote,
 	terminalLaunch,
-	projectPreviews,
 	fileActions,
 	revealVersion,
 	onDirectory,
@@ -100,7 +92,6 @@ export function FilesView({
 		run: (entry: FilesEntry, action: FileMenuAction) => Promise<void>;
 	};
 	terminalLaunch?: TerminalLaunch;
-	projectPreviews?: ProjectPreviews;
 	/** Bumps once per reveal request: clears the filter and opens the preview. */
 	revealVersion?: number;
 	onDirectory: (path: string) => void;
@@ -176,9 +167,6 @@ export function FilesView({
 			openPreview();
 		}
 	}, [revealVersion]);
-	const slots = projectPreviews?.slots,
-		stripItems = slots ? slotItems(slots) : [];
-	const emptyFocusRef = useRef<HTMLDivElement>(null);
 	const parts = path.split("/").filter(Boolean);
 	return (
 		<div
@@ -276,7 +264,6 @@ export function FilesView({
 				className="files-content"
 				data-tree-open={treeOpen}
 				data-selected={!!selected}
-				data-has-slots={stripItems.length > 0}
 			>
 				<nav
 					className="files-directory"
@@ -420,13 +407,6 @@ export function FilesView({
 					aria-busy={preview.pending}
 					onKeyDown={onPreviewKeyDown}
 				>
-					{projectPreviews && (
-						<FilesPreviewStrip
-							projectPreviews={projectPreviews}
-							openPreview={openPreview}
-							emptyFocusRef={emptyFocusRef}
-						/>
-					)}
 					{selected ? (
 						<>
 							<header>
@@ -435,12 +415,6 @@ export function FilesView({
 								</strong>
 								{preview.controls}
 								{lineAttribution?.action}
-								{projectPreviews && slots && (
-									<FilesPinControl
-										selected={selected}
-										projectPreviews={projectPreviews}
-									/>
-								)}
 								{headerActions}
 								<span className="files-preview-actions">
 									{previewActions}
@@ -514,7 +488,6 @@ export function FilesView({
 					) : (
 						<div
 							className="files-message files-unselected"
-							ref={emptyFocusRef}
 							tabIndex={-1}
 						>
 							<File size={22} />
