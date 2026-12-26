@@ -23,7 +23,7 @@ export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
   useEffect(() => () => {
     const invoker = opener.current;
     if (invoker && invoker !== document.body && invoker !== document.documentElement && invoker.isConnected && invoker.getClientRects().length) { invoker.focus({ preventScroll: true }); return; }
-    (document.querySelector<HTMLElement>('button[aria-label="App controls"]') ?? document.querySelector<HTMLElement>('input[aria-label="Search threads"]'))?.focus({ preventScroll: true });
+    (document.querySelector<HTMLElement>('button[aria-label="Settings"]') ?? document.querySelector<HTMLElement>('input[aria-label="Search threads"]'))?.focus({ preventScroll: true });
   }, []);
   useEffect(() => { if (error) heading.current?.focus({ preventScroll: true }); }, [error]);
   return <Modal open title="Settings" onClose={() => { const g = leaveGuard.current; if (g?.dirty()) { if (!g.pending()) g.confirm(props.close); } else props.close(); }} className="settings-dialog" titleRef={heading}>{Settings ? <Settings {...props} leaveGuard={leaveGuard} /> : <SettingsModuleFallback error={error} reloading={reloading} retry={retry}/>}</Modal>;
