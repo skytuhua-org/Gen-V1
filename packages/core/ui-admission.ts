@@ -73,12 +73,7 @@ export function admitArtifactContents(store: Store, threadId: string, args: Reco
   }
   const sourceActions = (args.actions === undefined ? existing?.actions ?? {} : object(args.actions)) as Record<string,ActionDefinition>;
   const actions = Object.fromEntries(Object.entries(sourceActions).map(([id,action])=>{object(action);return [id,{...action}];}));
-  const credentialSlots=new Set<string>();
-  const checkedParents=new Set<string>();
-  const inspectCredentialParents=(id:string,inForm=false)=>{const visit=id+':'+inForm;if(checkedParents.has(visit))return;checkedParents.add(visit);const node=spec?.elements[id];if(!node)return;if(node.type==='CredentialEntry'&&inForm)throw new HarnessError('INVALID_SPEC','Credential entry must be separate from action forms');for(const child of node.children??[])inspectCredentialParents(child,inForm||node.type==='Form');};
-  if(spec)inspectCredentialParents(spec.root);
-  for (const [nodeId, node] of Object.entries(spec?.elements ?? {})) {
-    if(node.type==='CredentialEntry'){const key=String(node.props.slotKey);if(credentialSlots.has(key))throw new HarnessError('INVALID_SPEC','Credential slots must have unique keys');credentialSlots.add(key);}
+  for (const node of Object.values(spec?.elements ?? {})) {
     for (const resourceKey of ['resourceId', 'beforeResourceId', 'afterResourceId']) if (typeof node.props[resourceKey] === 'string') {
       const resource = storedUiResource(store, node.props[resourceKey] as string);
       if (!resource || resource.threadId !== threadId) throw new HarnessError('CAPABILITY_DENIED', 'Component resource is not granted to this thread');
