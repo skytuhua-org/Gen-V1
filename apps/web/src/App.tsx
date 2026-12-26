@@ -98,7 +98,6 @@ import {EnvironmentSettings} from './EnvironmentSettings';
 import {PlanStatus} from './PlanStatus';
 import {FloatingWindow} from './FloatingWindow';
 import './workspace-integration.css';
-import './liquid-glass.css';
 import {AgentInbox} from './AgentInbox';
 import {BackgroundWork} from './BackgroundWork';
 import {useConversationFindControls} from './ConversationFind';
