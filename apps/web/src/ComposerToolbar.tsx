@@ -5,7 +5,6 @@ import type {ModelSource} from './project-model-defaults';
 import {Popover,setPopoverFocusProxy} from '../../../packages/ui-shell/Popover';
 import {useListNavigation} from '../../../packages/ui-shell/list-navigation';
 import {ModelPicker,type ModelPickerHandle} from './ModelPicker';
-import {useComposerPointerPress} from './composer-pointer-press';
 import './composer-toolbar.css';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 export interface ComposerToolbarProps {
@@ -43,10 +42,9 @@ const validCounts=(value:ComposerToolbarProps['changeSummary'])=>value&&Number.i
 export const showTaskActions=(threadProjectId:string|null|undefined)=>threadProjectId!=null&&threadProjectId.length>0;
 
 export function ComposerTaskActions({changeSummary,onChanges,onCreatePR,disabled=false,working=false}:Pick<ComposerToolbarProps,'changeSummary'|'onChanges'|'onCreatePR'|'disabled'|'working'>){
- const pointerPress=useComposerPointerPress();
  const [error,setError]=useState(''),counts=validCounts(changeSummary);
  async function invoke(action:()=>void|Promise<void>){setError('');try{await action();}catch(reason){setError(errorMessage(reason, 'The action could not finish. Try again.'));}}
- return <div className="composer-secondary-actions" role="group" aria-label="Task actions" {...pointerPress}>
+ return <div className="composer-secondary-actions" role="group" aria-label="Task actions">
   <button type="button" className="composer-context-chip composer-changes" aria-label="Inspect changes" title="Inspect recorded changes" disabled={disabled} onClick={()=>void invoke(onChanges)}>{changes}{counts&&counts.added+counts.removed>0?<span className="composer-change-counts"><span>+{counts.added}</span><span>−{counts.removed}</span></span>:<span>Changes</span>}</button>
   <button type="button" className="composer-context-chip composer-pr" aria-label="Create PR" title={working?'Wait for the active run to finish':'Ask the agent to prepare a pull request'} disabled={disabled||working} onClick={()=>void invoke(onCreatePR)}>{branch}<span>Create PR</span></button>
   {error&&<div className="composer-toolbar-error" role="status">{error}<button type="button" className="composer-dismiss" aria-label="Dismiss task action error" onClick={()=>setError('')}>{close}</button></div>}
@@ -131,7 +129,6 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
 }
 
 export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thinkingLevel,onThinkingChange,projectLabel,changeSummary,threadProjectId,onProject,onChanges,onCreatePR,onTranscript,disabled=false,working=false,modelScopeHint,onModelNewTask,onModelSettings,modelSource,modelProjectColor,modelProjectName,separateActions=false,leading,runtime,context,trailing,enhance}:ComposerToolbarProps){
- const pointerPress=useComposerPointerPress();
  const [listening,setListening]=useState(false),[error,setError]=useState('');
  const session=useRef<{recognition:VoiceRecognition;epoch:number;seen:Set<number>}|null>(null),epoch=useRef(0),transcript=useRef(onTranscript);
  transcript.current=onTranscript;
@@ -170,7 +167,7 @@ export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thi
    taskActionFocus.current=false;
   }
  },[threadProjectId]);
- return <div ref={toolbar} className="composer-toolbar" data-separated-actions={separateActions} {...pointerPress}>
+ return <div ref={toolbar} className="composer-toolbar" data-separated-actions={separateActions}>
   {!separateActions&&showTaskActions(threadProjectId)&&<ComposerTaskActions changeSummary={changeSummary} onChanges={onChanges} onCreatePR={onCreatePR} disabled={disabled} working={working}/>}
   <div className="composer-footer-main">
    <div className="composer-project-controls" role="group" aria-label="Project and runtime">

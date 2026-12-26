@@ -24,7 +24,6 @@ import {pastedImageFiles} from './pasted-images';
 import {toast} from '../../../packages/ui-shell/Toast';
 import {Spinner} from '../../../packages/ui-shell/Feedback';
 import {reducedMotion} from './task-motion';
-import {recordedChangeSummary} from './composer-evidence';
 import {useComposerPrediction} from './useComposerPrediction';
 import type {CompactionOutcomeV1, ModelInfo, Snapshot, Thread} from '../../../packages/contracts';
 import type {SharedAgentComposers, ComposerState, ConversationComposerTarget} from './agents-workspace/composer';
@@ -202,7 +201,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   useEffect(() => { if (busy || working || !ready) enhance.invalidate(); }, [busy, working, ready]);
   const enhanceDisabled = !enhanceEligible || composing || !draft.trim() || draftBytes > ENHANCE_MAX_DRAFT_BYTES;
   const enhanceReason = draft.trim() && !enhance.pending && ready && !busy && !working && !enhanceSupported ? ENHANCE_UNAVAILABLE_TEXT : '';
-  const project=resources.find(resource=>resource.kind==='project');const changes=useMemo(()=>recordedChangeSummary(snapshot.data,thread?.id),[snapshot.data,thread?.id]);
+  const project=resources.find(resource=>resource.kind==='project');const changes=undefined;
   const historyTitles = useMemo(() => new Map(snapshot.threads.map(item => [item.id, item.title])), [snapshot.threads]);
   useEffect(()=>{const model=models.find(model=>model.id===modelId);if(model&&thinkingLevel&&!model.thinkingLevels?.includes(thinkingLevel))chooseThinking('');},[models,modelId,thinkingLevel]);
   useEffect(() => { if (shared) return; let current = true; void journalRead<string>(`draft:${key}`).then(value => { if (current) { setDraft(value ?? ''); setReady(true); } }).catch(() => { if (current) { setReady(true); setError('Draft recovery is unavailable. Keep this tab open until your message is sent.'); } }); return () => { current = false; }; }, [key, shared]);
