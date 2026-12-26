@@ -324,6 +324,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 .widget-loading { font-size:12px; padding:15px; }
 .decision { border:1px solid var(--border); border-radius:14px; padding:18px; margin:20px 0; }
 .decision>header { display:flex; align-items:center; gap:8px; font-size:13px; font-weight:500; margin-bottom:13px; }
+.decision>header>strong { font-weight:inherit; overflow-wrap:anywhere; }
 .decision .badge { margin-left:auto; color:var(--pending); }
 .pending-dot { width:5px; height:5px; border-radius:50%; background:var(--pending); display:inline-block; flex-shrink:0; }
 .decision form { display:flex; flex-direction:column; gap:14px; margin-top:16px; }
