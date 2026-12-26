@@ -29,8 +29,6 @@ export async function discoverCapabilities(args: Record<string, unknown>) {
   const packs = details && query ? {
     ...(pageUses(catalog.SOFTWARE_DEVELOPMENT_PACK) || !exact && /software|debug|change|contract|release/.test(query) ? { softwareDevelopment: packOnPage(catalog.SOFTWARE_DEVELOPMENT_PACK) } : {}),
     ...(pageUses(catalog.EVERYDAY_PACK) || !exact && /everyday|stat|comparison/.test(query) ? { everyday: packOnPage(catalog.EVERYDAY_PACK) } : {}),
-    ...(pageUses(catalog.INTERACTION_PACK) || !exact && /interaction|record|parameter/.test(query) ? { interactions: packOnPage(catalog.INTERACTION_PACK) } : {}),
-    ...(pageUses(catalog.EXPLORATION_PACK) || !exact && /exploration|annotat|schedule|logexplor/.test(query) ? { exploration: packOnPage(catalog.EXPLORATION_PACK) } : {}),
     ...(pageUses(catalog.WORK_OBJECT_PACK) || !exact && /workflow|architecture|trace|work.?object/.test(query) ? { workObjects: packOnPage(catalog.WORK_OBJECT_PACK) } : {}),
   } : {};
   const compositionExamples=details?COMPOSITION_EXAMPLES.filter(example=>example.components.some(name=>componentPage.some(component=>component.name===name))).slice(0,2):[];

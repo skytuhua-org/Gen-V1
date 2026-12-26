@@ -58,7 +58,6 @@ export interface TranscriptProps {
   findScopeRef: RefObject<HTMLDivElement | null>;
   liveMessages: MutableRefObject<Set<string>>;
   liveTurns: MutableRefObject<Set<string>>;
-  liveEntries: MutableRefObject<Set<string>>;
   announcement: string;
   alert: string;
   onAnnouncement: (text: string) => void;
@@ -84,7 +83,6 @@ export function Transcript({
   findScopeRef,
   liveMessages,
   liveTurns,
-  liveEntries,
   announcement,
   alert,
   onAnnouncement,
@@ -311,7 +309,6 @@ export function Transcript({
             refresh={refresh}
             onDirtyWidget={onDirtyWidget}
             active={thread?.id === activeThreadId}
-            animateEntry={liveEntries.current.has(artifact.id)}
             onArchived={noteArtifactArchived}
           />
         </SurfaceBoundary>

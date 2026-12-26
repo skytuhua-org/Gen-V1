@@ -282,7 +282,7 @@ function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],anim
   }
   return nodes;
 }
-export const Markdown = memo(function Markdown({ text,animate=false,policy,streaming=false }: { text: string;animate?:boolean;initialReveal?:boolean;policy?:MarkdownPolicy;streaming?:boolean }) {
+export const Markdown = memo(function Markdown({ text,animate=false,policy,streaming=false }: { text: string;animate?:boolean;policy?:MarkdownPolicy;streaming?:boolean }) {
   const math=useMarkdownMath(text);
   // R6: reference verification gates on the explicit streaming/completion signal,
   // never the arrival flag - a live-arriving message keeps `animate` after the
@@ -296,7 +296,7 @@ export const Markdown = memo(function Markdown({ text,animate=false,policy,strea
 /** Main-reply adapter: shares one memoized block walk between the prose and an
  * opt-in outline composed outside the prose root. Equal labels gain a
  * positional suffix in source order. */
-export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,renderOutline,streaming=false }: { text:string;animate?:boolean;initialReveal?:boolean;renderOutline?:(headings:ReplyHeading[])=>ReactNode;streaming?:boolean }) {
+export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,renderOutline,streaming=false }: { text:string;animate?:boolean;renderOutline?:(headings:ReplyHeading[])=>ReactNode;streaming?:boolean }) {
   const math=useMarkdownMath(text);
   const referenceContext = useContext(FileReferenceContext);
   const fileRefs = Boolean(referenceContext) && !streaming;

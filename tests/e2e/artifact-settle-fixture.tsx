@@ -48,16 +48,16 @@ function Fixture() {
     });
     return initial;
   });
-  const [visible, setVisible] = useState(restored), [fresh, setFresh] = useState(false), [generation, setGeneration] = useState(0);
+  const [visible, setVisible] = useState(restored), [generation, setGeneration] = useState(0);
   return <main style={{ maxWidth: 1040, margin: '0 auto', padding: 24 }}>
     <nav aria-label="Fixture controls">
-      <button onClick={() => { setFresh(true); setVisible(true); }}>Publish artifact</button>
+      <button onClick={() => { setVisible(true); }}>Publish artifact</button>
       <button onClick={() => setSnapshot(value => ({ ...value, seq: value.seq + 1, artifacts: value.artifacts.map(artifact => ({ ...artifact, revision: artifact.revision + 1 })) }))}>Publish snapshot</button>
-      <button onClick={() => { setFresh(false); setGeneration(value => value + 1); setVisible(true); }}>Restore artifact</button>
+      <button onClick={() => { setGeneration(value => value + 1); setVisible(true); }}>Restore artifact</button>
       <button onClick={() => setVisible(false)}>Unmount artifact</button>
     </nav>
     <input aria-label="Conversation draft" defaultValue="Keep my conversation draft" />
-    {visible && <Artifact key={generation} artifact={snapshot.artifacts[0]} snapshot={snapshot} theme="dark" animateEntry={fresh} refresh={async next => { if (next) setSnapshot(next); }} />}
+    {visible && <Artifact key={generation} artifact={snapshot.artifacts[0]} snapshot={snapshot} theme="dark" refresh={async next => { if (next) setSnapshot(next); }} />}
     <p data-after-artifact>Conversation continues after the working object.</p>
   </main>;
 }

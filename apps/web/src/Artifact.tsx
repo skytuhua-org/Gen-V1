@@ -64,7 +64,7 @@ export function ArtifactUndoRow({ artifact, focusUndo, refresh, onRestored, onEx
  </div>;
 }
 
-export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirtyWidget, active = true, suspended = false, embedded = false, onArchived }: { artifact: ArtifactRecord; snapshot: Snapshot; theme: 'light' | 'dark'; refresh: (snapshot?: Snapshot) => Promise<void>; onDirtyWidget?: (id: string, threadId: string, dirty: boolean, discard?: () => Promise<void>) => void; animateEntry?: boolean; active?: boolean; suspended?: boolean; embedded?: boolean; onArchived?: (artifact: ArtifactRecord, focusUndo: boolean) => void }) {
+export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirtyWidget, active = true, suspended = false, embedded = false, onArchived }: { artifact: ArtifactRecord; snapshot: Snapshot; theme: 'light' | 'dark'; refresh: (snapshot?: Snapshot) => Promise<void>; onDirtyWidget?: (id: string, threadId: string, dirty: boolean, discard?: () => Promise<void>) => void; active?: boolean; suspended?: boolean; embedded?: boolean; onArchived?: (artifact: ArtifactRecord, focusUndo: boolean) => void }) {
   const workspace = useWorkspace();
   const desktop = useDesktop(), editorHeld = Boolean(suspended || desktop?.closing);
   const inWorkspace = !embedded && workspace.rightPanelOpen && workspace.activeTab === 'artifact' && workspace.activeArtifactId === incoming.id;

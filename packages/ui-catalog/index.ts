@@ -3,10 +3,6 @@ import { HarnessError, type Capability } from "../contracts/index.ts";
 import { WORKFLOW_SCHEMAS, WORKFLOW_EXAMPLES, payloadFromState } from './workflow.ts';
 import {IMAGE_COMPARE_SCHEMAS,IMAGE_COMPARE_EXAMPLES,IMAGE_COMPARE_DESCRIPTIONS} from './image-compare.ts';
 import {EVERYDAY_SCHEMAS,EVERYDAY_EXAMPLES,EVERYDAY_DESCRIPTIONS,EVERYDAY_DATA_SCHEMAS} from './everyday.ts';
-// Temporary empty shim until packages/core/discovery.ts drops this pack reference (lead reconciliation).
-export const INTERACTION_PACK={dataSchemas:{} as Record<string,unknown>};
-// Temporary empty shim until packages/core/discovery.ts drops this pack reference (lead reconciliation).
-export const EXPLORATION_PACK={version:'1.0.0',description:'',dataSchemas:{} as Record<string,unknown>};
 import { WORK_OBJECT_SCHEMAS, WORK_OBJECT_EXAMPLES, WORK_OBJECT_DESCRIPTIONS } from './work-objects.ts';
 export { WORK_OBJECT_PACK } from './work-objects.ts';
 export const EVERYDAY_PACK={dataSchemas:Object.fromEntries(Object.entries(EVERYDAY_DATA_SCHEMAS).map(([name,schema])=>[name,z.toJSONSchema(schema)]))};

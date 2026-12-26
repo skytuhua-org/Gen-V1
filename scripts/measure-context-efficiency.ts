@@ -12,7 +12,7 @@ const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 const index = await discoverCapabilities({});
 // A controlled comparison of response shapes using the SAME current definitions.
 // This is not a historical model usage/cost measurement.
-const oldShape = { components: catalog.CAPABILITIES.map(({ name, category, description }) => ({ name, category, description })), domainTools: DOMAIN_TOOLS.map(({ name, description }) => ({ name, description })), softwareDevelopment: catalog.SOFTWARE_DEVELOPMENT_PACK, everyday: catalog.EVERYDAY_PACK, interactions: catalog.INTERACTION_PACK, exploration: catalog.EXPLORATION_PACK };
+const oldShape = { components: catalog.CAPABILITIES.map(({ name, category, description }) => ({ name, category, description })), domainTools: DOMAIN_TOOLS.map(({ name, description }) => ({ name, description })), softwareDevelopment: catalog.SOFTWARE_DEVELOPMENT_PACK, everyday: catalog.EVERYDAY_PACK };
 async function entry(directory: string) {
   // Older hashed assets stay available to open clients. Directory order cannot
   // identify the entry a fresh application actually loads.

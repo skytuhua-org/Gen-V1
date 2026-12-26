@@ -180,10 +180,8 @@ export function App({ chat }: { chat?: ChatOnly }) {
   const [draftProjectId, setDraftProjectId] = useState<string | undefined>(undefined);
   const liveMessages = useRef(new Set<string>());
   const liveTurns = useRef(new Set<string>());
-  const liveEntries = useRef(new Set<string>());
   const entryThread = useRef(selectedId);
   if (entryThread.current !== selectedId) {
-    liveEntries.current.clear();
     liveMessages.current.clear();
     liveTurns.current.clear();
     entryThread.current = selectedId;
@@ -326,16 +324,10 @@ export function App({ chat }: { chat?: ChatOnly }) {
       reconcileRunProgress(value);
       const previous = snapshotRef.current;
       if (previous.seq > 0) {
-        const known = new Set(previous.artifacts.map(artifact => artifact.id));
         const knownMessages = new Set(previous.messages.map(message => message.id));
         for (const message of value.messages) {
           if (!knownMessages.has(message.id) && message.threadId === (entryThread.current ?? value.activeThreadId)) {
             liveMessages.current.add(message.id);
-          }
-        }
-        for (const artifact of value.artifacts) {
-          if (!known.has(artifact.id) && artifact.threadId === (entryThread.current ?? value.activeThreadId)) {
-            liveEntries.current.add(artifact.id);
           }
         }
       }
@@ -1137,7 +1129,6 @@ export function App({ chat }: { chat?: ChatOnly }) {
           findScopeRef={findScope}
           liveMessages={liveMessages}
           liveTurns={liveTurns}
-          liveEntries={liveEntries}
           announcement={announcement}
           alert={alert}
           onAnnouncement={setAnnouncement}
