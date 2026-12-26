@@ -8,7 +8,7 @@ export type BrowserSuiteLane='gate'|'scheduled'|'unsupported';
 export interface BrowserSuite { name:string; config:string; specs:string[]; project?:string; env?:Record<string,string>; lane?:BrowserSuiteLane; unsupported?:{owner:string;rationale:string} }
 
 export const rootBrowserSpecs = [
-  'operation-execution-advice.spec.ts',
+  'operation-execution-advice.spec.ts', 'chat-windows.spec.ts',
   'artifact-acknowledgment.spec.ts', 'clarity-data-work.spec.ts', 'dark-default.spec.ts',
   'host-loop.spec.ts', 'journal-reload.spec.ts',
   'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',

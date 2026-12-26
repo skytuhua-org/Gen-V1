@@ -2231,6 +2231,7 @@
     "tests/e2e/browser-find.spec.ts",
     "tests/e2e/chart-coordinates.playwright.config.ts",
     "tests/e2e/chart-coordinates.spec.ts",
+    "tests/e2e/chat-windows.spec.ts",
     "tests/e2e/ci-failure-panel.spec.ts",
     "tests/e2e/ci-fix.spec.ts",
     "tests/e2e/clarity-data-work.spec.ts",
