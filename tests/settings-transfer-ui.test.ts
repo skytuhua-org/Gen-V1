@@ -87,45 +87,45 @@ describe('SettingsTransfer', () => {
 
   it('previews changes, applies them in one write, then undoes via the toast', async () => {
     const page = await open();
-    await page.locator('input[type=file]').setInputFiles(file(settingsFile({sendShortcut: 'mod-enter', showWorkingSection: false})));
+    await page.locator('input[type=file]').setInputFiles(file(settingsFile({sendShortcut: 'mod-enter', archiveConfirmation: false})));
     await expect.poll(async()=>page.getByRole('dialog').isVisible()).toBe(true);
     await expect.poll(async()=>page.getByText('Will change (2)').isVisible()).toBe(true);
     expect(await page.getByText('Send shortcut').isVisible()).toBe(true);
     expect(await page.getByRole('button', {name: 'Apply 2 changes'}).isVisible()).toBe(true);
     await page.getByRole('button', {name: 'Apply 2 changes'}).click();
     await expect.poll(() => page.evaluate(() => window.settingsTransferCalls.persist.length)).toBe(1);
-    expect(await page.evaluate(() => window.settingsTransferCalls.persist[0])).toEqual({preferences: {sendShortcut: 'mod-enter', showWorkingSection: false}});
+    expect(await page.evaluate(() => window.settingsTransferCalls.persist[0])).toEqual({preferences: {sendShortcut: 'mod-enter', archiveConfirmation: false}});
     await page.getByRole('button', {name: 'Undo', exact: true}).click();
     await expect.poll(() => page.evaluate(() => window.settingsTransferCalls.persist.length)).toBe(2);
-    expect(await page.evaluate(() => window.settingsTransferCalls.persist[1])).toEqual({preferences: {sendShortcut: 'enter', showWorkingSection: true}});
+    expect(await page.evaluate(() => window.settingsTransferCalls.persist[1])).toEqual({preferences: {sendShortcut: 'enter', archiveConfirmation: true}});
     await expect.poll(async()=>page.getByRole('button', {name: 'Undo import'}).count()).toBe(0);
   });
 
   it('keeps user edits made after the import and reports the kept count', async () => {
     const page = await open();
-    await page.locator('input[type=file]').setInputFiles(file(settingsFile({sendShortcut: 'mod-enter', showWorkingSection: false})));
+    await page.locator('input[type=file]').setInputFiles(file(settingsFile({sendShortcut: 'mod-enter', archiveConfirmation: false})));
     await page.getByRole('button', {name: 'Apply 2 changes'}).click();
     await expect.poll(() => page.evaluate(() => window.settingsTransferCalls.persist.length)).toBe(1);
     await page.evaluate(() => window.setSettingsTransferPrefs(prefs => ({...prefs, sendShortcut: 'mod-enter-multiline'})));
     await page.getByRole('button', {name: 'Undo import'}).click();
     await expect.poll(() => page.evaluate(() => window.settingsTransferCalls.persist.length)).toBe(2);
-    expect(await page.evaluate(() => window.settingsTransferCalls.persist[1])).toEqual({preferences: {showWorkingSection: true}});
+    expect(await page.evaluate(() => window.settingsTransferCalls.persist[1])).toEqual({preferences: {archiveConfirmation: true}});
     await expect.poll(async()=>page.getByText('Kept 1 setting you changed after importing.').isVisible()).toBe(true);
   });
 
   it('explains current-shortcut conflicts and applies only the remaining valid changes', async () => {
     const page = await open();
-    await page.locator('input[type=file]').setInputFiles(file(settingsFile({showWorkingSection: false, keybindings: {newThread: 'Ctrl+K'}})));
+    await page.locator('input[type=file]').setInputFiles(file(settingsFile({archiveConfirmation: false, keybindings: {newThread: 'Ctrl+K'}})));
     await expect.poll(async()=>page.getByText('Ignored (1)').isVisible()).toBe(true);
     expect(await page.getByText('Shortcut conflicts with Search', {exact: false}).isVisible()).toBe(true);
     await page.getByRole('button', {name: 'Apply 1 change', exact: true}).click();
     await expect.poll(() => page.evaluate(() => window.settingsTransferCalls.persist.length)).toBe(1);
-    expect(await page.evaluate(() => window.settingsTransferCalls.persist[0])).toEqual({preferences: {showWorkingSection: false}});
+    expect(await page.evaluate(() => window.settingsTransferCalls.persist[0])).toEqual({preferences: {archiveConfirmation: false}});
   });
 
   it('refreshes a preview when current shortcuts change before confirmation', async () => {
     const page = await open();
-    await page.locator('input[type=file]').setInputFiles(file(settingsFile({showWorkingSection: false, keybindings: {newThread: 'Ctrl+Alt+M'}})));
+    await page.locator('input[type=file]').setInputFiles(file(settingsFile({archiveConfirmation: false, keybindings: {newThread: 'Ctrl+Alt+M'}})));
     await expect.poll(async()=>page.getByRole('button', {name: 'Apply 2 changes', exact: true}).isVisible()).toBe(true);
     await page.evaluate(() => window.setSettingsTransferPrefs(prefs => ({...prefs, keybindings: {...prefs.keybindings, search: 'Ctrl+Alt+M'}})));
     await page.getByRole('button', {name: 'Apply 2 changes', exact: true}).click();
@@ -134,18 +134,18 @@ describe('SettingsTransfer', () => {
     expect(await page.getByRole('alert').textContent()).toBe('Settings changed while this preview was open. Review the updated changes before applying.');
     await page.getByRole('button', {name: 'Apply 1 change', exact: true}).click();
     await expect.poll(() => page.evaluate(() => window.settingsTransferCalls.persist.length)).toBe(1);
-    expect(await page.evaluate(() => window.settingsTransferCalls.persist[0])).toEqual({preferences: {showWorkingSection: false}});
+    expect(await page.evaluate(() => window.settingsTransferCalls.persist[0])).toEqual({preferences: {archiveConfirmation: false}});
   });
 
   it('keeps current shortcuts when an inverse import would create a new conflict', async () => {
     const page = await open();
-    await page.locator('input[type=file]').setInputFiles(file(settingsFile({showWorkingSection: false, keybindings: {search: 'Ctrl+Alt+M'}})));
+    await page.locator('input[type=file]').setInputFiles(file(settingsFile({archiveConfirmation: false, keybindings: {search: 'Ctrl+Alt+M'}})));
     await page.getByRole('button', {name: 'Apply 2 changes', exact: true}).click();
     await expect.poll(() => page.evaluate(() => window.settingsTransferCalls.persist.length)).toBe(1);
     await page.evaluate(() => window.setSettingsTransferPrefs(prefs => ({...prefs, keybindings: {...prefs.keybindings, newThread: 'Ctrl+K'}})));
     await page.getByRole('button', {name: 'Undo import', exact: true}).click();
     await expect.poll(() => page.evaluate(() => window.settingsTransferCalls.persist.length)).toBe(2);
-    expect(await page.evaluate(() => window.settingsTransferCalls.persist[1])).toEqual({preferences: {showWorkingSection: true}});
+    expect(await page.evaluate(() => window.settingsTransferCalls.persist[1])).toEqual({preferences: {archiveConfirmation: true}});
     await expect.poll(async()=>page.getByText('Kept 1 shortcut to avoid conflicts with current settings.').isVisible()).toBe(true);
   });
 

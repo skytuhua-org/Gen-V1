@@ -203,9 +203,10 @@ describe('keyboard binding registry', () => {
     expect(ariaKeyShortcuts(['thread-reorder-up', 'thread-reorder-down'])).toBe('Alt+ArrowUp Alt+ArrowDown');
   });
   it('renders every registered binding from the registry and follows a rebound chord', () => {
-    const html = renderToStaticMarkup(createElement(KeyboardReference, {keybindings: {...DEFAULT_PREFERENCES.keybindings, search: 'Alt+K'}, desktop: true}));
-    expect(html.split('data-binding-id="').length - 1).toBe(KEYBOARD_BINDINGS.length);
-    for (const binding of KEYBOARD_BINDINGS) {
+    const html = renderToStaticMarkup(createElement(KeyboardReference, {keybindings: {...DEFAULT_PREFERENCES.keybindings, search: 'Alt+K'}}));
+    const visible = KEYBOARD_BINDINGS.filter(binding => binding.scope !== 'System');
+    expect(html.split('data-binding-id="').length - 1).toBe(visible.length);
+    for (const binding of visible) {
       expect(html, binding.id).toContain(`data-binding-id="${binding.id}"`);
       expect(html, binding.id).toContain(binding.label);
       expect(html, binding.scope).toContain(`<h3>${binding.scope}</h3>`);
@@ -220,11 +221,14 @@ describe('keyboard binding registry', () => {
       accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [], resources: [], archivedThreads: [],
       counts: {threads: 0, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0},
     };
-    const html = renderToStaticMarkup(createElement(SettingsView, {data, draftReferences: async () => ({threads: [], skills: [], requests: [], userStates: []}), initialSection: 'keybindings', modelError: '', refresh: async () => {}, loadModels: async () => {}, close: () => {}, addResource: () => {}}));
+    const html = renderToStaticMarkup(createElement(SettingsView, {data, initialSection: 'keybindings', modelError: '', refresh: async () => {}, loadModels: async () => {}, close: () => {}, addResource: () => {}}));
     expect(html).toContain('data-setting-id="harness-keyboard-reference"');
-    const visible = KEYBOARD_BINDINGS.filter(binding => binding.scope !== 'System');
-    expect(html.split('data-binding-id="').length - 1).toBe(visible.length);
-    for (const binding of visible) expect(html, binding.id).toContain(`data-binding-id="${binding.id}"`);
+    // Each shortcut appears once: editable, or in the read-only list below.
+    const editable = ['search', 'newThread', 'toggleSidebar', 'toggleRightPanel', 'openSettings', 'stop'];
+    for (const preference of editable) expect(html, preference).toContain(`data-setting-id="harness-keybinding-${preference}"`);
+    const listed = KEYBOARD_BINDINGS.filter(binding => binding.scope !== 'System' && !(binding.preference && editable.includes(binding.preference)));
+    expect(html.split('data-binding-id="').length - 1).toBe(listed.length);
+    for (const binding of listed) expect(html, binding.id).toContain(`data-binding-id="${binding.id}"`);
   });
 });
 

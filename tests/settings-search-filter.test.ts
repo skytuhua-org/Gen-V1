@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -7,65 +6,49 @@ import { SETTINGS_ROWS, SETTINGS_SECTIONS } from '../apps/web/src/Settings.tsx';
 import { buildSupportedSettings, searchSettings } from '../apps/web/src/settings-registry.ts';
 import { getPreferences } from '../packages/contracts/preferences.ts';
 
-const render = () => renderToStaticMarkup(createElement(AppearanceSettings, { preferences: getPreferences({}), theme: 'dark', threads: [], busy: false, save: async () => true }));
+const render = (advancedOpen: boolean) =>
+  renderToStaticMarkup(createElement(AppearanceSettings, {
+    preferences: getPreferences({}),
+    theme: 'dark',
+    busy: false,
+    save: async () => true,
+    advanced: children => createElement('details', null, createElement('summary', null, 'Advanced'), advancedOpen && children),
+  }));
+
 const supported = buildSupportedSettings(SETTINGS_ROWS, SETTINGS_SECTIONS);
 const search = (query: string, platform: 'browser' | 'desktop' = 'desktop') => searchSettings(query, supported, platform);
 
-describe('one centralized settings search (T06)', () => {
-  it('appearance renders every field without an independent child query filter', () => {
-    const html = render();
-    for (const label of ['Theme', 'Density', 'Interface font', 'Composer font', 'Chat width', 'Motion speed', 'Project colors']) expect(html).toContain(label);
+describe('simplified settings search and appearance controls', () => {
+  it('renders 4 visible appearance rows and 4 rows inside Advanced without Preview/Apply/Cancel', () => {
+    const closed = render(false);
+    for (const label of ['Theme', 'Accent', 'Density', 'Chat width', 'Advanced']) expect(closed).toContain(label);
+    for (const deleted of ['Interface font', 'Composer font', 'UI size', 'Chat size', 'Code size', 'Control radius', 'Motion speed', 'Project colors', 'Preview', 'Apply', 'Cancel']) {
+      expect(closed).not.toContain(deleted);
+    }
+    for (const label of ['Motion', 'High contrast', 'Diff colours', 'Code line wrap']) expect(closed).not.toContain(label);
+    const open = render(true);
+    for (const label of ['Motion', 'High contrast', 'Diff colours', 'Code line wrap']) expect(open).toContain(label);
+    for (const id of ['appearance-theme', 'appearance-appearanceAccent', 'appearance-density', 'chat-width', 'appearance-motion', 'appearance-contrast', 'diff-color-scheme', 'word-wrap']) {
+      expect(open).toContain(`data-setting-id="${id}"`);
+    }
   });
-  it('gives nested appearance fields stable ids derived from their preference keys', () => {
-    const html = render();
-    for (const id of ['appearance-promptFont', 'appearance-chatFontSize', 'appearance-density', 'appearance-motion', 'harness-project-colors']) expect(html).toContain(`data-setting-id="${id}"`);
-    for (const id of ['appearance-promptFont', 'appearance-chatFontSize', 'appearance-density']) expect(SETTINGS_ROWS.some(row => row.id === id)).toBe(true);
-  });
-  it('finds nested appearance fields through the registry, including prompt font', () => {
-    expect(search('prompt font').map(row => row.id)).toContain('appearance-promptFont');
-    expect(search('chat size').map(row => row.id)).toContain('appearance-chatFontSize');
-    expect(search('density').map(row => row.id)).toContain('appearance-density');
-    expect(search('project colors').map(row => row.id)).toContain('harness-project-colors');
-  });
-  it('finds providers from registered metadata without readiness work', () => {
+  it('finds kept appearance and provider rows through search', () => {
+    expect(search('theme').map(row => row.id)).toContain('appearance-theme');
+    expect(search('high contrast').map(row => row.id)).toContain('appearance-contrast');
+    expect(search('diff colours').map(row => row.id)).toContain('diff-color-scheme');
     expect(search('ChatGPT').map(row => row.id)).toContain('provider-openai');
     expect(search('Claude').map(row => row.id)).toContain('provider-claude-code');
     expect(search('accounts').map(row => row.id)).toContain('harness-accounts');
     expect(search('Copilot').map(row => row.id)).toContain('provider-github-copilot');
   });
-  it('finds the Hooks section and its rows through the registry', () => {
-    expect(search('formatter').map(row => row.id)).toEqual(expect.arrayContaining(['hooks-enabled', 'hooks-list']));
-    expect(search('automation').map(row => row.id)).toContain('hooks-enabled');
-    expect(search('hooks').every(row => row.section === 'hooks' || row.section === 'skills')).toBe(true);
-    expect(supported.find(row => row.id === 'hooks-list')?.group).toBe('Hooks');
+  it('finds Hooks, Skills, Integrations, and Learn from finished tasks in Agent', () => {
+    expect(search('hooks').map(row => row.id)).toContain('hooks-enabled');
+    expect(search('skills').map(row => row.id)).toContain('harness-skills');
+    expect(search('integrations').map(row => row.id)).toContain('harness-integrations');
+    expect(search('learn from finished tasks').map(row => row.id)).toContain('skill-learning-enabled');
   });
-  it('returns one truthful empty result for unknown phrases and keeps platform scope', () => {
+  it('returns empty for unknown queries and keeps only 5 section groups', () => {
     expect(search('no-match-9f8c7b6a')).toEqual([]);
-    expect(search('preview').length).toBeGreaterThan(0);
-    for (const row of supported) expect(['all', 'desktop', 'browser']).toContain(row.platform);
-  });
-  it('exposes purpose groups for the supported categories', () => {
-    const groups = new Set(supported.map(row => row.group));
-    expect(groups.size).toBeGreaterThan(4);
-    expect(supported.find(row => row.id === 'appearance-density')?.group).toBe('Look & feel');
-    expect(supported.find(row => row.id === 'provider-openai')?.group).toBe('Models & accounts');
-  });
-  it('gives every nested search row exact focus metadata and keeps required explicit target hooks', () => {
-    const nested = SETTINGS_ROWS.filter(row => row.searchOnly);
-    expect(nested.length).toBeGreaterThan(50);
-    expect(nested.every(row => typeof row.focusLabel === 'string' && row.focusLabel.trim().length > 0)).toBe(true);
-    const sources = ['AppearanceSettings.tsx', 'AgentFileProtection.tsx', 'EnvironmentSettings.tsx', 'NetworkProxySettings.tsx', 'SkillLibrary.tsx', 'DraftTransfer.tsx']
-      .map(file => readFileSync(new URL(`../apps/web/src/${file}`, import.meta.url), 'utf8')).join('\n');
-    for (const id of ['appearance-apply', 'appearance-save-color', 'notification-quiet-hours', 'agent-file-deny-rules', 'environment-variable-name', 'environment-variable-value', 'network-proxy-url', 'network-proxy-bypass-list', 'network-proxy-credentials', 'skill-review-after-model-iterations', 'draft-backup-file']) {
-      expect(sources).toContain(`data-setting-id="${id}"`);
-    }
-  });
-});
-
-describe('desktop-only power settings', () => {
-  it('surfaces the keep-awake rows through search on desktop only', () => {
-    expect(search('power', 'desktop').map(row => row.id)).toEqual(expect.arrayContaining(['keep-awake-tasks', 'keep-awake-schedules']));
-    expect(search('power', 'browser').map(row => row.id).filter(id => id.startsWith('keep-awake'))).toEqual([]);
-    expect(search('sleep', 'desktop').map(row => row.id)).toEqual(expect.arrayContaining(['keep-awake-tasks', 'keep-awake-schedules']));
+    expect(new Set(supported.map(row => row.sectionLabel))).toEqual(new Set(['General', 'Appearance', 'Accounts', 'Agent', 'About']));
   });
 });

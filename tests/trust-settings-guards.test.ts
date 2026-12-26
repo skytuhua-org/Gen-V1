@@ -3,24 +3,6 @@ import { basename } from "node:path";
 import { expect as browserExpect, type Page } from "@playwright/test";
 import { bundledBrowserFixture } from "./fixtures/bundled-browser.ts";
 
-const appearanceFixture = `
-import React from 'react';
-import {createRoot} from 'react-dom/client';
-import {AppearanceSettings} from './apps/web/src/AppearanceSettings';
-import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
-window.saves=[];window.leaveGuard=null;
-function App(){
-  return <AppearanceSettings
-    preferences={DEFAULT_PREFERENCES}
-    theme="dark"
-    busy={false}
-    save={async (patch, theme) => { window.saves.push({patch, theme}); return true; }}
-    registerLeaveGuard={(guard) => { window.leaveGuard = guard; }}
-  />;
-}
-createRoot(document.getElementById('root')).render(<App/>);
-`;
-
 const afpFixture = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
@@ -54,7 +36,6 @@ export class ApiError extends Error{constructor(code,message){super(message);thi
 `;
 
 describe("trust settings UI guards (#3782 T05)", () => {
-	const appearanceBrowser = bundledBrowserFixture(appearanceFixture);
 	const afpBrowser = bundledBrowserFixture(afpFixture, {
 		plugins: [{
 			name: "stub-api-boundary",
@@ -64,36 +45,6 @@ describe("trust settings UI guards (#3782 T05)", () => {
 				plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
 			},
 		}],
-	});
-
-	it("disables Apply and Preview and blocks leave-guard apply when a font size is invalid", async () => {
-		const page: Page = await appearanceBrowser.open();
-		const applyBtn = page.locator('[data-setting-id="appearance-apply"]');
-		const previewBtn = page.locator('[data-setting-id="appearance-preview"]');
-		const uiSizeInput = page.getByLabel("UI size");
-
-		// Clean initial state: Apply disabled.
-		await browserExpect(applyBtn).toBeDisabled();
-
-		// Invalid size alone must NOT enable Apply (regression for inverted !dirty && !invalidSize predicate).
-		await uiSizeInput.fill("99");
-		await browserExpect(page.getByText("Enter a whole number from 13 to 16.")).toBeVisible();
-		await browserExpect(applyBtn).toBeDisabled();
-		await browserExpect(previewBtn).toBeDisabled();
-
-		// Make another field dirty while size is still invalid: Apply/Preview must remain disabled and leave-guard apply must refuse.
-		await page.getByRole("switch", { name: "Code line wrap" }).click();
-		await browserExpect(applyBtn).toBeDisabled();
-		await browserExpect(previewBtn).toBeDisabled();
-		const guardResult = await page.evaluate(() => (window as unknown as { leaveGuard: { apply: () => Promise<boolean> } }).leaveGuard.apply());
-		expect(guardResult).toBe(false);
-		expect(await page.evaluate(() => (window as unknown as { saves: unknown[] }).saves)).toEqual([]);
-
-		// Fix size to a valid value: Apply becomes enabled and saves.
-		await uiSizeInput.fill("15");
-		await browserExpect(applyBtn).toBeEnabled();
-		await applyBtn.click();
-		await expect.poll(() => page.evaluate(() => (window as unknown as { saves: unknown[] }).saves.length)).toBe(1);
 	});
 
 	it("keeps the unsaved-changes modal open and shows validation errors when modal Save rules has invalid patterns", async () => {

@@ -1,109 +1,60 @@
-import {persistSettingsChange, SettingsRefreshError, settingsOperation, settleSettingsOperations, withSettingsFocusRetention} from './settings-operations';
+import {persistSettingsChange, SettingsRefreshError, settingsOperation, settleSettingsOperations} from './settings-operations';
 import {registerEditorHandoff} from './editor-handoff';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {notifyAccountAuthChanged,onAccountCatalogChanged,mergeAccountModels} from './account-api';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
-import { Bell, Boxes, Check, Database, ExternalLink, Folder, GitBranch, Globe, Info, Keyboard, MessageSquare, MoreHorizontal, Palette, Plug, RotateCcw, Search, Settings2, Webhook, type LucideIcon } from 'lucide-react';
+import { Check, MoreHorizontal, RotateCcw, Search } from 'lucide-react';
 import type { ModelInfo, Snapshot } from '../../../packages/contracts';
 import { getPreferences, DEFAULT_PREFERENCES, type UiPreferences } from '../../../packages/contracts/preferences';
 import { Select } from '../../../packages/ui-shell/Select';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
-import { Modal } from '../../../packages/ui-shell/Modal';
 import { toast } from '../../../packages/ui-shell/Toast';
-import { command, getModels, getShellSettings } from './api';
+import { command, getModels } from './api';
 import { PersonalInstructionsCard } from './PersonalInstructionsCard';
-import { APPEARANCE_FIELDS, SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability, type SettingsInventoryRow } from './settings-inventory';
+import { EDITABLE_BINDINGS, SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability, type SettingsInventoryRow, type SettingsSectionId } from './settings-inventory';
 export { SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability };
-import { buildSupportedSettings, searchSettings, settingVisible, GROUPS, type SupportedSettingRow } from './settings-registry';
-import { EXPLORER_INTEGRATION_TITLE, explorerIntegrationRowModel, explorerIntegrationSurfaceAllowed } from './explorer-integration-settings';
-import type { DesktopBridge, ExplorerIntegrationStatus, QuickAskRegistration } from '../../../packages/desktop-contract/index';
-import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, captureKeyForChord, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
+import { buildSupportedSettings, searchSettings, type SupportedSettingRow } from './settings-registry';
+import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, captureKeyForChord, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, resolveKeybindingsForPlatform } from './keyboard-bindings';
 import { matchesShortcut } from './shell-layout';
 import { KeyboardReference } from './KeyboardReference';
 import { SettingsTransfer } from './SettingsTransfer';
-import { DEPENDENCY_NOTICES } from './dependency-notices';
-import { DraftTransfer } from './DraftTransfer';
 import { useDesktop } from './desktop-context';
 import { Connections } from './Connections';
-import { SUBSCRIPTION_CONNECTIONS } from '../../../packages/contracts/connections';
 import { SkillLibrary } from './SkillLibrary';
 import { IntegrationSettings } from './IntegrationSettings';
 import { UpdateControl } from './UpdateControl';
-import { AppearanceSettings, NotificationSettings, DiscardAppearanceDialog, type AppearanceLeaveGuard } from './AppearanceSettings';
-import { PairedDevicesPanel } from './PairedDevicesPanel';
+import { AppearanceSettings } from './AppearanceSettings';
 import { StartupSettings } from './StartupSettings';
 import { NetworkProxySettings } from './NetworkProxySettings';
 import { AgentFileProtection } from './AgentFileProtection';
 import { HookSettings } from './HookSettings';
 import { version } from '../../../package.json';
 import {settingsDataFromSnapshot, type SettingsData} from './settings-data';
-import {snapshotDraftReferences, type DraftReferenceSource} from './draft-transfer';
+import { usagePercent } from './usage-presentation';
 import './settings.css';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
-const SECTION_ICONS: Record<string, LucideIcon> = {general: Settings2, appearance: Palette, chat: MessageSquare, providers: Plug, projects: Folder, diffs: GitBranch, skills: Boxes, hooks: Webhook, notifications: Bell, browser: Globe, keybindings: Keyboard, maintenance: Database, about: Info};
-const legacySections: Record<string, string> = { threads: 'chat', integrations: 'skills', connections: 'providers', 'source-control': 'diffs', worktrees: 'projects', archived: 'maintenance', diagnostics: 'maintenance', licenses: 'about' };
-const preferenceRows: Record<string, { key: keyof UiPreferences; options?: readonly string[]; labels?: readonly string[]; description: string }> = {
-  'time-format': { key: 'timeFormat', options: ['system', '12h', '24h'], labels: ['System', '12 hour', '24 hour'], description: 'Clock format for thread and activity timestamps.' },
-  'archive-confirmation': { key: 'archiveConfirmation', description: 'Ask before archiving.' },
-  'unpin-confirmation': { key: 'unpinConfirmation', description: 'Ask before removing a pinned thread.' },
-  'keep-awake-tasks': { key: 'keepAwakeTasks', description: 'Keep this PC awake while task runs are active. The screen can still turn off.' },
-  'keep-awake-schedules': { key: 'keepAwakeSchedules', description: 'Hold this PC awake while scheduled runs are armed.' },
-  'composer-context': { key: 'showComposerContext', description: 'Show conversation capacity beside the composer.' },
-  'harness-composer-predictions': { key: 'composerPredictions', description: 'Uses the selected model and subscription quota.' },
-  'composer-spellcheck': { key: 'composerSpellcheck', description: 'Underline misspelled words in messages you write.' },
-  'image-generation': { key: 'imageGeneration', description: 'Generate and edit images in a thread with the signed-in subscription. Generation consumes subscription usage faster than text turns.' },
-  'thread-details-items': { key: 'showThreadDetails', description: 'Show task status in the conversation header.' },
-  'project-grouping': { key: 'projectGrouping', description: 'Group sidebar threads by project.' },
-  'project-order': { key: 'projectOrder', options: ['recent', 'created', 'manual'], labels: ['Recent activity', 'Creation time', 'Manual'], description: 'Order project groups in the sidebar.' },
-  'working-shelf': { key: 'showWorkingSection', description: 'Group active tasks in the Working section.' },
-  'thread-notifications': { key: 'threadNotifications', options: ['off', 'notifications', 'sound', 'both'], labels: ['Off', 'Popups', 'Sound', 'Popups and sound'], description: 'Task completion, failure, and input requests.' },
-  'in-app-notifications': { key: 'inAppNotifications', description: 'Show notices for other tasks in the app.' },
-  'live-usage': { key: 'showUsageFooter', description: 'Show the compact Live usage summary.' },
-  'send-shortcut': { key: 'sendShortcut', options: ['enter', 'mod-enter-multiline', 'mod-enter'], labels: ['Enter to send', 'Ctrl / ⌘ Enter; expandable input', 'Ctrl / ⌘ Enter to send'], description: 'Shift Enter inserts a new line.' },
-  'paste-collapse': { key: 'pasteCollapse', options: ['off', '20', '40', '100'], labels: ['Off', 'Over 20 lines', 'Over 40 lines', 'Over 100 lines'], description: 'Long pastes become an attachment chip. Pastes over 4,000 characters also collapse. Ctrl+Shift+V pastes inline.' },
-  'diff-layout': { key: 'diffLayout', options: ['stacked', 'split'], labels: ['Stacked', 'Side by side'], description: 'Layout for recorded before/after comparisons. Unified source patches stay verbatim.' },
-  'hide-whitespace-changes': { key: 'hideWhitespace', description: 'In recorded comparisons, hide unchanged and whitespace-only lines. In unified patches, hide whitespace emphasis without changing the patch text.' },
-  'default-diff-file-state': { key: 'diffDefaultExpanded', description: 'Expand executor diff records when opening review.' },
-  'diff-color-scheme': { key: 'diffColors', options: ['red-green', 'blue-orange'], labels: ['Red and green', 'Blue and orange'], description: 'Colors for additions and removals in recorded, checkpoint, and selected change diffs.' },
-  'secret-scan': { key: 'secretScan', description: 'Scan commits and pushes for secrets before they leave this machine.' },
+// Old section ids still arrive from links and commands elsewhere in the app.
+const legacySections: Record<string, SettingsSectionId> = { chat: 'general', threads: 'general', notifications: 'general', keybindings: 'general', browser: 'general', diffs: 'appearance', 'source-control': 'appearance', providers: 'accounts', connections: 'accounts', projects: 'agent', worktrees: 'agent', skills: 'agent', integrations: 'agent', hooks: 'agent', maintenance: 'about', archived: 'about', diagnostics: 'about', licenses: 'about' };
+const preferenceRows: Record<string, { key: keyof UiPreferences; options?: readonly string[]; labels?: readonly string[]; description?: string; desktopOnly?: boolean }> = {
+  'send-shortcut': { key: 'sendShortcut', options: ['enter', 'mod-enter-multiline', 'mod-enter'], labels: ['Enter', 'Ctrl / ⌘ Enter (multiline)', 'Ctrl / ⌘ Enter'], description: 'Shift Enter adds a new line.' },
+  'composer-spellcheck': { key: 'composerSpellcheck' },
+  'thread-notifications': { key: 'threadNotifications', options: ['off', 'notifications', 'sound', 'both'], labels: ['Off', 'Popups', 'Sound', 'Popups and sound'], description: 'When a task finishes, fails or needs you.', desktopOnly: true },
+  'time-format': { key: 'timeFormat', options: ['system', '12h', '24h'], labels: ['System', '12 hour', '24 hour'] },
+  'archive-confirmation': { key: 'archiveConfirmation', description: 'Ask before archiving a thread.' },
+  'in-app-notifications': { key: 'inAppNotifications', description: 'Show notices for other tasks in the app.', desktopOnly: true },
+  'notification-preview': { key: 'notificationPreview', options: ['full', 'title', 'private'], labels: ['Message preview', 'Title only', 'Private'], description: 'What a popup shows.', desktopOnly: true },
+  'keep-awake-tasks': { key: 'keepAwakeTasks' },
+  'skill-learning-enabled': { key: 'learningEnabled', description: 'Saves useful steps as skills. Uses your subscription.' },
 };
 const SUPPORTED_SETTINGS = buildSupportedSettings(SETTINGS_ROWS, SETTINGS_SECTIONS);
-function PreferenceControl({ item, preferences, update, busy, disabled }: { item: SettingsInventoryRow; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; disabled?: boolean }) {
+const rowTitle = (id: string) => SETTINGS_ROWS.find(row => row.id === id)!.title;
+const DESKTOP_ONLY = 'Works in the Windows app only.';
+function PreferenceControl({ item, preferences, update, busy, disabled }: { item: Pick<SettingsInventoryRow, 'id' | 'title'>; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; disabled?: boolean }) {
   const definition = preferenceRows[item.id]!, value = preferences[definition.key], off = busy || disabled;
   if (definition.options) return <Select aria-label={item.title} disabled={off} value={String(value)} onValueChange={next => void update({ [definition.key]: next })} options={definition.options.map((option, index) => ({ value: option, label: definition.labels?.[index] ?? option }))}/>;
   // Keep keyboard focus on the switch during a write so a repeat press can't activate the dialog's Close button.
   return <button type="button" role="switch" aria-label={item.title} aria-checked={Boolean(value)} aria-disabled={busy || undefined} disabled={disabled} className="settings-switch" onClick={() => { if (!off) void update({ [definition.key]: !value }); }}><span/></button>;
-}
-function SecretScanControl({ enabled, busy, onChange }: { enabled: boolean; busy: boolean; onChange: (value: boolean) => Promise<void> }) {
-  const [confirming, setConfirming] = useState(false);
-  return <>
-    <button type="button" role="switch" aria-label="Check for secrets before commit and push" aria-checked={enabled} disabled={busy} className="settings-switch" onClick={() => { if (enabled) setConfirming(true); else void onChange(true); }}><span/></button>
-    <Modal open={confirming} title="Turn off secret checks?" onClose={() => setConfirming(false)} className="dialog">
-      <p>Commits and pushes from Gen will no longer be checked.</p>
-      <footer className="dialog-actions"><button type="button" className="quiet" onClick={() => setConfirming(false)}>Cancel</button><button type="button" className="primary" disabled={busy} onClick={() => { setConfirming(false); void onChange(false); }}>Turn off</button></footer>
-    </Modal>
-  </>;
-}
-
-function ExplorerIntegrationRow({ api }: { api: NonNullable<DesktopBridge['explorerIntegration']> }) {
-  const [status, setStatus] = useState<ExplorerIntegrationStatus | null>(null), [applying, setApplying] = useState(false), [failure, setFailure] = useState<'read' | 'write' | null>(null);
-  const read = useCallback(async () => { try { setStatus(await api.get()); setFailure(null); } catch { setFailure('read'); } }, [api]);
-  useEffect(() => { void read(); }, [read]);
-  const toggle = async () => {
-    if (applying) return;
-    setApplying(true); setFailure(null);
-    try { setStatus(await api.set(status?.enabled !== true)); }
-    catch {
-      try { setStatus(await api.get()); setFailure('write'); }
-      catch { setFailure('read'); }
-    } finally { setApplying(false); }
-  };
-  const model = explorerIntegrationRowModel({ status, applying, failure });
-  return <section className="settings-row" data-setting-id="explorer-integration">
-    <div className="settings-row-copy"><h2>{EXPLORER_INTEGRATION_TITLE}</h2><p id="explorer-integration-helper" role={applying || failure ? 'status' : undefined} className={model.danger ? 'error-text' : undefined}>{model.helper}{model.retry && <> <button type="button" onClick={() => void (model.retry === 'read' ? read() : toggle())}>Retry</button></>}</p></div>
-    <div className="settings-row-control"><button type="button" role="switch" aria-label={EXPLORER_INTEGRATION_TITLE} aria-checked={model.checked} aria-describedby="explorer-integration-helper" disabled={model.disabled} className="settings-switch" style={applying ? { opacity: .55 } : undefined} onClick={() => void toggle()}><span/></button></div>
-  </section>;
 }
 function ShortcutInput({ action, label, value, bindings, save, busy }: { action: keyof UiPreferences['keybindings']; label: string; value: string; bindings: UiPreferences['keybindings']; save: (key: string, value: string) => void; busy: boolean }) {
   const desktop = useDesktop();
@@ -113,7 +64,7 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
   const commit = (chord: string) => {
     const clash = PREFERENCE_BINDINGS.find(binding => binding.preference !== action && bindings[binding.preference] === chord);
     if (clash) { setConflict({ chord, label: clash.label }); setError(''); return; }
-    if (MODIFIER_REQUIRED_BINDINGS.has(action) && chordNeedsModifier(chord)) { setConflict(null); setError('Thread switching shortcuts need a Ctrl, Alt or Meta modifier.'); return; }
+    if (MODIFIER_REQUIRED_BINDINGS.has(action) && chordNeedsModifier(chord)) { setConflict(null); setError('Add Ctrl, Alt or Meta.'); return; }
     const overlap = findChordConflict(chord, action, bindings);
     if (overlap) { setConflict(null); setError(`Conflicts with “${overlap}”.`); return; }
     setConflict(null); setError(''); save(action, chord);
@@ -131,7 +82,7 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
       if (/^F(?:[1-9]|1[0-2])$/.test(key)) { if (!desktop && isReservedChord(key)) return reject('Chrome keeps that shortcut. Pick another.'); commit(key); return; }
       return reject(reserved ? "That key can't be a shortcut." : 'Add a modifier: shortcuts must use Ctrl, Alt or Shift.');
     }
-    if (reserved && !(event.key === ' ' && action === 'quickAsk')) return reject("That key can't be a shortcut.");
+    if (reserved) return reject("That key can't be a shortcut.");
     const chord = [event.ctrlKey ? 'Ctrl' : '', event.metaKey ? 'Meta' : '', event.altKey ? 'Alt' : '', event.shiftKey ? 'Shift' : '', key].filter(Boolean).join('+');
     // Browser-reserved only: the desktop app registers real accelerators and may honor chords Chrome keeps.
     if (!desktop && isReservedChord(chord)) return reject('Chrome keeps that shortcut. Pick another.');
@@ -147,8 +98,7 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
   </span>;
 
 }
-export interface LeaveGuardChannel { current: {dirty: () => boolean; pending: () => boolean; confirm: (proceed: () => void) => void} | null; }
-function SpellcheckLanguageControl({ item, preferences, update, busy, desktop }: { item: SettingsInventoryRow; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; desktop: ReturnType<typeof useDesktop> }) {
+function SpellcheckLanguageControl({ title, preferences, update, busy, desktop }: { title: string; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; desktop: ReturnType<typeof useDesktop> }) {
   const [languages, setLanguages] = useState<{ platformManaged: boolean; available: string[] } | null>(null);
   useEffect(() => { let active = true; void desktop?.bridge.spellcheckLanguages?.().then(value => { if (active) setLanguages(value); }).catch(() => { if (active) setLanguages({ platformManaged: false, available: [] }); }); return () => { active = false; }; }, [desktop?.bridge]);
   const displayNames = new Intl.DisplayNames([navigator.language], { type: 'language' });
@@ -157,15 +107,15 @@ function SpellcheckLanguageControl({ item, preferences, update, busy, desktop }:
   const labels = (languages?.available ?? []).map(tag => ({ tag, label: displayNames.of(tag) ?? tag }));
   const collisions = new Set(labels.map((a, i) => labels.some((b, j) => i !== j && a.label === b.label)).map((hit, i) => hit ? labels[i]!.tag : '').filter(Boolean));
   const options = [{ value: '', label: 'Match system' }, ...[...labels].sort((a, b) => a.label.localeCompare(b.label)).map(({ tag, label }) => ({ value: tag, label: collisions.has(tag) ? `${label} (${tag})` : label }))];
-  return <Select aria-label={item.title} disabled={busy} value={preferences.spellcheckLanguage ?? ''} onValueChange={next => void update({ spellcheckLanguage: next === '' ? null : next })} options={options}/>;
+  return <Select aria-label={title} disabled={busy} value={preferences.spellcheckLanguage ?? ''} onValueChange={next => void update({ spellcheckLanguage: next === '' ? null : next })} options={options}/>;
 }
 export interface SettingsActions {
-  environmentSettings?: ReactNode; openBrowser?: (url: string) => Promise<void>;
+  environmentSettings?: ReactNode;
   modelError: string; refresh: () => Promise<void>; loadModels: (refresh?: boolean, target?: AccountAuthTarget) => Promise<void>;
-  close: () => void; addResource: () => void; initialSection?: string; leaveGuard?: LeaveGuardChannel; keybindings?: UiPreferences['keybindings'];
+  close: () => void; addResource: () => void; initialSection?: string; keybindings?: UiPreferences['keybindings'];
 }
 export function Settings({snapshot, ...actions}: SettingsActions & {snapshot: Snapshot}) {
-  return <SettingsView {...actions} data={settingsDataFromSnapshot(snapshot)} draftReferences={() => Promise.resolve(snapshotDraftReferences(snapshot))}/>;
+  return <SettingsView {...actions} data={settingsDataFromSnapshot(snapshot)}/>;
 }
 type GrantResourceRow = SettingsData['resources'][number];
 function GrantResources({resources, busy, setBusy, setError, refresh}: {resources: readonly GrantResourceRow[]; busy: boolean; setBusy: (value: boolean) => void; setError: (message: string) => void; refresh: () => Promise<void>}) {
@@ -204,25 +154,25 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
         await new Promise(resolve => setTimeout(resolve, delay));
         for (const grant of group.grants) await command('resource.revoke', {resourceId: grant.id}, grant.threadId);
         await refresh();
-        toast(`${group.label} removed from granted resources.`);
+        toast(`${group.label} removed.`);
       } finally { setRemoving(null); }
     });
   };
-  if (groups.length === 0) return <p className="settings-empty">No granted resources.</p>;
+  if (groups.length === 0) return <p className="settings-empty">None yet.</p>;
   return <>{groups.map(group => {
     const count = group.grants.length;
     const ownerCount = new Set(group.grants.map(grant => grant.threadId)).size;
     const ownerLabel = ownerCount === 1 ? group.grants[0].threadTitle || '1 thread' : `${ownerCount} threads`;
     const items = [
       {id: 'read-only', label: 'Read only', checked: !group.writable, onSelect: () => changePermission(group, false)},
-      {id: 'approved-changes', label: 'Approved changes allowed', checked: group.writable, onSelect: () => changePermission(group, true)},
-      {id: 'remove-grant', label: 'Remove grant', onSelect: () => setConfirming(group.key)},
+      {id: 'approved-changes', label: 'Edits with approval', checked: group.writable, onSelect: () => changePermission(group, true)},
+      {id: 'remove-grant', label: 'Remove access', onSelect: () => setConfirming(group.key)},
     ];
     return <div key={group.key} ref={element => { if (element) rows.current.set(group.key, element); else rows.current.delete(group.key); }} className={`grant-row${removing === group.key ? ' removing' : ''}`}>
       <div className="grant-main">
         <strong>{group.label}{count > 1 && <span className="grant-count">×{count}</span>}</strong>
-        <span className="grant-owners" title={ownerLabel}>Granted to {ownerLabel}</span>
-        <span>{group.kind} · {group.writable ? 'Approved changes allowed' : 'Read only'}</span>
+        <span className="grant-owners" title={ownerLabel}>{ownerLabel}</span>
+        <span>{group.kind} · {group.writable ? 'Edits with approval' : 'Read only'}</span>
         <code>{group.path}</code>
       </div>
       <ActionMenu label={`${group.label} options`} icon={<MoreHorizontal size={14} aria-hidden="true"/>} iconOnly open={menu === group.key} onOpenChange={open => setMenu(open ? group.key : null)} disabled={busy} items={items}/>
@@ -240,7 +190,7 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
           buttons[next]?.focus();
         }
       }}>
-        <span>{count > 1 ? `Remove all ${count} grants for ${group.label}?` : `Remove ${group.label} from granted resources?`}</span>
+        <span>{count > 1 ? `Remove all ${count} grants for ${group.label}?` : `Remove ${group.label}?`}</span>
         <button type="button" className="danger ghost" autoFocus disabled={busy} onClick={() => revoke(group)}>Remove</button>
         <button type="button" className="ghost" disabled={busy} onClick={() => collapseConfirm(group.key)}>Keep</button>
       </div>}
@@ -248,46 +198,17 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
   })}</>;
 }
 
-type PendingSettingsTarget = {targetId: string; focusLabel?: string; focusId?: string};
 const SETTINGS_FOCUSABLE = 'button, input, textarea, select, a[href], summary, [tabindex]';
-const normalizeFocusText = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim();
-const hyphenatedFocusText = (value: string) => normalizeFocusText(value).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-const focusControlElements = (root: HTMLElement) => [root, ...root.querySelectorAll<HTMLElement>(SETTINGS_FOCUSABLE)].filter((element, index, all) => element instanceof HTMLElement && element.matches(SETTINGS_FOCUSABLE) && all.indexOf(element) === index);
 const isVisibleEnabledControl = (element: HTMLElement) => !element.matches(':disabled') && element.getAttribute('aria-disabled') !== 'true' && element.tabIndex >= 0 && element.getClientRects().length > 0 && !element.closest('[inert], [hidden]') && getComputedStyle(element).visibility !== 'hidden';
-const exactSettingControl = (root: HTMLElement, focusLabel: string, focusId?: string) => {
-  const controls = focusControlElements(root), wanted = normalizeFocusText(focusLabel), hyphenated = hyphenatedFocusText(wanted);
-  const exactText = (value: string | null | undefined) => normalizeFocusText(value) === wanted;
-  return controls.find(element => exactText(element.getAttribute('aria-label')))
-    ?? controls.find(element => exactText(element.closest('label')?.textContent))
-    ?? controls.find(element => exactText(element.textContent))
-    ?? controls.find(element => { const id = element.dataset.settingId; return id === focusId || id === hyphenated; }) ?? null;
-};
-/** Resolve the exact nested control by accessible name/text/explicit id; primary rows retain first-focusable behavior. */
-export function resolveSettingsFocusTarget(root: HTMLElement, target: Pick<PendingSettingsTarget, 'focusLabel' | 'focusId'>): HTMLElement | null {
-  if (!target.focusLabel) return focusControlElements(root).find(isVisibleEnabledControl) ?? null;
-  const exact = exactSettingControl(root, target.focusLabel, target.focusId);
-  if (!exact) return null;
-  exact.closest('details')?.setAttribute('open', '');
-  if (isVisibleEnabledControl(exact)) return exact;
-  const owner = exact.parentElement?.closest<HTMLElement>('[data-setting-id]') ?? root;
-  owner.tabIndex = -1;
-  return owner;
-}
 
-export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard, keybindings}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
+export function SettingsView({data, modelError, refresh, loadModels, addResource, initialSection = 'general', environmentSettings, keybindings}: SettingsActions & {data: SettingsData}) {
   const desktop = useDesktop();
   useLayoutEffect(() => registerEditorHandoff('settings-writes', settleSettingsOperations), []);
   const navigation = useRef<HTMLElement>(null), content = useRef<HTMLDivElement>(null);
   const settingsLayout = useRef<HTMLDivElement>(null);
-  const visibleSections = SETTINGS_SECTIONS.filter(([id]) => desktop || id !== 'browser');
-  const target = legacySections[initialSection] ?? initialSection;
-  const [section, setSection] = useState(visibleSections.some(([id]) => id === target) ? target : 'general');
+  const target = legacySections[initialSection] ?? SETTINGS_SECTIONS.find(([id]) => id === initialSection)?.[0] ?? 'general';
+  const [section, setSection] = useState<SettingsSectionId>(target), [advancedOpen, setAdvancedOpen] = useState(false);
   const [query, setQuery] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState(false);
-  const appearanceGuard = useRef<AppearanceLeaveGuard | null>(null);
-  const [leaveRequest, setLeaveRequest] = useState<null | {proceed: () => void}>(null), [applying, setApplying] = useState(false);
-  const leaveRequestRef = useRef(leaveRequest); leaveRequestRef.current = leaveRequest;
-  const requestLeave = (proceed: () => void) => { if (appearanceGuard.current?.dirty()) setLeaveRequest({ proceed }); else proceed(); };
-  const keepEditing = () => { setLeaveRequest(null); if (section === 'appearance') { setQuery(''); setPendingTarget({targetId: 'harness-personalization'}); } };
   // The "Saved" chip only describes the save just performed (issue #1929):
   // it clears on section/search change, on any refresh that did not come
   // from the save itself, and after 4000ms so it never lingers.
@@ -295,9 +216,9 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const guardedRefresh = useCallback(async () => { if (!fromSave.current) setSaved(false); return refresh(); }, [refresh]);
   useEffect(() => { setSaved(false); }, [section, query]);
   useEffect(() => { if (!saved) return; const timer = setTimeout(() => setSaved(false), 4000); return () => clearTimeout(timer); }, [saved]);
-  const [pendingTarget, setPendingTarget] = useState<PendingSettingsTarget | null>(null);
-  const [connectionProvider,setConnectionProvider]=useState('openai');
-  const [connectionsOpened,setConnectionsOpened]=useState(target==='providers');
+  const [pendingTarget, setPendingTarget] = useState<string | null>(null);
+  const [connectionProvider,setConnectionProvider]=useState<string|null>(null);
+  const [connectionsOpened,setConnectionsOpened]=useState(target==='accounts');
   const [newTaskModels, setNewTaskModels] = useState<ModelInfo[]>([]), [newTaskModelError, setNewTaskModelError] = useState(modelError);
   const catalogRequest = useRef(0), catalogRead = useRef<AbortController|null>(null);
   const selectedAccountsKey = JSON.stringify(Object.entries(data.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right)));
@@ -315,48 +236,31 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const refreshModels = async (force = false, target?: AccountAuthTarget) => { await Promise.all([loadModels(force, target), loadNewTaskModels(force, target)]); };
   const preferences = getPreferences(data.settings);
   const keybindingsForPlatform = keybindings ?? resolveKeybindingsForPlatform(preferences.keybindings, Boolean(desktop));
-  const [browserUrl, setBrowserUrl] = useState(preferences.browserStartUrl);
-  const [quickAskStatus, setQuickAskStatus] = useState<QuickAskRegistration>('off');
-  // setQuickAskConfig resolves with the live registration; re-applying the same config seeds the status on every open since onQuickAskRegistration only emits transitions.
-  useEffect(() => { const off = desktop?.bridge.onQuickAskRegistration?.(setQuickAskStatus); if (desktop?.bridge.setQuickAskConfig) void desktop.bridge.setQuickAskConfig({enabled: preferences.quickAskEnabled, shortcut: preferences.keybindings.quickAsk}).then(setQuickAskStatus).catch(() => {}); return off; }, [desktop?.bridge, preferences.quickAskEnabled, preferences.keybindings.quickAsk]);
-  useEffect(() => { if (!desktop && section === 'browser') setSection('general'); }, [desktop, section]);
   useLayoutEffect(() => { navigation.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }); content.current?.scrollTo(0, 0); }, [section]);
-  useLayoutEffect(() => { if (leaveGuard) leaveGuard.current = { dirty: () => appearanceGuard.current?.dirty() ?? false, pending: () => leaveRequestRef.current !== null, confirm: (proceed) => setLeaveRequest({ proceed }) }; return () => { if (leaveGuard) leaveGuard.current = null; }; }, [leaveGuard]);
-  // A selected search result opens its section, resolves the exact nested control,
-  // then measures after one frame so lazy children have laid out.
+  // A selected search result opens its section (and Advanced, when the row is inside it),
+  // then measures after one frame so the row has laid out.
   useLayoutEffect(() => {
     if (!pendingTarget) return;
     const viewport = content.current;
     if (!viewport) { setPendingTarget(null); return; }
-    let cancelled = false;
-    let frame = 0, attempts = 0;
-    const measure = () => {
-      if (cancelled) return;
-      const node = viewport.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingTarget.targetId)}"]`);
+    const frame = requestAnimationFrame(() => {
+      const node = viewport.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingTarget)}"]`);
       if (!node) { viewport.tabIndex = -1; viewport.focus(); setPendingTarget(null); return; }
-      if (node instanceof HTMLDetailsElement) node.open = true;
-      node.closest('details')?.setAttribute('open', '');
-      const resolved = resolveSettingsFocusTarget(node, pendingTarget);
-      attempts++;
-      // Nested controls can be mounted by a lazy child after the section itself.
-      // Give those children a bounded chance before using the row fallback.
-      if (!resolved && pendingTarget.focusLabel && attempts < 60) { frame = requestAnimationFrame(measure); return; }
-      const focusTarget = resolved ?? (() => { node.tabIndex = -1; return node; })();
-      focusTarget.closest('details')?.setAttribute('open', '');
+      let focusTarget = [node, ...node.querySelectorAll<HTMLElement>(SETTINGS_FOCUSABLE)].find(element => element.matches(SETTINGS_FOCUSABLE) && isVisibleEnabledControl(element));
+      if (!focusTarget) { node.tabIndex = -1; focusTarget = node; }
       const targetRect = focusTarget.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
       const scale = bounds.height / viewport.offsetHeight || 1;
       const height = targetRect.height / scale, centered = Math.max(0, (viewport.clientHeight - height) / 2);
       viewport.scrollTop += (targetRect.top - bounds.top) / scale - (height > viewport.clientHeight ? 12 : centered);
       focusTarget.focus({preventScroll: true});
       setPendingTarget(null);
-    };
-    frame = requestAnimationFrame(measure);
-    return () => { cancelled = true; cancelAnimationFrame(frame); };
-  }, [pendingTarget, section, query]);
-  const persist = useCallback(async (payload: Record<string, unknown>, onAccepted?: () => void) => {
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pendingTarget, section, query, advancedOpen]);
+  const persist = useCallback(async (payload: Record<string, unknown>) => {
     if (busy) return false;
     setBusy(true); setSaved(false); setError('');
-    try { fromSave.current = true; await persistSettingsChange(async () => { const result = await command('settings.update', payload); onAccepted?.(); return result; }, guardedRefresh); setSaved(true); return true; }
+    try { fromSave.current = true; await persistSettingsChange(() => command('settings.update', payload), guardedRefresh); setSaved(true); return true; }
     catch (cause) {
       if (cause instanceof SettingsRefreshError) { setSaved(true); setError('Saved, but the view could not refresh. Reopen Settings to resync.'); return true; }
       setError(errorMessage(cause, 'Settings could not be saved. Retry your change.')); return false;
@@ -383,105 +287,89 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
     dialog.addEventListener('cancel', cancel, true);
     return () => dialog.removeEventListener('cancel', cancel, true);
   }, [cancelShortcutCapture]);
-  const update = async (value: Partial<UiPreferences>) => {
-    // System popup/sound delivery exists only in the Windows app (host attentionRead);
-    // the browser keeps in-app notices, so no browser permission is requested (T07).
-    await persist({ preferences: value });
-  };
+  const update = async (value: Partial<UiPreferences>) => { await persist({ preferences: value }); };
   const searching = query.trim().length > 0;
-  const platform = desktop ? 'desktop' : 'browser';
-  const [flags, setFlags] = useState<Record<string, boolean>>({});
-  useEffect(() => { let live = true; void getShellSettings().then(value => { if (live) setFlags(value.flags ?? {}); }).catch(() => {}); return () => { live = false; }; }, []);
-  const explorerSurface = explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind);
-  const rows = (searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform))).filter(item => settingVisible(item, flags) && (item.id !== 'explorer-integration' || explorerSurface) && (!searching || item.id !== 'spellcheck-language' || preferences.composerSpellcheck));
-  const matches = (id: string) => rows.some(item => item.id === id);
-  const heading = searching ? `Search results (${rows.length})` : visibleSections.find(([id]) => id === section)?.[1];
-  const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
-  const quickAskStatusText = quickAskStatus === 'ready' ? `Ready. Press ${shortcutKeys(preferences.keybindings.quickAsk)} in any app.` : quickAskStatus === 'in-use' ? `${shortcutKeys(preferences.keybindings.quickAsk)} is used by another app. Choose another shortcut, for example Ctrl+Alt+Space.` : quickAskStatus === 'invalid' ? 'Use a shortcut with Ctrl, Alt or Win, for example Alt+Space.' : '';
+  const hasProjectDefaults = Object.keys(preferences.projectModelDefaults).length > 0;
+  const results = searchSettings(query, SUPPORTED_SETTINGS, desktop ? 'desktop' : 'browser').filter(item => (item.id !== 'spellcheck-language' || preferences.composerSpellcheck) && (item.id !== 'project-model-defaults' || hasProjectDefaults));
   const powerState = desktop?.state.power;
-  const powerStatusCopy: Record<string, string> = { off: 'This PC sleeps normally.', idle: 'Work is armed, but the PC can still sleep between runs.', unavailable: 'Power status is unavailable. The app keeps retrying automatically.' };
-  const powerHoldingCopy: Record<string, string> = { tasks: 'A task run is keeping this PC awake.', schedules: 'An armed schedule is keeping this PC awake.', both: 'Tasks and schedules are keeping this PC awake.' };
-  const powerLabel = powerState?.state === 'holding' ? powerHoldingCopy[powerState.reason ?? 'both'] : (powerStatusCopy[powerState?.state ?? 'off'] ?? powerStatusCopy.off);
-  const powerScheduleLocked = Boolean(!preferences.keepAwakeSchedules && powerState?.state === 'holding' && (powerState.reason === 'tasks' || powerState.reason === 'both'));
-  const customRows = new Set(['quick-ask-enabled', 'quick-ask-shortcut', 'harness-personalization', 'chat-width', 'word-wrap', 'harness-project-colors', 'harness-notification-controls', 'harness-accounts', 'harness-skills', 'harness-integrations', 'harness-keyboard-reference', 'harness-paired-devices', 'browser-start-page', 'app-version', 'settings-transfer', 'start-at-sign-in', 'explorer-integration', 'keep-awake-tasks', 'keep-awake-schedules', 'agent-file-protection', 'network-proxy', 'hooks-enabled', 'hooks-list', ...APPEARANCE_FIELDS.map(field => field.id), ...SUBSCRIPTION_CONNECTIONS.map(connection => `provider-${connection.id}`)]);
-  const chooseSection = (id: string, after?: () => void) => { if (id === section) { if(id==='providers')setConnectionsOpened(true);setQuery(''); after?.(); return; } requestLeave(() => { if(id==='providers')setConnectionsOpened(true);setQuery(''); setSection(id); after?.(); }); };
-  const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
-  customRows.add('harness-personal-instructions');
-  const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
-    if (item.id === 'spellcheck-language') return { description: 'Language used to check spelling.', control: <SpellcheckLanguageControl item={item} preferences={preferences} update={update} busy={busy} desktop={desktop}/> };
-    if (item.id === 'thread-notifications') return { description: desktop ? preferenceRows[item.id]!.description : `${preferenceRows[item.id]!.description} Desktop notifications and sounds only work in the Windows app.`, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
-    if (item.id === 'in-app-notifications') return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
-    if (item.id === 'secret-scan') return { description: preferenceRows[item.id]!.description, control: <SecretScanControl enabled={preferences.secretScan} busy={busy} onChange={value => update({ secretScan: value })}/> };
-    if (preferenceRows[item.id]) return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy}/> };
-    if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={keybindingsForPlatform[action]} bindings={keybindingsForPlatform} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
-    if (item.id.startsWith('license-')) { const notice = DEPENDENCY_NOTICES.find(([name]) => name === item.title)!; return { description: `Version ${notice[1]} · ${notice[2]}. Complete LICENSE and NOTICE files remain in the installed package.`, control: <a href={`https://www.npmjs.com/package/${encodeURIComponent(notice[0])}/v/${notice[1]}`} target="_blank" rel="noreferrer" aria-label={`Package notice for ${notice[0]}`}>Package notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> }; }
-
-    switch (item.id) {
-      case 'harness-local-models': return { description: `${newTaskModels.length} ${newTaskModels.length === 1 ? 'model' : 'models'} reported by connected runtimes.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => void refreshModels(true)}>Refresh models</button> };
-      case 'default-model': return { description: 'New conversations only. Projects can set their own default in the project panel.', control: <Select aria-label="Default model" disabled={busy || newTaskModels.length === 0} value={data.settings.modelId ?? ''} options={[{ value: '', label: 'Select model', disabled: true }, ...newTaskModels.map(model => ({ value: model.id, label: model.name }))]} onValueChange={modelId => void persist({ modelId })}/> };
-      case 'harness-runtime': return { description: desktop ? 'Runs locally in the Windows app.' : '', control: <span className="settings-value">Local host</span> };
-      case 'project-overview': return { description: 'Files, folders and databases.', control: <button type="button" className="secondary" onClick={addResource}>Add resource</button> };
-      case 'project-model-defaults': return { description: "Set these from each project's panel.", control: null };
-      case 'archive': return { description: 'Restore reopens a saved conversation without resuming its run.', control: data.counts.archivedThreads > 0 ? <span className="settings-value">{data.counts.archivedThreads} archived</span> : null };
-      case 'harness-draft-transfer': return { description: '', control: <DraftTransfer references={draftReferences}/> };
-      case 'harness-export-diagnostics': return { description: `Accepted event ${data.sequence} · ${data.counts.threads} threads · ${data.counts.artifacts} artifacts · ${data.counts.resources} grants · ${data.counts.uncertainOperations} uncertain operations. Credentials and file contents are excluded.`, control: <button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void withSettingsFocusRetention(() => guardedRefresh()).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Refresh settings</button> };
-      case 'harness-licenses': return { description: 'Settings presentation and account selection adapted from T3 Code, pinned 8760d063. Copyright (c) 2026 T3 Tools Inc. Full MIT notice and selective source ranges/hashes: third-party/t3code.', control: <a href="https://github.com/pingdotgg/t3code/blob/8760d063e903406c8e8f695b0852c0a15fc1e00f/LICENSE" target="_blank" rel="noreferrer" aria-label="T3 Code MIT notice">MIT notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> };
-      case 'harness-hermes-license': return { description: 'Skill learning adapted from Hermes Agent. Copyright (c) 2025 Nous Research. Complete MIT notice retained in third-party/hermes-agent.', control: <a href="https://github.com/NousResearch/hermes-agent/blob/c627ec84664d43e0b18b95d9d86d8963747d56c7/LICENSE" target="_blank" rel="noreferrer" aria-label="Hermes Agent MIT notice">MIT notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> };
-      case 'harness-dependency-notices': return { description: 'Direct package notices are listed below. Full transitive distribution notices are not assembled in this interface.', control: <span className="settings-value">{DEPENDENCY_NOTICES.length} packages</span> };
-      default: return { description: '', control: null };
-    }
+  const powerLabel = powerState?.state === 'holding' ? 'A task is keeping this PC awake.' : powerState?.state === 'unavailable' ? 'Power status is unavailable.' : 'Stops sleep while a task runs. The screen can still turn off.';
+  const chooseSection = (id: string) => { if (id === 'accounts') setConnectionsOpened(true); if (id !== section) setAdvancedOpen(false); setQuery(''); setSection(id as SettingsSectionId); };
+  const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section); if (item.advanced) setAdvancedOpen(true); if (item.id.startsWith('provider-')) setConnectionProvider(item.id.slice('provider-'.length)); setPendingTarget(item.id); };
+  const row = (id: string, control: ReactNode, description?: ReactNode) => <section className="settings-row" data-setting-id={id} tabIndex={id.startsWith('harness-keybinding-') ? -1 : undefined}><div className="settings-row-copy"><h2>{rowTitle(id)}</h2>{description ? <p>{description}</p> : null}</div><div className="settings-row-control">{control}</div></section>;
+  const preference = (id: string, description: ReactNode = preferenceRows[id]!.description, disabled = false) => {
+    const unavailable = preferenceRows[id]!.desktopOnly && !desktop;
+    return row(id, <PreferenceControl item={{id, title: rowTitle(id)}} preferences={preferences} update={update} busy={busy} disabled={disabled || unavailable}/>, unavailable ? DESKTOP_ONLY : description);
   };
-  const projectDefaultRecords = <div className="settings-records">{Object.keys(preferences.projectModelDefaults).length ? Object.entries(preferences.projectModelDefaults).map(([key, entry]) => { const projectId = (() => { try { const parsed: unknown = JSON.parse(key); return Array.isArray(parsed) && typeof parsed[parsed.length - 1] === 'string' ? parsed[parsed.length - 1] as string : key; } catch { return key; } })(); const name = data.projects.find(project => project.id === projectId)?.name; return <div key={key}><strong title={name ? undefined : key}>{name ?? <span className="muted" title={key}>{key}</span>}</strong><span>{entry.modelId} · {entry.thinkingLevel ?? 'Model default'}</span><button type="button" className="quiet" aria-label={`Remove project default for ${name ?? projectId}`} disabled={busy} onClick={() => { const next = { ...preferences.projectModelDefaults }; delete next[key]; void persist({ preferences: { projectModelDefaults: next } }); }}><RotateCcw size={13} aria-hidden="true"/></button></div>; }) : <p className="settings-empty">No project defaults yet.</p>}</div>;
+  const advanced = (children: ReactNode) => <details className="settings-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary>Advanced</summary>{children}</details>;
+  const previewSound = async () => { const Audio = window.AudioContext; if (!Audio) return; const context = new Audio(); try { const tone = context.createOscillator(), gain = context.createGain(); tone.type = 'sine'; tone.frequency.value = 660; gain.gain.setValueAtTime(0, context.currentTime); gain.gain.linearRampToValueAtTime(preferences.notificationVolume * .12, context.currentTime + .025); gain.gain.exponentialRampToValueAtTime(.0001, context.currentTime + .25); tone.connect(gain).connect(context.destination); tone.start(); tone.stop(context.currentTime + .28); tone.onended = () => { void context.close(); }; } catch { await context.close(); } };
+  const hours = preferences.notificationQuietHours;
+  const projectDefaultRecords = <div className="settings-records">{Object.entries(preferences.projectModelDefaults).map(([key, entry]) => { const projectId = (() => { try { const parsed: unknown = JSON.parse(key); return Array.isArray(parsed) && typeof parsed[parsed.length - 1] === 'string' ? parsed[parsed.length - 1] as string : key; } catch { return key; } })(); const name = data.projects.find(project => project.id === projectId)?.name; return <div key={key} className="settings-record-line"><strong title={name ? undefined : key}>{name ?? <span className="muted" title={key}>{key}</span>}</strong><span>{entry.modelId} · {entry.thinkingLevel ?? 'Model default'}</span><button type="button" className="quiet" aria-label={`Remove project default for ${name ?? projectId}`} disabled={busy} onClick={() => { const next = { ...preferences.projectModelDefaults }; delete next[key]; void persist({ preferences: { projectModelDefaults: next } }); }}><RotateCcw size={13} aria-hidden="true"/></button></div>; })}</div>;
   const grantRecords = <div className="settings-records"><GrantResources resources={data.resources} busy={busy} setBusy={setBusy} setError={setError} refresh={guardedRefresh}/></div>;
-  const archiveRecords = <div className="settings-records">{data.counts.archivedThreads !== data.archivedThreads.length && <p className="settings-empty">Showing {data.archivedThreads.length} archived conversations available in navigation. The total also includes conversations outside this list.</p>}{data.archivedThreads?.length ? data.archivedThreads.map(thread => <section className="settings-row" key={thread.id}><div className="settings-row-copy"><h2>{thread.title}</h2><p>{thread.projectName ?? 'Conversation'} · {thread.status}</p></div><button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void settingsOperation(() => command('thread.restore', {}, thread.id).then(guardedRefresh)).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Restore thread</button></section>) : <div className="settings-empty-card"><p>{data.counts.archivedThreads ? 'No archived conversations are available in navigation.' : 'No archived threads.'}</p></div>}</div>;
-  return <div ref={settingsLayout} className={matches('harness-skills') ? 'settings-layout settings-skills' : 'settings-layout'} onKeyDownCapture={event => {
+  const archiveRecords = <div className="settings-records">{data.counts.archivedThreads !== data.archivedThreads.length && <p className="settings-empty">Showing {data.archivedThreads.length} of {data.counts.archivedThreads} archived threads.</p>}{data.archivedThreads?.length ? data.archivedThreads.map(thread => <section className="settings-row" key={thread.id}><div className="settings-row-copy"><h3>{thread.title}</h3>{thread.projectName && <p>{thread.projectName}</p>}</div><button type="button" className="secondary" disabled={busy} onClick={() => { setBusy(true); void settingsOperation(() => command('thread.restore', {}, thread.id).then(guardedRefresh)).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Restore</button></section>) : <div className="settings-empty-card"><p>{data.counts.archivedThreads ? 'No archived threads are available here.' : 'No archived threads.'}</p></div>}</div>;
+  return <div ref={settingsLayout} className="settings-layout" onKeyDownCapture={event => {
     if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (cancelShortcutCapture(event.target)) { event.preventDefault(); event.stopPropagation(); }
   }} onKeyDown={event => { if (searching && !event.nativeEvent.isComposing && matchesShortcut(event, chordFor('settings-clear-search'))) { event.preventDefault(); event.stopPropagation(); setQuery(''); } }}>
     <aside className="settings-navigation"><label className="settings-search"><Search size={14}/><input type="search" aria-label="Search all settings" placeholder="Search settings" value={query} onChange={event => setQuery(event.target.value)}/></label>
-      <div className="settings-section-select"><Select aria-label="Settings section" value={section} options={visibleSections.map(([value, label]) => ({value, label}))} onValueChange={chooseSection}/></div>
+      <div className="settings-section-select"><Select aria-label="Settings section" value={section} options={SETTINGS_SECTIONS.map(([value, label]) => ({value, label}))} onValueChange={chooseSection}/></div>
       <nav ref={navigation} role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={event => { if (event.nativeEvent.isComposing) return; const intent = matchesShortcut(event, chordFor('settings-next-section')) ? 'next' : matchesShortcut(event, chordFor('settings-previous-section')) ? 'previous' : matchesShortcut(event, chordFor('settings-first-section')) ? 'first' : matchesShortcut(event, chordFor('settings-last-section')) ? 'last' : null; if (!intent) return; const buttons = [...event.currentTarget.querySelectorAll('button')], index = buttons.indexOf(document.activeElement as HTMLButtonElement); event.preventDefault(); const target = buttons[intent === 'first' ? 0 : intent === 'last' ? buttons.length - 1 : (index + (intent === 'next' ? 1 : -1) + buttons.length) % buttons.length]; if (!target) return; target.click(); target.focus(); }}>
-        {[...new Set(visibleSections.map(([id]) => GROUPS[id] ?? id))].map(group => {
-          const sections = visibleSections.filter(([id]) => (GROUPS[id] ?? id) === group);
-          return <div className="settings-nav-group" key={group}>{sections.length > 1 && <h2>{group}</h2>}{sections.map(([id, label]) => {const Icon = SECTION_ICONS[id] ?? Settings2;const selectedTab = !searching && section === id, tabStop = searching ? visibleSections[0]?.[0] === id : selectedTab;return <button type="button" role="tab" id={'settings-tab-' + id} aria-controls="settings-panel" aria-selected={selectedTab} tabIndex={tabStop ? 0 : -1} key={id} className={selectedTab ? 'selected' : ''} onClick={() => chooseSection(id)} aria-current={selectedTab ? 'page' : undefined}><Icon size={17} aria-hidden="true"/><span>{label}</span></button>;})}</div>;
-        })}
+        {SETTINGS_SECTIONS.map(([id, label]) => {const selectedTab = !searching && section === id, tabStop = searching ? id === 'general' : selectedTab;return <button type="button" role="tab" id={'settings-tab-' + id} aria-controls="settings-panel" aria-selected={selectedTab} tabIndex={tabStop ? 0 : -1} key={id} className={selectedTab ? 'selected' : ''} onClick={() => chooseSection(id)} aria-current={selectedTab ? 'page' : undefined}><span>{label}</span></button>;})}
       </nav>
     </aside>
-    <div ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><span className="settings-heading-icon"><HeadingIcon size={21} aria-hidden="true"/></span><div><h1>{heading}</h1></div><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
+    <div ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><h1>{searching ? `Search results (${results.length})` : SETTINGS_SECTIONS.find(([id]) => id === section)![1]}</h1><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
       {error && <p role="status" className="notice error-text">{error}</p>}
-      {connectionsOpened && <div data-setting-id="harness-accounts" hidden={searching||section!=='providers'}><Connections snapshot={data} refresh={guardedRefresh} loadModels={refreshModels} onAuthChanged={notifyAccountAuthChanged} providerId={connectionProvider} onProviderChange={setConnectionProvider}/></div>}
-      {section === 'appearance' && <div data-setting-id="harness-personalization" hidden={searching}><AppearanceSettings preferences={preferences} theme={data.settings.theme} projects={data.projects} busy={busy} save={(patch, theme, onAccepted) => persist({ preferences: patch, ...(theme ? { theme } : {}) }, onAccepted)} registerLeaveGuard={guard => { appearanceGuard.current = guard; }}/></div>}
-      <DiscardAppearanceDialog open={!!leaveRequest} applying={applying} onKeep={keepEditing} onDiscard={() => { appearanceGuard.current?.discard(); const proceed = leaveRequest?.proceed; setLeaveRequest(null); proceed?.(); }} onApply={() => { const proceed = leaveRequest?.proceed; setApplying(true); void appearanceGuard.current?.apply().then(ok => { setApplying(false); if (ok) { setLeaveRequest(null); proceed?.(); } else keepEditing(); }).catch(() => { setApplying(false); keepEditing(); }); }}/>
       {searching && <>
         <div className="settings-results">
-          {rows.map(item => <button type="button" key={item.id} className="settings-result" onClick={() => revealTarget(item)}><strong>{item.title}</strong><span className="settings-result-section">{item.group} · {item.sectionLabel}</span></button>)}
+          {results.map(item => <button type="button" key={item.id} className="settings-result" onClick={() => revealTarget(item)}><strong>{item.title}</strong><span className="settings-result-section">{item.sectionLabel}{item.advanced && ' · Advanced'}</span></button>)}
         </div>
-        {rows.length === 0 && <p className="settings-empty">No matching settings.</p>}
+        {results.length === 0 && <p className="settings-empty">No matching settings.</p>}
       </>}
       <div style={{display: searching ? 'none' : 'contents'}}>
-      {matches('harness-personal-instructions') && <PersonalInstructionsCard enabled={preferences.personalInstructionsEnabled} update={patch => void update(patch)} desktop={desktop?.bridge}/>}
-      {matches('start-at-sign-in') && <StartupSettings/>}
-      {matches('settings-transfer') && <section className="settings-row" data-setting-id="settings-transfer"><SettingsTransfer theme={data.settings.theme} preferences={preferences} persist={persist}/></section>}
-      {desktop && matches('quick-ask-enabled') && <section className="settings-row" data-setting-id="quick-ask-enabled"><div className="settings-row-copy"><h2>Quick ask</h2><p>Press the shortcut in any app to ask Gen V1 without switching windows.</p></div><div className="settings-row-control"><button type="button" role="switch" aria-label="Quick ask" aria-checked={preferences.quickAskEnabled} disabled={busy} className="settings-switch" onClick={() => void update({ quickAskEnabled: !preferences.quickAskEnabled })}><span/></button></div></section>}
-      {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={keybindingsForPlatform.quickAsk} bindings={keybindingsForPlatform} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
-      {desktop && matches('keep-awake-tasks') && <section className="settings-row" data-setting-id="keep-awake-tasks"><div className="settings-row-copy"><h2>Keep the PC awake for tasks</h2><p>{preferenceRows['keep-awake-tasks']!.description}</p><p className={`settings-power-status settings-power-${powerState?.state ?? 'off'}`} role="status" aria-live="polite"><span className="settings-power-dot" aria-hidden="true"/>{powerLabel}</p><p>Sleep, lid-close and power-button actions follow your system settings.</p></div><div className="settings-row-control"><PreferenceControl item={SETTINGS_ROWS.find(row => row.id === 'keep-awake-tasks')!} preferences={preferences} update={update} busy={busy}/></div></section>}
-      {desktop && matches('keep-awake-schedules') && <section className="settings-row" data-setting-id="keep-awake-schedules"><div className="settings-row-copy"><h2>Keep the PC awake for schedules</h2><p>{preferenceRows['keep-awake-schedules']!.description}</p>{powerScheduleLocked && <p id="settings-power-schedule-help">Task runs already hold this PC awake; the schedule setting can change once they finish.</p>}</div><div className="settings-row-control"><button type="button" role="switch" aria-label="Keep the PC awake for schedules" aria-describedby={powerScheduleLocked ? 'settings-power-schedule-help' : undefined} aria-checked={preferences.keepAwakeSchedules} disabled={busy || powerScheduleLocked} className="settings-switch" onClick={() => void update({ keepAwakeSchedules: !preferences.keepAwakeSchedules })}><span/></button></div></section>}
-      {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; if (item.id === 'spellcheck-language') return <div key={item.id} className="settings-row-reveal" data-open={preferences.composerSpellcheck} inert={!preferences.composerSpellcheck}>{row}</div>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
-      {matches('explorer-integration') && explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind) && desktop?.bridge.explorerIntegration && <ExplorerIntegrationRow api={desktop.bridge.explorerIntegration}/>}
-      {matches('harness-keyboard-reference') && <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={keybindingsForPlatform} desktop={Boolean(desktop)} quickAskEnabled={preferences.quickAskEnabled}/></div>}
-      {matches('harness-notification-controls') && <div data-setting-id="harness-notification-controls"><NotificationSettings preferences={preferences} busy={busy} update={update} desktop={Boolean(desktop)}/></div>}
-      {matches('harness-runtime') && <details className="settings-runtime-details" data-setting-id="harness-runtime"><summary>Environment variables and advanced runtime settings</summary>{environmentSettings ?? <p className="settings-card-intro">Environment controls are unavailable in this view.</p>}</details>}
-      {matches('network-proxy') && <div data-setting-id="network-proxy"><NetworkProxySettings/></div>}
-      {matches('harness-skills') && <div data-setting-id="harness-skills"><SkillLibrary snapshot={data} preferences={preferences} update={update} refresh={guardedRefresh} busy={busy}/></div>}
-      {matches('harness-integrations') && <div data-setting-id="harness-integrations"><IntegrationSettings/></div>}
-      {matches('hooks-enabled') && <div data-setting-id="hooks"><HookSettings/></div>}
-      {matches('harness-paired-devices') && <div data-setting-id="harness-paired-devices"><PairedDevicesPanel/></div>}
-      {newTaskModelError && rows.some(item => item.section === 'providers') && <p role="status" className="error-text">{newTaskModelError}</p>}
-      {matches('agent-file-protection') && <AgentFileProtection projects={data.projects.map(project => ({id: `project:${project.id}`, label: project.name}))} busy={busy}/>}
-
-      {matches('app-version') && <div data-setting-id="app-version"><p className="settings-version">Gen V1 {version} · {desktop ? 'Windows desktop' : 'Browser build'}</p><UpdateControl/></div>}
-      {matches('browser-start-page') && <section className="settings-card" data-setting-id="browser-start-page"><h2>Manual browser</h2>{openBrowser ? <form onSubmit={event => { event.preventDefault(); void persist({ preferences: { browserStartUrl: browserUrl } }); }}><label className="field">Start page<input aria-label="Browser start page" type="url" placeholder="Blank page" maxLength={2048} value={browserUrl} disabled={busy} onChange={event => setBrowserUrl(event.target.value)}/></label><div className="settings-inline-controls"><button className="secondary" data-setting-id="browser-save-start-page" disabled={busy || browserUrl === preferences.browserStartUrl}>Save start page</button><button type="button" className="secondary" data-setting-id="browser-open-browser" disabled={busy} onClick={() => { setBusy(true); void openBrowser(preferences.browserStartUrl).then(close).catch(cause => setError(String(cause))).finally(() => setBusy(false)); }}>Open browser</button></div></form> : <p className="settings-card-intro">Open the manual browser from the Windows desktop workspace. Navigation, reload and stop stay in its toolbar.</p>}</section>}
+      {section === 'general' && <>
+        {newTaskModelError && <p role="status" className="error-text">{newTaskModelError}</p>}
+        {row('default-model', <div className="settings-inline-controls"><Select aria-label="Default model" disabled={busy || newTaskModels.length === 0} value={data.settings.modelId ?? ''} options={[{ value: '', label: 'Select model', disabled: true }, ...newTaskModels.map(model => ({ value: model.id, label: model.name }))]} onValueChange={modelId => void persist({ modelId })}/><button type="button" className="secondary" aria-label="Refresh models" disabled={busy} onClick={() => void refreshModels(true)}>Refresh</button></div>, 'For new threads.')}
+        {preference('send-shortcut')}
+        {preference('composer-spellcheck')}
+        {preference('thread-notifications')}
+        {advanced(<>
+          {desktop && <StartupSettings/>}
+          {desktop && preference('keep-awake-tasks', <span className={`settings-power-status settings-power-${powerState?.state ?? 'off'}`} role="status" aria-live="polite"><span className="settings-power-dot" aria-hidden="true"/>{powerLabel}</span>)}
+          {preference('time-format')}
+          {preference('archive-confirmation')}
+          {preference('in-app-notifications')}
+          {row('notification-volume', <div className="settings-inline-controls"><output htmlFor="notification-volume">{usagePercent(preferences.notificationVolume * 100)}</output><label className="settings-range"><input id="notification-volume" type="range" aria-label="Sound volume" min="0" max="1" step=".05" disabled={busy || !desktop} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" aria-label="Test sound" disabled={busy || !desktop} onClick={() => void previewSound()}>Test</button></div>, desktop ? undefined : DESKTOP_ONLY)}
+          {preference('notification-preview')}
+          {row('notification-quiet-hours', <button type="button" role="switch" className="settings-switch" aria-label="Quiet hours" aria-checked={hours.enabled} aria-disabled={busy || undefined} disabled={!desktop} onClick={() => { if (!busy) void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } }); }}><span/></button>, desktop ? 'No popups or sound during these hours.' : DESKTOP_ONLY)}
+          {hours.enabled && <div className="settings-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy || !desktop} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy || !desktop} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label></div>}
+          <div className="settings-row-reveal" data-open={preferences.composerSpellcheck} inert={!preferences.composerSpellcheck}>{row('spellcheck-language', <SpellcheckLanguageControl title={rowTitle('spellcheck-language')} preferences={preferences} update={update} busy={busy} desktop={desktop}/>)}</div>
+          <h2 className="settings-subheading">Keyboard shortcuts</h2>
+          {EDITABLE_BINDINGS.map(({ preference: action, label }) => <Fragment key={action}>{row(`harness-keybinding-${action}`, <ShortcutInput action={action} label={label} value={keybindingsForPlatform[action]} bindings={keybindingsForPlatform} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/>)}</Fragment>)}
+          <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={keybindingsForPlatform} exclude={EDITABLE_BINDINGS.map(binding => binding.preference)}/></div>
+        </>)}
+      </>}
+      {section === 'appearance' && <AppearanceSettings preferences={preferences} theme={data.settings.theme} busy={busy} save={(patch, theme) => persist({ preferences: patch, ...(theme ? { theme } : {}) })} advanced={advanced}/>}
+      {section === 'agent' && <>
+        <PersonalInstructionsCard enabled={preferences.personalInstructionsEnabled} update={patch => void update(patch)} desktop={desktop?.bridge}/>
+        <div className="settings-row-group">{row('project-overview', <button type="button" className="secondary" onClick={addResource}>Add</button>)}{grantRecords}</div>
+        <div data-setting-id="harness-skills"><SkillLibrary snapshot={data} refresh={guardedRefresh} busy={busy}/></div>
+        <div data-setting-id="harness-integrations"><IntegrationSettings/></div>
+        {advanced(<>
+          <AgentFileProtection projects={data.projects.map(project => ({id: `project:${project.id}`, label: project.name}))} busy={busy}/>
+          <div data-setting-id="harness-runtime">{environmentSettings ?? <p className="settings-card-intro">Environment variables are unavailable here.</p>}</div>
+          <HookSettings/>
+          {preference('skill-learning-enabled', data.learning?.supported === false ? 'Unavailable.' : undefined, data.learning?.supported === false)}
+          {hasProjectDefaults && <div className="settings-row-group">{row('project-model-defaults', null)}{projectDefaultRecords}</div>}
+        </>)}
+      </>}
+      {section === 'about' && <>
+        <div data-setting-id="app-version"><p className="settings-version">Gen V1 {version} · {desktop ? 'Windows desktop' : 'Browser'}</p><UpdateControl/></div>
+        <div className="settings-row-group">{row('archive', data.counts.archivedThreads > 0 && <span className="settings-value">{data.counts.archivedThreads} archived</span>)}{archiveRecords}</div>
+        {row('open-source-notices', null, 'Gen V1 includes open-source software. The licenses are in THIRD_PARTY_NOTICES.md in the app folder.')}
+        {advanced(<section className="settings-row" data-setting-id="settings-transfer"><SettingsTransfer theme={data.settings.theme} preferences={preferences} persist={persist}/></section>)}
+      </>}
       </div>
+      {connectionsOpened && <div data-setting-id="harness-accounts" hidden={searching||section!=='accounts'}><Connections snapshot={data} refresh={guardedRefresh} loadModels={refreshModels} onAuthChanged={notifyAccountAuthChanged} expanded={connectionProvider} onExpandedChange={setConnectionProvider}/></div>}
+      {!searching && section === 'accounts' && advanced(<div data-setting-id="network-proxy"><NetworkProxySettings/></div>)}
     </div>
   </div>;
 }

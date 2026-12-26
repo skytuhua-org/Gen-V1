@@ -2,8 +2,6 @@ import {createRoot} from 'react-dom/client';
 import {JSONUIProvider, Renderer} from '@json-render/react';
 import {registry} from '../../apps/web/src/registry';
 import {UsageSummary} from '../../apps/web/src/WorkspacePanelBodies';
-import {NotificationSettings} from '../../apps/web/src/AppearanceSettings';
-import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences';
 import {EMPTY_USAGE} from '../../packages/contracts';
 import '../../apps/web/src/styles.css';
 import '../../apps/web/src/shell.css';
@@ -25,5 +23,4 @@ createRoot(document.getElementById('root')!).render(<main style={{padding:16,max
   <JSONUIProvider registry={registry} initialState={{inputs:{records:[{label:'First record',count:123456789012345,code:'0012'},{label:'Second record',count:0,code:'1234'}],options:{title:'Supplied comparison',source:'Synthetic source',criteria:[{id:'count',label:'Count'},{id:'code',label:'Code'}],options:[{id:'a',label:'Option A',values:{count:123456789012345,code:'0012'}},{id:'b',label:'Option B',values:{count:0,code:'1234'}}]}}}}>
     <Renderer registry={registry} spec={spec}/>
   </JSONUIProvider>
-  <NotificationSettings preferences={DEFAULT_PREFERENCES} busy={false} update={async()=>{}}/>
 </main>);

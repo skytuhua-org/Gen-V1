@@ -74,8 +74,6 @@ for (const theme of ['dark','light'] as const) {
     await expect(page.locator('.task-table td[data-column-key="code"]').first()).toHaveCSS('text-align','left');
     await expect(page.locator('.task-table td[data-column-key="code"]').first()).toHaveText('0012');
     await expect(page.locator('.everyday-diff .number').first()).toHaveCSS('text-align','right');
-    const volume=page.locator('.settings-card-row').filter({has:page.getByRole('slider',{name:'Notification volume'})});
-    await expect(volume.locator('.settings-inline-controls>output')).toHaveText('35.0%');
     await expect(page.locator('.usage-context strong')).toHaveText('80.0%');
     await expect(page.locator('.usage-summary dd').last()).toHaveText('0.0%');
     await expect(page.locator('.surface-metric strong')).toHaveText('124,800');

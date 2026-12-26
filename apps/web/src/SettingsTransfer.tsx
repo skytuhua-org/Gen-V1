@@ -3,7 +3,7 @@ import {AlertTriangle,Download,Upload,Undo2} from 'lucide-react';
 import {version} from '../../../package.json';
 import type {PreferencePatch,UiPreferences} from '../../../packages/contracts/preferences.ts';
 import {SETTINGS_FILE_LIMIT,buildSettingsFile,diffSettings,patchFromChanges,parseSettingsFile,type ImportIssue,type ParsedSettingsFile,type SettingChange,type Theme} from '../../../packages/contracts/settings-transfer.ts';
-import {settingLabel,formatSettingValue,isColorValue} from './settings-transfer-labels';
+import {settingLabel,formatSettingValue} from './settings-transfer-labels';
 import {useDesktop} from './desktop-context';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {toast} from '../../../packages/ui-shell/Toast';
@@ -102,7 +102,7 @@ export function SettingsTransfer({theme, preferences, persist}: {theme: Theme; p
   const groups = [...new Set(pending?.changes.map(change => change.group) ?? [])];
 
   return <>
-    <div className="settings-row-copy"><h2>Settings file</h2><p>Save your appearance, shortcuts, composer, diff and notification choices to a file, or load them on another PC. Accounts, keys and project paths are never included.</p>
+    <div className="settings-row-copy"><h2>Export and import settings</h2><p>Save your settings to a file or load them on another PC. Accounts, keys and project paths are never included.</p>
       {status && <p role="status" className="settings-value">{status}</p>}{error && <p role="alert" className="error-text">{error}</p>}</div>
     <div className="settings-row-control settings-transfer-controls">
       <button type="button" className="secondary" disabled={busy} onClick={() => void exportSettings()}><Download size={16} aria-hidden="true"/>Export…</button>
@@ -124,8 +124,8 @@ export function SettingsTransfer({theme, preferences, persist}: {theme: Theme; p
               {groups.map(group => <Fragment key={group}>{group !== 'Theme' && <tr className="settings-transfer-group"><th scope="colgroup" colSpan={3}>{group}</th></tr>}
                 {pending.changes.filter(change => change.group === group).map((change, index) => <tr className="settings-transfer-change" key={change.key} style={{'--stagger': Math.min(index, 9)} as CSSProperties}>
                   <th scope="row">{settingLabel(change.key)}</th>
-                  <td>{isColorValue(change.key, change.before) && <span className="settings-transfer-swatch" style={{'--swatch': change.before} as CSSProperties}/>}{formatSettingValue(change.key, change.before)}</td>
-                  <td className="settings-transfer-new">{isColorValue(change.key, change.after) && <span className="settings-transfer-swatch" style={{'--swatch': change.after} as CSSProperties}/>}{formatSettingValue(change.key, change.after)}</td>
+                  <td>{formatSettingValue(change.key, change.before)}</td>
+                  <td className="settings-transfer-new">{formatSettingValue(change.key, change.after)}</td>
                 </tr>)}</Fragment>)}
             </tbody></table>
             {pending.unchanged > 0 && <details className="settings-transfer-same"><summary>Already the same ({pending.unchanged})</summary></details>}

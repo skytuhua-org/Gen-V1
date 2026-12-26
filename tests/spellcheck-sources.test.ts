@@ -23,11 +23,11 @@ test('the six non-prose inputs keep spellCheck={false}', () => {
     expect(read(path), path).toContain('spellCheck={false}');
 });
 
-test('settings registers Check spelling + Spelling language in Chat & Composer', () => {
+test('settings registers Check spelling + Spelling language in General', () => {
   const source = read('apps/web/src/Settings.tsx');
   const inventory = read('apps/web/src/settings-inventory.ts');
-  expect(inventory).toContain("row('composer-spellcheck', 'Check spelling', 'chat', 'spelling spellcheck typo dictionary language')");
-  expect(inventory).toContain("row('spellcheck-language', 'Spelling language', 'chat'");
+  expect(inventory).toContain("row('composer-spellcheck', 'Check spelling', 'general', 'spelling spellcheck typo dictionary language')");
+  expect(inventory).toContain("row('spellcheck-language', 'Spelling language', 'general'");
   expect(source).toContain('settings-row-reveal');
   expect(source).toContain('inert={!preferences.composerSpellcheck}');
   expect(source).toContain("item.id !== 'spellcheck-language' || preferences.composerSpellcheck");

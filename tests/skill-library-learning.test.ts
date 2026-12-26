@@ -1,62 +1,67 @@
-import {describe, it} from 'vitest';
-import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
-import {expect} from '@playwright/test';
+import { describe, it } from 'vitest';
+import { expect } from '@playwright/test';
+import { bundledBrowserFixture } from './fixtures/bundled-browser.ts';
 
-// Decision-level coverage for SkillLibrary learning controls (issue #3988):
-// when automatic reviews are unsupported the affected controls are disabled
-// and exactly one true status sentence renders; the supported state is
-// unchanged.
 const fixture = `
 window.__bootError = '';
+if (!crypto.randomUUID) crypto.randomUUID = () => 'synthetic-' + Math.random();
 import('./apps/web/src/SkillLibrary').then(async ({SkillLibrary}) => {
   const React = await import('react');
   const {createRoot} = await import('react-dom/client');
-  const preferences = {learningEnabled: true, learningApproval: true, learningInterval: 6, skillCurator: true};
-  if (window.__unsupported === undefined) window.__unsupported = true;
-  const snapshot = () => ({skills: [], skillProposals: [], learning: {supported: window.__unsupported ? false : true, status: 'idle', lastReview: null}});
+  window.__commands = [];
+  window.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes('/api/bootstrap')) return new Response(JSON.stringify({csrfToken: 'fixture'}), {headers: {'Content-Type': 'application/json'}});
+    if (url.includes('/api/commands')) {
+      window.__commands.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({commandId: '1', seq: 1, result: {}}), {headers: {'Content-Type': 'application/json'}});
+    }
+    return new Response('{}', {status: 404});
+  };
+  const snapshot = {
+    skills: [{name: 'release-check', description: 'Checks release steps before shipping.', category: 'general', revision: 2, state: 'active', enabled: true, protected: false, origin: 'user', managed: true, author: 'user', createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z', lastUsedAt: null, useCount: 1, patchCount: 0}, {name: 'old-steps', description: 'Old steps.', category: 'general', revision: 4, state: 'archived', enabled: true, protected: false, origin: 'user', managed: true, author: 'user', createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z', lastUsedAt: null, useCount: 1, patchCount: 0}],
+    skillProposals: [{id: 'prop-1', createdAt: '2026-11-06T00:00:00.000Z', status: 'pending', actor: {kind: 'agent'}, targets: ['release-check']}],
+  };
   const root = createRoot(document.getElementById('root'));
-  window.__render = () => root.render(React.createElement(SkillLibrary, {snapshot: snapshot(), preferences, update: async () => {}, refresh: async () => {}, busy: false}));
-  window.__render();
+  root.render(React.createElement(SkillLibrary, {snapshot, refresh: async () => {}, busy: false}));
   window.__booted = true;
 }).catch(error => { window.__bootError = String(error && error.stack || error); });
 `;
 
-describe('SkillLibrary learning controls', () => {
-  const browserFixture = bundledBrowserFixture(fixture, {closeTimeout: 45_000});
+describe('SkillLibrary plain list', () => {
+  const browserFixture = bundledBrowserFixture(fixture, { closeTimeout: 45_000 });
   const open = browserFixture.open;
 
-  it('disables automatic-review controls and renders exactly one true sentence when unsupported', async () => {
-    const page = await open({beforeScript: async target => {
-      await target.addInitScript(() => { (window as any).__errors = []; window.addEventListener('error', e => (window as any).__errors.push(String(e.error ?? e.message))); });
-      await target.addScriptTag({content: 'if(typeof crypto!=="undefined"&&!crypto.randomUUID)crypto.randomUUID=()=>"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,ch=>{const r=Math.random()*16|0;return(ch==="x"?r:(r&0x3|0x8)).toString(16);})'});
-      await target.addStyleTag({path: 'apps/web/src/skill-library.css'});
-    }});
-    await expect.poll(() => page.evaluate(() => (window as any).__booted || (window as any).__bootError), {timeout: 10000}).toBeTruthy();
-    const bootError = await page.evaluate(() => (window as any).__bootError);
-    if (bootError) throw new Error('fixture boot: ' + bootError);
-    const automatic = page.getByRole('switch', {name: 'Automatic learning reviews', exact: true});
-    await expect(automatic).toBeDisabled({timeout: 8000});
-    await expect(automatic).toHaveAttribute('aria-checked', 'true');
-    // Approval gating and idle curation are independent of review support: they stay enabled.
-    await expect(page.getByRole('switch', {name: 'Require approval for agent writes', exact: true})).toBeEnabled();
-    await expect(page.getByRole('switch', {name: 'Idle curation', exact: true})).toBeEnabled();
-    await expect(page.locator('.skill-review-interval input')).toBeDisabled();
-    // Exactly one true sentence in the status block; no contradiction, no standalone duplicate.
-    const status = page.locator('.skill-learning-status');
-    await expect(status).toHaveText('Automatic reviews unavailable.');
-    await expect(page.locator('.skill-notice')).toHaveCount(0);
-    await expect(page.getByText('No learning review has run yet.', {exact: true})).toHaveCount(0);
+  it('shows name, description, switch, Delete confirmation, and Approve/Decline for pending proposals', async () => {
+    const page = await open();
+    await expect.poll(() => page.evaluate(() => (window as any).__booted || (window as any).__bootError), { timeout: 10000 }).toBeTruthy();
+    await expect(page.getByText('release-check', { exact: true })).toBeVisible();
+    await expect(page.getByText('Checks release steps before shipping.')).toBeVisible();
+    await expect(page.getByRole('switch', { name: 'release-check', exact: true })).toHaveAttribute('aria-checked', 'true');
+    await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Decline', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Inspect/ })).toHaveCount(0);
+    await expect(page.getByText(/curator|interval|revision/i)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Delete release-check', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Delete release-check?' })).toBeVisible();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  it('keeps every control enabled and the fallback review copy when supported', async () => {
-    const page = await open({beforeScript: async target => {
-      await target.addScriptTag({content: 'if(typeof crypto!=="undefined"&&!crypto.randomUUID)crypto.randomUUID=()=>"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,ch=>{const r=Math.random()*16|0;return(ch==="x"?r:(r&0x3|0x8)).toString(16);})'});
-    }});
-    await expect.poll(() => page.evaluate(() => (window as any).__booted), {timeout: 10000}).toBeTruthy();
-    await page.evaluate(() => { (window as any).__unsupported = false; (window as any).__render(); });
-    await expect(page.getByRole('switch', {name: 'Automatic learning reviews', exact: true})).toBeEnabled({timeout: 8000});
-    await expect(page.locator('.skill-review-interval input')).toBeEnabled();
-    await expect(page.locator('.skill-learning-status')).toHaveText('No learning review has run yet.');
-    await expect(page.getByText('Automatic reviews unavailable.', {exact: true})).toHaveCount(0);
+  it('turns a skill off and restores a deleted one at their current revisions', async () => {
+    const page = await open();
+    await page.getByRole('switch', { name: 'release-check', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__commands[0]?.payload)).toEqual({ name: 'release-check', baseRevision: 2, enabled: false });
+    await page.getByRole('button', { name: 'Restore old-steps', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__commands[1]?.payload)).toEqual({ operations: [{ action: 'restore', name: 'old-steps', baseRevision: 4 }] });
+  });
+
+  it('sends the delete only after confirmation, and decides a pending suggestion', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: 'Delete release-check', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__commands.map((command: any) => [command.type, command.payload]))).toEqual([['skill.manage', { operations: [{ action: 'delete', name: 'release-check', baseRevision: 2 }] }]]);
+    await page.getByRole('button', { name: 'Decline', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__commands[1]?.payload)).toEqual({ proposalId: 'prop-1', approve: false });
   });
 });

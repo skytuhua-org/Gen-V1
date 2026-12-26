@@ -289,7 +289,6 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/project-memory.css': ['.project-memory-body button'],
       'apps/web/src/settings.css': ['.settings-result', '.settings-switch'],
       'apps/web/src/interaction-tools.css': ['.review-item-nav[aria-current=step]', '.review-decision-choice'],
-      'apps/web/src/connections.css': ['.connection-providers button'],
       'apps/web/src/software-development.css': ['.software-list button', '.software-blocking-checks button'],
       'apps/web/src/model-picker.css': ['.model-picker-new-task', '.model-picker-search'],
       'apps/web/src/task-table.css': ['.task-table .task-table-follow', '.task-table-filter-field'],
@@ -349,7 +348,7 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/exploration-tools.css': ['.schedule-interval[aria-selected=true]'],
       'apps/web/src/software-development.css': ['.software-response-tabs button[aria-selected=true]'],
       'apps/web/src/planning-question.css': ['.planning-option.is-selected'],
-      'apps/web/src/connections.css': ['.connection-providers button[aria-checked="true"]', '.connection-account-row[data-chosen="true"]'],
+      'apps/web/src/connections.css': ['.connection-account-row[data-chosen="true"]'],
       'apps/web/src/context-inspector.css': ['.context-request-tabs>button[aria-selected="true"]'],
     })) {
       const rules = [...source(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)];

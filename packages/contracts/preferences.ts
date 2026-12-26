@@ -51,6 +51,13 @@ const keybindings = z.strictObject({
   threadSidebar7: z.string().min(1).max(80), threadSidebar8: z.string().min(1).max(80), threadSidebar9: z.string().min(1).max(80),
   threadNextUnread: z.string().min(1).max(80),
 });
+// Keys retained only so old profiles and old settings files still load (saved values are ignored, never erased); no longer read by Settings/UI:
+// uiFontSize, chatFontSize, codeFontSize, controlRadius, customAccent, motionSpeed, browserStartUrl, fontSize, interfaceFont, promptFont, codeFont,
+// panelAnimations, motionDuration, composerPredictions, imageGeneration, pasteCollapse, projectGrouping, projectOrder, showWorkingSection,
+// deleteConfirmation, unpinConfirmation, backgroundStyle, backgroundImage, backgroundOpacity, diffLayout, hideWhitespace, diffDefaultExpanded,
+// showThreadDetails, showComposerContext, showUsageFooter, learningApproval, learningInterval, skillCurator, secretScan, quickAskEnabled,
+// keepAwakeSchedules, keybindings.{filesGoToLine,quickAsk,threadCycleForward,threadCycleBackward,threadSidebar1..9,threadNextUnread}.
+// (projectColors stays read by ProjectPicker; projectModelDefaults stays shown in Agent > Advanced when present; taskModelProfiles stays backend-only.)
 export const preferencesSchema = z.strictObject({
   density: z.enum(['compact', 'comfortable', 'touch']), uiFontSize: z.number().int().min(13).max(16),
   chatFontSize: z.number().int().min(14).max(20), codeFontSize: z.number().int().min(12).max(18),

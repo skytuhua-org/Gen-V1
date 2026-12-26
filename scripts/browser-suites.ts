@@ -10,11 +10,10 @@ export interface BrowserSuite { name:string; config:string; specs:string[]; proj
 export const rootBrowserSpecs = [
   'operation-execution-advice.spec.ts',
   'artifact-acknowledgment.spec.ts', 'clarity-data-work.spec.ts', 'dark-default.spec.ts',
-  'integration-secret-references.spec.ts',
   'document-window.spec.ts', 'host-loop.spec.ts', 'background-work-host.spec.ts', 'journal-reload.spec.ts',
   'map-theme.spec.ts', 'migration-redesign.spec.ts', 'operational-motion.spec.ts', 'overnight-shell.spec.ts',
   'plan-timeline.spec.ts', 'review-capture-theme.spec.ts', 'shell-micro-motion.spec.ts',
-  'signing-motion.spec.ts', 'skills.spec.ts', 'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
+  'signing-motion.spec.ts', 'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
 ];
 
 // Lane assignment is mandatory classification (#3703): suites default to the
@@ -74,8 +73,6 @@ export const browserSuites:BrowserSuite[] = [
   suite('hook-activity'),
   suite('prompt-history'),
   suite('settings-leaf-selects', ['appearance-theme.spec.ts', 'settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts', 'settings-power.spec.ts', 'settings-search-targeting.spec.ts']),
-  suite('settings-appearance-guard'),
-  suite('settings-fontsize'),
   suite('settings-transfer'),
   suite('sidebar-collapse', ['sidebar-collapse.spec.ts']),
   suite('sidebar-shared-menu', ['sidebar-compact.spec.ts', 'sidebar-shared-menu.spec.ts'], {project:'sidebar-menu'}),
