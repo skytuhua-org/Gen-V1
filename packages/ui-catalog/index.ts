@@ -5,10 +5,10 @@ import {IMAGE_COMPARE_SCHEMAS,IMAGE_COMPARE_EXAMPLES,IMAGE_COMPARE_DESCRIPTIONS}
 import {EVERYDAY_SCHEMAS,EVERYDAY_EXAMPLES,EVERYDAY_DESCRIPTIONS,EVERYDAY_DATA_SCHEMAS} from './everyday.ts';
 // Temporary empty shim until packages/core/discovery.ts drops this pack reference (lead reconciliation).
 export const INTERACTION_PACK={dataSchemas:{} as Record<string,unknown>};
-import {EXPLORATION_SCHEMAS,EXPLORATION_EXAMPLES,EXPLORATION_DESCRIPTIONS} from './exploration.ts';
+// Temporary empty shim until packages/core/discovery.ts drops this pack reference (lead reconciliation).
+export const EXPLORATION_PACK={version:'1.0.0',description:'',dataSchemas:{} as Record<string,unknown>};
 import { WORK_OBJECT_SCHEMAS, WORK_OBJECT_EXAMPLES, WORK_OBJECT_DESCRIPTIONS } from './work-objects.ts';
 export { WORK_OBJECT_PACK } from './work-objects.ts';
-export {EXPLORATION_PACK} from './exploration.ts';
 export const EVERYDAY_PACK={dataSchemas:Object.fromEntries(Object.entries(EVERYDAY_DATA_SCHEMAS).map(([name,schema])=>[name,z.toJSONSchema(schema)]))};
 import {SOFTWARE_SCHEMAS,SOFTWARE_EXAMPLES,SOFTWARE_DESCRIPTIONS,SOFTWARE_DISCOVERY,SOFTWARE_DATA_SCHEMAS} from './software-development.ts';
 export const SOFTWARE_DEVELOPMENT_PACK={...SOFTWARE_DISCOVERY,dataSchemas:Object.fromEntries(Object.entries(SOFTWARE_DATA_SCHEMAS).map(([name,schema])=>[name,z.toJSONSchema(schema)]))};
@@ -27,7 +27,6 @@ const schemas = {
   ...SOFTWARE_SCHEMAS,
   ...IMAGE_COMPARE_SCHEMAS,
   ...EVERYDAY_SCHEMAS,
-  ...EXPLORATION_SCHEMAS,
   ...WORK_OBJECT_SCHEMAS,
   Stack: z.strictObject({ gap, align: z.enum(["start", "center", "end", "stretch"]).optional(), scroll: z.literal('bounded').optional(), label: z.string().max(500).optional() }),
   Grid: z.strictObject({ columns: z.number().int().min(1).max(6).optional(), gap }),
@@ -62,7 +61,6 @@ const examples: Record<ComponentName, Record<string, unknown>> = {
   ...SOFTWARE_EXAMPLES,
   ...IMAGE_COMPARE_EXAMPLES,
   ...EVERYDAY_EXAMPLES,
-  ...EXPLORATION_EXAMPLES,
   ...WORK_OBJECT_EXAMPLES,
   Stack: { gap: "md" }, Grid: { columns: 2 }, Split: { ratio: 0.5 }, Tabs: { labels: ["Evidence", "Plan"], stateKey: "tab" }, Panel: { title: "Evidence" }, Disclosure: { title: "Can this be split across destinations?", stateKey: "deliveryOpen", dataBinding: "deliveryAnswer", onOpenActionId: "explainDelivery", payload: { topic: "splitDelivery" } },
   Text: { text: "Source-backed result" }, Markdown: { text: "## Evidence" }, EvidenceList: { rowsBinding: "evidence" }, Metric: { label: "Rows", dataBinding: "count" },
@@ -76,7 +74,6 @@ const descriptions: Partial<Record<ComponentName, string>> = {
   ...SOFTWARE_DESCRIPTIONS,
   ...IMAGE_COMPARE_DESCRIPTIONS,
   ...EVERYDAY_DESCRIPTIONS,
-  ...EXPLORATION_DESCRIPTIONS,
   ...WORK_OBJECT_DESCRIPTIONS,
   Stack: 'A vertical composition of trusted components. gap controls spacing; align controls cross-axis placement. Inline history grows with the chat, which owns scrolling. scroll:"bounded" only bounds explicitly expanded/workspace history. Do not end a topic with an automatic question form or follow-up input; the user continues through the main conversation composer. Compose different source-bound questions, explanations, maps or controls through the same registry rather than selecting a fixed scenario screen.',
   Disclosure: 'A concise independent question with a retained answer and nested child questions. Multiple roots and branches may remain open. Bind {status: idle|pending|ready|error, answer?, error?, followupsPending?} through dataBinding; onOpenActionId requests missing content once while pending. Opening is immediate and local. Stream actual answer text; followupsPending shows a separate skeleton while a related question is being prepared. Patch child elements without replacing older branches. Answer first in plain everyday words, followed by decision facts and the next action. Use short sentences without dropping hours, deadlines, guest/safety limits or booking distinctions. Prefer concrete totals to formulas; make calculations and original passages available on request, without routine source/fixture essays. Signing flows omit the entire routine source/signature explanation section, including under a renamed Details heading. Show action consequences and decision-blocking facts beside their controls; requested explanations may be longer. Retain saved answer text and state unless the user requests a revision.',

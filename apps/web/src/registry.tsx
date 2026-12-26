@@ -19,7 +19,6 @@ function lazyRegistry(load: () => Promise<ComponentRegistry>, names: string[]): 
 const SOFTWARE_REGISTRY = lazyRegistry(() => import('./SoftwareDevelopment').then(module => module.SOFTWARE_REGISTRY), ['Diagnostics', 'ChangeSet', 'ApiExplorer', 'Pipeline']);
 const IMAGE_COMPARE_REGISTRY = lazyRegistry(() => import('./ImageCompare').then(module => module.IMAGE_COMPARE_REGISTRY), ['ImageCompare']);
 const EVERYDAY_REGISTRY = lazyRegistry(() => import('./EverydayData').then(module => module.EVERYDAY_REGISTRY), ['Comparison']);
-const EXPLORATION_REGISTRY = lazyRegistry(() => import('./ExplorationTools').then(module => module.EXPLORATION_REGISTRY), ['ImageAnnotator', 'SchedulePicker', 'LogExplorer']);
 const WORK_OBJECT_REGISTRY = lazyRegistry(() => import('./WorkObjects').then(module => module.WORK_OBJECT_REGISTRY), ['WorkflowBoard', 'ArchitectureCanvas', 'TraceWaterfall']);
 
 export { ArtifactActions } from './task-context';
@@ -484,7 +483,6 @@ export const registry: ComponentRegistry = {
   ...SOFTWARE_REGISTRY,
   ...IMAGE_COMPARE_REGISTRY,
   ...EVERYDAY_REGISTRY,
-  ...EXPLORATION_REGISTRY,
   ...WORK_OBJECT_REGISTRY,
   ChoiceList, Steps, RelationshipGraph, Status, MapView,
   Stack: Layout, Row: props => <Layout {...props} element={{ ...props.element, props: { ...props.element.props, direction: 'row' } }} />, Grid: Layout, Split, Columns: Layout, Section: Panel, Card: Panel, Panel,
