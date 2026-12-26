@@ -1,10 +1,10 @@
-import {useId,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
+import {useId,useCallback,useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {SecretCheckSheet,type SecretCheckScan} from './SecretCheckSheet.tsx';
 import {useComposerInsert} from './composer-insert.ts';
 import type {SecretScanResult} from './secret-scan-api.ts';
 import {displayThreadTitle} from './thread-title';
 import {useCiFixEnabled,useCiFailureReport,CiCheckLogDisclosure,CiFixSection} from './CiFailurePanel';
-import {ArrowDownToLine,ArrowUpFromLine,Archive,Check,ChevronLeft,Copy,Download,GitPullRequest,History,Loader2,MoreHorizontal,RefreshCw,RotateCcw,Trash2} from 'lucide-react';
+import {ArrowDownToLine,ArrowUpFromLine,Archive,Check,ChevronLeft,Copy,Download,ExternalLink,GitPullRequest,History,Loader2,MoreHorizontal,RefreshCw,RotateCcw,Trash2} from 'lucide-react';
 import {requestPatch,decodePatch,patchFilename,savePatchBytes,skippedSummary} from './patch-export.ts';
 import {isRunActive,type Snapshot} from '../../../packages/contracts/index.ts';
 import type {PanelBinding,ProjectContext,WorkspacePanelKind} from '../../../packages/contracts/workspace.ts';
@@ -387,13 +387,10 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
  const listQuery=new URLSearchParams(query);if(linked)listQuery.set('linked','1');
  const{value,error,errorCode,load,setError}=useProjectRequest(base+'/pull-requests?'+listQuery,active,projectPullRequestListResponseSchema),git=useProjectRequest<GitStatus>(base+'/git?'+query,active);
  const[secretScanRefusal,setSecretScanRefusal]=useState<{scan:SecretCheckScan;payload:Record<string,unknown>}|null>(null),composerInsert=useComposerInsert(threadId);
- const runCreatePr=async(payload:Record<string,unknown>)=>{try{await action('create-pr',payload);await refresh();}catch(cause){
-  const details=(cause as {details?:{scanId?:string|null;result?:SecretScanResult}})?.details,code=(cause as {code?:string})?.code;
-  if((code==='SECRET_DETECTED'||code==='SECRET_SCAN_FAILED')&&details?.result&&payload.push===true){setSecretScanRefusal({scan:{scanId:details.scanId??null,result:details.result},payload});return;}
-  throw cause;}};
-
- const[saved,setSaved]=useState<PRJournal>(emptyPRJournal),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[details,setDetails]=useState<PRDetails|null>(null),[detailReload,setDetailReload]=useState(0),[recovery,setRecovery]=useState(0),[,setDraftFocusSettled]=useState(0);
+ const[saved,setSaved]=useState<PRJournal>(emptyPRJournal),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[details,setDetails]=useState<PRDetails|null>(null),[detailError,setDetailError]=useState(''),[detailReload,setDetailReload]=useState(0),[recovery,setRecovery]=useState(0);
  const[linkError,setLinkError]=useState(''),[linkConfirmed,setLinkConfirmed]=useState<number|null>(null);
+ const[reviewMenuOpen,setReviewMenuOpen]=useState(false),[reviewEvent,setReviewEvent]=useState<'COMMENT'|'APPROVE'|'REQUEST_CHANGES'|null>(null);
+ const[showDraftForm,setShowDraftForm]=useState(false);
  const latest=useRef(saved),hydrated=useRef(false),mounted=useRef(true),pendingAction=useRef(false),refreshRequested=useRef(false);
  const reasonId=useId();
  const owner=JSON.stringify([base,threadId??null]);
@@ -402,15 +399,19 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
  const update=(patch:Partial<PRJournal>)=>{if(!hydrated.current)return;const parsed=prJournalSchema.safeParse({...latest.current,...patch});if(!parsed.success){setError('The draft contains an unsupported value or text that is too long.');return;}const next=parsed.data;latest.current=next;setSaved(next);void journalWrite(journalKey,next).catch(reason=>{if(mounted.current)setError(message(reason));});};
  useDesktopCloseGuard('pr-editor:'+journalKey,async()=>{if(!hydrated.current)throw Error('Recover the pull request draft before moving this panel.');if(pendingAction.current)throw Error('Wait for the pull request action to finish before moving this panel.');await journalFlush();if(pendingAction.current)throw Error('Wait for the pull request action to finish before moving this panel.');});
  useEffect(()=>{if(!active||!ready||!reviewRequest||!value||value.repo.toLowerCase()!==reviewRequest.repo.toLowerCase())return;update({selected:reviewRequest.number});onReviewHandled?.(reviewRequest.id);},[active,ready,reviewRequest,value,onReviewHandled]);
+ // Auto-select the thread's pull request when present so one flow shows it immediately.
+ const activeNumber=saved.selected??value?.items[0]?.number??null;
+ const activeItem=value?.items.find(item=>item.number===activeNumber)??null;
  const queryKey=query.toString();
- useEffect(()=>{setDetails(null);if(!active||!ready||reviewRequest||saved.selected===null)return;const manualRefresh=refreshRequested.current;refreshRequested.current=false;const controller=new AbortController();void get<PRDetails>(base+'/pull-requests/'+saved.selected+'?'+queryKey+(manualRefresh?'&refresh=1':''),controller.signal).then(next=>{if(!controller.signal.aborted)setDetails(next);}).catch(reason=>{if(!controller.signal.aborted)setError(message(reason));});return()=>controller.abort();},[base,queryKey,active,ready,saved.selected,detailReload,setError,reviewRequest]);
+ useEffect(()=>{setDetails(null);setDetailError('');if(!active||!ready||reviewRequest||activeNumber===null)return;const manualRefresh=refreshRequested.current;refreshRequested.current=false;const controller=new AbortController();void get<PRDetails>(base+'/pull-requests/'+activeNumber+'?'+queryKey+(manualRefresh?'&refresh=1':''),controller.signal).then(next=>{if(!controller.signal.aborted)setDetails(next);}).catch(reason=>{if(!controller.signal.aborted)setDetailError(message(reason));});return()=>controller.abort();},[base,queryKey,active,ready,activeNumber,detailReload,reviewRequest]);
  useEffect(()=>{if(linkConfirmed===null)return;const timer=setTimeout(()=>setLinkConfirmed(null),5000);return()=>clearTimeout(timer);},[linkConfirmed]);
  const finishPending=async(intent:z.infer<typeof prPendingSchema>,accepted:boolean)=>{
   const current=latest.current;if(!mounted.current||current.pending?.command.id!==intent.command.id)return;
   const generation=journalGeneration(journalKey),next={...current,pending:undefined},{type,payload}=intent.command;
-  if(accepted&&type==='create-pr'&&current.basis?.head===payload.head&&current.basis.revision===payload.revision&&current.title===payload.title&&current.body===(payload.body??'')&&current.baseBranch===(payload.base??'main')&&current.push===(payload.push===true))next.draft=false;
+  if(accepted&&type==='create-pr'&&current.title===payload.title&&current.body===(payload.body??'')&&current.baseBranch===(payload.base??'main')&&current.push===(payload.push===true))next.draft=false;
   if(accepted&&type==='review-pr'){const key=String(payload.number),comment=current.comments[key];if(comment&&comment.head===payload.head&&comment.revision===payload.revision&&comment.body===payload.body)next.comments={...current.comments,[key]:{...comment,body:''}};}
   if(!await journalCompareAndSwap(journalKey,generation,next))throw Error('The draft changed while its result was being recovered. Retry the original request.');
+  if(accepted&&type==='create-pr'&&mounted.current)setShowDraftForm(false);
  };
  const sendPending=async(intent:z.infer<typeof prPendingSchema>)=>{
   if(intent.owner!==owner||intent.command.threadId!==threadId)throw Error('This request belongs to another workspace. Reopen its original panel to recover it.');
@@ -435,77 +436,85 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
   const intent={owner,command};if(!await journalCompareAndSwap(journalKey,journalGeneration(journalKey),{...latest.current,pending:intent}))throw Error('The saved draft changed before this request started. Review it and try again.');
   await sendPending(intent);
  };
+ const runCreatePr=async(payload:Record<string,unknown>)=>{try{await action('create-pr',payload);await refresh();}catch(cause){
+  const details=(cause as {details?:{scanId?:string|null;result?:SecretScanResult}})?.details,code=(cause as {code?:string})?.code;
+  if((code==='SECRET_DETECTED'||code==='SECRET_SCAN_FAILED')&&details?.result&&payload.push===true){setSecretScanRefusal({scan:{scanId:details.scanId??null,result:details.result},payload});return;}
+  throw cause;}};
  const perform=async(work:()=>Promise<void>)=>{if(pendingAction.current)return;pendingAction.current=true;setBusy(true);setError('');try{await work();}catch(reason){if(mounted.current)setError(message(reason));}finally{pendingAction.current=false;if(mounted.current)setBusy(false);}};
- // Pull-request form focus ownership (issue #3976): activation nonces keep
- // stale completions from stealing focus, and no transition may strand focus
- // on document.body.
- const draftTrigger=useRef<HTMLButtonElement|null>(null),draftTitleInput=useRef<HTMLInputElement|null>(null),draftSubmit=useRef<HTMLButtonElement|null>(null);
- const draftNonce=useRef(0),draftFocusPending=useRef<{nonce:number;triggerFocused:boolean;settled:boolean}|null>(null),draftSubmitFocusPending=useRef<'submit'|'trigger'|null>(null);
- useLayoutEffect(()=>{
-  const pending=draftFocusPending.current;
-  if(!pending||pending.nonce!==draftNonce.current||!pending.settled||busy)return;
-  if(!latest.current.draft){
-   draftFocusPending.current=null;
-   if(!pending.triggerFocused)return;
-   const active=document.activeElement;
-   // A user who deliberately moved focus elsewhere during preparation keeps it.
-   if(active&&active!==document.body&&active!==draftTrigger.current)return;
-   draftTrigger.current?.focus({preventScroll:true});
-   return;
-  }
-  if(!saved.draft||!draftTitleInput.current)return;
-  draftFocusPending.current=null;
-  const active=document.activeElement;
-  // A user who deliberately moved focus elsewhere during preparation keeps it.
-  if(active&&active!==document.body&&active!==draftTrigger.current)return;
-  const form=rootOf(draftTrigger.current)?.querySelector<HTMLElement>('.pr-draft-form');
-  form?.scrollIntoView({block:'nearest'});
-  draftTitleInput.current.focus({preventScroll:true});
- });
- useLayoutEffect(()=>{
-  const target=draftSubmitFocusPending.current;
-  if(!target||busy)return;
-  if(secretScanRefusal){draftSubmitFocusPending.current=null;return;}
-  if(target==='trigger'){
-   if(saved.draft)return;
-   draftSubmitFocusPending.current=null;
-   draftTrigger.current?.focus({preventScroll:true});
-   return;
-  }
-  if(!saved.draft||Boolean(latest.current.pending)){draftSubmitFocusPending.current=null;return;}
-  if(Boolean(saved.pending))return;
-  draftSubmitFocusPending.current=null;
-  const now=document.activeElement;
-  if((!now||now===document.body)&&draftSubmit.current&&!draftSubmit.current.disabled)draftSubmit.current.focus({preventScroll:true});
- });
- const rootOf=(el:HTMLElement|null)=>el?.closest('.live-pull-requests')??null;
  const refresh=async()=>{refreshRequested.current=true;await Promise.all([load(),git.load()]);if(mounted.current)setDetailReload(value=>value+1);};
  const verify=async(expected:{head:string;revision:string})=>{const current=await get<GitStatus>(base+'/git?'+query);if(!mounted.current)throw Error('This panel moved before the action started. Review it in its current window.');if(current.gitWrite!==true)throw Error('GitHub writes require an application-managed writable working copy.');if(current.head!==expected.head||current.revision!==expected.revision)throw Error('The reviewed working copy changed. Refresh and review the current revision.');return current;};
- const currentDetails=!reviewRequest&&details?.item.number===saved.selected?details:null,canWrite=git.value?.gitWrite===true;
+ const currentDetails=!reviewRequest&&details?.item.number===activeNumber?details:null,canWrite=git.value?.gitWrite===true;
  const ciFix=useCiFixEnabled(active),ciFailures=useCiFailureReport(base,query,currentDetails?.item.number??null);
  const review=currentDetails?(saved.comments[String(currentDetails.item.number)]??{head:currentDetails.item.headRefOid,revision:currentDetails.revision,body:''}):null;
  const reviewMatches=!!currentDetails&&!!review&&review.head===currentDetails.item.headRefOid&&review.head===currentDetails.head&&review.revision===currentDetails.revision;
  const prStale=!!currentDetails&&currentDetails.head!==currentDetails.item.headRefOid,checks=currentDetails?checkRows(currentDetails.item.statusCheckRollup):[],observation=currentDetails?.checkObservation,observationStale=!!observation&&(observation.stale||observation.headOid!==currentDetails?.item.headRefOid);
- const createMatches=!!saved.basis&&!!git.value&&saved.basis.head===git.value.head&&saved.basis.revision===git.value.revision&&saved.basis.files===0&&git.value.files.length===0;
- const select=(number:number)=>{if(!hydrated.current)return;if(reviewRequest)onReviewHandled?.(reviewRequest.id);const same=latest.current.selected===number;update({selected:number});if(same)setDetailReload(value=>value+1);};
+ const select=(number:number)=>{if(!hydrated.current)return;if(reviewRequest)onReviewHandled?.(reviewRequest.id);setShowDraftForm(false);const same=activeNumber===number;update({selected:number});if(same)setDetailReload(value=>value+1);};
  if(errorCode==='PROJECT_NOT_CONNECTED'||git.errorCode==='PROJECT_NOT_CONNECTED')return <><GitHubSignIn active={active} onAuthenticated={refresh} timeFormat={timeFormat}/><div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect} connectable={connectable}/></div></>;
- const draftDisabled=busy||!ready||!canWrite||Boolean(saved.pending),draftReason=!canWrite?'Sign in to GitHub to draft PRs':saved.pending?'Confirm the previous request before drafting.':busy||!ready?'Pull requests are still loading.':undefined;
+ const hasPr=Boolean(activeItem);
+ const showingDraft=Boolean(showDraftForm||saved.draft||(!hasPr&&value&&canWrite));
+ const cleanWorkingCopy=Boolean(git.value&&git.value.files.length===0);
  const linkDisabled=busy||!ready||!saved.link||Boolean(saved.pending),linkReason=saved.pending?'Confirm the previous request before linking.':busy||!ready?'Pull requests are still loading.':!saved.link?'Enter a pull request number to link.':undefined;
- return <div className="live-pull-requests"><div className="panel-toolbar"><strong>{linked?'Linked pull requests':'Pull requests'}</strong><button disabled={busy} onClick={()=>void refresh()}>Refresh</button><button disabled={draftDisabled} title={draftDisabled?draftReason:undefined} aria-describedby={draftDisabled&&draftReason?reasonId+'-draft':undefined} onClick={event=>{const nonce=++draftNonce.current,triggerFocused=document.activeElement===event.currentTarget;draftFocusPending.current={nonce,triggerFocused,settled:false};void perform(async()=>{const status=await get<GitStatus>(base+'/git?'+query);if(!mounted.current)return;if(status.gitWrite!==true)throw Error('GitHub writes require an application-managed writable working copy.');update({draft:true,basis:{head:status.head,revision:status.revision,branch:status.branch,files:status.files.length}});}).then(()=>{if(nonce!==draftNonce.current)return;const pending=draftFocusPending.current;if(pending?.nonce===nonce){draftFocusPending.current={...pending,settled:true};setDraftFocusSettled(nonce);}});}} ref={draftTrigger}>New draft PR</button>{draftDisabled&&draftReason&&<span id={reasonId+'-draft'} className="sr-only">{draftReason}</span>}</div>
-  {linked?<p className="panel-note">Pull requests linked to this conversation for review.</p>:<p className="panel-note">All open pull requests in this project’s repository.</p>}
-  {reviewRequest&&value&&value.repo.toLowerCase()!==reviewRequest.repo.toLowerCase()&&<p role="status" className="error-text">The requested pull request belongs to a different repository.</p>}{(error||git.error)&&<p className="error-text" role="status">{error||git.error}</p>}{!ready&&<p className="panel-note">Recovering the saved pull request draft. Editing is disabled until recovery succeeds. <button onClick={()=>setRecovery(value=>value+1)}>Retry draft recovery</button></p>}{value&&<p className="panel-note">{value.repo}</p>}{git.value&&!canWrite&&<p className="panel-note">This copy is read-only. You can view and link pull requests here, but not create or review them.</p>}
-  {saved.pending&&<p className="panel-note" role="status">The previous request has not been confirmed. Recover its result before sending another. <button disabled={busy||!ready} onClick={()=>void perform(async()=>{await sendPending(saved.pending!);await refresh();})}>Retry original PR action</button></p>}
+ const reviewMenuItems:ActionMenuItem[]=currentDetails?[
+  {id:'comment',label:'Comment',disabled:busy||!ready||!canWrite||!currentDetails.canReview||!reviewMatches||Boolean(saved.pending),onSelect:()=>setReviewEvent('COMMENT')},
+  {id:'approve',label:'Approve',disabled:busy||!ready||!canWrite||!currentDetails.canReview||!reviewMatches||Boolean(saved.pending),onSelect:()=>setReviewEvent('APPROVE')},
+  {id:'request-changes',label:'Request changes',disabled:busy||!ready||!canWrite||!currentDetails.canReview||!reviewMatches||Boolean(saved.pending),onSelect:()=>setReviewEvent('REQUEST_CHANGES')},
+  ...(canWrite?[{id:'new-draft',label:'New draft PR',disabled:busy||!ready||Boolean(saved.pending),onSelect:()=>setShowDraftForm(true)}]:[]),
+ ]:[];
+ return <div className="live-pull-requests">
+  <div className="panel-toolbar">
+   <strong>Pull request</strong>
+   {value?.repo&&<span className="review-branch">{value.repo}</span>}
+   <button type="button" disabled={busy} onClick={()=>void refresh()}><RefreshCw size={13} aria-hidden="true"/>Refresh</button>
+  </div>
+  {reviewRequest&&value&&value.repo.toLowerCase()!==reviewRequest.repo.toLowerCase()&&<p role="status" className="error-text">The requested pull request belongs to a different repository.</p>}
+  {!ready&&<p className="panel-note">Recovering the saved pull request draft. Editing is disabled until recovery succeeds. <button type="button" onClick={()=>setRecovery(value=>value+1)}>Retry draft recovery</button></p>}
+  {saved.pending&&<div className="changes-error-banner" role="status"><p className="panel-note">The previous request has not been confirmed. Recover its result before sending another.</p><button type="button" disabled={busy||!ready} onClick={()=>void perform(async()=>{await sendPending(saved.pending!);await refresh();})}>Retry original PR action</button></div>}
   <GitHubSignIn active={active} onAuthenticated={refresh} timeFormat={timeFormat}/>
-  <form className="pr-link-form" onSubmit={event=>{event.preventDefault();if(!hydrated.current||!latest.current.link)return;const n=validateLinkNumber(latest.current.link);if(n===null){setLinkError('Enter a pull request number, for example 12.');return;}setLinkError('');const captured=latest.current,generation=journalGeneration(journalKey);void perform(async()=>{await action('link-pr',{number:n});await journalCompareAndSwap(journalKey,generation,{...captured,link:''});await load();if(mounted.current)setLinkConfirmed(n);});}}><label>Link a pull request by number<input type="number" min="1" required placeholder="e.g. 12" disabled={!ready} aria-invalid={linkError?true:undefined} aria-describedby={[linkDisabled&&linkReason?reasonId+"-link":null,linkError?"pr-link-error":null].filter(Boolean).join(" ")||undefined} value={saved.link} onChange={event=>{update({link:event.target.value});if(linkError&&validateLinkNumber(event.target.value)!==null)setLinkError('');}} onBlur={event=>{if(event.currentTarget.validity.badInput||(saved.link.trim()&&validateLinkNumber(saved.link)===null))setLinkError('Enter a pull request number, for example 12.');}}/></label><button disabled={linkDisabled} title={linkDisabled?linkReason:undefined} aria-describedby={linkDisabled&&linkReason?reasonId+'-link':undefined}>Link</button>{linkDisabled&&linkReason&&<span id={reasonId+'-link'} className="sr-only">{linkReason}</span>}</form>
-  {linkError&&<p id="pr-link-error" className="error-text" role="alert">{linkError}</p>}{linkConfirmed!==null&&<p className="panel-note" role="status">{`Linked pull request #${linkConfirmed}.`}</p>}
-  {value&&(value.items.length?<ul className="live-change-list">{value.items.map(item=><li key={item.number} data-selected={saved.selected===item.number?'true':undefined}><button disabled={!ready} aria-current={saved.selected===item.number?'true':undefined} onClick={()=>select(item.number)}>#{item.number} {item.title}</button><small className="pr-state" data-state={linked?'saved':item.state.toLowerCase()}>{linked?'Saved link':titleCase(item.state)}</small><a href={item.url} target="_blank" rel="noreferrer" aria-label={`Open #${item.number} on GitHub`}>View on GitHub</a></li>)}</ul>:<p className="panel-note">{linked?'No pull requests are linked to this conversation yet. Link one below.':'No open pull requests.'}</p>)}
-  {saved.draft&&saved.basis&&<form className="pr-draft-form" onSubmit={event=>{event.preventDefault();if(!ready||!canWrite||!createMatches)return;const captured=latest.current;void perform(async()=>{const status=await verify(captured.basis!);if(status.files.length)throw Error('Commit the reviewed changes before creating the pull request.');await runCreatePr({title:captured.title,body:captured.body,base:captured.baseBranch,push:captured.push,head:captured.basis!.head,revision:captured.basis!.revision});}).then(()=>{draftSubmitFocusPending.current=latest.current.draft?'submit':'trigger';setDraftFocusSettled(value=>value+1);});}}><strong>Create draft pull request</strong><p className="panel-note">{saved.basis.branch} · {saved.basis.head.slice(0,10)}{saved.basis.files?' · Commit current changes first':''}</p>{!createMatches&&<p className="panel-note">This draft keeps its reviewed revision. Open New draft PR to review the current working copy before submitting.</p>}<label>Title<input ref={draftTitleInput} required maxLength={200} disabled={!ready} value={saved.title} onChange={event=>update({title:event.target.value})}/></label><label>Base branch<input required maxLength={151} disabled={!ready} value={saved.baseBranch} onChange={event=>update({baseBranch:event.target.value})}/></label><label>Description<textarea maxLength={64000} disabled={!ready} value={saved.body} onChange={event=>update({body:event.target.value})}/></label><label><input type="checkbox" checked={saved.push} disabled={!ready||!canWrite} onChange={event=>update({push:event.target.checked})}/>Push this reviewed branch to GitHub</label><div><button ref={draftSubmit} disabled={busy||!ready||!canWrite||!createMatches||Boolean(saved.pending)}>Create draft PR</button><button type="button" onClick={()=>{update({draft:false});draftNonce.current+=1;draftFocusPending.current=null;draftSubmitFocusPending.current='trigger';setDraftFocusSettled(value=>value+1);}}>Cancel</button></div></form>}
-  {currentDetails&&review&&<section className="pr-review"><header className="pr-review-head"><strong>#{currentDetails.item.number} {currentDetails.item.title}</strong><small title={`Latest commit ${currentDetails.item.headRefOid}`}><span className="pr-state" data-state={currentDetails.item.state.toLowerCase()}>{titleCase(currentDetails.item.state)}</span>{currentDetails.item.files.length>0&&` · ${currentDetails.item.files.length} file${currentDetails.item.files.length===1?'':'s'} changed`}</small></header>{currentDetails.item.files.length>0&&<ul className="pr-review-files">{currentDetails.item.files.map(file=><li key={file.path}><span>{file.path}</span><small><span className="pr-add">+{file.additions}</span> <span className="pr-del">−{file.deletions}</span></small></li>)}</ul>}<div className="pr-checks" aria-label="Checks">
-   <div className="pr-checks-head"><strong>Checks</strong>{checks.length>0&&<small>{checkSummary(checks)}</small>}{observation&&<small title={`Observed head ${observation.headOid}`}>{observationStale?'Stale source observation':'Source observation'} · {new Date(observation.observedAt).toLocaleString()} · tested {observation.headOid.slice(0,10)}{observation.attempt?` · retry ${observation.attempt}`:''}{observationStale?` · next provider retry ${new Date(observation.nextEligibleAt).toLocaleTimeString()}`:''}</small>}{ciFix&&<CiFixSection hasFailed={checks.some(check=>check.state==='fail')} threadId={threadId} prStale={prStale} staleText={checks.length>0?'These checks ran on the pull request’s latest version. Your local copy is on a different version, so your files may not match what was checked.':'Your local copy is on a different version of this pull request.'} failures={ciFailures}/>}</div>{prStale&&<p className="pr-checks-stale" title={`Pull request: ${currentDetails.item.headRefOid}
-Your copy: ${currentDetails.head}`}>{checks.length>0?'These checks ran on the pull request’s latest version. Your local copy is on a different version, so your files may not match what was checked.':'Your local copy is on a different version of this pull request.'}</p>}
-   {checks.length>0?<ul className="pr-check-list">{checks.map((check,index)=><li key={index} data-state={check.state}><span>{check.name}</span><small>{check.label}</small>{ciFix&&<CiCheckLogDisclosure checkName={check.name} checkState={check.state} detailsUrl={check.detailsUrl} repo={value?.repo??''} failures={ciFailures}/>}</li>)}</ul>:<p className="panel-note">No checks have reported for this pull request’s latest version yet.</p>}
-  </div><div className="pr-compose"><strong>Your review</strong>{prStale?<p className="pr-compose-note">To send a review, switch your local copy to this pull request’s latest version, then press Refresh.</p>:!currentDetails.canReview?<p className="pr-compose-note">To send a review, open an editable local copy at this pull request’s latest version.</p>:!reviewMatches?<p className="pr-compose-note">This comment was started on an earlier version of the pull request. <button disabled={!canWrite||busy} onClick={()=>update({comments:{...saved.comments,[currentDetails.item.number]:{...review,head:currentDetails.item.headRefOid,revision:currentDetails.revision}}})}>Move it to the latest version</button></p>:!canWrite&&<p className="pr-compose-note">This copy is read-only, so reviews can’t be sent from here.</p>}<label>Review comment<textarea maxLength={64000} disabled={!ready} value={review.body} onChange={event=>update({comments:{...latest.current.comments,[currentDetails.item.number]:{...review,body:event.target.value}}})}/></label><div className="panel-toolbar">{(['COMMENT','APPROVE','REQUEST_CHANGES'] as const).map(event=><button key={event} disabled={busy||!ready||!canWrite||!currentDetails.canReview||!reviewMatches||Boolean(saved.pending)} onClick={()=>{if(!ready||!canWrite||!currentDetails.canReview||!reviewMatches)return;const comment={...review};void perform(async()=>{await verify(comment);await action('review-pr',{number:currentDetails.item.number,event,body:comment.body,head:comment.head,revision:comment.revision});await refresh();});}}>{event==='COMMENT'?'Comment':event==='APPROVE'?'Approve':'Request changes'}</button>)}</div></div></section>}
-{secretScanRefusal&&projectId&&<SecretCheckSheet
+  {!value&&!error&&!git.error&&<div className="panel-empty" role="status"><Loader2 size={18} className="spinning" aria-hidden="true"/><strong>Loading pull request…</strong></div>}
+  {(error||git.error)&&!value&&<div className="panel-empty" role="alert"><strong>Could not load pull request</strong><p>{error||git.error}</p><button type="button" onClick={()=>void refresh()}>Retry</button></div>}
+  {(error||git.error)&&value&&<div className="changes-error-banner" role="alert"><p className="error-text">{error||git.error}</p><button type="button" onClick={()=>void refresh()}>Retry</button></div>}
+  {value&&hasPr&&value.items.length>1&&<ul className="live-change-list" aria-label="Pull requests">{value.items.map(item=><li key={item.number} data-selected={activeNumber===item.number?'true':undefined}><button type="button" disabled={!ready} aria-current={activeNumber===item.number?'true':undefined} onClick={()=>select(item.number)}>#{item.number} {item.title}</button><small className="pr-state" data-state={linked?'saved':item.state.toLowerCase()}>{linked?'Saved link':titleCase(item.state)}</small><a href={item.url} target="_blank" rel="noreferrer" aria-label={`Open #${item.number} on GitHub`}>View on GitHub</a></li>)}</ul>}
+  {value&&hasPr&&activeItem&&!showingDraft&&<section className="pr-review">
+   <header className="pr-header-row">
+    <div className="pr-header-title">
+     <strong>#{activeItem.number} {activeItem.title}</strong>
+     <span className="pr-state" data-state={activeItem.state.toLowerCase()}>{titleCase(activeItem.state)}</span>
+    </div>
+    <div className="pr-header-actions">
+     <a href={activeItem.url} target="_blank" rel="noreferrer" aria-label={`Open #${activeItem.number} on GitHub`}><ExternalLink size={14} aria-hidden="true"/> GitHub</a>
+     {currentDetails&&<ActionMenu label="Review" open={reviewMenuOpen} onOpenChange={setReviewMenuOpen} items={reviewMenuItems}/>}
+    </div>
+   </header>
+   {detailError&&<div className="changes-error-banner" role="alert"><p className="error-text">{detailError}</p><button type="button" onClick={()=>{setDetailReload(n=>n+1);}}>Retry</button></div>}
+   {!currentDetails&&!detailError&&<p className="panel-note" role="status">Loading checks…</p>}
+   {currentDetails&&<div className="pr-checks" aria-label="Checks">
+    <div className="pr-checks-head"><strong>Checks</strong>{checks.length>0&&<small>{checkSummary(checks)}</small>}{observation&&<small title={`Observed head ${observation.headOid}`}>{observationStale?'Stale source observation':'Source observation'} · {new Date(observation.observedAt).toLocaleString()} · tested {observation.headOid.slice(0,10)}{observation.attempt?` · retry ${observation.attempt}`:''}{observationStale?` · next provider retry ${new Date(observation.nextEligibleAt).toLocaleTimeString()}`:''}</small>}{ciFix&&<CiFixSection hasFailed={checks.some(check=>check.state==='fail')} threadId={threadId} prStale={prStale} staleText={checks.length>0?'These checks ran on the pull request’s latest version. Your local copy is on a different version, so your files may not match what was checked.':'Your local copy is on a different version of this pull request.'} failures={ciFailures}/>}</div>
+    {prStale&&<p className="pr-checks-stale" title={`Pull request: ${currentDetails.item.headRefOid}\nYour copy: ${currentDetails.head}`}>{checks.length>0?'These checks ran on the pull request’s latest version. Your local copy is on a different version, so your files may not match what was checked.':'Your local copy is on a different version of this pull request.'}</p>}
+    {checks.length>0?<ul className="pr-check-list">{checks.map((check,index)=><li key={index} data-state={check.state}><span>{check.name}</span><small>{check.label}</small>{ciFix&&<CiCheckLogDisclosure checkName={check.name} checkState={check.state} detailsUrl={check.detailsUrl} repo={value.repo} failures={ciFailures}/>}</li>)}</ul>:<p className="panel-note">No checks have reported for this pull request yet.</p>}
+    {review&&!reviewMatches&&currentDetails.canReview&&<p className="pr-compose-note">Your draft review comment was started on an earlier version. <button type="button" disabled={!canWrite||busy} onClick={()=>update({comments:{...saved.comments,[currentDetails.item.number]:{...review,head:currentDetails.item.headRefOid,revision:currentDetails.revision}}})}>Move it to the latest version</button></p>}
+   </div>}
+  </section>}
+  {value&&!hasPr&&!canWrite&&!showingDraft&&<div className="pr-empty-state"><GitPullRequest size={20} aria-hidden="true"/><strong>No pull request yet</strong><p>{linked?'Pull requests linked to this thread appear here.':'Draft pull requests for this project appear here.'}</p><button type="button" onClick={()=>void refresh()}>Refresh</button></div>}
+  {showingDraft&&<form className="pr-draft-form" onSubmit={event=>{event.preventDefault();if(!ready||!canWrite||!git.value||saved.pending)return;const captured=latest.current;const basis=captured.basis??{head:git.value.head,revision:git.value.revision,branch:git.value.branch,files:git.value.files.length};void perform(async()=>{const status=await verify(basis);if(status.files.length)throw Error('Commit current changes before creating the pull request.');await runCreatePr({title:captured.title,body:captured.body,base:captured.baseBranch,push:captured.push,head:basis.head,revision:basis.revision});});}}>
+   <strong>Create draft pull request</strong>
+   {git.value&&<p className="panel-note">{git.value.branch} · {git.value.head.slice(0,10)}{!cleanWorkingCopy?' · Commit current changes first':''}</p>}
+   <label>Title<input required maxLength={200} disabled={!ready||Boolean(saved.pending)} value={saved.title} onChange={event=>update({title:event.target.value})}/></label>
+   <label>Description<textarea maxLength={64000} disabled={!ready||Boolean(saved.pending)} value={saved.body} onChange={event=>update({body:event.target.value})}/></label>
+   <label>Base branch<input required maxLength={151} disabled={!ready||Boolean(saved.pending)} value={saved.baseBranch} onChange={event=>update({baseBranch:event.target.value})}/></label>
+   <label><input type="checkbox" checked={saved.push} disabled={!ready||!canWrite||Boolean(saved.pending)} onChange={event=>update({push:event.target.checked})}/>Push this branch to GitHub</label>
+   <div><button type="submit" disabled={busy||!ready||!canWrite||!cleanWorkingCopy||Boolean(saved.pending)}>Create draft PR</button>{(hasPr||saved.draft)&&<button type="button" onClick={()=>{update({draft:false});setShowDraftForm(false);}}>Cancel</button>}</div>
+  </form>}
+  <details className="pr-link-disclosure"><summary>Link an existing pull request</summary>
+   <form className="pr-link-form" onSubmit={event=>{event.preventDefault();if(!hydrated.current||!latest.current.link)return;const n=validateLinkNumber(latest.current.link);if(n===null){setLinkError('Enter a pull request number, for example 12.');return;}setLinkError('');const captured=latest.current,generation=journalGeneration(journalKey);void perform(async()=>{await action('link-pr',{number:n});await journalCompareAndSwap(journalKey,generation,{...captured,link:''});await load();if(mounted.current)setLinkConfirmed(n);});}}><label>Pull request number<input type="number" min="1" required placeholder="e.g. 12" disabled={!ready} aria-invalid={linkError?true:undefined} aria-describedby={[linkDisabled&&linkReason?reasonId+"-link":null,linkError?"pr-link-error":null].filter(Boolean).join(" ")||undefined} value={saved.link} onChange={event=>{update({link:event.target.value});if(linkError&&validateLinkNumber(event.target.value)!==null)setLinkError('');}} onBlur={event=>{if(event.currentTarget.validity.badInput||(saved.link.trim()&&validateLinkNumber(saved.link)===null))setLinkError('Enter a pull request number, for example 12.');}}/></label><button disabled={linkDisabled} title={linkDisabled?linkReason:undefined} aria-describedby={linkDisabled&&linkReason?reasonId+'-link':undefined}>Link</button>{linkDisabled&&linkReason&&<span id={reasonId+'-link'} className="sr-only">{linkReason}</span>}</form>
+   {linkError&&<p id="pr-link-error" className="error-text" role="alert">{linkError}</p>}{linkConfirmed!==null&&<p className="panel-note" role="status">{`Linked pull request #${linkConfirmed}.`}</p>}
+  </details>
+  <Modal open={reviewEvent!==null&&Boolean(currentDetails)&&Boolean(review)} title={reviewEvent==='APPROVE'?'Approve pull request':reviewEvent==='REQUEST_CHANGES'?'Request changes':'Comment on pull request'} onClose={()=>{if(!busy)setReviewEvent(null);}}>
+   {currentDetails&&review&&reviewEvent&&<form className="pr-review-modal-form" onSubmit={event=>{event.preventDefault();if(!ready||!canWrite||!currentDetails.canReview||!reviewMatches||saved.pending)return;const comment={...review},ev=reviewEvent;void perform(async()=>{await verify(comment);await action('review-pr',{number:currentDetails.item.number,event:ev,body:comment.body,head:comment.head,revision:comment.revision});setReviewEvent(null);await refresh();});}}>
+    <label>Review comment<textarea maxLength={64000} disabled={!ready||busy} value={review.body} onChange={event=>update({comments:{...latest.current.comments,[currentDetails.item.number]:{...review,body:event.target.value}}})}/></label>
+    <div className="dialog-actions"><button type="button" disabled={busy} onClick={()=>setReviewEvent(null)}>Cancel</button><button type="submit" className="primary" disabled={busy||!ready||!canWrite||!currentDetails.canReview||!reviewMatches||Boolean(saved.pending)}>{reviewEvent==='APPROVE'?'Approve':reviewEvent==='REQUEST_CHANGES'?'Request changes':'Post comment'}</button></div>
+   </form>}
+  </Modal>
+  {secretScanRefusal&&projectId&&<SecretCheckSheet
    open={true}
    onClose={()=>setSecretScanRefusal(null)}
    projectId={projectId}
@@ -515,7 +524,7 @@ Your copy: ${currentDetails.head}`}>{checks.length>0?'These checks ran on the pu
    initialScan={secretScanRefusal.scan}
    preflightInput={{head:String(secretScanRefusal.payload.head??'')}}
    onRetry={async secretApprovalId=>{await runCreatePr({...secretScanRefusal.payload,...(secretApprovalId?{secretApprovalId}:{})});setSecretScanRefusal(null);}}
-   onAskAgent={composerInsert&&threadId&&composerInsert?text=>composerInsert.insert(text):undefined}
+   onAskAgent={composerInsert&&threadId?text=>composerInsert.insert(text):undefined}
   />}
-  </div>;
+ </div>;
 }
