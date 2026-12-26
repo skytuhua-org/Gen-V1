@@ -19,7 +19,7 @@ function lazyRegistry(load: () => Promise<ComponentRegistry>, names: string[]): 
 const SOFTWARE_REGISTRY = lazyRegistry(() => import('./SoftwareDevelopment').then(module => module.SOFTWARE_REGISTRY), ['Diagnostics', 'Pipeline']);
 const IMAGE_COMPARE_REGISTRY = lazyRegistry(() => import('./ImageCompare').then(module => module.IMAGE_COMPARE_REGISTRY), ['ImageCompare']);
 const EVERYDAY_REGISTRY = lazyRegistry(() => import('./EverydayData').then(module => module.EVERYDAY_REGISTRY), ['Comparison']);
-const WORK_OBJECT_REGISTRY = lazyRegistry(() => import('./WorkObjects').then(module => module.WORK_OBJECT_REGISTRY), ['WorkflowBoard', 'ArchitectureCanvas', 'TraceWaterfall']);
+const WORK_OBJECT_REGISTRY = lazyRegistry(() => import('./WorkObjects').then(module => module.WORK_OBJECT_REGISTRY), ['ArchitectureCanvas', 'TraceWaterfall']);
 
 export { ArtifactActions } from './task-context';
 import { mapActionPayload, statePath, useChoiceValidation, useTaskAction, type ChoiceRegistration } from './task-context';
