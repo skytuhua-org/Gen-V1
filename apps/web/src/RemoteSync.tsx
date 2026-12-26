@@ -11,7 +11,7 @@ import './remote-sync.css';
 const getSync=(url:string,signal?:AbortSignal)=>getJson<unknown>(url, signal).then(value=>{const parsed=gitSyncResultSchema.safeParse(value);if(!parsed.success)throw new Error('The Git sync response is invalid.');return parsed.data;});
 const postAction=(url:string,body:unknown)=>postJson<unknown>(url,body).then(value=>{const parsed=workspaceActionSummaryReceiptResponseSchema.safeParse(value);if(!parsed.success)throw new Error('The Git sync action response is invalid.');return parsed.data;});
 
-const pullBlockedReason=(blockers:GitSyncBlocker[],overlapPath?:string)=>{
+export const pullBlockedReason=(blockers:GitSyncBlocker[],overlapPath?:string)=>{
  if(blockers.includes('RUN_ACTIVE'))return 'Wait for the agent to finish before pulling.';
  if(blockers.includes('NO_UPSTREAM'))return 'This branch is not on origin yet.';
  if(blockers.includes('UP_TO_DATE'))return 'Already up to date.';
@@ -44,31 +44,32 @@ const relativeFetched=(iso:string|null,timeFormat:TimeFormat)=>{
  return`Fetched ${formatLocalDateTime(iso,timeFormat)}`;
 };
 
-export function RemoteSync({base,query,active,tick=0,onChanged,timeFormat='system'}:{base:string;query:URLSearchParams;active:boolean;tick?:number;onChanged?:()=>void|Promise<void>;timeFormat?:TimeFormat}){
+export function useGitSync({base,query,active,tick=0,onChanged}:{base:string;query:URLSearchParams;active:boolean;tick?:number;onChanged?:()=>void|Promise<void>}){
  const[sync,setSync]=useState<GitSyncResult|null>(null);
  const[busy,setBusy]=useState<'fetch'|'pull'|null>(null);
  const[error,setError]=useState('');
  const[errorCode,setErrorCode]=useState('');
  const[flash,setFlash]=useState(false);
  const mounted=useRef(true),generation=useRef(0);
+ const queryKey=query.toString(),threadId=query.get('threadId');
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;};},[]);
 
  const load=useCallback(async()=>{
   const captured=++generation.current;
   try{
-   const next=await getSync(base+'/git/sync?'+query);
+   const next=await getSync(base+'/git/sync?'+queryKey);
    if(mounted.current&&captured===generation.current)setSync(next);
   }catch{/* Keep the last good read; the chip is advisory. */}
- },[base,query]);
+ },[base,queryKey]);
  useEffect(()=>{if(active)void load();},[active,load,tick]);
 
  const action=useCallback(async(type:'fetch'|'pull')=>{
   if(!sync||busy)return;
   setBusy(type);setError('');setErrorCode('');
   try{
-   const id=crypto.randomUUID(),receipt=await postAction(base+'/actions',{id,type,payload:{revision:sync.revision,expectedHead:sync.head},...(query.get('threadId')?{threadId:query.get('threadId')}:{})});
+   const id=crypto.randomUUID(),receipt=await postAction(base+'/actions',{id,type,payload:{revision:sync.revision,expectedHead:sync.head},...(threadId?{threadId}:{})});
    if(receipt.commandId!==id||receipt.result.operation!==type||receipt.result.state!=='confirmed')throw new Error('The Git sync action response is invalid.');
-   const next=await getSync(base+'/git/sync?'+query).catch(()=>null);
+   const next=await getSync(base+'/git/sync?'+queryKey).catch(()=>null);
    if(!mounted.current)return;
    if(next)setSync(next);
    const short=next?.upstream?.short??sync.upstream?.short??'origin';
@@ -89,7 +90,13 @@ export function RemoteSync({base,query,active,tick=0,onChanged,timeFormat='syste
    else setError(cause instanceof Error?cause.message:'The sync action could not complete.');
    void load();
   }finally{if(mounted.current)setBusy(null);}
- },[sync,busy,base,query,onChanged,load]);
+ },[sync,busy,base,queryKey,threadId,onChanged,load]);
+
+ return {sync,busy,error,errorCode,flash,load,action};
+}
+
+export function RemoteSync({base,query,active,tick=0,onChanged,timeFormat='system'}:{base:string;query:URLSearchParams;active:boolean;tick?:number;onChanged?:()=>void|Promise<void>;timeFormat?:TimeFormat}){
+ const{sync,busy,error,errorCode,flash,load,action}=useGitSync({base,query,active,tick,onChanged});
 
  if(!sync||sync.blockers.includes('READ_ONLY'))return null;
  const pullable=sync.state==='behind'&&!sync.blockers.length;

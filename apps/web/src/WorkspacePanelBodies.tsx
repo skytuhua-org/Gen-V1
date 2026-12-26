@@ -98,24 +98,23 @@ export function hideWhitespacePair(before:string,after:string) {
   while (j<m) changedRight.add(j++);
   return {before:left.filter((_,index)=>changedLeft.has(index)).join('\n'),after:right.filter((_,index)=>changedRight.has(index)).join('\n')};
 }
+const DIFF_LAYOUT = 'split' as const;
+const DIFF_HIDE_WHITESPACE = false;
+const DIFF_DEFAULT_EXPANDED = true;
 export function RecordedDiffs({diffs,preferences,emptyCaption,active=true}:{diffs:ReturnType<typeof snapshotDiffs>;preferences:UiPreferences;emptyCaption?:string;active?:boolean}) {
-  const [toggled,setToggled]=useState<Set<string>>(new Set());
-  const pair = (before: string, after: string) => preferences.hideWhitespace ? hideWhitespacePair(before,after) : { before, after };
-  const isOpen=(diff:ReturnType<typeof snapshotDiffs>[number])=>toggled.has(diff.id)?!preferences.diffDefaultExpanded:preferences.diffDefaultExpanded;
   // Enrich the first expanded files in display order, up to the cap.
   let enriched=0;
   const annotations=diffs.map(diff=>{
-    if(!active||enriched>=MAX_ANNOTATED_FILES||!isOpen(diff))return null;
+    if(!active||enriched>=MAX_ANNOTATED_FILES||!DIFF_DEFAULT_EXPANDED)return null;
     enriched++;
-    return diff.unified!==undefined?annotateUnified(diff.unified,{hideWhitespace:preferences.hideWhitespace}):annotateSnapshot(diff.before??'',diff.after??'',{hideWhitespace:preferences.hideWhitespace});
+    return diff.unified!==undefined?annotateUnified(diff.unified,{hideWhitespace:DIFF_HIDE_WHITESPACE}):annotateSnapshot(diff.before??'',diff.after??'',{hideWhitespace:DIFF_HIDE_WHITESPACE});
   });
-  return <div className={`workspace-diffs diff-colors-${preferences.diffColors}`}>{diffs.length ? <>{diffs.map((diff,diffIndex) => { const annotation=annotations[diffIndex]; return <details className="workspace-diff" key={diff.id} open={preferences.diffDefaultExpanded} onToggle={event=>{const open=(event.currentTarget as HTMLDetailsElement).open;setToggled(previous=>{const next=new Set(previous);if(open!==preferences.diffDefaultExpanded)next.add(diff.id);else next.delete(diff.id);return next;});}}><summary>{diff.title}</summary><p className="panel-note">{diff.provenance}</p>{diff.unified !== undefined ? <pre className="unified-diff"><UnifiedDiffText patch={diff.unified} annotation={annotation instanceof Map?annotation:null}/></pre> : <SnapshotPair diff={diff} annotation={annotation as SnapshotAnnotation|null} preferences={preferences} pair={pair}/>}</details>; })}</> : <div className="panel-empty"><strong>No recorded diffs</strong>{emptyCaption && <p className="panel-note recorded-diff-empty-caption">{emptyCaption}</p>}<p>Diffs the agent records while working in this conversation appear here.</p></div>}</div>;
+  return <div className={`workspace-diffs diff-colors-${preferences.diffColors}`}>{diffs.length ? <>{diffs.map((diff,diffIndex) => { const annotation=annotations[diffIndex]; return <details className="workspace-diff" key={diff.id} open={DIFF_DEFAULT_EXPANDED}><summary>{diff.title}</summary><p className="panel-note">{diff.provenance}</p>{diff.unified !== undefined ? <pre className="unified-diff"><UnifiedDiffText patch={diff.unified} annotation={annotation instanceof Map?annotation:null}/></pre> : <SnapshotPair diff={diff} annotation={annotation as SnapshotAnnotation|null}/>}</details>; })}</> : <div className="panel-empty"><strong>No recorded diffs</strong>{emptyCaption && <p className="panel-note recorded-diff-empty-caption">{emptyCaption}</p>}<p>Diffs the agent records while working in this conversation appear here.</p></div>}</div>;
 }
-function SnapshotPair({diff,annotation,preferences,pair}:{diff:ReturnType<typeof snapshotDiffs>[number];annotation:SnapshotAnnotation|null;preferences:UiPreferences;pair:(before:string,after:string)=>{before:string;after:string}}){
+function SnapshotPair({diff,annotation}:{diff:ReturnType<typeof snapshotDiffs>[number];annotation:SnapshotAnnotation|null}){
   const before=diff.before??'',after=diff.after??'';
-  if(annotation)return <div className={`workspace-diff-pair diff-${preferences.diffLayout}`}><section><h3>Before</h3><SnapshotSide text={before} keep={annotation.beforeKeep} annotation={annotation} tone="removed"/></section><section><h3>After</h3><SnapshotSide text={after} keep={annotation.afterKeep} annotation={annotation} tone="added"/></section></div>;
-  const value=pair(before,after);
-  return <div className={`workspace-diff-pair diff-${preferences.diffLayout}`}><section><h3>Before</h3><pre tabIndex={0}>{value.before || '(empty)'}</pre></section><section><h3>After</h3><pre tabIndex={0}>{value.after || '(empty)'}</pre></section></div>;
+  if(annotation)return <div className={`workspace-diff-pair diff-${DIFF_LAYOUT}`}><section><h3>Before</h3><SnapshotSide text={before} keep={annotation.beforeKeep} annotation={annotation} tone="removed"/></section><section><h3>After</h3><SnapshotSide text={after} keep={annotation.afterKeep} annotation={annotation} tone="added"/></section></div>;
+  return <div className={`workspace-diff-pair diff-${DIFF_LAYOUT}`}><section><h3>Before</h3><pre tabIndex={0}>{before || '(empty)'}</pre></section><section><h3>After</h3><pre tabIndex={0}>{after || '(empty)'}</pre></section></div>;
 }
 export function OutputPanel({ snapshot, threadId, preferences }: { snapshot: Snapshot; threadId?: string; preferences: UiPreferences }) {
   const operations = snapshot.operations.filter(item => item.threadId === threadId), data = snapshot.data.filter(item => item.threadId === threadId && !operations.some(operation => operation.id === item.id) && (typeof record(item.value).stdout === 'string' || typeof record(item.value).stderr === 'string'));

@@ -1,4 +1,4 @@
-import {useEffect,useId,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
 import {AlertTriangle,CheckCircle2,ChevronLeft,ChevronRight,Clock3,History,Info,RotateCw} from 'lucide-react';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
@@ -12,40 +12,37 @@ import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {annotateUnified} from './intraline-diff';
 import {DiffText} from './DiffText';
 
-const sources=['Current','Recorded','History','Git history'] as const;
-type Source=typeof sources[number];
-const sourceId=(source:Source)=>source.toLowerCase().replaceAll(' ','-');
+const DIFF_HIDE_WHITESPACE=false;
+const DIFF_DEFAULT_EXPANDED=true;
+export type CheckpointView='Current'|'Recorded'|'History'|'Git history';
 type CheckpointSupport='loading'|'available'|'unavailable';
 export interface FileCheckpointsProps {
   owner?:CheckpointOwner;preferences:UiPreferences;current:ReactNode;recorded:ReactNode;
-  adapter?:FileCheckpointAdapter;initialSource?:Source;history?:ReactNode;historyState?:'loading'|'unavailable';checkpointSupport?:CheckpointSupport;
+  adapter?:FileCheckpointAdapter;initialSource?:CheckpointView;history?:ReactNode;historyState?:'loading'|'unavailable';checkpointSupport?:CheckpointSupport;
+  onBack?:()=>void;
 }
-export function FileCheckpoints({owner,preferences,current,recorded,adapter=disabledCheckpointAdapter,initialSource='Current',history,historyState,checkpointSupport='available'}:FileCheckpointsProps){
-  const [source,setSource]=useState<Source>(initialSource),id=useId();
-  const historyUnavailable=checkpointSupport==='unavailable',selected=source;
-  const enabledSources=sources;
-  const panelId=(name:Source)=>`${id}-panel-${sourceId(name)}`,tabId=(name:Source)=>`${id}-tab-${sourceId(name)}`;
-  const historyFallback=checkpointSupport==='loading'?<p role="status" className="file-checkpoints-note">Checking checkpoint support…</p>:historyUnavailable?<div className="file-checkpoints-history-empty"><History size={20} aria-hidden="true"/><strong>Checkpoint history unavailable</strong><p>No checkpoint service is connected, so earlier versions can't be listed here.</p></div>:historyState==='loading'?<p role="status" className="file-checkpoints-note">Loading checkpoint history…</p>:historyState==='unavailable'?<div className="file-checkpoints-history-empty"><strong>Checkpoint history unavailable</strong><p>The checkpoint history could not be loaded. Try reopening this surface.</p></div>:<div className="file-checkpoints-history-empty"><strong>No checkpoint history</strong><p>Snapshots of this file will appear here once a checkpoint is recorded.</p></div>;
-  const panels:Record<Source,ReactNode>={
-    Current:current,
-    Recorded:recorded,
-    History:selected==='History'&&(historyUnavailable?historyFallback:owner?<CheckpointHistory key={checkpointOwnerKey(owner)} owner={owner} adapter={adapter} preferences={preferences}/>:historyFallback),
-    'Git history':selected==='Git history'&&(history??<p className="file-checkpoints-note">Git history unavailable.</p>),
-  };
+export function CheckpointHistoryUnavailable({checkpointSupport,historyState}:{checkpointSupport:CheckpointSupport;historyState?:'loading'|'unavailable'}){
+  if(checkpointSupport==='loading')return <p role="status" className="file-checkpoints-note">Checking checkpoint support…</p>;
+  if(checkpointSupport==='unavailable')return <div className="file-checkpoints-history-empty"><History size={20} aria-hidden="true"/><strong>Checkpoint history unavailable</strong><p>No checkpoint service is connected, so earlier versions can't be listed here.</p></div>;
+  if(historyState==='loading')return <p role="status" className="file-checkpoints-note">Loading checkpoint history…</p>;
+  if(historyState==='unavailable')return <div className="file-checkpoints-history-empty"><strong>Checkpoint history unavailable</strong><p>The checkpoint history could not be loaded. Try reopening this surface.</p></div>;
+  return <div className="file-checkpoints-history-empty"><strong>No checkpoint history</strong><p>Snapshots of this file will appear here once a checkpoint is recorded.</p></div>;
+}
+export function FileCheckpoints({owner,preferences,current,recorded,adapter=disabledCheckpointAdapter,initialSource='Current',history,historyState,checkpointSupport='available',onBack}:FileCheckpointsProps){
+  const [source,setSource]=useState<CheckpointView>(initialSource);
+  const back=onBack??(source!=='Current'?()=>setSource('Current'):undefined);
+  const historyUnavailable=checkpointSupport==='unavailable';
+  const historyFallback=<CheckpointHistoryUnavailable checkpointSupport={checkpointSupport} historyState={historyState}/>;
+  const content=source==='Current'
+    ? current
+    : source==='Recorded'
+      ? recorded
+      : source==='History'
+        ? (historyUnavailable?historyFallback:owner?<CheckpointHistory key={checkpointOwnerKey(owner)} owner={owner} adapter={adapter} preferences={preferences}/>:historyFallback)
+        : (history??<p className="file-checkpoints-note">Git history unavailable.</p>);
   return <div className="file-checkpoints">
-    <div className="file-checkpoints-toolbar"><strong>Changes</strong>
-      <div role="tablist" aria-label="Changes source">{sources.map(name=>{
-        const disabled=name==='History'&&historyUnavailable,index=enabledSources.indexOf(name);
-        return <button key={name} type="button" role="tab" id={tabId(name)} aria-controls={panelId(name)} aria-selected={selected===name} tabIndex={selected===name?0:-1} aria-disabled={disabled||undefined} title={disabled?'Checkpoint history is unavailable: no checkpoint service is connected':undefined} onClick={()=>setSource(name)} onKeyDown={event=>{
-          if(isComposing(event))return;
-          const last=enabledSources.length-1,next=event.key==='ArrowRight'?(index+1)%(last+1):event.key==='ArrowLeft'?(index+last)%(last+1):event.key==='Home'?0:event.key==='End'?last:null;
-          if(next===null)return;event.preventDefault();setSource(enabledSources[next]);event.currentTarget.ownerDocument.getElementById(tabId(enabledSources[next]))?.focus();
-        }}>{name}</button>;
-      })}</div>
-    </div>
-    {enabledSources.map(name=><div key={name} className="file-checkpoints-panel" role="tabpanel" id={panelId(name)} aria-labelledby={tabId(name)} hidden={selected!==name} tabIndex={selected===name?0:-1}>
-      {panels[name]}
-    </div>)}
+    {source!=='Current'&&back&&<div className="file-checkpoints-toolbar"><button type="button" className="file-checkpoints-back" onClick={back}><ChevronLeft size={14} aria-hidden="true"/>Back to Changes</button></div>}
+    <div className="file-checkpoints-panel">{content}</div>
   </div>;
 }
 export const checkpointErrorFallback='Checkpoints could not load. Try again.';
@@ -55,19 +52,19 @@ export const formatTime=(value:string,preferences:UiPreferences)=>new Date(value
 const provenance=(checkpoint:FileCheckpoint)=>checkpoint.provenance.kind==='restore_backup'?'Saved before a restore':checkpoint.provenance.kind==='manual_edit'?'Manual edit':checkpoint.provenance.kind==='user_savepoint'?'Manual save point':checkpoint.provenance.kind==='discard_backup'?'Saved before a discard':'Saved before an edit';
 const retention=(checkpoint:FileCheckpoint)=>checkpoint.retention==='AVAILABLE'?'Available':checkpoint.retention==='EXPIRED'?'Expired':'Missing content';
 const statusNote=(status:string)=>status==='missing'?'Not in your files now':status==='binary'?'Binary file, no preview':status==='too_large'?'Too large to preview':status==='unreadable'?'Could not be read':'No preview available';
-export function CheckpointDiff({diff,annotate=false,hideWhitespace=false}:{diff:string;annotate?:boolean;hideWhitespace?:boolean}){
+export function CheckpointDiff({diff,annotate=false}:{diff:string;annotate?:boolean;hideWhitespace?:boolean}){
   const all=splitDiffLines(diff),firstHunk=all.findIndex(line=>line.text.startsWith('@@'));
   const headerEnd=firstHunk===-1?Math.min(2,all.length):firstHunk;
   const lines=all.filter(({text},index)=>index>=headerEnd||!(text.startsWith('--- ')||text.startsWith('+++ ')));
   if(!lines.some(line=>line.text.trim()))return <pre className="unified-diff"><span data-kind="context">No differences.</span></pre>;
-  const annotation=annotate?annotateUnified(lines.map(line=>line.text).join('\n'),{hideWhitespace}):null;
+  const annotation=annotate?annotateUnified(lines.map(line=>line.text).join('\n'),{hideWhitespace:DIFF_HIDE_WHITESPACE}):null;
   return <pre className="unified-diff">{lines.map((line,index)=>{
     const ranges=annotation?.get(index);
     if(!ranges||!line.text.length)return <span key={index} data-kind={line.kind}>{line.text||' '}{'\n'}</span>;
     return <span key={index} data-kind={line.kind}>{line.text.slice(0,1)}<DiffText text={line.text.slice(1)} ranges={ranges} tone={line.text.startsWith('-')?'removed':'added'}/>{'\n'}</span>;
   })}</pre>;
 }
-function CheckpointHistory({owner,adapter,preferences}:{owner:CheckpointOwner;preferences:UiPreferences}&{adapter:FileCheckpointAdapter}){
+export function CheckpointHistory({owner,adapter,preferences,onBack}:{owner:CheckpointOwner;preferences:UiPreferences;adapter:FileCheckpointAdapter;onBack?:()=>void}){
   const [items,setItems]=useState<FileCheckpoint[]>([]),[nextCursor,setNextCursor]=useState<string>(),[error,setError]=useState(''),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[cursor,setCursor]=useState<string>(),[checkpoint,setCheckpoint]=useState<FileCheckpoint>(),[saving,setSaving]=useState(false);
   const save=async()=>{if(!adapter.available||saving)return;setSaving(true);setError('');try{await adapter.save(owner,{});setCursor(undefined);setAttempt(value=>value+1);}catch(cause){setError(errorMessage(cause,checkpointErrorFallback));}finally{setSaving(false);}};
   const opener=useRef<HTMLButtonElement|null>(null);
@@ -88,7 +85,7 @@ function CheckpointHistory({owner,adapter,preferences}:{owner:CheckpointOwner;pr
   },[owner,adapter,attempt,cursor]);
   return <div className="file-checkpoints-history">
     <div hidden={Boolean(checkpoint)}>
-      <div className="file-checkpoints-heading"><h3>File checkpoints</h3>{adapter.available&&<><button type="button" className="file-checkpoints-quiet" disabled={saving||loading} onClick={()=>void save()}>{saving?'Saving…':'Save checkpoint'}</button><button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={()=>{setCursor(undefined);setAttempt(value=>value+1);}}><RotateCw size={13} aria-hidden="true"/>Refresh</button></>}</div>
+      <div className="file-checkpoints-heading">{onBack&&<button type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back</button>}<h3>File checkpoints</h3>{adapter.available&&<><button type="button" className="file-checkpoints-quiet" disabled={saving||loading} onClick={()=>void save()}>{saving?'Saving…':'Save checkpoint'}</button><button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={()=>{setCursor(undefined);setAttempt(value=>value+1);}}><RotateCw size={13} aria-hidden="true"/>Refresh</button></>}</div>
       <p className="file-checkpoints-caption">Copies of your files saved before each change. Open one to compare it with your files and bring back what you need.</p>
       {loading&&items.length===0&&<p role="status" className="file-checkpoints-note">Loading checkpoints…</p>}
       {loading&&items.length>0&&<p role="status" className="file-checkpoints-note">Loading more checkpoints…</p>}
@@ -127,7 +124,6 @@ function RestoreResult({done,onBack,onReviewAgain}:{done:RestoreDone;onBack:()=>
 const MAX_ANNOTATED_FILES=16;
 function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:CheckpointOwner;preferences:UiPreferences}&{adapter:FileCheckpointAdapter;checkpoint:FileCheckpoint;onBack:()=>void}){
   const [reviews,setReviews]=useState<CheckpointReview[]>(),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
-  const [toggled,setToggled]=useState<Set<string>>(new Set());
   const [selected,setSelected]=useState<Set<string>>(new Set()),[confirming,setConfirming]=useState(false),[plan,setPlan]=useState<CheckpointRestorePlan>(),[approvalId,setApprovalId]=useState(''),[applying,setApplying]=useState(false),[done,setDone]=useState<RestoreDone>(),[restoreError,setRestoreError]=useState('');
   const back=useRef<HTMLButtonElement>(null),confirmButton=useRef<HTMLButtonElement>(null),stageButton=useRef<HTMLButtonElement>(null);
   const restorable=Boolean(adapter.restore.enabled&&adapter.restore.plan&&adapter.restore.apply);
@@ -177,7 +173,6 @@ function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:Ch
   };
   if(done)return <RestoreResult done={done} onBack={onBack} onReviewAgain={()=>{setDone(undefined);cancel();setAttempt(value=>value+1);}}/>;
   const count=selected.size,locked=applying||confirming;
-  const isOpen=(path:string)=>toggled.has(path)?!preferences.diffDefaultExpanded:preferences.diffDefaultExpanded;
   let enriched=0;
   return <section aria-label="Checkpoint review" className={`file-checkpoints-review diff-colors-${preferences.diffColors}`} onKeyDown={escapeAction(onBack)}>
     <button ref={back} type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back to History</button>
@@ -191,9 +186,9 @@ function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:Ch
         {reviews.length>1&&<p className="file-checkpoints-note">Part {index+1} of {reviews.length} · {plural(review.files.length,'file')}</p>}
         {review.files.map(file=>{const canSelect=restorable&&selectable(file);return <div key={file.path} className="file-checkpoints-file" data-selected={selected.has(file.path)||undefined}>
           {canSelect&&<input type="checkbox" className="file-checkpoints-file-check" aria-label={`Restore ${displayFilePath(file.path)}`} checked={selected.has(file.path)} disabled={locked} onChange={event=>toggle(file.path,event.target.checked)}/>}
-          {file.diff===null?<div className="file-checkpoints-file-plain"><strong>{displayFilePath(file.path)}</strong><small>{statusNote(file.status)}</small></div>:(()=>{const annotate=!file.diffTruncated&&isOpen(file.path)&&enriched<MAX_ANNOTATED_FILES;if(annotate)enriched++;return <details className="workspace-diff" open={preferences.diffDefaultExpanded} onToggle={event=>{const open=(event.currentTarget as HTMLDetailsElement).open;setToggled(previous=>{const next=new Set(previous);if(open!==preferences.diffDefaultExpanded)next.add(file.path);else next.delete(file.path);return next;});}}><summary>{displayFilePath(file.path)}</summary>
+          {file.diff===null?<div className="file-checkpoints-file-plain"><strong>{displayFilePath(file.path)}</strong><small>{statusNote(file.status)}</small></div>:(()=>{const annotate=!file.diffTruncated&&DIFF_DEFAULT_EXPANDED&&enriched<MAX_ANNOTATED_FILES;if(annotate)enriched++;return <details className="workspace-diff" open={DIFF_DEFAULT_EXPANDED}><summary>{displayFilePath(file.path)}</summary>
             {file.diffTruncated&&<p className="file-checkpoints-note">Diff truncated. Only part of this comparison is shown.</p>}
-            <CheckpointDiff diff={file.diff} annotate={annotate} hideWhitespace={preferences.hideWhitespace}/>
+            <CheckpointDiff diff={file.diff} annotate={annotate}/>
           </details>;})()}
         </div>;})}
       </section>)}

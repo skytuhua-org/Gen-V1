@@ -26,7 +26,7 @@ const statusLabel=(status:string)=>status.startsWith('R')?'Renamed':status.start
 const stale=(error:unknown)=>error instanceof ApiError&&['HISTORY_EXPIRED','HISTORY_CHANGED','COMPARISON_EXPIRED'].includes(error.code);
 const unavailable=(error:unknown)=>error instanceof ApiError&&['PROJECT_NOT_CONNECTED','CAPABILITY_DENIED'].includes(error.code);
 const unavailableCard=(connectable=true)=><div className="file-checkpoints-history-empty"><strong>Git history unavailable</strong>{connectable?<p className="file-checkpoints-caption">Git history needs a connected project folder. Connect a folder, then refresh.</p>:<div className="surface-prerequisite"><ConnectFolderNotice connectable={false}/></div>}</div>;
-export function GitHistory({base,query,preferences,connectable=true}:{base:string;query:URLSearchParams;preferences:UiPreferences;onConnect?:()=>void;connectable?:boolean}){
+export function GitHistory({base,query,preferences,connectable=true,onBack}:{base:string;query:URLSearchParams;preferences:UiPreferences;onConnect?:()=>void;connectable?:boolean;onBack?:()=>void}){
   const [commits,setCommits]=useState<GitHistoryCommit[]>([]),[snapshotId,setSnapshotId]=useState<string>(),[upstreamRef,setUpstreamRef]=useState<string|null>(null),[nextCursor,setNextCursor]=useState<string>(),[selected,setSelected]=useState<GitHistoryCommit>();
   const [error,setError]=useState<{text:string;stale:boolean;unavailable:boolean}>(),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[cursor,setCursor]=useState<string>();
   const opener=useRef<HTMLButtonElement|null>(null),queryKey=query.toString();
@@ -43,7 +43,7 @@ export function GitHistory({base,query,preferences,connectable=true}:{base:strin
   },[base,queryKey,attempt,cursor]);
   return <div className="file-checkpoints-history git-history">
     <div hidden={Boolean(selected)}>
-      <div className="file-checkpoints-heading"><h3>Git history</h3>{!error?.unavailable&&<button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={refresh}><RotateCw size={13} aria-hidden="true"/>Refresh history</button>}</div>
+      <div className="file-checkpoints-heading">{onBack&&<button type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back</button>}<h3>Git history</h3>{!error?.unavailable&&<button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={refresh}><RotateCw size={13} aria-hidden="true"/>Refresh history</button>}</div>
       <p className="file-checkpoints-caption">Recent commits on this working copy, newest first.</p>
       {upstreamRef&&<p className="file-checkpoints-note" role="note">Unpushed marks commits missing from local {upstreamRef}; that copy may be out of date.</p>}
       {!upstreamRef&&commits.some(row=>row.pushState==='unknown')&&<p className="file-checkpoints-note" role="note">Push status unavailable.</p>}
