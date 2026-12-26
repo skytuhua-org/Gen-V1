@@ -18,7 +18,7 @@ test('sidebar Options exports the whole stored thread as a Markdown download', a
   // the way a real user does so the trigger is hit-testable before clicking.
   await page.locator('.sidebar-thread-row', { hasText: title }).first().hover();
   await page.getByRole('button', { name: `Options for ${title}`, exact: true }).click();
-  await page.getByRole('menu', { name: `Options for ${title}`, exact: true }).getByRole('menuitem', { name: 'Export as Markdown…', exact: true }).click();
+  await page.getByRole('menu', { name: `Options for ${title}`, exact: true }).getByRole('menuitem', { name: 'Export as Markdown', exact: true }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/^[a-z0-9-]{1,60}-\d{4}-\d{2}-\d{2}\.md$/);
 

@@ -333,7 +333,7 @@ export async function sendFixture(page: Page, mode: string, operationHost?: Host
   await expect(artifact).toBeVisible();
 }
 export async function grantFixtureFile(page: Page, host: HostFixture) {
-  await page.getByRole('button', { name: 'Add resource', exact: true }).click();
+  await page.locator('[data-setting-id="project-overview"]').getByRole('button', { name: 'Add', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Add a resource' });
   await dialog.getByRole('combobox',{name:'Resource type',exact:true}).click();
   await dialog.getByRole('option',{name:'File',exact:true}).click();
@@ -342,13 +342,13 @@ export async function grantFixtureFile(page: Page, host: HostFixture) {
   await dialog.getByRole('button', { name: 'Add resource', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 }
-export async function browserCommand(page: Page, type: string, payload: Record<string, unknown>, threadId?: string) {
+export async function browserCommand(page: Page, type: string, payload: Record<string, unknown>, threadId?: string, id: string = randomUUID()) {
   return page.evaluate(async command => {
     const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
     const bootstrap = await fetch('/api/bootstrap', { headers: launchToken ? { 'x-harness-launch': launchToken } : undefined }).then(value => value.json());
     const response = await fetch('/api/commands', { method: 'POST', headers: { 'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken }, body: JSON.stringify(command) });
     return { status: response.status, body: await response.json() };
-  }, { id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
+  }, { id, type, payload, ...(threadId ? { threadId } : {}) });
 }
 export async function evidence(page: Page, info: TestInfo, name: string) {
   const path = info.outputPath(`${name}.png`); await page.screenshot({ path, fullPage: true });

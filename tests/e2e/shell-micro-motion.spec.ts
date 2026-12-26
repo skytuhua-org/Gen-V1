@@ -1,7 +1,6 @@
 import {test,expect} from '@playwright/test';
 import {openApp,reloadApp,warmApp} from './app-ready';
 test.beforeAll(async({browser,baseURL})=>{await warmApp(browser,baseURL);});
-import {PLANNING_PROVENANCE,planDataId} from '../../packages/contracts/planning';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 
 const fixture=()=>{const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Review the current changes.'}}}});snapshot.settings.theme='dark';return snapshot;};
@@ -26,33 +25,23 @@ test('the empty composer is compact, grows for multiline work and keeps its draf
  await serveTaskFixture(page,fixture());await openApp(page);const input=page.getByRole('textbox',{name:'Message',exact:true}),composer=page.locator('form.composer');await expect(input).toBeEnabled();
  expect((await composer.boundingBox())!.height).toBeLessThanOrEqual(96);expect((await input.boundingBox())!.height).toBeLessThanOrEqual(32);
  await input.fill('One\nTwo\nThree\nFour\nFive\nSix');expect((await composer.boundingBox())!.height).toBeGreaterThan(150);await reloadApp(page);await expect(input).toHaveValue('One\nTwo\nThree\nFour\nFive\nSix');
- for(const name of ['Attach files','Inspect context usage','Send message'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();await expect(page.getByRole('button',{name:/Select project$/})).toBeVisible();
+ for(const name of ['Add to message','Context usage: not reported','Send message'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();await expect(page.getByRole('combobox',{name:'Model',exact:true})).toBeVisible();
 });
 test('desktop navigation becomes inert immediately on collapse and restores on reopen',async({page})=>{
  await serveTaskFixture(page,fixture());await openApp(page);const sidebar=page.getByRole('complementary',{name:'Thread navigation',exact:true});await expect(sidebar).toBeVisible();await page.getByRole('button',{name:'Collapse sidebar',exact:true}).click();
  const collapsed=page.locator('.app-shell > aside.sidebar');await expect(collapsed).toHaveAttribute('inert','');await expect(collapsed).toBeHidden();
  await page.getByRole('button',{name:'Expand sidebar',exact:true}).click();await expect(sidebar).toBeVisible();await expect(sidebar).not.toHaveAttribute('inert','');
 });
-test('a published plan opens the floating Task plan window once without replaying on snapshot or theme updates',async({page})=>{
- const snapshot=fixture(),host=await serveTaskFixture(page,snapshot);await openApp(page);
- await expect(page.locator('.split-workspace[data-workspace-id="workspace"] [data-split-view="thread:task-thread"]')).toBeVisible();
- await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- const planWindow=page.locator('.floating-task-plan');await expect(planWindow).toHaveCount(0);
- snapshot.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:'2026-11-01T00:00:00Z',value:{version:1,title:'Repair checkout failures',steps:[{id:'find',title:'Find the failing boundary',status:'working',requirements:[],agentIds:[]}],agents:[]}});await host.publish();
- await expect(planWindow).toBeVisible();
- await expect(planWindow.getByRole('region',{name:'Task plan: Repair checkout failures',exact:true})).toBeVisible();
- snapshot.settings.theme='light';await host.publish();await expect(planWindow).toBeVisible();
-});
 test('settings opens with bounded motion and reduced motion removes travel',async({page})=>{
  await serveTaskFixture(page,fixture());await openApp(page);
  const dialog=page.locator('dialog.settings-dialog');
- await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();await expect(dialog).toHaveAccessibleName('Settings');
+ await page.getByRole('button',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();await expect(dialog).toHaveAccessibleName('Settings');
  // The declared entrance, not a sampled one: a live animation list empties the moment
  // the entrance finishes, which a loaded runner reaches before this assertion runs.
  const entrance=await dialog.evaluate(node=>{const style=getComputedStyle(node);return {duration:Math.max(...style.transitionDuration.split(',').map(value=>Number.parseFloat(value)||0)),properties:style.transitionProperty.split(',').map(value=>value.trim())};});
  expect(entrance.properties).toEqual(expect.arrayContaining(['opacity','transform']));expect(entrance.duration).toBeGreaterThan(0);expect(entrance.duration).toBeLessThan(.4);
  await page.getByRole('button',{name:'Close dialog',exact:true}).click();await page.emulateMedia({reducedMotion:'reduce'});
- await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();
+ await page.getByRole('button',{name:'Settings',exact:true}).click();await expect(dialog).toBeVisible();
  // Known limit: the app-wide `:root[data-motion]` clamp also yields `transform: none`
  // here, so this half passes even with the dialog's own reduce block removed. It
  // still pins the user-visible outcome; it does not isolate which rule provides it.

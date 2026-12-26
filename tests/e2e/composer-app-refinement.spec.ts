@@ -3,7 +3,6 @@ import {AxeBuilder} from '@axe-core/playwright';
 import {createWorkspaceCanvas} from '../../packages/core/workspace-layout';
 import type {HostCommand,Thread} from '../../packages/contracts';
 import type {WorkspaceEnvelope} from '../../packages/contracts/workspace';
-import {planDataId,PLANNING_PROVENANCE} from '../../packages/contracts/planning';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 import {snapshotServed,warmApp} from './app-ready';
 
@@ -46,15 +45,6 @@ async function fixture(page:Page,started=false,empty=false,modelsState:'ready'|'
  return {...host,envelope,commands,workspaceCommands};
 }
 
-// Below the composer overflow breakpoint tier-2 actions live in the ⋯ menu;
-// click the real control when it is visible, otherwise go through the menu.
-async function composerAction(page:Page,name:string){
- const direct=page.getByRole('button',{name,exact:true}).first();
- if(await direct.isVisible()){await direct.click();return;}
- await page.getByRole('button',{name:'More composer actions',exact:true}).click();
- await page.getByRole('menuitem',{name,exact:true}).click();
-}
-
 async function settleAnimations(locator:Locator){
  await locator.evaluate(async root=>{
   const elements=[root,...root.querySelectorAll('*')];
@@ -65,62 +55,34 @@ async function settleAnimations(locator:Locator){
 async function composerGeometry(page:Page){
  return page.locator('.composer').first().evaluate(node=>{
   const measure=(selector:string)=>{const element=node.querySelector(selector);if(!element)return null;const rect=element.getBoundingClientRect(),style=getComputedStyle(element);return{width:rect.width,height:rect.height,visibility:style.visibility,display:style.display};};
-  const rect=node.getBoundingClientRect(),style=getComputedStyle(node),contentWidth=rect.width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
-  return {width:contentWidth,clientWidth:node.clientWidth,scrollWidth:node.scrollWidth,controls:{
-   attach:measure('.attach-button'),project:measure('.composer-project'),runtime:measure('.runtime-pill'),mode:measure('.mode-toggle'),usage:measure('.composer-usage-launcher'),context:measure('.context-button'),voice:measure('.composer-voice'),enhance:measure('.composer-enhance'),send:measure('.send-button'),model:measure('.model-picker-trigger'),overflow:measure('.composer-overflow')
+  return {clientWidth:node.clientWidth,scrollWidth:node.scrollWidth,controls:{
+   attach:measure('.attach-button'),context:measure('.context-button'),send:measure('.send-button'),model:measure('.model-picker-trigger')
   }};
  });
 }
 
-test('composer controls move into overflow before compression and keep inline minimum geometry',async({page})=>{
+test('composer keeps its four controls visible at every width',async({page})=>{
  await fixture(page);
- for(const width of [320,360,500,700,1000]){
+ const minimums={attach:[28,28],context:[28,28],send:[30,30],model:[1,1]} as const;
+ for(const width of [320,360,500,700,1000,1440]){
   await page.setViewportSize({width,height:900});
-  await expect.poll(async()=>(await composerGeometry(page)).controls.overflow?.visibility).toBe('visible');
+  await expect.poll(async()=>{const geometry=await composerGeometry(page);return geometry.scrollWidth-geometry.clientWidth;}).toBeLessThanOrEqual(1);
   const geometry=await composerGeometry(page);
-  expect(geometry.width).toBeLessThanOrEqual(720);
-  expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth+1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  for(const key of ['usage','context','voice'] as const)expect(geometry.controls[key]?.visibility).toBe('hidden');
+  for(const key of Object.keys(minimums) as (keyof typeof minimums)[]){
+   const control=geometry.controls[key],[minWidth,minHeight]=minimums[key];
+   expect(control?.visibility,key).toBe('visible');
+   expect(control?.width??0,key).toBeGreaterThanOrEqual(minWidth);
+   expect(control?.height??0,key).toBeGreaterThanOrEqual(minHeight);
+  }
  }
  await page.setViewportSize({width:700,height:900});
- const trigger=page.getByRole('button',{name:'More composer actions',exact:true});await expect(trigger).toBeVisible();
  await page.getByRole('textbox',{name:'Message',exact:true}).focus();
  for(let index=0;index<12;index++){
   await page.keyboard.press('Tab');
   const hiddenFocused=await page.locator('.composer').first().evaluate(node=>{const active=document.activeElement;return active instanceof HTMLElement&&node.contains(active)&&getComputedStyle(active).visibility==='hidden';});
   expect(hiddenFocused).toBe(false);
  }
- await trigger.click();
- const menu=page.getByRole('menu',{name:'More composer actions',exact:true}),usageRow=page.getByRole('menuitem',{name:'Show live usage',exact:true});
- await expect(usageRow).toBeVisible();
- await settleAnimations(menu);
- const menuBox=await menu.boundingBox(),rowBox=await usageRow.boundingBox(),menuStyle=await menu.evaluate(element=>{const style=getComputedStyle(element);return{paddingLeft:style.paddingLeft,paddingRight:style.paddingRight,paddingTop:style.paddingTop,paddingBottom:style.paddingBottom,background:style.backgroundColor,borderColor:style.borderColor,boxShadow:style.boxShadow};}),rowStyle=await usageRow.evaluate(element=>{const style=getComputedStyle(element);return{fontSize:style.fontSize,paddingLeft:style.paddingLeft,paddingRight:style.paddingRight};});
- expect(Math.abs(menuBox!.width-184)).toBeLessThan(0.5);expect(rowBox!.height).toBeCloseTo(32,1);
- expect(menuStyle.paddingLeft).toBe('8px');expect(menuStyle.paddingRight).toBe('8px');expect(menuStyle.paddingTop).toBe('6px');expect(menuStyle.paddingBottom).toBe('6px');
- expect(rowStyle.fontSize).toBe('12px');expect(rowStyle.paddingLeft).toBe('8px');expect(rowStyle.paddingRight).toBe('8px');
- await usageRow.focus();
- const focusStyle=await usageRow.evaluate(element=>{const style=getComputedStyle(element);return{outlineWidth:style.outlineWidth,outlineStyle:style.outlineStyle,outlineOffset:style.outlineOffset};});
- expect(focusStyle.outlineWidth).toBe('2px');expect(focusStyle.outlineStyle).toBe('solid');expect(focusStyle.outlineOffset).toBe('-2px');
- await expect(page.getByRole('menuitem',{name:'Show live usage',exact:true})).toBeVisible();
- expect(await page.getByRole('menuitem',{name:'Show live usage',exact:true}).count()).toBe(1);
- await page.getByRole('menuitem',{name:'Show live usage',exact:true}).click();
- await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();
-
- await page.setViewportSize({width:1440,height:900});
- await expect.poll(async()=>(await composerGeometry(page)).controls.overflow?.display).toBe('none');
- const wide=await composerGeometry(page);
- expect(wide.width).toBeGreaterThan(720);
- expect(wide.scrollWidth).toBeLessThanOrEqual(wide.clientWidth+1);
- const minimums={attach:[29,29],project:[112,29],runtime:[0,29],mode:[0,30],usage:[28,29],context:[28,28],voice:[24,29],enhance:[32,29],send:[30,30],model:[120,0]} as const;
- for(const key of Object.keys(minimums) as (keyof typeof minimums)[]){
-  const control=wide.controls[key],[width,height]=minimums[key];
-  expect(control?.visibility,key).toBe('visible');
-  expect(control?.width??0,key).toBeGreaterThanOrEqual(width);
-  expect(control?.height??0,key).toBeGreaterThanOrEqual(height);
- }
- await expect(page.getByRole('button',{name:/Select project$/})).toBeVisible();
- await expect(page.getByRole('button',{name:'More composer actions',exact:true})).toBeHidden();
 });
 
 test('composer attachment chips use 24px removal targets without changing global resource chips',async({page})=>{
@@ -142,89 +104,35 @@ test('composer attachment chips use 24px removal targets without changing global
  expect(host.commands.filter(command=>command.type==='resource.revoke').map(command=>command.payload.resourceId)).toEqual(['attached-notes']);
  await expect(chip).toHaveCount(0);
 });
-test('empty workspace prompts update the owned draft and focus its final caret',async({page})=>{
- await fixture(page,false,true);
- const hero=page.getByRole('region',{name:'Start a conversation',exact:true}),draft=page.getByRole('textbox',{name:'Message',exact:true});
- await expect(hero).toBeVisible();await expect(hero.getByRole('list',{name:'Get started',exact:true})).toHaveCount(0);
- for(const label of ['Explain this codebase','Fix a failing test','Plan a new feature','Review my changes']){
-  await hero.getByRole('button',{name:label,exact:true}).click();await expect(draft).toBeFocused();
-  await expect(async()=>{
-   const state=await draft.evaluate(node=>({value:(node as HTMLTextAreaElement).value,start:(node as HTMLTextAreaElement).selectionStart,end:(node as HTMLTextAreaElement).selectionEnd}));
-   expect(state.value.length).toBeGreaterThan(label.length);expect(state.start).toBe(state.value.length);expect(state.end).toBe(state.value.length);
-  }).toPass();
- }
-});
 for(const modelsState of ['empty','error'] as const)test('empty workspace setup remains actionable with '+modelsState+' models',async({page})=>{
  await fixture(page,false,true,modelsState);
  const hero=page.getByRole('region',{name:'Start a conversation',exact:true});
- await expect(hero.getByRole('list',{name:'Get started',exact:true})).toBeVisible();
  await expect(page.locator('.composer-caption:visible').getByRole('button',{name:'Connect a model to start',exact:true})).toHaveCount(0);
- await hero.getByRole('button',{name:'Connect',exact:true}).click();
+ await hero.getByRole('button',{name:'Connect a model',exact:true}).click();
  await expect(page.getByRole('dialog').last()).toContainText(/Models|Providers|Accounts/i);await page.keyboard.press('Escape');
- await hero.getByRole('button',{name:'Choose a project',exact:true}).click();
+ await page.locator('.composer-project').click();
  await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toBeVisible();
 });
 test('empty workspace entrance honors every motion policy',async({page})=>{
  await fixture(page,false,true);
- const heading=page.getByRole('region',{name:'Start a conversation',exact:true}).getByRole('heading');
+ const hero=page.getByRole('region',{name:'Start a conversation',exact:true});
  for(const mode of ['reduced','off']){
   await page.evaluate(mode=>document.documentElement.dataset.motion=mode,mode);
-  expect(await heading.evaluate(node=>getComputedStyle(node).transform)).toBe('none');
-  expect(await heading.evaluate(node=>getComputedStyle(node).animationName)).toBe(mode==='off'?'none':'empty-workspace-fade');
+  expect(await hero.evaluate(node=>getComputedStyle(node).transform)).toBe('none');
+  expect(await hero.evaluate(node=>getComputedStyle(node).animationName)).toBe(mode==='off'?'none':'empty-workspace-fade');
  }
  await page.evaluate(()=>{document.documentElement.dataset.motion='system';document.querySelectorAll<HTMLElement>('.app-shell').forEach(node=>node.dataset.panelAnimations='false');});
- expect(await heading.evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
+ expect(await hero.evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
  await page.evaluate(()=>document.querySelectorAll<HTMLElement>('.app-shell').forEach(node=>node.dataset.panelAnimations='true'));
  await page.emulateMedia({reducedMotion:'reduce'});
- expect(await heading.evaluate(node=>getComputedStyle(node).animationName)).toBe('empty-workspace-fade');
-});
-
-test('text entry shares its first row with Changes and Create PR at wide and narrow widths',async({page})=>{
- await fixture(page);const draft=page.getByRole('textbox',{name:'Message',exact:true});
- for(const width of [1440,390]){
-  await page.setViewportSize({width,height:900});
-  // Read related geometry in the same browser task. Separate boundingBox RPCs
-  // can straddle the resize and compare controls from different layout frames.
-  await expect(async()=>{
-   const bounds=await page.locator('.composer').evaluate(composer=>{
-    const input=composer.querySelector('textarea')!.getBoundingClientRect();
-    const actions=composer.querySelector('[role="group"][aria-label="Task actions"]')!.getBoundingClientRect();
-    return {viewport:[innerWidth,innerHeight],topDelta:Math.abs(actions.y-input.y),inputRight:input.right,actionsLeft:actions.left,
-     utilities:composer.querySelectorAll('.composer-header-utilities').length,height:composer.getBoundingClientRect().height,overflow:document.documentElement.scrollWidth-innerWidth};
-   });
-   expect(bounds.viewport).toEqual([width,900]);
-   // Below the overflow breakpoint the task actions collapse into the ⋯ menu.
-   if(width>560){expect(bounds.topDelta).toBeLessThanOrEqual(6);expect(bounds.inputRight).toBeLessThanOrEqual(bounds.actionsLeft);}
-   expect(bounds.utilities).toBe(0);expect(bounds.height).toBeLessThan(150);expect(bounds.overflow).toBeLessThanOrEqual(1);
-  }).toPass({timeout:5000});
- }
- await draft.fill('Keep this thought');await composerAction(page,'Create PR');
- await expect(draft).toHaveValue('Create a pull request for the current changes.\n\nKeep this thought');await expect(draft).toBeFocused();
-});
-
-test('tier-2 composer controls collapse into the overflow menu below 720px and keep working',async({page})=>{
- await fixture(page);await page.setViewportSize({width:390,height:844});
- const trigger=page.getByRole('button',{name:'More composer actions',exact:true});
- await expect(trigger).toBeVisible();
- await expect(page.getByRole('button',{name:'Create PR',exact:true})).toBeHidden();
- await trigger.click();
- const menu=page.getByRole('menu',{name:'More composer actions',exact:true});
- await expect(menu).toBeVisible();
- await expect(menu.getByRole('menuitem',{name:'Create PR',exact:true})).toBeVisible();
- await expect(menu.getByRole('menuitem',{name:'Show live usage',exact:true})).toBeVisible();
- await menu.getByRole('menuitem',{name:'Show live usage',exact:true}).click();
- await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();
- // Widening past the breakpoint restores the real controls and closes the menu.
- await page.setViewportSize({width:1440,height:900});
- await expect(page.getByRole('button',{name:'Create PR',exact:true})).toBeVisible();
- await expect(trigger).toBeHidden();
+ expect(await hero.evaluate(node=>getComputedStyle(node).animationName)).toBe('empty-workspace-fade');
 });
 
 for(const dismissal of ['Cancel','Add resource'] as const)test(`resource picker ${dismissal} preserves a newly focused composer before its deferred frame`,async({page})=>{
- const host=await fixture(page),settings=page.getByRole('button',{name:'App controls',exact:true});
- await settings.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
- await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
- await page.getByRole('button',{name:'Add resource',exact:true}).click();
+ const host=await fixture(page),settings=page.getByRole('button',{name:'Settings',exact:true});
+ await settings.click();
+ await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Agent',exact:true}).click();
+ await page.locator('[data-setting-id="project-overview"]').getByRole('button',{name:'Add',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true});await expect(dialog).toBeVisible();
  if(dismissal==='Add resource')await dialog.getByRole('textbox',{name:'Absolute local path',exact:true}).fill('C:/fixture/first');
  // Hold the next frame so a deliberate new focus can occur after the modal
@@ -244,9 +152,9 @@ for(const dismissal of ['Cancel','Add resource'] as const)test(`resource picker 
 });
 
 test('resource picker keyboard dismissal restores its opener when focus was not moved',async({page})=>{
- await fixture(page);const settings=page.getByRole('button',{name:'App controls',exact:true});await settings.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
- await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
- await page.getByRole('button',{name:'Add resource',exact:true}).click();
+ await fixture(page);const settings=page.getByRole('button',{name:'Settings',exact:true});await settings.click();
+ await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Agent',exact:true}).click();
+ await page.locator('[data-setting-id="project-overview"]').getByRole('button',{name:'Add',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true});await expect(dialog).toBeVisible();
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(settings).toBeFocused();
 });
@@ -274,39 +182,41 @@ test('attachment band reverses an interrupted exit without removing the live row
  await expect(band).toBeVisible();
 });
 
-test('composer removes repeated captions and toggles Build Plan without changing its draft',async({page})=>{
+test('composer removes repeated captions and toggles Plan mode without changing its draft',async({page})=>{
  const host=await fixture(page),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep this thought');
  for(const text of ['Local workspace','Enter to send · Shift + Enter for a new line','Legacy connection'])await expect(page.getByText(text,{exact:true})).toHaveCount(0);
- const toggle=page.getByRole('button',{name:'Task mode: Build. Switch to Plan.',exact:true});await expect(toggle).toHaveText('Build');await expect(toggle).toHaveAttribute('aria-pressed','false');await expect(toggle).toHaveAttribute('title','Task mode: Build. Switch to Plan.');
- expect((await new AxeBuilder({page}).include('.composer-dock').withRules(['label-content-name-mismatch']).analyze()).violations.flatMap(violation=>violation.nodes).filter(node=>node.target.join(' ').includes('.mode-toggle'))).toEqual([]);
- await toggle.focus();await page.keyboard.press('Enter');const planToggle=page.getByRole('button',{name:'Task mode: Plan. Switch to Build.',exact:true});await expect(planToggle).toHaveText('Plan');await expect(planToggle).toHaveAttribute('aria-pressed','true');await expect(planToggle).toHaveAttribute('title','Task mode: Plan. Switch to Build.');await expect(planToggle).toBeFocused();
- expect((await new AxeBuilder({page}).include('.composer-dock').withRules(['label-content-name-mismatch']).analyze()).violations.flatMap(violation=>violation.nodes).filter(node=>node.target.join(' ').includes('.mode-toggle'))).toEqual([]);
- await planToggle.click();await expect(toggle).toHaveText('Build');await expect(draft).toHaveValue('Keep this thought');
+ const add=page.getByRole('button',{name:'Add to message',exact:true}),planItem=page.getByRole('menuitemcheckbox',{name:'Plan mode',exact:true}),off=page.getByRole('button',{name:'Turn off Plan mode',exact:true});
+ const planLocked=async(checked:boolean)=>{await add.click();await expect(planItem).toHaveAttribute('aria-disabled','true');await expect(planItem).toHaveAttribute('aria-checked',String(checked));await expect(planItem).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await page.keyboard.press('Escape');};
+ await expect(off).toHaveCount(0);await add.focus();await page.keyboard.press('Enter');await expect(planItem).toHaveAttribute('aria-checked','false');await planItem.focus();await page.keyboard.press('Enter');
+ await expect(off).toBeVisible();await expect(page.locator('.composer-plan-chip')).toContainText('Plan');
+ expect((await new AxeBuilder({page}).include('.composer-dock').withRules(['label-content-name-mismatch']).analyze()).violations.flatMap(violation=>violation.nodes).filter(node=>node.target.join(' ').includes('.composer-plan-chip'))).toEqual([]);
+ await off.click();await expect(off).toHaveCount(0);await expect(draft).toHaveValue('Keep this thought');
  expect(host.commands.filter(value=>value.type==='thread.mode').map(value=>value.payload.mode)).toEqual(['plan','build']);
  let releaseUpload!:()=>void;const uploadGate=new Promise<void>(resolve=>{releaseUpload=resolve;});await page.route('**/api/commands',async route=>{const command=route.request().postDataJSON();if(command.type!=='resource.upload')return route.fallback();await uploadGate;return route.fallback();});
- await page.locator('.composer-dock input[type=file]').setInputFiles({name:'busy.txt',mimeType:'text/plain',buffer:Buffer.from('busy')});await expect(toggle).toBeDisabled();await expect(toggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');releaseUpload();await expect.poll(()=>host.commands.some(value=>value.type==='resource.upload')).toBe(true);await expect(toggle).toBeEnabled();await expect(toggle).toHaveAttribute('title','Task mode: Build. Switch to Plan.');
- host.snapshot.threads[0].runId='active-run';host.snapshot.threads[0].status='working';host.snapshot.threads[0].mode='build';await host.publish();await expect(toggle).toBeDisabled();await expect(toggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');
- host.snapshot.threads[0].mode='plan';await host.publish();await expect(planToggle).toBeDisabled();await expect(planToggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(planToggle).toHaveAttribute('aria-label','Task mode: Plan. Switch to Build.');
- host.snapshot.threads[0].runId=null;host.snapshot.threads[0].status='ready';host.snapshot.threads[0].mode='build';await host.publish();await expect(toggle).toBeEnabled();
- await draft.focus();const composerFocus=await page.locator('.composer').evaluate(node=>{const style=getComputedStyle(node);return{boxShadow:style.boxShadow,outlineStyle:style.outlineStyle};});
- expect(composerFocus.boxShadow).not.toBe('none');expect(composerFocus.outlineStyle).toBe('none');
+ await page.locator('.composer-dock input[type=file]').setInputFiles({name:'busy.txt',mimeType:'text/plain',buffer:Buffer.from('busy')});await planLocked(false);releaseUpload();await expect.poll(()=>host.commands.some(value=>value.type==='resource.upload')).toBe(true);
+ host.snapshot.threads[0].runId='active-run';host.snapshot.threads[0].status='working';host.snapshot.threads[0].mode='build';await host.publish();await expect(page.getByRole('button',{name:'Stop agent',exact:true})).toBeVisible();await planLocked(false);
+ host.snapshot.threads[0].mode='plan';await host.publish();await expect(off).toBeDisabled();await expect(off).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await planLocked(true);
+ host.snapshot.threads[0].runId=null;host.snapshot.threads[0].status='ready';host.snapshot.threads[0].mode='build';await host.publish();await expect(off).toHaveCount(0);await add.click();await expect(planItem).not.toHaveAttribute('aria-disabled','true');await page.keyboard.press('Escape');
+ const composer=page.locator('.composer'),border=()=>composer.evaluate(node=>getComputedStyle(node).borderTopColor);await page.getByRole('textbox',{name:'Search threads',exact:true}).focus();await settleAnimations(composer);const resting=await border();
+ await draft.focus();await expect.poll(border).not.toBe(resting);expect(await composer.evaluate(node=>getComputedStyle(node).outlineStyle)).toBe('none');
  await page.emulateMedia({reducedMotion:'reduce'});expect(await page.locator('.composer').evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
  await page.screenshot({path:'.harness-frontend-refinement/shell-desktop.png'});
- await page.setViewportSize({width:390,height:844});await expect(draft).toHaveValue('Keep this thought');await expect(toggle).toBeVisible();await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');
- const send=await page.getByRole('button',{name:'Send message',exact:true}).boundingBox();expect(send!.x+send!.width).toBeLessThanOrEqual(390);await expect(page.getByRole('button',{name:/Select project$/})).toBeVisible();
+ await page.setViewportSize({width:390,height:844});await expect(draft).toHaveValue('Keep this thought');await expect(add).toBeVisible();
+ const send=await page.getByRole('button',{name:'Send message',exact:true}).boundingBox();expect(send!.x+send!.width).toBeLessThanOrEqual(390);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'.harness-frontend-refinement/shell-narrow.png'});
 });
 test('project selection uses the explicit local host binding and leaves attachments on plus',async({page})=>{
- const host=await fixture(page),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Unsent draft');
+ const host=await fixture(page,false,true),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Unsent draft');
  await page.getByRole('button',{name:/Select project$/}).click();const dialog=page.getByRole('dialog',{name:'Select project',exact:true});await expect(dialog).toBeVisible();await expect(dialog.getByText('Other authority',{exact:true})).toHaveCount(0);
  await dialog.getByRole('option',{name:'Second project',exact:true}).click();await expect(dialog).toHaveCount(0);
  expect(host.workspaceCommands.find(value=>value.type==='workspace.project.connect')?.payload).toMatchObject({threadId:'task-thread',name:'Second project',path:'C:/fixture/second'});await expect(draft).toHaveValue('Unsent draft');expect(host.snapshot.threads[0].projectId).toBe('second');
- const choosing=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Attach files',exact:true}).click();expect((await choosing).isMultiple()).toBe(true);
+ const choosing=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Add to message',exact:true}).click();await page.getByRole('menuitem',{name:'Attach files',exact:true}).click();expect((await choosing).isMultiple()).toBe(true);
 });
-test('started chat opens an explicitly new project chat and retains its original binding and draft',async({page})=>{
- const host=await fixture(page,true);await page.getByRole('textbox',{name:'Message',exact:true}).fill('Original draft stays here');await page.getByRole('button',{name:/Select project$/}).click();
+test('started chat opens a new draft in the chosen project and retains its original binding and draft',async({page})=>{
+ const host=await fixture(page,true,true);await page.getByRole('textbox',{name:'Message',exact:true}).fill('Original draft stays here');await page.getByRole('button',{name:/Select project$/}).click();
  await page.getByRole('dialog',{name:'Select project',exact:true}).getByRole('option',{name:'Second project',exact:true}).click();await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toHaveCount(0);
- const created=host.snapshot.threads.find(value=>value.id==='new-thread');expect(created?.projectId).toBe('second');expect(created?.projectName).toBe('Second project');expect(host.snapshot.threads[0].projectId).toBe('first');
+ await expect(page.locator('.breadcrumb')).toContainText('New conversation');await expect(page.locator('.breadcrumb-project')).toHaveAttribute('title','Second project');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('');
+ expect(host.workspaceCommands.filter(value=>value.type==='workspace.project.connect')).toEqual([]);expect(host.snapshot.threads[0].projectId).toBe('first');
  await page.getByRole('button',{name:'Original chat Ready',exact:true}).click();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Original draft stays here');
 });
 
@@ -320,106 +230,24 @@ test('chat header omits retired controls while sidebar rename and archive remain
  await expect(page.getByRole('button',{name:/detach (thread|artifact|workspace|plan|navigation|browser)/i})).toHaveCount(0);
  await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Original chat',exact:true})}).hover();
  await page.getByRole('button',{name:'Options for Original chat',exact:true}).click();
- await expect(page.getByRole('menuitem',{name:'Rename thread',exact:true})).toBeVisible();
- await expect(page.getByRole('menuitem',{name:'Archive thread',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Rename',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Archive',exact:true})).toBeVisible();
  await expect(page.getByRole('menuitem',{name:'Detach thread',exact:true})).toHaveCount(0);
 });
 
-test('a ready plan opens automatically as a floating window and keeps the composer draft',async({page})=>{
- const host=await fixture(page),draft=page.getByRole('textbox',{name:'Message',exact:true});
- await draft.fill('Keep writing while the plan arrives');await draft.focus();
- host.snapshot.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:'2026-11-04T00:00:00Z',value:{version:1,title:'Review the next steps',steps:[{id:'inspect',title:'Inspect the current draft',status:'working',requirements:[],agentIds:[]}],agents:[]}});
- await host.publish();const rail=page.getByRole('region',{name:'Task plan: Review the next steps',exact:true});await expect(rail).toBeVisible();await expect(rail.getByText('Inspect the current draft',{exact:true})).toBeVisible();await expect(page.locator('.floating-task-plan')).toBeVisible();await expect(draft).toHaveValue('Keep writing while the plan arrives');
- await composerAction(page,'Show live usage');const usage=page.getByRole('region',{name:'Live usage',exact:true});await expect(usage).toBeVisible();
- await expect(usage.getByRole('button',{name:/close |detach|reset .*position|resize|^move /i})).toHaveCount(0);
- await expect(draft).toHaveValue('Keep writing while the plan arrives');
-});
-
-for(const alias of ['btw','side'])test(`/${alias} still sends a side question without a header button`,async({page})=>{
- const host=await fixture(page),owner=page.locator('[data-split-view="thread:task-thread"]');
- await expect(owner.locator('.side-chat-composer textarea')).toBeEnabled();
- await owner.getByRole('textbox',{name:'Message',exact:true}).fill(`/${alias} Explain the next step`);
- await owner.getByRole('button',{name:'Send message',exact:true}).click();
- await expect.poll(()=>host.commands.filter(command=>command.type==='message.send').map(command=>({threadId:command.threadId,content:command.payload.content}))).toEqual([{threadId:'side-thread',content:'Explain the next step'}]);
- expect(host.commands.find(command=>command.type==='thread.create')?.payload.sideParentId).toBe('task-thread');
- await expect(owner.getByRole('region',{name:'Side conversation window',exact:true})).toBeVisible();
- await expect(owner.locator('.workspace-header').getByRole('button',{name:'Open side conversation',exact:true})).toHaveCount(0);
-});
-
-test('enhance rewrites the draft in place with Undo and never sends',async({page})=>{
- const host=await fixture(page,false,false,'ready','openai/model'),draft=page.getByRole('textbox',{name:'Message',exact:true});
- let request:unknown;
- await page.route('**/api/composer-enhance',route=>{request=route.request().postDataJSON();return route.fulfill({json:{draft:'  Enhanced request text  ',usedProjectContext:false}});});
- await draft.fill('rough thought');const enhance=page.getByRole('button',{name:'Enhance prompt',exact:true});await expect(enhance).toBeEnabled();await enhance.click();
- await expect(draft).toHaveValue('  Enhanced request text  ');
- const status=page.getByRole('status').filter({hasText:'Draft enhanced. Review or edit before sending.'});await expect(status).toBeVisible();
- expect(request).toEqual({draft:'rough thought',target:{kind:'thread',threadId:'task-thread'}});
- await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeEnabled();
- await status.getByRole('button',{name:'Undo',exact:true}).click();await expect(draft).toHaveValue('rough thought');await expect(draft).toBeFocused();
- expect(host.commands.filter(command=>command.type==='message.send')).toEqual([]);
-});
-test('enhance cancel and late replies leave the draft untouched',async({page})=>{
- const host=await fixture(page,false,false,'ready','openai/model'),draft=page.getByRole('textbox',{name:'Message',exact:true});
- let release:(()=>void)|undefined;const held=new Promise<void>(resolve=>{release=resolve;});
- await page.route('**/api/composer-enhance',async route=>{await held;return route.fulfill({json:{draft:'Late rewrite',usedProjectContext:false}});});
- await draft.fill('keep me');await page.getByRole('button',{name:'Enhance prompt',exact:true}).click();
- const pending=page.getByRole('status').filter({hasText:'Enhancing draft…'});await expect(pending).toBeVisible();
- const cancel=page.getByRole('button',{name:'Cancel enhancement',exact:true});await expect(cancel).toBeVisible();await cancel.click();
- await expect(page.getByRole('status').filter({hasText:'Enhancement cancelled. Draft kept.'})).toBeVisible();
- release!();await expect(draft).toHaveValue('keep me');
- await page.getByRole('button',{name:'Enhance prompt',exact:true}).click();await draft.fill('keep me edited');release!();
- await expect(draft).toHaveValue('keep me edited');expect(host.commands.filter(command=>command.type==='message.send')).toEqual([]);
-});
-test('enhance maps busy and provider failures to fixed messages',async({page})=>{
- const host=await fixture(page,false,false,'ready','openai/model'),draft=page.getByRole('textbox',{name:'Message',exact:true});
- let code='ENHANCE_BUSY',status=409;
- await page.route('**/api/composer-enhance',route=>route.fulfill({status,json:{error:{code,message:'raw provider detail'}}}));
- await draft.fill('try me');const enhance=page.getByRole('button',{name:'Enhance prompt',exact:true});
- await enhance.click();await expect(page.getByRole('status').filter({hasText:'Enhance is busy. Try again.'})).toBeVisible();await expect(draft).toHaveValue('try me');
- code='ENHANCE_PROVIDER';status=502;
- await enhance.click();await expect(page.getByRole('status').filter({hasText:"Couldn't enhance this draft. Try again."})).toBeVisible();await expect(draft).toHaveValue('try me');
- expect(host.commands.filter(command=>command.type==='message.send')).toEqual([]);
-});
-test('enhance stays disabled on an unsupported model with an inline reason',async({page})=>{
- const host=await fixture(page),draft=page.getByRole('textbox',{name:'Message',exact:true});
- const enhance=page.getByRole('button',{name:'Enhance prompt',exact:true});
- await expect(enhance).toBeDisabled();
- await draft.fill('typed draft');
- await expect(enhance).toBeDisabled();await expect(page.getByRole('status').filter({hasText:'Enhance is unavailable for this model. You can still send your draft.'})).toBeVisible();
- await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeEnabled();
- expect(host.commands.filter(command=>command.type==='message.send')).toEqual([]);
-});
-test('enhance control stays reachable at narrow widths',async({page})=>{
- await fixture(page,false,false,'ready','openai/model'),page.setViewportSize({width:390,height:844});
- const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('narrow draft');
- const enhance=page.getByRole('button',{name:'Enhance prompt',exact:true});await expect(enhance).toBeVisible();await expect(enhance).toBeEnabled();
- const bounds=await enhance.boundingBox();expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(390);
- expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-});
-
-for (const step of ['immediate', 'blur', 'enhance-and-restore', 'journal-round-trip']) test('paste collapse undo respects ' + step, async ({page}) => {
-  await fixture(page,false,false,'ready','openai/model');
+for (const step of ['immediate', 'blur', 'journal-round-trip']) test('paste collapse undo respects ' + step, async ({page}) => {
+  await fixture(page);
   const draft = page.getByRole('textbox',{name:'Message',exact:true});
-  const enhancement = page.getByRole('button',{name:'Enhance prompt',exact:true});
   const chip = page.locator('.pasted-text-chip').first();
   const inputText = Array.from({length:45},(_,i)=>'paste row '+i).join('\n');
   await draft.fill('rough thought');
-  await expect(enhancement).toBeEnabled();
   await draft.focus();
   await draft.evaluate((node,value)=>{
     const dt = new DataTransfer(); dt.setData('text/plain',value);
     node.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
   },inputText);
   await expect(chip).toBeVisible();
-  if (step==='blur') { await enhancement.focus(); await draft.focus(); }
-  if (step==='enhance-and-restore') {
-    await page.route('**/api/composer-enhance', route=>route.fulfill({json:{draft:'rewritten draft',usedProjectContext:false}}));
-    await enhancement.click();
-    await expect(draft).toHaveValue('rewritten draft');
-    await page.getByRole('status').filter({hasText:'Draft enhanced.'}).getByRole('button',{name:'Undo',exact:true}).click();
-    await expect(draft).toHaveValue('rough thought');
-    await expect(draft).toBeFocused();
-  }
+  if (step==='blur') { await page.getByRole('button',{name:'Add to message',exact:true}).focus(); await draft.focus(); }
   if (step === 'journal-round-trip') {
     await draft.evaluate(async () => {
       const path = '/src/journal.ts', journal = await import(path);

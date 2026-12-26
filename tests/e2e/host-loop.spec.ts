@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import { readFile, stat, writeFile } from 'node:fs/promises';
@@ -6,6 +7,7 @@ import { join } from 'node:path';
 import type { Frame, Page, TestInfo } from '@playwright/test';
 import { AFTER, BEFORE, browserCommand, documentSpec, evidence, FIXTURE_LABEL, grantFixtureFile, HOST_LAUNCH_TOKEN, HOST_URL, openHost, sendFixture, test, expect } from '../host-fixture.ts';
 import { GENERATED_APPS_ENABLED } from '../../packages/core/widgets.ts';
+import { agentResultJsonSchemaFor } from '../../packages/contracts/agent-work.ts';
 import type { AgentWorkV1 } from '../../packages/contracts/agent-work.ts';
 import type { DataRecord } from '../../packages/contracts/index.ts';
 
@@ -39,7 +41,7 @@ test('trusted catalog rejects broken and oversized updates, then supports a real
   await notes(page).fill('Keep the reviewed draft through reload and cancellation.');
   await expect(notes(page)).toBeFocused();
   await expect.poll(() => host.snapshot().userStates.find(state => state.id === original.stateId)?.values.note).toBe('Keep the reviewed draft through reload and cancellation.');
-  await expect(artifact.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  await expect(artifact.locator('.save-state')).toHaveCount(0);
   await page.reload();
   await expect(notes(page)).toHaveValue('Keep the reviewed draft through reload and cancellation.');
   await expect(artifact.getByText('Final retained observation.', { exact: true })).toBeAttached();
@@ -55,7 +57,7 @@ test('trusted catalog rejects broken and oversized updates, then supports a real
     title: 'Late publication', spec: documentSpec() } }, owner)).rejects.toMatchObject({ code: 'CANCELLED_RUN' });
   expect(host.artifact('structured')).toEqual(retained);
   await expect(notes(page)).toHaveValue('Keep the reviewed draft through reload and cancellation.');
-  await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   await evidence(page, info, 'trusted-catalog-endurance');
 });
@@ -77,43 +79,6 @@ async function bounded<T>(promise: Promise<T>, label: string, milliseconds = 300
   finally { clearTimeout(timer); }
 }
 
-test('agent work evidence reaches the supported all-agents UI through the real host', async ({ page, host }, info) => {
-  await openHost(page);
-  await sendFixture(page, 'document');
-  const parent = host.snapshot().threads.find(thread => thread.kind !== 'delegate');
-  if (!parent) throw new Error('Fixture did not create a parent thread');
-  const now = new Date().toISOString(), workId = 'agent-evidence-integration', outputRef = { id: `out:${workId}`, revision: 1 };
-  const work: AgentWorkV1 = {
-    version: 1, workId,
-    parentOwner: { threadId: parent.id, runId: parent.runId, epoch: parent.epoch },
-    childOwner: { threadId: 'evidence-child', runId: 'child-run', epoch: 1 },
-    role: 'QA', inputContractDigest: 'b'.repeat(64), expectedOutputSchema: { type: 'object' }, grantSubset: [], budget: { tokens: 10, ms: 1000 },
-    state: 'COMPLETED_REPORTED', outputRef, repairAttempts: 0, createdSeq: 1, createdAt: now, updatedAt: now, revision: 2,
-  };
-  host.store.internal('fixture.agentWorkEvidence', parent.id, () => {
-    host.store.put('agentWork', workId, parent.id, work);
-    host.store.put('data', outputRef.id, parent.id, { id: outputRef.id, threadId: parent.id, revision: 1, provenance: 'harness:agent-output', createdAt: now,
-      value: { outcome: 'BLOCKED', summary: 'Missing current proof.', requirementIds: ['r1'], observations: [], evidenceRefs: [{ id: 'ev-current', revision: 1 }, { id: 'ev-stale', revision: 1 }, { id: 'ev-missing', revision: 1 }] } });
-    host.store.put('data', 'ev-current', parent.id, { id: 'ev-current', threadId: parent.id, revision: 1, provenance: 'harness:verification', createdAt: now, value: { outcome: 'PASS', requirementId: 'r1' } });
-    host.store.put('data', 'ev-stale', parent.id, { id: 'ev-stale', threadId: parent.id, revision: 2, provenance: 'harness:verification', createdAt: now, value: { outcome: 'PASS', requirementId: 'r1' } });
-  });
-  await page.getByRole('button', { name: 'All Agents', exact: true }).click();
-  await page.getByRole('button', { name: 'Agent work · 1', exact: true }).click();
-  const panel = page.getByRole('group', { name: 'Agent work', exact: true });
-  await expect(panel).toContainText('reported blocked (not verified)');
-  await expect(panel).toContainText('2/3 refs stale');
-  const outputRequest = page.waitForResponse(response => response.url().includes('/api/agent-work/output?') && response.url().includes(`workId=${workId}`) && response.ok());
-  await panel.getByRole('button', { name: `Open evidence for ${workId}`, exact: true }).click();
-  await outputRequest;
-  const detail = page.getByRole('region', { name: 'Work output evidence', exact: true });
-  await expect(detail).toContainText('Reported blocked (not verified).');
-  await expect(detail).toContainText('durable revision is 2, not claimed revision 1');
-  await expect(detail).toContainText('no durable evidence record exists at the claimed reference');
-  await expect(detail).toContainText('Verification remains a separate host decision.');
-  await expect(detail).not.toContainText('100% accepted');
-  await evidence(page, info, 'agent-work-evidence-real-host');
-});
-
 test.describe('scripted typed agent work', () => {
   test.use({ scriptedTypedChild: true });
 
@@ -132,26 +97,12 @@ test.describe('scripted typed agent work', () => {
     const selected = host.snapshot().resources.find(resource => resource.label === 'evidence-ledger.md')!;
     expect(selected).toMatchObject({ threadId: parent.threadId, writable: true });
 
-    await page.getByRole('button', { name: 'All Agents', exact: true }).click();
-    await page.getByRole('button', { name: 'Agent work · 0', exact: true }).click();
-    const panel = page.getByRole('dialog', { name: /^Agent work · / });
-    await panel.getByText('Admit agent work', { exact: true }).click();
-    const resources = panel.getByLabel('Resource access').getByRole('checkbox');
-    await expect(resources).toHaveCount(2);
-    await expect(panel.getByRole('checkbox', { name: /unselected\.txt/ })).not.toBeChecked();
-    await panel.getByRole('checkbox', { name: /evidence-ledger\.md/ }).check();
-    await panel.getByLabel('Token budget').fill('100');
-    await panel.getByLabel('Minute budget').fill('1');
-    await panel.getByLabel('Prompt').fill('Summarize the selected fixture evidence.');
-
-    const admit = panel.getByRole('button', { name: 'Admit work', exact: true });
-    await expect(admit).toBeEnabled();
-    const [response] = await Promise.all([
-      page.waitForResponse(response => response.url() === HOST_URL + '/api/commands'
-        && response.request().method() === 'POST' && response.request().postDataJSON()?.type === 'agentWork.admit'),
-      admit.click(),
-    ]);
-    expect(response.status(), await response.text()).toBe(200);
+    const id = randomUUID();
+    const admitted = await browserCommand(page, 'agentWork.admit', {
+      commandId: id, workId: randomUUID(), childThreadId: randomUUID(), role: 'PLAN_READ', prompt: 'Summarize the selected fixture evidence.',
+      grantSubset: [selected.id], budget: { tokens: 100, ms: 60_000 }, expectedOutputSchema: agentResultJsonSchemaFor('PLAN_READ'),
+    }, parent.threadId, id);
+    expect(admitted.status, JSON.stringify(admitted.body)).toBe(200);
     const admissions = host.commands.filter(command => command.type === 'agentWork.admit');
     expect(admissions).toHaveLength(1);
     const command = admissions[0]!;
@@ -163,7 +114,6 @@ test.describe('scripted typed agent work', () => {
     expect(running).toMatchObject({ parentOwner: parent, childOwner: {
       threadId: command.payload.childThreadId, runId: expect.any(String), epoch: 1,
     }, role: 'PLAN_READ', state: 'RUNNING', budget: { tokens: 100, ms: 60_000 } });
-    await expect(panel).toContainText('100tok/60000ms reserved · used/remaining unknown');
     expect(host.typedChildStarts).toEqual([{
       workId, ctx: running!.childOwner, inputId: `start:${workId}`, grants: [{ id: selected.id, writable: false }],
     }]);
@@ -172,10 +122,6 @@ test.describe('scripted typed agent work', () => {
     const reported = await host.service.agentWork.invokeTool(workId, child.ctx, { name: 'agent_result', args: { output } }) as AgentWorkV1;
     expect(reported).toMatchObject({ state: 'COMPLETED_REPORTED', revision: 3, outputRef: { id: expect.any(String), revision: 1 } });
     const outputRef = reported.outputRef!;
-    await expect(panel).toContainText('reported complete (not verified)');
-    await expect(panel).toContainText('100tok/60000ms conservatively charged · no reservation remaining');
-    await panel.getByRole('button', { name: `Open evidence for ${workId}`, exact: true }).click();
-    await expect(panel.getByRole('region', { name: 'Work output evidence', exact: true })).toContainText(output.summary);
 
     await host.restart();
     expect(host.store.all<AgentWorkV1>('agentWork', parent.threadId)).toEqual([reported]);
@@ -228,7 +174,7 @@ test('actual create/send, cookies/CSRF/SSE and structured host autosave survive 
   await notes(page).fill('Local review survives a full browser reload.');
   await expect.poll(() => host.snapshot().userStates[0]?.values.note).toBe('Local review survives a full browser reload.');
   const autosaveMs = performance.now() - saveStarted;
-  await expect(region(page, 'Evidence document').getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  await expect(region(page, 'Evidence document').locator('.save-state')).toHaveCount(0);
   await page.reload();
   await expect(notes(page)).toHaveValue('Local review survives a full browser reload.');
   expect(commands.filter(value => ['thread.create', 'message.send', 'state.save'].includes(value.type)).every(value => value.csrf)).toBe(true);
@@ -310,8 +256,8 @@ test('generated operation button requires native approval; restart restores with
   page.on('load', () => stage('load'));
   stage('case-start');
   await openHost(page);
-  await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Agent', exact: true }).click();
   await grantFixtureFile(page, host); stage('grant-ready');
   await sendFixture(page, 'operation', host); stage('operation-prepared');
   const artifact = region(page, 'Evidence document');
@@ -391,7 +337,7 @@ test('generated app validates mount tickets, source/channel/current nonce/state;
   await iframe.evaluate(element => Object.assign(window, { fixtureIframe: element }));
   await frame.getByRole('textbox', { name: 'Notebook note' }).fill('State remains in this exact iframe while expanded.');
   await region(page, 'Growing knowledge notebook').getByRole('button', { name: 'Open in side panel', exact: true }).click();
-  await expect(region(page, 'Growing knowledge notebook')).toHaveClass(/artifact-expanded/);
+  await expect(region(page, 'Growing knowledge notebook')).toHaveClass(/artifact-in-workspace/);
   expect(await iframe.evaluate(element => element === (window as unknown as { fixtureIframe: Element }).fixtureIframe)).toBe(true);
   expect(await iframe.getAttribute('src')).toBe(firstUrl);
   await expect(frame.getByRole('textbox', { name: 'Notebook note' })).toHaveValue('State remains in this exact iframe while expanded.');
@@ -527,7 +473,7 @@ test('cross-site infinite-loop widget leaves Settings, Stop and host navigation 
     await bounded(page.evaluate(() => { Object.assign(window, { fixtureHostHeartbeat: performance.now() }); return true; }), 'Host main-frame JavaScript');
     observations.hostMainFrameJavaScriptMs = performance.now() - heartbeatStart;
     let start = performance.now();
-    await bounded((async()=>{await page.getByRole('button', { name: 'App controls', exact: true }).click({ timeout: 3000 }); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click({ timeout: 3000 });})(), 'Host Settings click');
+    await bounded(page.getByRole('button', { name: 'Settings', exact: true }).click({ timeout: 3000 }), 'Host Settings click');
     await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible({ timeout: 3000 });
     observations.settingsOpenMs = performance.now() - start;
     await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Close dialog', exact: true }).click({ timeout: 3000 });
@@ -538,12 +484,10 @@ test('cross-site infinite-loop widget leaves Settings, Stop and host navigation 
     expect(host.runtime.cancellations).toHaveLength(1);
     await expect(region(page, 'Untrusted loop fixture').getByRole('alert')).toContainText('worker was terminated');
     start = performance.now();
-    const previousThreadIds = new Set(host.snapshot().threads.map(thread => thread.id));
     await page.getByRole('button', { name: 'New thread', exact: false }).click({ timeout: 3000 });
-    await page.getByRole('dialog', { name: 'Select project', exact: true }).getByRole('option', { name: 'No project', exact: true }).click({ timeout: 3000 });
-    await expect.poll(() => host.snapshot().threads.length, { timeout: 3000 }).toBe(2);
-    const createdThread = host.snapshot().threads.find(thread => !previousThreadIds.has(thread.id))!;
-    await expect(page.locator(`[data-split-view="thread:${createdThread.id}"]:visible .breadcrumb`)).toContainText('New thread', { timeout: 3000 });
+    await expect(page.locator('.breadcrumb')).toContainText('New conversation', { timeout: 3000 });
+    await expect(page.locator('[data-thread-id] [aria-current="page"]')).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled({ timeout: 3000 });
     observations.navigationMs = performance.now() - start;
     observations.outcome = 'Host Settings, Stop and new-thread navigation responded after child loop entry.';
     await evidence(page, info, 'host-responsive-after-infinite-loop');
@@ -563,9 +507,9 @@ test('generated program startup failure preserves host controls and durable arti
   await openHost(page);await sendFixture(page,'startup');
   await expect(region(page,'Startup failure fixture').getByRole('alert')).toContainText('runtime limit');
   const artifact=host.artifact('widget');expect(host.snapshot().userStates.find(state=>state.id===artifact.stateId)?.values.note).toBe('A small, source-linked notebook.');
-  await page.getByRole('button',{name:'App controls',exact:true}).click({timeout:3000});await page.getByRole('menuitem',{name:'Settings',exact:true}).click({timeout:3000});await expect(page.getByRole('dialog',{name:'Settings',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
+  await page.getByRole('button',{name:'Settings',exact:true}).click({timeout:3000});await expect(page.getByRole('dialog',{name:'Settings',exact:true})).toBeVisible();await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();
   await page.getByRole('button',{name:'Stop agent',exact:true}).click({timeout:3000});await expect.poll(()=>host.snapshot().threads[0]?.status).toBe('stopped');
-  await page.getByRole('button',{name:'New thread',exact:false}).click({timeout:3000});await page.getByRole('dialog',{name:'Select project',exact:true}).getByRole('option',{name:'No project',exact:true}).click({timeout:3000});await expect.poll(()=>host.snapshot().threads.length).toBe(2);
+  await page.getByRole('button',{name:'New thread',exact:false}).click({timeout:3000});await expect(page.locator('.breadcrumb')).toContainText('New conversation');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
 });
 
 test('a rejected widget leaves the trusted interface editable', async ({ page, host }) => {

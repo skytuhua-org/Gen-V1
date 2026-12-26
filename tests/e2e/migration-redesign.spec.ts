@@ -3,14 +3,7 @@ import { migrationSpec } from '../../scripts/review-fixtures';
 import { openApp } from './app-ready';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
-const schema = {
-  nodes: [{ id: 'workspaces', label: 'workspaces.id', detail: 'id · name', kind: 'endpoint', column: 2, lane: 1 },
-    ...['users', 'projects', 'messages'].map((id, lane) => ({ id, label: `${id}.workspace_id`, detail: 'workspace_id', kind: 'endpoint', column: 0, lane }))],
-  edges: ['users', 'projects', 'messages'].map(from => ({ from, to: 'workspaces', label: 'workspace_id → id' })),
-  branchLabels: [{ label: 'workspace_id → id', lane: 1, column: 1 }, { label: 'New table · id, name', lane: 1, column: 2 }],
-};
 const inputs = {
-  migrationSchema: schema,
   migrationSummary: '**3 workspaces added** · **6 records linked**',
   migrationSql: 'CREATE TABLE workspaces (id INTEGER, name TEXT);',
   migrationTabs: { detail: 'Inspect committed records', status: 'success', items: ['workspaces', 'users', 'projects', 'messages'].map(label => ({ label, status: 'success' })) },
@@ -20,15 +13,13 @@ const inputs = {
   messages: [{ id: 1, name: 'Review complete', workspace: 1 }], messagesChanges: { rows: [] },
 };
 
-test('migration leads with workspace relationships, visible value changes and inspectable SQL', async ({ page }) => {
+test('migration leads with its outcome, visible value changes and inspectable SQL', async ({ page }) => {
   const snapshot = taskFixture(migrationSpec(), inputs, { table: 'users' }); snapshot.settings.theme = 'dark';
   await serveTaskFixture(page, snapshot); await openApp(page);
-  await expect(page.getByRole('figure', { name: 'Workspace links', exact: true })).toBeVisible();
   await expect(page.getByText('3 workspaces added', { exact: true })).toBeVisible();
-  await expect(page.getByText('New table · id, name', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'projects.workspace_id', exact: true }).click();
+  await page.getByRole('tab', { name: 'projects', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'projects', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'users.workspace_id', exact: true }).click();
+  await page.getByRole('tab', { name: 'users', exact: true }).click();
   const table = page.getByRole('tabpanel').filter({ visible: true }).locator('.task-table');
   await expect(table.locator('.task-table-summary')).toContainText('2 updated');
   const changed = table.locator('tr[data-row-id="1"] td[data-column-key="workspace"]');
