@@ -18,7 +18,8 @@ async function render(spec: SurfaceSpec, inputs: Record<string, unknown> = {}, v
   expect(errors).toEqual([]);
   return html;
 }
-const text = (html: string) => html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/\s+/g, ' ');
+const withoutStyles = (html: string) => html.split('<style').map((part, index) => index ? part.slice(part.indexOf('</style>') + '</style>'.length) : part).join('');
+const text = (html: string) => withoutStyles(html).replace(/<[^>]+>/g, ' ').replace(/&quot;/g, '"').replace(/\s+/g, ' ');
 
 // Every kept view: its props, sample data, the same view with nothing in it, and text the full view must show.
 const panels = { a: el('Text', { text: 'First panel' }), b: el('Text', { text: 'Second panel' }) };
