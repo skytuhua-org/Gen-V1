@@ -125,7 +125,6 @@ export const browserSuites:BrowserSuite[] = [
   suite('personal-instructions'),
   suite('project-app-integration', ['project-app-integration.spec.mjs']),
   suite('publish-thread'),
-  suite('project-search'),
   suite('project-memory', undefined, {lane:'gate'}),
   suite('project-memory-host', undefined, {lane:'gate'}),
   suite('composer-model-catalog'),

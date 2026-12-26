@@ -18,7 +18,6 @@ import {
 	Search,
 	SquareTerminal,
 } from "lucide-react";
-import { Select } from "../../../../packages/ui-shell/Select";
 import { CopyButton } from "../CopyButton";
 import { formatExactBytes, formatFileSize } from "./file-size";
 import { displayFilePath, type FilesEntry } from "./files-entry";
@@ -64,7 +63,6 @@ export function FilesView({
 	previewNote,
 	previewFocusNonce,
 	limitNote,
-	projectSearch,
 	terminalLaunch,
 	projectPreviews,
 	fileActions,
@@ -102,10 +100,6 @@ export function FilesView({
 		run: (entry: FilesEntry, action: FileMenuAction) => Promise<void>;
 	};
 	terminalLaunch?: TerminalLaunch;
-	projectSearch?: {
-		available: boolean;
-		body: (openPreview: () => void) => ReactNode;
-	};
 	projectPreviews?: ProjectPreviews;
 	/** Bumps once per reveal request: clears the filter and opens the preview. */
 	revealVersion?: number;
@@ -133,7 +127,6 @@ export function FilesView({
 	});
 	const [filter, setFilter] = useState(""),
 		[treeOpen, setTreeOpen] = useState(true),
-		[scope, setScope] = useState("folder"),
 		[headerMenuOpen, setHeaderMenuOpen] = useState(false),
 		[rowMenu, setRowMenu] = useState<{
 			entry: FilesEntry;
@@ -180,7 +173,6 @@ export function FilesView({
 	useEffect(() => {
 		if (revealVersion) {
 			setFilter("");
-			setScope("folder");
 			openPreview();
 		}
 	}, [revealVersion]);
@@ -283,7 +275,6 @@ export function FilesView({
 			<div
 				className="files-content"
 				data-tree-open={treeOpen}
-				data-project-search={scope === "project"}
 				data-selected={!!selected}
 				data-has-slots={stripItems.length > 0}
 			>
@@ -293,36 +284,7 @@ export function FilesView({
 					aria-label={source === "project" ? "Project files" : "Granted files"}
 					aria-busy={folder.pending}
 				>
-					{projectSearch && (
-						<div className="files-search-scope">
-							<Select
-								aria-label="Search scope"
-								value={scope}
-								onValueChange={setScope}
-								options={[
-									{ value: "folder", label: "This folder" },
-									{
-										value: "project",
-										label: projectSearch.available
-											? "Project"
-											: "Project (unavailable)",
-										disabled: !projectSearch.available,
-									},
-								]}
-							/>
-							{!projectSearch.available && (
-								<small>
-									Project search is unavailable until the search service is
-									connected.
-								</small>
-							)}
-						</div>
-					)}
-					{projectSearch && scope === "project" ? (
-						projectSearch.body(openPreview)
-					) : (
-						<>
-							<label className="files-filter" htmlFor={filterId}>
+					<label className="files-filter" htmlFor={filterId}>
 								<span>Filter this folder</span>
 								<div>
 									<Search size={14} />
@@ -451,8 +413,6 @@ export function FilesView({
 									<p className="files-message files-limit">{limitNote}</p>
 								)}
 							</div>
-						</>
-					)}
 				</nav>
 				<section
 					className="files-preview"

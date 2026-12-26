@@ -35,18 +35,12 @@ import { Link2 } from "lucide-react";
 import { CopyButton } from "../CopyButton";
 import type { GitHubFileLink } from "../../../../packages/contracts/github-file-link.ts";
 import { useGitHubFileLink } from "./useGitHubFileLink";
-import { ProjectSearch } from "./ProjectSearch";
 import { referenceFolder, referenceName } from "../file-references";
 import type { FileRevealRequest } from "./file-reveal";
 import {
 	DEFAULT_PREFERENCES,
 	type UiPreferences,
 } from "../../../../packages/contracts/preferences";
-import {
-	unavailableProjectSearch,
-	type ProjectSearchAdapter,
-	type ProjectSearchMatch,
-} from "./project-search-api";
 import {
 	lookupLineAttribution,
 	useLineAttribution,
@@ -80,7 +74,6 @@ interface ProjectFilesProps {
 	query: string;
 	active: boolean;
 	fallback: ReactNode;
-	searchAdapter?: ProjectSearchAdapter;
 	preferences?: UiPreferences;
 	/** One-shot host reveal request; consumed exactly once via onRevealHandled. */
 	reveal?: FileRevealRequest | null;
@@ -105,7 +98,6 @@ function ProjectFilesReader({
 	active,
 	fallback,
 	onOpenTerminalIn,
-	searchAdapter = unavailableProjectSearch,
 	preferences = DEFAULT_PREFERENCES,
 	reveal = null,
 	onRevealHandled,
@@ -119,9 +111,6 @@ function ProjectFilesReader({
 			path: string;
 			proof: string;
 		} | null>(null),
-		[selectedMatch, setSelectedMatch] = useState<ProjectSearchMatch | null>(
-			null,
-		),
 		[wrapOverride, setWrapOverride] = useState<boolean | null>(null),
 		[matchSeq, setMatchSeq] = useState(0),
 		[revealLine, setRevealLine] = useState<number>(),
@@ -129,7 +118,6 @@ function ProjectFilesReader({
 		[imageMode, setImageMode] = useState<FilesMode>("fit"),
 		[capReason, setCapReason] = useState(false),
 		[slotStatus, setSlotStatus] = useState(""),
-		[searchRefresh, setSearchRefresh] = useState(0),
 		[attributionLine, setAttributionLine] = useState<number | null>(null),
 		[editing, setEditing] = useState(false),
 		[editorUi, setEditorUi] = useState<EditorUiState | null>(null),
@@ -170,7 +158,6 @@ function ProjectFilesReader({
 				bindingRef.current = observed;
 				setBindingId(observed);
 				setSlots(emptySlots());
-				setSelectedMatch(null);
 				setEditing(false);
 				setEditorUi(null);
 				setConfirm(null);
@@ -480,17 +467,10 @@ function ProjectFilesReader({
 				return "Couldn’t check the GitHub link.";
 		}
 	};
-	const stale = !!(
-		selectedMatch &&
-		file &&
-		file.sha256.toLowerCase() !== selectedMatch.sha256.toLowerCase()
-	);
 	const line =
-		selectedMatch?.kind === "text" && !stale
-			? selectedMatch.line
-			// R8: binary, unreadable AND EMPTY text files show their existing preview
-			// messages and ignore the line - an empty file has no line 1 to highlight.
-			: file?.binary || file?.text === null || file?.text === "" ? undefined : revealLine;
+		// R8: binary, unreadable AND EMPTY text files show their existing preview
+		// messages and ignore the line - an empty file has no line 1 to highlight.
+		file?.binary || file?.text === null || file?.text === "" ? undefined : revealLine;
 	const attribution = file?.lineAttribution,
 		logicalLines = file?.text != null ? lineAttributionTextLineCount(file.text) : 0,
 		attributionEligible = attribution?.kind === "eligible" && attribution.lineCount === logicalLines,
@@ -545,18 +525,17 @@ function ProjectFilesReader({
 	}, [selected?.path]);
 	const markdown = !!selected && isMarkdownFileName(selected.name),
 		effectiveMode: "preview" | "source" =
-			selectedMatch?.kind === "text" || revealLine !== undefined
+			revealLine !== undefined
 				? "source"
 				: (modeOverride ?? (markdown ? "preview" : "source"));
 	const changeMode = (next: "preview" | "source") => {
-		if (next === "preview") { setSelectedMatch(null); setRevealLine(undefined); }
+		if (next === "preview") setRevealLine(undefined);
 		setModeOverride(next);
 	};
 	// Markdown links navigate through the same Files selection path; the target
 	// keeps the existing read authority, and a fragment resolves after render.
 	const navigateMarkdown = useCallback(
 		(target: string, fragment: string | null) => {
-			setSelectedMatch(null);
 			setRevealLine(undefined);
 			setPendingFragment(fragment ? { path: target, fragment } : null);
 			if (target !== selected?.path) {
@@ -590,7 +569,6 @@ function ProjectFilesReader({
 			(reveal.threadId !== null && reveal.threadId !== owner.threadId)
 		)
 			return;
-		setSelectedMatch(null);
 		setPendingFragment(null);
 		setPath(referenceFolder(reveal.path));
 		const entry = {
@@ -619,7 +597,6 @@ function ProjectFilesReader({
 		selected &&
 		file &&
 		!editing &&
-		!stale &&
 		!preview.pending &&
 		!preview.error &&
 		!file.binary &&
@@ -633,18 +610,7 @@ function ProjectFilesReader({
 		!preview.pending &&
 		!preview.error &&
 		copyablePath(selected.path)
-			? selectedMatch?.kind === "text" &&
-				selectedMatch.path === selected.path &&
-				!stale &&
-				!file.binary &&
-				!!file.text &&
-				line &&
-				!missing
-				? {
-						text: `${selected.path}:${line}`,
-						label: "Copy file reference",
-					}
-				: { text: selected.path, label: "Copy relative path" }
+			? { text: selected.path, label: "Copy relative path" }
 			: undefined;
 	/** R13: run an action now when clean, or after the unsaved-changes dialog. */
 	const guarded = (action: () => void) => {
@@ -757,7 +723,7 @@ function ProjectFilesReader({
 			targetLine={missing ? undefined : line ?? undefined}
 			targetSeq={matchSeq}
 			attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
-			targetPulse={revealLine !== undefined && selectedMatch === null}
+			targetPulse={revealLine !== undefined}
 		/>
 	);
 	const previewBody =
@@ -801,22 +767,14 @@ function ProjectFilesReader({
 						/>
 					</div>
 				)}
-				{stale && (
-					<p className="files-message" role="status">
-						This file changed since the search. Showing current content;
-						refresh search results before using the matching line.
-					</p>
-				)}
 				{missing && (
 					<p className="files-message" role="status">
-						{referenceTarget
-							? `Line ${line} is past the end of this file.`
-							: "The matching line is no longer available. Refresh the search."}
+						{`Line ${line} is past the end of this file.`}
 					</p>
 				)}
 				{line !== undefined && !missing && (
 					<p className="files-message files-limit" role={referenceTarget ? "status" : undefined}>
-						{referenceTarget ? `Line ${line}` : `Matching line ${line}`}
+						{`Line ${line}`}
 					</p>
 				)}
 				{file.binary || file.text === null ? (
@@ -860,17 +818,10 @@ function ProjectFilesReader({
 			</div>
 		)
 	) : null;
-	const openEntry = (entry: FilesEntry, match: ProjectSearchMatch | null = null) => {
+	const openEntry = (entry: FilesEntry) => {
 		const open = () => {
-			setSelectedMatch(match);
 			setRevealLine(undefined);
-			if (match) setPendingFragment(null);
-			if (match) setMatchSeq((value) => value + 1);
-			setImageMode(
-				match?.kind === "text" && imageKindFor(entry.name) === "svg"
-					? "source"
-					: "fit",
-			);
+			setImageMode("fit");
 			if (selected?.path !== entry.path) setEditing(false);
 			apply({ kind: "open", entry });
 		};
@@ -879,10 +830,7 @@ function ProjectFilesReader({
 	};
 	const closeEntry = (entry: FilesEntry) => {
 		const action = () => {
-			if (entry.path === selected?.path) {
-				setEditing(false);
-				setSelectedMatch(null);
-			}
+			if (entry.path === selected?.path) setEditing(false);
 			return announce({ kind: "close", path: entry.path }, "Closed", entry.path)
 				.focus;
 		};
@@ -909,29 +857,6 @@ function ProjectFilesReader({
 				lineAttribution={attribution && selected ? { action: attributionControl.action, inspector: attributionControl.inspector } : undefined}
 				dirtyPath={editing && editorUi?.dirty ? selected?.path : undefined}
 				onPreviewKeyDown={previewKeyDown}
-				projectSearch={{
-					available: searchAdapter.available,
-					body: (openPreview) => (
-						<ProjectSearch
-							adapter={searchAdapter}
-							owner={owner}
-							active={active}
-							refreshVersion={searchRefresh}
-							selected={selectedMatch}
-							onSelect={(match) => {
-								openEntry(
-									{
-										name: match.path.split("/").at(-1)!,
-										path: match.path,
-										kind: "file",
-									},
-									match,
-								);
-								openPreview();
-							}}
-						/>
-					),
-				}}
 				preview={{
 					...preview,
 					controls:
@@ -1048,7 +973,6 @@ function ProjectFilesReader({
 				}
 				onDirectory={(next) => {
 					guarded(() => {
-						setSelectedMatch(null);
 						setImageMode("fit");
 						setEditing(false);
 						setPath(next);
@@ -1073,7 +997,6 @@ function ProjectFilesReader({
 					onClose: closeEntry,
 				}}
 				onRefresh={() => {
-					setSearchRefresh((value) => value + 1);
 					folder.refresh();
 					if (!editing) preview.refresh();
 				}}
