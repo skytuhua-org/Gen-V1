@@ -51,8 +51,6 @@ export function FilesView({
 	onPreviewKeyDown,
 	copyTarget,
 	contentCopy,
-	previewActions,
-	previewNote,
 	previewFocusNonce,
 	limitNote,
 	terminalLaunch,
@@ -80,8 +78,6 @@ export function FilesView({
 	onPreviewKeyDown?: React.KeyboardEventHandler<HTMLElement>;
 	copyTarget?: { text: string; label: string };
 	contentCopy?: { text: string; label: string };
-	previewActions?: ReactNode;
-	previewNote?: ReactNode;
 	/** Incremented by the host when preview content should take keyboard focus
 	 *  without a tree/slot interaction (e.g. in-document link navigation). */
 	previewFocusNonce?: number;
@@ -414,7 +410,6 @@ export function FilesView({
 								{preview.controls}
 								{headerActions}
 								<span className="files-preview-actions">
-									{previewActions}
 									{download && (
 										<a href={download} download={selected.name}>
 											Download
@@ -455,7 +450,6 @@ export function FilesView({
 									/>
 								)}
 							</header>
-							{previewNote}
 							<div
 								className="files-preview-content"
 								ref={previewContentElement}
