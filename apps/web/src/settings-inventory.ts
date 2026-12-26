@@ -1,60 +1,23 @@
-import { SUBSCRIPTION_CONNECTIONS } from '../../../packages/contracts/connections';
+import { SUBSCRIPTION_CONNECTIONS, isConnectionProviderId } from '../../../packages/contracts/connections';
 import { PREFERENCE_BINDINGS } from './keyboard-bindings';
 
 export type SettingsSectionId = 'general' | 'appearance' | 'accounts' | 'agent' | 'about';
 
-export interface SettingsInventoryRow {
-  id: string;
-  title: string;
-  section: SettingsSectionId;
-  terms: string;
-  targetId?: string;
-  searchOnly?: boolean;
-  focusLabel?: string;
-  advanced?: boolean;
-}
+export interface SettingsInventoryRow { id: string; title: string; section: SettingsSectionId; terms: string; advanced?: boolean }
 
-export const CORE_SHORTCUT_ACTIONS = [
-  'search',
-  'newThread',
-  'toggleSidebar',
-  'toggleRightPanel',
-  'openSettings',
-  'stop',
-] as const;
+const CORE_SHORTCUTS: readonly string[] = ['search', 'newThread', 'toggleSidebar', 'toggleRightPanel', 'openSettings', 'stop'];
+/** The shortcuts people can change. The rest keep their defaults and are only listed. */
+export const EDITABLE_BINDINGS = PREFERENCE_BINDINGS.filter(({ preference }) => CORE_SHORTCUTS.includes(preference));
 
-export const CORE_PREFERENCE_BINDINGS = PREFERENCE_BINDINGS.filter(binding =>
-  (CORE_SHORTCUT_ACTIONS as readonly string[]).includes(binding.preference),
-);
+/** Connections that can be used today; ones without a working sign-in are not listed. */
+export const AVAILABLE_CONNECTIONS = SUBSCRIPTION_CONNECTIONS.filter(connection => isConnectionProviderId(connection.id));
 
-export const SETTINGS_SECTIONS = [
-  ['general', 'General'],
-  ['appearance', 'Appearance'],
-  ['accounts', 'Accounts'],
-  ['agent', 'Agent'],
-  ['about', 'About'],
-] as const;
+// Selective T3 Code presentation adaptation; see third-party/t3code/README.md.
+export const SETTINGS_SECTIONS = [['general', 'General'], ['appearance', 'Appearance'], ['accounts', 'Accounts'], ['agent', 'Agent'], ['about', 'About']] as const;
 
-const row = (
-  id: string,
-  title: string,
-  section: SettingsSectionId,
-  terms = '',
-  advanced = false,
-): SettingsInventoryRow => ({ id, title, section, terms, ...(advanced ? { advanced: true } : {}) });
-
-const nestedRow = (
-  id: string,
-  title: string,
-  section: SettingsSectionId,
-  terms: string,
-  targetId: string,
-  advanced = false,
-  focusLabel = title,
-): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true, focusLabel, ...(advanced ? { advanced: true } : {}) });
+const row = (id: string, title: string, section: SettingsSectionId, terms = '', advanced = false): SettingsInventoryRow => ({ id, title, section, terms, ...(advanced ? { advanced } : {}) });
 
 export const SETTINGS_ROWS: SettingsInventoryRow[] = [
-  // General (4 visible + Advanced)
   row('default-model', 'Default model', 'general', 'model refresh catalog'),
   row('send-shortcut', 'Send shortcut', 'general', 'enter ctrl shift message composer'),
   row('composer-spellcheck', 'Check spelling', 'general', 'spelling spellcheck typo dictionary'),
@@ -68,12 +31,9 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('notification-preview', 'Preview privacy', 'general', 'notification preview privacy title message private', true),
   row('notification-quiet-hours', 'Quiet hours', 'general', 'quiet hours start end mute suppress sound popup', true),
   row('spellcheck-language', 'Spelling language', 'general', 'spelling language dictionary', true),
-  ...CORE_PREFERENCE_BINDINGS.map(({ preference, label }) =>
-    row(`harness-keybinding-${preference}`, label, 'general', `keyboard shortcut keybinding ${preference}`, true),
-  ),
+  ...EDITABLE_BINDINGS.map(({ preference, label }) => row(`harness-keybinding-${preference}`, label, 'general', `keyboard shortcut keybinding ${preference}`, true)),
   row('harness-keyboard-reference', 'Other shortcuts', 'general', 'keyboard shortcuts list reference bindings chords', true),
 
-  // Appearance (4 visible + 4 Advanced)
   row('appearance-theme', 'Theme', 'appearance', 'color scheme dark light system'),
   row('appearance-appearanceAccent', 'Accent', 'appearance', 'color palette blue violet cyan orange rose green'),
   row('appearance-density', 'Density', 'appearance', 'compact comfortable touch spacing'),
@@ -83,14 +43,10 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('diff-color-scheme', 'Diff colours', 'appearance', 'diff colors red green blue orange colorblind', true),
   row('word-wrap', 'Code line wrap', 'appearance', 'wrap long lines code editor', true),
 
-  // Accounts (connections + 1 Advanced)
   row('harness-accounts', 'Accounts', 'accounts', 'subscriptions sign in login providers'),
-  ...SUBSCRIPTION_CONNECTIONS.map(connection =>
-    nestedRow(`provider-${connection.id}`, connection.label, 'accounts', `${connection.id} ${connection.description} account sign in`, `provider-${connection.id}`),
-  ),
+  ...AVAILABLE_CONNECTIONS.map(connection => row(`provider-${connection.id}`, connection.label, 'accounts', `${connection.id} ${connection.description} account sign in`)),
   row('network-proxy', 'Network proxy', 'accounts', 'proxy https bypass credentials corporate', true),
 
-  // Agent (4 visible + 5 Advanced)
   row('harness-personal-instructions', 'Personal instructions', 'agent', 'custom instructions rules preferences every project'),
   row('project-overview', 'Granted folders and files', 'agent', 'granted resources folders files permissions access add resource'),
   row('harness-skills', 'Skills', 'agent', 'skill list enable disable delete proposal approve decline'),
@@ -101,7 +57,6 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('skill-learning-enabled', 'Learn from finished tasks', 'agent', 'learning skills automatic finished tasks', true),
   row('project-model-defaults', 'Project model defaults', 'agent', 'per project model default override', true),
 
-  // About (3 visible + 1 Advanced)
   row('app-version', 'Version and updates', 'about', 'version update check restart'),
   row('archive', 'Archived threads', 'about', 'archived restore recovery threads'),
   row('open-source-notices', 'Open-source notices', 'about', 'licenses third party notices attribution mit'),

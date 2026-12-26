@@ -40,6 +40,11 @@ describe('five-section settings contract', () => {
     expect(html).not.toContain('curator');
     expect(html).toContain('Settings sections');
   });
+  it('keeps Learn from finished tasks as one switch that is off limits when unsupported', () => {
+    const render = (supported: boolean) => renderToStaticMarkup(createElement(Settings, { snapshot: { ...snapshot, learning: { supported, status: 'idle', lastReview: null } } as unknown as Snapshot, modelError: '', refresh: async () => {}, loadModels: async () => {}, close: () => {}, addResource: () => {}, initialSection: 'skills' })).match(/<button[^>]*aria-label="Learn from finished tasks"[^>]*>/)![0];
+    expect(render(true)).not.toContain('disabled=""');
+    expect(render(false)).toContain('disabled=""');
+  });
   it('loads an old profile with every deleted preference key set and leaves saved values untouched', () => {
     const oldProfile = {
       uiFontSize: 16,
@@ -80,6 +85,7 @@ describe('five-section settings contract', () => {
       keepAwakeSchedules: true,
       projectColors: { '["local","project-a"]': '#4F6EFF' },
       futureLane: { keep: true },
+      keybindings: { quickAsk: 'Ctrl+Alt+Space', filesGoToLine: 'Ctrl+L', threadCycleForward: 'Ctrl+Alt+Tab', threadCycleBackward: 'Ctrl+Alt+Shift+Tab', threadSidebar1: 'Ctrl+Alt+1', threadNextUnread: 'Alt+U' },
     };
     const loaded = getPreferences({ preferences: oldProfile });
     expect(loaded).toMatchObject(oldProfile);

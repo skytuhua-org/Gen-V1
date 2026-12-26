@@ -6,13 +6,13 @@ import { SETTINGS_ROWS, SETTINGS_SECTIONS } from '../apps/web/src/Settings.tsx';
 import { buildSupportedSettings, searchSettings } from '../apps/web/src/settings-registry.ts';
 import { getPreferences } from '../packages/contracts/preferences.ts';
 
-const render = (advancedOpen = false) =>
+const render = (advancedOpen: boolean) =>
   renderToStaticMarkup(createElement(AppearanceSettings, {
     preferences: getPreferences({}),
     theme: 'dark',
     busy: false,
     save: async () => true,
-    advancedOpen,
+    advanced: children => createElement('details', null, createElement('summary', null, 'Advanced'), advancedOpen && children),
   }));
 
 const supported = buildSupportedSettings(SETTINGS_ROWS, SETTINGS_SECTIONS);
@@ -25,6 +25,7 @@ describe('simplified settings search and appearance controls', () => {
     for (const deleted of ['Interface font', 'Composer font', 'UI size', 'Chat size', 'Code size', 'Control radius', 'Motion speed', 'Project colors', 'Preview', 'Apply', 'Cancel']) {
       expect(closed).not.toContain(deleted);
     }
+    for (const label of ['Motion', 'High contrast', 'Diff colours', 'Code line wrap']) expect(closed).not.toContain(label);
     const open = render(true);
     for (const label of ['Motion', 'High contrast', 'Diff colours', 'Code line wrap']) expect(open).toContain(label);
     for (const id of ['appearance-theme', 'appearance-appearanceAccent', 'appearance-density', 'chat-width', 'appearance-motion', 'appearance-contrast', 'diff-color-scheme', 'word-wrap']) {
@@ -48,6 +49,6 @@ describe('simplified settings search and appearance controls', () => {
   });
   it('returns empty for unknown queries and keeps only 5 section groups', () => {
     expect(search('no-match-9f8c7b6a')).toEqual([]);
-    expect(new Set(supported.map(row => row.group))).toEqual(new Set(['General', 'Appearance', 'Accounts', 'Agent', 'About']));
+    expect(new Set(supported.map(row => row.sectionLabel))).toEqual(new Set(['General', 'Appearance', 'Accounts', 'Agent', 'About']));
   });
 });

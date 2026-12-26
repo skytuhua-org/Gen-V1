@@ -1,52 +1,29 @@
-import type { SettingsInventoryRow } from './settings-inventory';
+import type {SettingsInventoryRow} from './settings-inventory';
 
 type SettingPlatform = 'all' | 'desktop' | 'browser';
-
+/** A supported setting with the metadata needed to search it and navigate to a real target. */
 export interface SupportedSettingRow extends SettingsInventoryRow {
-  group: string;
-  targetId: string;
-  platform: SettingPlatform;
-  sectionLabel: string;
+ platform: SettingPlatform;
+ sectionLabel: string;
 }
 
-export const GROUPS: Record<string, string> = {
-  general: 'General',
-  appearance: 'Appearance',
-  accounts: 'Accounts',
-  agent: 'Agent',
-  about: 'About',
-};
+// Rows whose effect only exists on one platform; everything else is cross-platform.
+const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = { 'start-at-sign-in': 'desktop', 'keep-awake-tasks': 'desktop' };
 
-const PLATFORM_OVERRIDES: Record<string, SettingPlatform> = {
-  'start-at-sign-in': 'desktop',
-  'keep-awake-tasks': 'desktop',
-};
-
-export function buildSupportedSettings(
-  rows: readonly SettingsInventoryRow[],
-  sections: readonly (readonly [string, string])[],
-): SupportedSettingRow[] {
-  const labels = Object.fromEntries(sections);
-  return rows.map(row => ({
-    ...row,
-    group: GROUPS[row.section] ?? labels[row.section] ?? row.section,
-    targetId: row.targetId ?? row.id,
-    platform: PLATFORM_OVERRIDES[row.id] ?? 'all',
-    sectionLabel: labels[row.section] ?? row.section,
-  }));
+export function buildSupportedSettings(rows: readonly SettingsInventoryRow[], sections: readonly (readonly [string, string])[]): SupportedSettingRow[] {
+ const labels = Object.fromEntries(sections);
+ return rows.map(row => ({
+  ...row,
+  platform: PLATFORM_OVERRIDES[row.id] ?? 'all',
+  sectionLabel: labels[row.section] ?? row.section,
+ }));
 }
 
-/** Matches every whitespace-separated token against title, terms, section label, or group. */
-export function searchSettings(
-  query: string,
-  rows: readonly SupportedSettingRow[],
-  platform: 'browser' | 'desktop',
-): SupportedSettingRow[] {
-  const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (!tokens.length) return [];
-  return rows.filter(
-    row =>
-      (row.platform === 'all' || row.platform === platform)
-      && tokens.every(token => `${row.title} ${row.terms} ${row.sectionLabel} ${row.group}`.toLowerCase().includes(token)),
-  );
+/** One token rule for the index, the result count and the rendered targets: every token must
+ * match the title, terms or section label, and the row must be available on the platform. */
+export function searchSettings(query: string, rows: readonly SupportedSettingRow[], platform: 'browser' | 'desktop'): SupportedSettingRow[] {
+ const tokens = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+ if (!tokens.length) return [];
+ return rows.filter(row => (row.platform === 'all' || row.platform === platform)
+  && tokens.every(token => `${row.title} ${row.terms} ${row.sectionLabel}`.toLowerCase().includes(token)));
 }

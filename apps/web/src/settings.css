@@ -1,9 +1,9 @@
-.ui-modal.settings-dialog { width:min(880px,calc(100vw - 32px));height:min(680px,calc(100dvh - 48px));max-height:calc(100dvh - 48px);padding:0;overflow:hidden;display:flex;flex-direction:column; }
+.ui-modal.settings-dialog { width:min(960px,calc(100vw - 32px));height:min(720px,calc(100dvh - 48px));max-height:calc(100dvh - 48px);padding:0;overflow:hidden;display:flex;flex-direction:column; }
 .settings-dialog>.ui-modal-header { flex:none;min-height:44px;padding:6px 16px;margin:0;border-bottom:1px solid var(--border); }
 .settings-dialog>.ui-modal-header h2 { font-size:14px;font-weight:550; }
 .settings-dialog .ui-modal-close,.settings-dialog .ui-modal-close>svg.lucide-x { color:var(--muted); }
 .settings-dialog .ui-modal-close:hover:not(:disabled) { background:var(--hover);color:var(--text); }
-.settings-layout { display:grid;grid-template-columns:208px minmax(0,1fr);flex:1;min-height:0;height:100%;font-size:14px;line-height:1.5; }
+.settings-layout { display:grid;grid-template-columns:232px minmax(0,1fr);flex:1;min-height:0;height:100%;font-size:14px;line-height:1.5; }
 .settings-navigation { display:flex;flex-direction:column;min-height:0;min-width:0;padding:12px 10px;background:var(--sidebar);border-right:1px solid var(--border); }
 .settings-search { display:flex;align-items:center;gap:8px;padding:0 8px;margin:0 4px 10px;border:1px solid var(--control-border);border-radius:var(--control-radius,6px);color:var(--muted);background:var(--surface); }
 .settings-search svg { flex:none; }
@@ -35,7 +35,6 @@
 .settings-advanced>summary:hover { color:var(--text); }
 .settings-advanced>summary:focus-visible { outline:2px solid var(--ui-focus-ring,#808080);outline-offset:2px;border-radius:4px; }
 .settings-advanced[open]>summary { color:var(--text); }
-.settings-advanced-body { padding:0 0 8px; }
 .settings-results { display:flex;flex-direction:column;gap:4px;padding:8px 0; }
 .settings-result { display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;padding:10px 12px;border-radius:var(--control-radius,6px);text-align:left;background:var(--surface);border:1px solid var(--control-border); }
 .settings-result:hover { background:var(--hover); }
@@ -46,6 +45,8 @@
 .settings-switch>span { width:16px;height:16px;flex:none;border-radius:50%;background:var(--muted);transition:transform var(--ui-motion-spring) var(--ui-ease-spring); }
 .settings-switch[aria-checked=true] { background:var(--accent-solid,var(--accent));border-color:var(--accent-solid,var(--accent)); }
 .settings-switch[aria-checked=true]>span { background:var(--accent-ink,#fff);transform:translateX(12px); }
+/* The dark-shell accent solid is a deep ink that sits under 3:1 on the settings surface;
+   the on-dark accent keeps the checked track legible there. */
 :root[data-theme="dark"] .settings-switch[aria-checked=true] { background:var(--accent);border-color:var(--accent); }
 :root[data-theme="dark"] .settings-switch[aria-checked=true]>span { background:var(--canvas); }
 .settings-empty,.settings-version { font-size:13px;line-height:1.5;color:var(--muted);padding:12px 0; }
@@ -93,7 +94,6 @@
 .settings-content .settings-card form { display:grid;gap:12px; }
 .settings-content .secondary { font-size:13px;min-height:34px; }
 .settings-section-select { display:none; }
-.settings-shortcuts-section { padding-top:4px; }
 .settings-shortcuts-group { padding:2px 0 10px; }
 .settings-shortcuts-group>h3 { padding:10px 0 4px;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted); }
 .settings-shortcuts-row { display:flex;align-items:center;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid var(--border); }
@@ -118,7 +118,6 @@
 .settings-transfer-changes tbody td { width:30%;color:var(--muted); }
 .settings-transfer-changes td.settings-transfer-new { color:var(--text);box-shadow:inset 2px 0 0 var(--accent); }
 .settings-transfer-group th { padding:6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted); }
-.settings-transfer-swatch { display:inline-block;width:12px;height:12px;border-radius:4px;background:var(--swatch);margin-right:6px;vertical-align:-1px; }
 .settings-transfer-change { animation:settings-transfer-row-in var(--ui-motion-press) var(--ui-ease-enter) both;animation-delay:calc(var(--stagger) * 15ms); }
 @keyframes settings-transfer-row-in { from { opacity:0;transform:translateY(4px); } to { opacity:1;transform:none; } }
 .settings-transfer-same summary { color:var(--muted);font-size:13px; }

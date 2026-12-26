@@ -20,8 +20,6 @@
 .hook-test-line.hook-danger { color: var(--danger); }
 .hook-test-line.hook-warn { color: var(--warning-fg); }
 .hook-output { max-height: 160px; overflow: auto; margin: 2px 0 8px; padding: 8px; background: var(--subtle); border-radius: var(--control-radius, 6px); font-size: 11px; white-space: pre-wrap; }
-.hook-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.hook-warning { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .hook-add { display: inline-flex; align-items: center; gap: 4px; }
 @media (max-width: 640px) { .hook-card-form { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) {

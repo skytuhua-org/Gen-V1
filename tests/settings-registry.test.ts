@@ -37,9 +37,9 @@ describe('settings registry search', () => {
   });
   it('scopes rows by platform', () => {
     const scoped: SupportedSettingRow[] = [
-      { id: 'all-row', title: 'Everywhere', section: 'general', terms: '', group: 'General', targetId: 'all-row', platform: 'all', sectionLabel: 'General' },
-      { id: 'desktop-row', title: 'Native only', section: 'general', terms: '', group: 'General', targetId: 'desktop-row', platform: 'desktop', sectionLabel: 'General' },
-      { id: 'browser-row', title: 'Web only', section: 'general', terms: '', group: 'General', targetId: 'browser-row', platform: 'browser', sectionLabel: 'General' },
+      { id: 'all-row', title: 'Everywhere', section: 'general', terms: '', platform: 'all', sectionLabel: 'General' },
+      { id: 'desktop-row', title: 'Native only', section: 'general', terms: '', platform: 'desktop', sectionLabel: 'General' },
+      { id: 'browser-row', title: 'Web only', section: 'general', terms: '', platform: 'browser', sectionLabel: 'General' },
     ];
     expect(searchSettings('only', scoped, 'desktop').map(r => r.id)).toEqual(['desktop-row']);
     expect(searchSettings('only', scoped, 'browser').map(r => r.id)).toEqual(['browser-row']);
@@ -51,10 +51,9 @@ describe('settings registry search', () => {
     expect(ids('Start at sign-in', 'desktop')).toContain('start-at-sign-in');
     expect(ids('Start at sign-in', 'browser')).toEqual([]);
   });
-  it('gives every supported row a stable target and section group', () => {
+  it('gives every supported row a section and platform', () => {
     for (const row of rows) {
-      expect(row.targetId).toBeTruthy();
-      expect(row.group).toBeTruthy();
+      expect(row.sectionLabel).toBeTruthy();
       expect(['all', 'desktop', 'browser']).toContain(row.platform);
     }
   });

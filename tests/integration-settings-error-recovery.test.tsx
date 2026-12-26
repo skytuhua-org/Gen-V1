@@ -26,7 +26,8 @@ describe('integration settings error recovery', () => {
     await page.getByRole('button', { name: 'Retry', exact: true }).click();
     await expect.poll(() => page.locator('.integration-error').count()).toBe(1);
     await page.evaluate(() => { (window as unknown as { __failInventory: boolean }).__failInventory = false; });
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.locator('.integration-error').getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect.poll(() => page.locator('.integration-error').count()).toBe(0);
     await expect.poll(() => page.getByRole('switch', { name: 'Biome', exact: true }).count()).toBe(1);
   });
 });

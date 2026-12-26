@@ -4,7 +4,8 @@ import { bundledBrowserFixture } from './fixtures/bundled-browser.ts';
 
 const fixture = `
 window.__bootError = '';
-import('./apps/web/src/SkillLibrary').then(async ({SkillLibrary, LearningSwitch}) => {
+if (!crypto.randomUUID) crypto.randomUUID = () => 'synthetic-' + Math.random();
+import('./apps/web/src/SkillLibrary').then(async ({SkillLibrary}) => {
   const React = await import('react');
   const {createRoot} = await import('react-dom/client');
   window.__commands = [];
@@ -20,21 +21,14 @@ import('./apps/web/src/SkillLibrary').then(async ({SkillLibrary, LearningSwitch}
   const snapshot = {
     skills: [{name: 'release-check', description: 'Checks release steps before shipping.', category: 'general', revision: 2, state: 'active', enabled: true, protected: false, origin: 'user', managed: true, author: 'user', createdAt: '2026-11-06T00:00:00.000Z', updatedAt: '2026-11-06T00:00:00.000Z', lastUsedAt: null, useCount: 1, patchCount: 0}],
     skillProposals: [{id: 'prop-1', createdAt: '2026-11-06T00:00:00.000Z', status: 'pending', actor: {kind: 'agent'}, targets: ['release-check']}],
-    learning: {supported: window.__unsupported !== true, status: 'idle', lastReview: null},
   };
   const root = createRoot(document.getElementById('root'));
-  window.__render = (supported = true) => root.render(
-    React.createElement('div', null,
-      React.createElement(SkillLibrary, {snapshot, refresh: async () => {}, busy: false}),
-      React.createElement(LearningSwitch, {enabled: true, supported, busy: false, onChange: () => {}}),
-    ),
-  );
-  window.__render(true);
+  root.render(React.createElement(SkillLibrary, {snapshot, refresh: async () => {}, busy: false}));
   window.__booted = true;
 }).catch(error => { window.__bootError = String(error && error.stack || error); });
 `;
 
-describe('SkillLibrary plain list and learning switch', () => {
+describe('SkillLibrary plain list', () => {
   const browserFixture = bundledBrowserFixture(fixture, { closeTimeout: 45_000 });
   const open = browserFixture.open;
 
@@ -54,13 +48,12 @@ describe('SkillLibrary plain list and learning switch', () => {
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
-  it('disables the Advanced learning switch when unsupported', async () => {
+  it('sends the delete only after confirmation, and decides a pending suggestion', async () => {
     const page = await open();
-    await expect.poll(() => page.evaluate(() => (window as any).__booted), { timeout: 10000 }).toBeTruthy();
-    const toggle = page.getByRole('switch', { name: 'Learn from finished tasks', exact: true });
-    await expect(toggle).toBeEnabled();
-    await page.evaluate(() => { (window as any).__render(false); });
-    await expect(toggle).toBeDisabled();
-    await expect(page.getByText('Unavailable.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Delete release-check', exact: true }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__commands.map((command: any) => [command.type, command.payload]))).toEqual([['skill.manage', { operations: [{ action: 'delete', name: 'release-check', baseRevision: 2 }] }]]);
+    await page.getByRole('button', { name: 'Decline', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as any).__commands[1]?.payload)).toEqual({ proposalId: 'prop-1', approve: false });
   });
 });
