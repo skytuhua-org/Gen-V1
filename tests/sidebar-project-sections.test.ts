@@ -2,7 +2,7 @@ import {expect,it} from 'vitest';
 import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
 import {sidebarFixtureSource} from './fixtures/sidebar-fixture-source.ts';
 
-// #2203: project groups render as collapsible sections with monogram, count,
+// #2203: project groups render as collapsible sections with count,
 // aria-expanded semantics and per-project fold persistence keys.
 const browserFixture=useBundledBrowserServer(sidebarFixtureSource(`
   const rows=[
@@ -25,18 +25,16 @@ const header=(page:import('@playwright/test').Page,name:string)=>page.locator('.
 const foldedAway=(page:import('@playwright/test').Page,id:string)=>page.locator(`[data-thread-id="${id}"]`).evaluate(node=>{const region=node.closest('.task-motion-region');return region?region.getAttribute('aria-hidden')==='true':false});
 const visible=(page:import('@playwright/test').Page,id:string)=>page.locator(`[data-thread-id="${id}"]`).evaluate(node=>{const region=node.closest('.task-motion-region');return region?region.getAttribute('aria-hidden')!=='true':true});
 
-it('renders collapsible project sections with monogram, count and expanded state',async()=>{
+it('renders collapsible project sections with count and expanded state',async()=>{
  const page=await browserFixture.browser.newPage();try{
   await page.goto(`${browserFixture.origin}/`);
   const alpha=header(page,'Alpha');
   await expect.poll(()=>alpha.count()).toBe(1);
   expect(await alpha.getAttribute('aria-expanded')).toBe('true');
   expect(await alpha.locator('small').innerText()).toBe('2');
-  expect(await alpha.locator('.thread-group-monogram').count()).toBe(1);
   expect(await header(page,'Beta').locator('small').innerText()).toBe('1');
   expect(await header(page,'Personal').locator('small').innerText()).toBe('1');
-  // Sections carry no drop-list identity of their own; rows stay in the single flat list.
-  expect(await page.locator('[data-thread-list="flat"] .sidebar-thread-row').count()).toBe(4);
+  expect(await page.locator('.thread-group-project .sidebar-thread-row').count()).toBe(4);
  }finally{await page.close();}
 });
 
