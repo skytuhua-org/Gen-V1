@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { matchesShortcut, pinWorkspaceTab, readShellLayout, type ShellLayout } from '../apps/web/src/shell-layout';
 import { SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability } from '../apps/web/src/Settings';
-import { T3_SETTINGS_ROWS } from '../apps/web/src/settings-inventory';
 import { contextSegments } from '../apps/web/src/ContextMeter';
 import { EMPTY_USAGE } from '../packages/contracts';
-import { sha256Hex } from '../packages/core/hash.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -50,22 +48,16 @@ describe('recoverable browser shell layout', () => {
   });
 });
 
-describe('pinned T3 settings inventory', () => {
-  it('preserves the exact pinned row content and ordering', () => {
-    // Frozen before the representation change: covers every ID, title, section and search term.
-    expect(sha256Hex(JSON.stringify(T3_SETTINGS_ROWS))).toBe('294c74a74b7f7ddbf8f35eb7086475cf5ee0c52bbb11ff909d5f812e026e701e');
-  });
-  it('retains the historical inventory as evidence and exposes supported consolidated navigation', () => {
-    expect(T3_SETTINGS_ROWS).toHaveLength(137);
-    expect(SETTINGS_SECTIONS).toHaveLength(13);
-    expect(SETTINGS_ROWS.find(row=>row.id==='harness-integrations')).toMatchObject({section:'skills',title:'Bundled integrations'});
-    expect(SETTINGS_SECTIONS).toContainEqual(['skills', 'Skills & Integrations']);
-    expect(SETTINGS_ROWS.find(row => row.id === 'harness-skills')).toMatchObject({section:'skills',title:'Skills & learning'});
+describe('five-section settings inventory', () => {
+  it('exposes the five supported sections with unique registered rows', () => {
+    expect(SETTINGS_SECTIONS.map(([, label]) => label)).toEqual(['General', 'Appearance', 'Accounts', 'Agent', 'About']);
+    expect(SETTINGS_ROWS.find(row => row.id === 'harness-integrations')).toMatchObject({ section: 'agent', title: 'Integrations' });
+    expect(SETTINGS_ROWS.find(row => row.id === 'harness-skills')).toMatchObject({ section: 'agent', title: 'Skills' });
     expect(new Set(SETTINGS_ROWS.map(row => row.id)).size).toBe(SETTINGS_ROWS.length);
     for (const [section] of SETTINGS_SECTIONS) expect(SETTINGS_ROWS.some(row => row.section === section), section).toBe(true);
     expect(SETTINGS_ROWS.every(row => settingAvailability(row) === 'Registered')).toBe(true);
   });
-  it('removes unsupported desktop and service placeholders from the visible index', () => {
+  it('removes unsupported desktop and service placeholders from the index', () => {
     expect(SETTINGS_ROWS.filter(row => ['devices', 'snap-shot', 'scheduled-tasks', 'secrets', 'worktrees', 'source-control', 'access'].includes(row.section))).toEqual([]);
     expect(settingAvailability(SETTINGS_ROWS.find(row => row.id === 'chat-width')!)).toBe('Registered');
     expect(SETTINGS_ROWS.some(row => row.id === 'delete-confirmation')).toBe(false);

@@ -75,6 +75,6 @@ describe('StartupSettings focus restoration (#4558)', () => {
 
   it('renders the exact plan copy', async ({}) => {
     const page = await open();
-    await expect(page.getByText('Open Gen V1 when you sign in to Windows so tasks and paired devices are ready.')).toBeVisible({timeout: 8000});
+    await expect(page.getByText('Open Gen V1 when you sign in to Windows so tasks are ready.')).toBeVisible({timeout: 8000});
   });
 });

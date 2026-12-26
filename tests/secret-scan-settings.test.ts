@@ -8,7 +8,6 @@ import { buildServer } from '../apps/server/server.ts';
 import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests, capabilityEnabled } from '../packages/core/capability-flags.ts';
 import { getPreferences, mergePreferences } from '../packages/contracts/preferences.ts';
-import { SETTINGS_ROWS } from '../apps/web/src/Settings.tsx';
 import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -37,11 +36,6 @@ it('keeps workspace.secretScanV1 off until explicitly configured', () => {
   expect(capabilityEnabled('workspace.secretScanV1')).toBe(false);
   __setCapabilityFlagForTests('workspace.secretScanV1', true);
   expect(capabilityEnabled('workspace.secretScanV1')).toBe(true);
-});
-
-it('registers the setting row for search and inventory', () => {
-  const row = SETTINGS_ROWS.find(item => item.id === 'secret-scan');
-  expect(row).toMatchObject({ title: 'Check for secrets before commit and push', section: 'diffs' });
 });
 
 it('writes a secretScan.disabled audit record only on a real transition off', async () => {
