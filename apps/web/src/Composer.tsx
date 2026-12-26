@@ -415,7 +415,6 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         modelSource={modelResolution?.source}
         modelProjectColor={modelResolution?.projectColor}
         modelProjectName={modelResolution?.projectName}
-        modelScopeHint={modelResolution?.source==='project'?'Project default · applies to this thread only when changed.':thread?'New conversations only.':'Applies to new tasks.'}
         onModelSettings={setup}
         thinkingLevel={thinkingLevel}
         onThinkingChange={chooseThinking}

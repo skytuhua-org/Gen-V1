@@ -18,7 +18,7 @@ export const SIDE_PANEL_TABS: readonly WorkspaceTab[] = ['diff', 'files', 'termi
 
 const defaults: ShellLayout = {
   sidebarCollapsed: false,
-  sidebarWidth: 232,
+  sidebarWidth: 256,
   rightPanelOpen: false,
   rightPanelWidth: 500,
   activeTab: 'artifact',

@@ -28,8 +28,6 @@ for(const event of composing){
  it(`modal capture preserves composing Escape (${event.name})`,async()=>{
   const page=await browserFixture.newPage();await mount(page,'modal');const editor=page.getByRole('textbox',{name:'Outer editor'});await retain(page,editor,event);await browserExpect(page.locator('#region')).toBeVisible();await editor.press('Escape');expect(await page.evaluate(()=>window.regionCloses)).toBe(1);
  });
-
- });
 }
 it('hierarchy fixture delegates nested scope and restores focus/inert on region disposal',async()=>{
  const page=await browserFixture.newPage();

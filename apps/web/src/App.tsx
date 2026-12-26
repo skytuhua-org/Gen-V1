@@ -1023,7 +1023,7 @@ export function App() {
             }}
             setFolded={(key, folded) => setLayout(value => ({ ...value, folded: { ...value.folded, [key]: folded } }))}
             select={select}
-            create={projectId => void newThreadRef.current(projectId).catch(cause => reportError(messageOf(cause)))}
+            create={() => void newThreadRef.current(undefined).catch(cause => reportError(messageOf(cause)))}
             settings={() => { setSettingsSection('general'); setSettingsOpen(true); }}
             rename={item => {
               void saveDrafts().then(() => {
@@ -1119,7 +1119,6 @@ export function App() {
                               Reconnecting
                             </span>
                           )}
-                          {panelToggle}
                         </>
                       }
                     >
@@ -1185,6 +1184,7 @@ export function App() {
                       )}
                     </ChatView>
                   </div>
+                {panelToggle}
                 {(layout.rightPanelOpen || panelLeaving || Boolean(desktop?.state.dockedBrowser)) && (
                   <div className="workspace-tools">
                     {(layout.rightPanelOpen || panelLeaving) && (

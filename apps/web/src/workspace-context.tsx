@@ -15,7 +15,7 @@ export const panelLabels: Record<typeof WORKSPACE_PANEL_KINDS[number], string> =
   browser: 'Browser',
   terminal: 'Terminal',
   files: 'Files',
-  diff: 'Changes',
+  diff: 'Diff',
   output: 'Executor output',
   'pull-request': 'Pull request',
   'linked-pull-requests': 'Linked pull requests',

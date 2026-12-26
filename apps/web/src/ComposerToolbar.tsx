@@ -35,7 +35,6 @@ export interface ComposerToolbarProps {
   disabled?: boolean;
   attachDisabled?: boolean;
   working?: boolean;
-  modelScopeHint?: string;
   onModelSettings?: () => void;
   modelSource?: ModelSource;
   modelProjectColor?: string;
@@ -51,7 +50,7 @@ export function ComposerModelNotice({ source, reasoningDropped, projectName, dro
   return null;
 }
 
-export function ComposerToolbar({ modelPickerRef, models, modelId, onModelChange, thinkingLevel, onThinkingChange, planMode, onPlanModeChange, onAttach, onTranscript, disabled = false, attachDisabled = false, working = false, modelScopeHint, onModelSettings, modelSource, modelProjectColor, modelProjectName, context, trailing }: ComposerToolbarProps) {
+export function ComposerToolbar({ modelPickerRef, models, modelId, onModelChange, thinkingLevel, onThinkingChange, planMode, onPlanModeChange, onAttach, onTranscript, disabled = false, attachDisabled = false, working = false, onModelSettings, modelSource, modelProjectColor, modelProjectName, context, trailing }: ComposerToolbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState('');
@@ -170,7 +169,6 @@ export function ComposerToolbar({ modelPickerRef, models, modelId, onModelChange
           onThinkingChange={onThinkingChange}
           disabled={locked}
           onChange={onModelChange}
-          scopeHint={modelScopeHint}
           onOpenSettings={onModelSettings}
           source={modelSource}
           projectColor={modelProjectColor}

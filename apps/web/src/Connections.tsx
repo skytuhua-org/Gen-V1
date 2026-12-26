@@ -10,7 +10,7 @@ import { Check, ChevronRight, ExternalLink, LogIn } from 'lucide-react';
 import { isConnectionProviderId, type SubscriptionConnection } from '../../../packages/contracts/connections';
 import type { Snapshot } from '../../../packages/contracts';
 import type { AccountAuthStatus, AccountAuthTarget, AccountLoginFlow } from '../../../packages/contracts/authentication';
-import { getAccountAuth, signOutAccount, cancelAccountPredictions, type AccountAuthChanged } from './account-api';
+import { getAccountAuth, signOutAccount, type AccountAuthChanged } from './account-api';
 import {accountTargetKey} from './account-login-monitor';
 import type { ConnectionAccount } from '../../../packages/contracts/accounts';
 import { command } from './api';
@@ -119,7 +119,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, expa
   const login = async (id: string, accountId?: string) => {
     if (!desktop || pending.current || !isConnectionProviderId(id)) return;
     pending.current = true; setBusy(`login:${accountId ?? id}`); setError(''); setNotice('');
-    try { await cancelAccountPredictions(); const flow = await desktop.signIn(id, accountId); setNotice(flow ? '' : 'Sign-in window opened. Finish there, then select Check connection.'); }
+    try { const flow = await desktop.signIn(id, accountId); setNotice(flow ? '' : 'Sign-in window opened. Finish there, then select Check connection.'); }
     catch (cause) { setError(errorMessage(cause, 'The sign-in window could not open.')); }
     finally { pending.current = false; setBusy(''); }
   };

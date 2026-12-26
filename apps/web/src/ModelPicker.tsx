@@ -15,8 +15,7 @@ export interface ModelPickerProps {
  models:ModelInfo[];modelId:string;onChange:(id:string)=>void;disabled?:boolean;
  thinkingLevel?:string;onThinkingChange?:(level:string)=>void;
   /** New-task binding note; selecting a profile never rebinds an existing thread. */
-  scopeHint?:string;
- /** Resolved model provenance (issue #1481): `project` shows the color dot, `project-unavailable` asks for a pick. */
+  /** Resolved model provenance (issue #1481): `project` shows the color dot, `project-unavailable` asks for a pick. */
  source?:ModelSource;projectColor?:string;projectName?:string;
  /** Why the picker is locked while the thread is held (read-only/archived/detached/pending/closing). */
  heldReason?:string;
@@ -33,7 +32,7 @@ function readFavorites():string[]{
  {const value=readJson<unknown>(storageKeys.modelFavoritesV1,[]);return Array.isArray(value)?value.filter((id):id is string=>typeof id==='string'):[];}
 }
 
-export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinkingLevel='',onThinkingChange,scopeHint,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
+export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinkingLevel='',onThinkingChange,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
  const desktop=useDesktop();
  const id=useId(),trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null),efforts=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[present,setPresent]=useState(false),[query,setQuery]=useState(''),[activeId,setActiveId]=useState(modelId);
@@ -84,8 +83,8 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
  function effortNavigate(event:KeyboardEvent<HTMLDivElement>){
   if(isComposing(event)||event.altKey||event.ctrlKey||event.metaKey)return;
   const options=['',...levels],index=options.indexOf(selectedEffort);let next:string|undefined;
-  if(event.key==='ArrowDown')next=options[(index+1)%options.length];
-  else if(event.key==='ArrowUp')next=options[(index-1+options.length)%options.length];
+  if(event.key==='ArrowDown'||event.key==='ArrowRight')next=options[(index+1)%options.length];
+  else if(event.key==='ArrowUp'||event.key==='ArrowLeft')next=options[(index-1+options.length)%options.length];
   else if(event.key==='Home')next=options[0];
   else if(event.key==='End')next=options[options.length-1];
   else return;
@@ -120,7 +119,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
   <Popover anchor={trigger} contentRef={popover} initialFocus={search} open={open&&!locked} present={present}
    getBoundary={()=>workareaBoundary(trigger.current)}
    onReady={()=>{popover.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});}}
-   width={combined?520:380} height={380}
+   width={300} height={360} contentSized
    onDismiss={()=>close()}
    id={id+'-picker'} role={combined?'dialog':undefined} aria-label={combined?'Model and reasoning':undefined}
    className="model-picker-popover" onKeyDown={event=>{
@@ -142,7 +141,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
    }}>
    <div className="model-picker-grid" data-combined={combined&&!emptyModels}>
    <div className="model-picker-main">
-    <div className="model-picker-search"><Search size={16} aria-hidden="true"/><input ref={search} type="search" aria-label="Search models" placeholder="Search models…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={active?optionId(active):undefined} onChange={event=>{setQuery(event.target.value);setActiveId(modelId);setKeyboard(false);}} onKeyDown={navigate}/><kbd aria-hidden="true">Esc</kbd></div>
+    <div className="model-picker-search"><Search size={16} aria-hidden="true"/><input ref={search} type="search" aria-label="Search models" placeholder="Search models…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={active?optionId(active):undefined} onChange={event=>{setQuery(event.target.value);setActiveId(modelId);setKeyboard(false);}} onKeyDown={navigate}/></div>
     <div id={id+'-list'} role={emptyModels?undefined:'listbox'} aria-label="Available models" tabIndex={-1} className="model-picker-list">
      {emptyModels&&<div className="model-picker-unavailable"><h3>No models available</h3><p>Connect the original account to use this conversation.</p>{onOpenSettings&&<button type="button" className="secondary model-picker-settings" onClick={()=>{close();onOpenSettings();}}>Open model settings</button>}</div>}
      {!emptyModels&&groups.length===0&&<div className="model-picker-empty" aria-live="polite"><SearchX size={16} aria-hidden="true"/><h3>No matching models</h3>
@@ -157,15 +156,12 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
       </div>;
      })}</div>)}
     </div>
-    {!emptyModels&&scopeHint&&<p className="model-picker-scope" role="note">{scopeHint}</p>}
    </div>
-   {combined&&!emptyModels&&<div className="model-picker-reasoning" role="group" aria-label="Reasoning">
-    <div className="model-picker-reasoning-head"><span>Reasoning</span></div>
-    {levels.length?
-     <div ref={efforts} role="radiogroup" aria-label="Reasoning effort" className="model-picker-efforts" onKeyDown={effortNavigate}>
-      {['',...levels].map(level=><button type="button" key={level||'default'} role="radio" aria-checked={level===selectedEffort} data-effort={level} tabIndex={level===selectedEffort?0:-1} className="model-picker-effort" onClick={()=>chooseEffort(level)}><span className="model-picker-effort-dot" aria-hidden="true"/>{level?effortLabel(level):'Default'}</button>)}
+   {combined&&!emptyModels&&levels.length>0&&<div className="model-picker-reasoning" role="group" aria-label="Reasoning">
+    <span className="model-picker-reasoning-head" aria-hidden="true">Reasoning</span>
+    <div ref={efforts} role="radiogroup" aria-label="Reasoning effort" className="model-picker-efforts" onKeyDown={effortNavigate}>
+      {['',...levels].map(level=><button type="button" key={level||'default'} role="radio" aria-checked={level===selectedEffort} data-effort={level} tabIndex={level===selectedEffort?0:-1} className="model-picker-effort" onClick={()=>chooseEffort(level)}>{level?effortLabel(level):'Default'}</button>)}
      </div>
-     :<p className="model-picker-no-effort">No reasoning settings</p>}
    </div>}
    </div>
   </Popover>

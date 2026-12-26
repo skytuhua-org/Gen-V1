@@ -3,13 +3,13 @@ import {
   BookOpen,
   ChevronLeft,
   ChevronRight,
-  Folder,
-  GitCompare,
+  FileDiff,
+  Files,
   GitPullRequest,
   Globe,
   ListTodo,
   Plus,
-  Terminal,
+  SquareTerminal,
   X,
 } from 'lucide-react';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
@@ -222,17 +222,17 @@ function ArchivedArtifacts({
   );
 }
 
-const SURFACE_OPTIONS: readonly { tab: WorkspaceTab; label: string; icon: ReactNode }[] = [
-  { tab: 'diff', label: 'Changes', icon: <GitCompare size={16} aria-hidden="true" /> },
-  { tab: 'files', label: 'Files', icon: <Folder size={16} aria-hidden="true" /> },
-  { tab: 'terminal', label: 'Terminal', icon: <Terminal size={16} aria-hidden="true" /> },
-  { tab: 'pull-request', label: 'Pull request', icon: <GitPullRequest size={16} aria-hidden="true" /> },
-  { tab: 'plan', label: 'Plan', icon: <ListTodo size={16} aria-hidden="true" /> },
-  { tab: 'notes', label: 'Notes', icon: <BookOpen size={16} aria-hidden="true" /> },
+const SURFACE_OPTIONS: readonly { tab: WorkspaceTab; label: string; icon: ReactNode; shortcut: string }[] = [
+  { tab: 'terminal', label: 'Terminal', icon: <SquareTerminal size={16} aria-hidden="true" />, shortcut: 'T' },
+  { tab: 'files', label: 'Files', icon: <Files size={16} aria-hidden="true" />, shortcut: 'F' },
+  { tab: 'diff', label: 'Diff', icon: <FileDiff size={16} aria-hidden="true" />, shortcut: 'D' },
+  { tab: 'pull-request', label: 'Pull request', icon: <GitPullRequest size={16} aria-hidden="true" />, shortcut: 'P' },
+  { tab: 'plan', label: 'Plan', icon: <ListTodo size={16} aria-hidden="true" />, shortcut: 'L' },
+  { tab: 'notes', label: 'Notes', icon: <BookOpen size={16} aria-hidden="true" />, shortcut: 'N' },
 ];
 
 const TAB_LABELS: Partial<Record<WorkspaceTab, string>> = {
-  diff: 'Changes',
+  diff: 'Diff',
   files: 'Files',
   terminal: 'Terminal',
   'pull-request': 'Pull request',
@@ -471,22 +471,29 @@ export function WorkspacePanel({
 
   const showEmptyList = openTabs.length === 0 || (workspace.activeTab === 'artifact' && !activeArtifact);
 
+  const surfaces = [
+    ...(onOpenBrowser ? [{ label: 'Browser', icon: <Globe size={16} aria-hidden="true" />, shortcut: 'B', open: onOpenBrowser }] : []),
+    ...SURFACE_OPTIONS.map(({ tab, ...option }) => ({ ...option, open: () => openSurface(tab) })),
+  ];
   const surfaceList = (
     <section className="workspace-launcher" aria-label="Side panel surfaces">
-      {SURFACE_OPTIONS.map(({ tab, label, icon }) => (
-        <button key={tab} type="button" onClick={() => openSurface(tab)}>
+      <h3>Open a surface</h3>
+      {surfaces.map(({ label, icon, shortcut, open }) => (
+        <button key={label} type="button" aria-keyshortcuts={shortcut} onClick={open}>
           {icon}
           <span>{label}</span>
+          <kbd aria-hidden="true">{shortcut}</kbd>
         </button>
       ))}
-      {onOpenBrowser && (
-        <button type="button" onClick={onOpenBrowser}>
-          <Globe size={16} aria-hidden="true" />
-          <span>Browser</span>
-        </button>
-      )}
     </section>
   );
+  // Single keys work only while the panel has focus and shows the list.
+  const openByKey = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (!showEmptyList || event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+    if ((event.target as HTMLElement).closest('input,textarea,select,[contenteditable="true"],[role="menu"]')) return;
+    const surface = surfaces.find(item => item.shortcut.toLowerCase() === event.key.toLowerCase());
+    if (surface) { event.preventDefault(); surface.open(); }
+  };
 
   return (
     <aside
@@ -497,6 +504,7 @@ export function WorkspacePanel({
       inert={regionRef ? leaving || undefined : undefined}
       aria-label="Workspace panel"
       data-state={leaving ? 'closed' : undefined}
+      onKeyDown={openByKey}
       onAnimationEnd={event => {
         if (leaving && event.target === event.currentTarget && event.animationName === 'panel-exit') onLeave?.();
       }}

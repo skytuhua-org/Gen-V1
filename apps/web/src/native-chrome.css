@@ -1,3 +1,6 @@
-html[data-native-titlebar="true"] .desktop-browser-surface .desktop-browser-toolbar>header{min-height:42px;padding-right:144px;box-sizing:border-box;-webkit-app-region:drag}
-html[data-native-titlebar="true"] :is(.workspace-switcher,.desktop-surface-header,.workspace-header,.plugin-native-header,.desktop-navigation-only .brand-row,.desktop-browser-surface .desktop-browser-toolbar>header) :is(button,input,select,textarea,a,[role="button"],[role="tab"],[draggable="true"]),
-html[data-native-titlebar="true"] :is(.workspace-switcher,.desktop-surface-header,.workspace-header,.plugin-native-header,.desktop-navigation-only .brand-row,.desktop-browser-surface .desktop-browser-toolbar>header) .header-actions{-webkit-app-region:no-drag}
+/* On Windows the bars double as the title bar: drag them to move the window, and
+   keep the corner under the minimise, maximise and close buttons free. */
+html[data-native-titlebar="true"] { --caption-space:138px; }
+html[data-native-titlebar="true"] :is(.brand-row,.chat-view-header,.workspace-right-header) { -webkit-app-region:drag; }
+html[data-native-titlebar="true"] :is(.brand-row,.chat-view-header,.workspace-right-header) :is(button,input,select,textarea,a,[role="button"],[role="tab"],[role="combobox"]),
+html[data-native-titlebar="true"] .workspace-panel-toggle { -webkit-app-region:no-drag; }

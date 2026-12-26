@@ -18,7 +18,7 @@ import { animateTask } from './task-motion';
 import { readMotionPolicy } from './motion-policy';
 import { PendingStatus } from './LoadingState';
 import {SurfaceBoundary} from './SurfaceBoundary';
-import {useDesktop,useDesktopCloseGuard,useDetachedSurface,usePendingSurface} from './desktop-context';
+import {useDesktop,useDesktopCloseGuard} from './desktop-context';
 import {journalFlush} from './journal';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {ActionMenu, type ActionMenuItem} from '../../../packages/ui-shell/ActionMenu';
@@ -66,8 +66,7 @@ export function ArtifactUndoRow({ artifact, focusUndo, refresh, onRestored, onEx
 
 export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirtyWidget, active = true, suspended = false, embedded = false, onArchived }: { artifact: ArtifactRecord; snapshot: Snapshot; theme: 'light' | 'dark'; refresh: (snapshot?: Snapshot) => Promise<void>; onDirtyWidget?: (id: string, threadId: string, dirty: boolean, discard?: () => Promise<void>) => void; animateEntry?: boolean; active?: boolean; suspended?: boolean; embedded?: boolean; onArchived?: (artifact: ArtifactRecord, focusUndo: boolean) => void }) {
   const workspace = useWorkspace();
-  const desktop = useDesktop(), surface = { kind: 'artifact' as const, threadId: incoming.threadId, artifactId: incoming.id };
-  const detached = useDetachedSurface(surface), pendingDesktop = usePendingSurface(surface), editorHeld = Boolean(detached || pendingDesktop || suspended || desktop?.closing);
+  const desktop = useDesktop(), editorHeld = Boolean(suspended || desktop?.closing);
   const inWorkspace = !embedded && workspace.rightPanelOpen && workspace.activeTab === 'artifact' && workspace.activeArtifactId === incoming.id;
   const heldArtifact = useRef(incoming);
   const stateDirty = useRef<{ current: boolean } | null>(null);
@@ -115,7 +114,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const placed = useRef<{ inWorkspace: boolean } | null>(null);
   const pendingApproval = useRef<string | null>(null);
   const [widgetRecord, setWidgetRecord] = useState<UserStateRecord | undefined>(record);
-  const standaloneEditor = embedded || desktop?.context.surface.kind === 'artifact' || desktop?.context.surface.kind === 'workspace' && desktop.context.surface.tab === 'artifact';
+  const standaloneEditor = embedded;
   const inline = !inWorkspace && !standaloneEditor;
   useLayoutEffect(() => {
     const artifactElement = section.current, header = chromeHeader.current;
@@ -197,7 +196,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     if (artifact.kind === 'widget') { if (widgetDirty) throw new Error('Checkpoint widget edits before moving this artifact.'); await widget.current?.releaseLease(); } else await state.release();
     await journalFlush();
   };
-  useDesktopCloseGuard(`artifact:${artifact.id}`, async () => { if (detached) return; try { await prepareDetach(); } catch (cause) { setError(errorMessage(cause, 'Save the artifact before closing.')); throw cause; } });
+  useDesktopCloseGuard(`artifact:${artifact.id}`, async () => { try { await prepareDetach(); } catch (cause) { setError(errorMessage(cause, 'Save the artifact before closing.')); throw cause; } });
   useEffect(() => () => { if (sourceCloseTimer.current !== null) window.clearTimeout(sourceCloseTimer.current); }, []);
   useLayoutEffect(() => {
     const artifactElement = section.current, body = entranceBody.current;
@@ -248,6 +247,6 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     {error && <div role="alert" className="notice">{error}<button className="icon-button" aria-label="Dismiss artifact error" onClick={() => setError('')}><X size={14} /></button></div>}
     {archiveGuard && <div className="notice" role="alert"><div>Checkpoint your widget edits before archiving, or explicitly discard them.<div className="decision-actions"><button className="secondary" onClick={() => { setArchiveGuard(false); section.current?.querySelector<HTMLElement>('.widget-container button, .widget-container iframe')?.focus(); }}>Return to checkpoint</button><button className="quiet" disabled={archiving} onClick={() => void discardAndArchive()}>Discard edits and archive</button></div></div></div>}
     {blockedRevision !== null && noticeRevision === blockedRevision && <p className="notice">An updated interface is ready. Save your edits to load it; this version remains open.</p>}
-    {detached && <p className="notice">Editing in a detached window.</p>}<div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><SurfaceBoundary label="artifact" resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={submit}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{ artifactId: artifact.id, threadId: artifact.threadId, revision: artifact.revision, active: active && ready, editable: !editorHeld && ready, saveStatus: state.status }}><ArtifactDiffPrefs value={{ hideWhitespace: getPreferences(snapshot.settings).hideWhitespace, diffColors: getPreferences(snapshot.settings).diffColors }}><ArtifactPresentation spec={artifact.spec} /></ArtifactDiffPrefs></SecureArtifactProvider></DocumentEvidenceProvider></StateProvider>}</ArtifactActions></SurfaceBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
+    <div ref={entranceBody} className="artifact-body" inert={editorHeld} aria-busy={!ready || undefined}><div className="artifact-content" data-conversation-text={`artifact:${artifact.id}`} inert={!ready} aria-hidden={!ready || undefined}><ArtifactTitle value={artifact.title}><SurfaceBoundary label="artifact" resetKey={`${artifact.id}:${artifact.revision}`}><ArtifactActions value={submit}>{artifact.kind === 'widget' ? <Widget key={widgetGeneration} ref={widget} artifact={artifact} inputs={inputs} values={effectiveRecord?.values ?? {}} stateRevision={effectiveRecord?.revision ?? 0} theme={theme} onAction={submit} onDirty={dirtyChanged} onAccepted={(values, revision) => { setWidgetRecord({ id: artifact.stateId, threadId: artifact.threadId, revision, schemaVersion: artifact.widget?.stateSchemaVersion ?? 1, values }); void refresh(); }} /> : <StateProvider store={state.store}><DocumentEvidenceProvider value={documentEvidence}><SecureArtifactProvider value={{ artifactId: artifact.id, threadId: artifact.threadId, revision: artifact.revision, active: active && ready, editable: !editorHeld && ready, saveStatus: state.status }}><ArtifactDiffPrefs value={{ hideWhitespace: getPreferences(snapshot.settings).hideWhitespace, diffColors: getPreferences(snapshot.settings).diffColors }}><ArtifactPresentation spec={artifact.spec} /></ArtifactDiffPrefs></SecureArtifactProvider></DocumentEvidenceProvider></StateProvider>}</ArtifactActions></SurfaceBoundary></ArtifactTitle></div>{!ready && <div className="artifact-restoring"><PendingStatus pending label={`Restoring ${artifact.title}…`} /></div>}</div>
   </section></ArtifactInline>;
 }

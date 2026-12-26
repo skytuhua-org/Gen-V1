@@ -3,10 +3,8 @@
 .shell-workarea {position:relative;display:flex;flex:1;min-width:0;min-height:0;--task-rail-height:0px;padding-right:0;transition:padding-right var(--panel-motion,var(--ui-motion-panel-enter)) var(--ui-ease-move);}
 .shell-workarea>.workspace {order:1;min-height:0;}
 .shell-workarea>.workspace-right {order:2;}
-.thread-group h2 button>svg:first-child {transition:transform var(--ui-motion-status) var(--ui-ease-enter);}
-.thread-group h2 button[aria-expanded=true]>svg:first-child {transform:rotate(90deg);}
 .resizing-panel .shell-workarea {transition:none;}
-@media(prefers-reduced-motion:reduce){.shell-workarea,.thread-group h2 button>svg:first-child{transition:none;}}
+@media(prefers-reduced-motion:reduce){.shell-workarea{transition:none;}}
 .shell-workarea .workspace-right {max-width:calc(100vw - 24px);}
 .shell-workarea .artifact.artifact-in-workspace {right:13px;max-width:calc(100vw - 26px);}
 .shell-workarea .composer-dock {padding-bottom:max(12px,calc(env(safe-area-inset-bottom) + 10px));}
@@ -35,12 +33,11 @@
 @media(max-width:1100px){
  .shell-workarea:has(>.floating-rail[data-active=true]):not(:has(>.floating-rail>.floating-rail-slot[data-open=true] .floating-window:not([data-floating=true]))) {--task-rail-height:0px;}
 }
-.workspace-launcher { display:flex; flex-direction:column; gap:2px; padding:8px; }
-.workspace-launcher h3 { font-size:14px; font-weight:550; margin:0 0 14px; text-align:center; }
-.workspace-launcher>button { display:flex; align-items:center; gap:10px; min-height:36px; padding:7px 10px; border-radius:8px; color:var(--text); font-size:13px; text-align:left; }
-.workspace-launcher>button>svg { color:var(--muted); }
+.workspace-launcher { display:flex; flex-direction:column; justify-content:center; gap:4px; width:min(100% - 32px,300px); min-height:100%; margin:0 auto; padding:24px 0 12vh; }
+.workspace-launcher h3 { margin:0 0 10px; font-size:14px; font-weight:600; text-align:center; }
+.workspace-launcher>button { display:flex; align-items:center; justify-content:flex-start; gap:12px; min-height:34px; padding:5px 6px 5px 10px; border-radius:8px; color:var(--text); font-size:14px; font-weight:500; text-align:left; }
 .workspace-launcher>button:hover:not(:disabled) { background:var(--hover); }
-.workspace-launcher>button small { font-size:10px; color:var(--muted); margin-left:auto; max-width:120px; text-align:right; }
+.workspace-launcher>button kbd { display:grid; place-items:center; min-width:22px; height:22px; margin-left:auto; border-radius:5px; background:var(--subtle); color:var(--muted); font:500 11px var(--font-sans); }
 .workspace-launcher>button:disabled { opacity:.55; cursor:not-allowed; }
 .app-shell :is(.markdown,.surface-text,.field input,.field select,.field textarea,.check-field,.disclosure-trigger,.disclosure-body,table tbody,.tree,.decision>p,.composer-input>textarea,.composer-prediction-text) { font-size:var(--interface-font-size,14px); }
 .app-shell :is(.thread-item-title,.new-thread) { font-size:14px; }
@@ -66,18 +63,6 @@
 }
 @media(prefers-reduced-motion:reduce) { .app-shell .sidebar { transition:none; } }
 .app-shell .sidebar-close { display:flex; }
-.sidebar-thread-row { position:relative; border:1px solid transparent; border-radius:8px; margin-bottom:3px; }
-.sidebar-thread-row.active { background:var(--hover); border-color:transparent; }
-.sidebar-thread-row .thread-item { padding-right:10px; margin:0; }
-.sidebar-thread-row .thread-item:focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:1px; }
-.sidebar-thread-menu-button { position:absolute; right:4px; top:6px; width:23px; height:23px; opacity:0; }
-.sidebar-thread-row:hover .sidebar-thread-menu-button,.sidebar-thread-row:focus-within .sidebar-thread-menu-button,.sidebar-thread-menu-button[aria-expanded=true] { opacity:1; }
-.thread-group h2 { padding:0; }
-.thread-group h2>button { width:100%; display:flex; justify-content:flex-start; gap:7px; font-size:12px; color:var(--muted); padding:8px 7px; font-weight:400; }
-.thread-group h2>button small { margin-left:auto; font-size:11px; }
-.thread-group { margin-bottom:18px; }
-.thread-item-meta { font-size:12px; }
-.unread-dot { display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--accent); margin-right:6px; vertical-align:middle; }
 .search-field kbd { font-size:9px; }
 .workspace-header { justify-content:flex-start; padding:0 22px; gap:11px; }
 .workspace-header .header-actions { margin-left:auto; gap:7px; }
@@ -206,17 +191,10 @@
 @keyframes panel-exit { to { opacity:0; transform:translateX(14px); } }
 .workspace-right[data-state="closed"] { pointer-events:none; animation:panel-exit var(--ui-motion-panel-exit) var(--ui-ease-move) both; }
 @media (prefers-reduced-motion: reduce) { .workspace-right[data-state="closed"] { animation-duration:var(--ui-motion-press); } }
-@media(hover:none) { .sidebar-thread-menu-button { opacity:1; } }
 @media(max-width:700px) { .app-shell .sidebar { width:min(280px,calc(100vw - 40px)); flex-basis:auto; } .app-shell[data-sidebar-collapsed=true] .sidebar { width:min(280px,calc(100vw - 40px)); padding:0 12px; visibility:visible; } .app-shell .sidebar-close { display:flex; } .workspace-header { padding:0 14px; } .workspace-right { position:fixed; right:0; top:0; bottom:0; box-shadow:var(--elevation); } .workspace-right-header [role=tab] { padding-left:6px; padding-right:6px; } .workspace-right>.panel-resizer { display:none; } .artifact.artifact-in-workspace { right:10px; top:108px; bottom:10px; width:calc(var(--right-panel-width) - 20px); } }
 @media(prefers-reduced-motion:reduce) { .workspace-right { animation:none; } }
 
 /* Shell motion follows a user opening a surface, not ordinary snapshots. */
-.app-shell .thread-item {gap:2px;padding:6px 8px;}
-.app-shell .thread-item-title {font-size:12.5px;font-weight:500;line-height:1.38;}
-.app-shell .thread-item-meta {justify-content:flex-start;gap:7px;font-size:11px;line-height:1.3;min-height:14px;}
-.thread-item-meta time {font-size:10px;font-variant-numeric:tabular-nums;}
-.thread-item-meta[data-thread-state=awaiting_input] .thread-item-state {color:var(--pending);}
-.sidebar-thread-menu-button {top:9px;}
 .app-shell .composer-caption {font-size:10px;line-height:1.3;}
 .resizing-panel .app-shell .sidebar {transition:none;}
 @keyframes shell-sidebar-in {from{opacity:.45;transform:translateX(-5px)}to{opacity:1;transform:none}}
@@ -226,11 +204,6 @@
 
 /* Finished effects stay inspectable without competing with the working artifact. */
 .decision.operation-outcome {padding:0;}
-.sidebar-footer { flex:none; margin-top:auto; padding:8px 0 10px; border-top:1px solid var(--border); }
-.sidebar-settings-button { width:100%; display:flex; align-items:center; gap:8px; padding:7px 10px; border:0; border-radius:8px; background:transparent; color:var(--muted); font:inherit; font-size:12.5px; font-weight:500; cursor:pointer; text-align:left; transition:background var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move); }
-.sidebar-settings-button:hover { background:var(--hover); color:var(--text); }
-.sidebar-settings-button:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:-2px; color:var(--text); }
-.sidebar-settings-shortcut { margin-left:auto; font-family:inherit; font-size:11px; color:var(--muted); opacity:.72; }
 .decision.operation-outcome>.operation-receipt {margin:0;color:var(--text);}
 .operation-receipt>summary {display:flex;align-items:center;gap:8px;min-height:48px;padding:12px 14px;list-style:none;cursor:pointer;}
 .operation-receipt>summary::-webkit-details-marker {display:none;}
@@ -285,20 +258,16 @@
 .verification-panel > header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin-bottom:8px; overflow-wrap:anywhere; }
 .message-meta { max-width:var(--narrative-width); margin-left:auto; margin-right:auto; }
 .message-user>.message-meta { max-width:min(86%,var(--narrative-width)); margin-right:0; }
-.sidebar-footer { flex:none; padding:8px 0 max(8px,env(safe-area-inset-bottom)); border-top:1px solid var(--border); margin-top:auto; }
-.sidebar-settings-button { display:flex; align-items:center; gap:8px; width:100%; min-height:34px; padding:6px 10px; border-radius:8px; color:var(--muted); font-size:13px; font-weight:500; text-align:left; transition:background var(--ui-motion-hover) var(--ui-ease-enter),color var(--ui-motion-hover) var(--ui-ease-enter); }
-.sidebar-settings-button:hover { background:var(--hover); color:var(--text); }
-.sidebar-settings-button:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:-2px; }
-.sidebar-settings-shortcut { margin-left:auto; font:inherit; font-size:11px; color:var(--muted); opacity:.8; }
 @media(prefers-reduced-motion:reduce) { .sidebar-settings-button { transition:none; } }
 
 /* Simple shell: one 48px bar on each side of one hairline. */
 .app-shell .workspace-header.chat-view-header { height:48px; flex:0 0 48px; padding-inline:18px 10px; border-bottom:1px solid var(--border); }
 .app-shell .workspace-header .breadcrumb { font-size:13px; }
-.app-shell .sidebar .brand-row { height:48px; flex-basis:48px; padding:0 2px 0 7px; }
 .workspace-right-header { height:48px; flex-basis:48px; border-bottom:1px solid var(--border); }
 .app-shell .conversation-scroll { padding-top:4px; }
 .app-shell .composer-toolbar .attach-button.attach-button,.workspace-right-header .ui-action-trigger.ui-action-trigger { width:28px; height:28px; min-height:28px; padding:0; background:transparent; }
 .app-shell .composer-toolbar .attach-button.attach-button:hover:not(:disabled) { background:var(--hover); }
-.app-shell .sidebar .sidebar-close { margin-left:auto; }
-.sidebar-settings-button { justify-content:flex-start; }
+/* The panel button stays in the top-right corner whether the panel is open or not. */
+.workspace-panel-toggle { position:absolute; top:10px; right:calc(var(--caption-space,0px) + 10px); z-index:29; }
+.app-shell .shell-workarea:not(:has(>.workspace-tools)) .workspace-header.chat-view-header,.app-shell .shell-workarea[data-tool-layout=stacked] .workspace-header.chat-view-header,.workspace-right-header.workspace-right-header { padding-right:calc(var(--caption-space,0px) + 46px); }
+.shell-workarea[data-tool-layout=stacked] .workspace-right-header.workspace-right-header { padding-right:9px; }

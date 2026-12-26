@@ -66,7 +66,7 @@ export function ShellSidebarChrome({
       </div>
       <div className="navigation-actions">
         <div className="search-field">
-          <Search size={13} aria-hidden="true" />
+          <Search size={15} aria-hidden="true" />
           <input
             ref={searchRef}
             data-escape-scope="true"
