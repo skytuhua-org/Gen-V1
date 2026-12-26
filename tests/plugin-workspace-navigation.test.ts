@@ -33,8 +33,8 @@ describe('native installed workspace navigation',()=>{
     '/plugins/sample-plugin/frame?session=session-123&theme=dark&workspace=overview&view=overview-map',
     '/plugins/sample-plugin/frame?session=fresh-session&theme=light&workspace=visuals&view=diagram',
     '/plugins/sample-plugin/frame?session=session-123&theme=dark&workspace=project%3Aoverview&view=map%3Av2',
-  ])('admits the canonical workspace/view URL without dropping its owner: %s',path=>{
-    expect(trustedDesktopSubframe(origin+path,origin,widget)).toBe(true);
+  ])('rejects plug-in workspace URLs in native subframes after removing the plug-in UI: %s',path=>{
+    expect(trustedDesktopSubframe(origin+path,origin,widget)).toBe(false);
   });
 
   it.each([
@@ -82,7 +82,7 @@ describe('native installed workspace navigation',()=>{
 
   it('serves a declared workspace only while its owning plug-in remains installed',async()=>{
     const {app,root}=await installedWorkspace();
-    expect(trustedDesktopSubframe(origin+frame,origin,widget)).toBe(true);
+    expect(trustedDesktopSubframe(origin+frame,origin,widget)).toBe(false);
     const response=await app.inject(frame);
     expect(response.statusCode).toBe(200);
     expect(response.body).toContain('Installed workspace');

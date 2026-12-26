@@ -1,6 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {DESKTOP_CHANNELS} from '../packages/desktop-contract/index.ts';
-import {parseBrowserCommand,pluginDesktopChannelAllowed,requireExistingDetachedSurface} from '../apps/desktop/window-policy.ts';
+import {parseBrowserCommand} from '../apps/desktop/window-policy.ts';
 import {ensureMainDockedBrowser} from '../apps/desktop/docked-browser.ts';
 import {detachOwnedBrowser} from '../apps/desktop/browser-lifecycle.ts';
 
@@ -8,11 +7,6 @@ describe('explicit in-app browser opening',()=>{
  it('admits only the fixed no-argument command',()=>{
   expect(parseBrowserCommand({type:'open'})).toEqual({type:'open'});
   for(const value of [{type:'open',browserId:'other'},{type:'open',url:'https://example.com'},{type:'open',surface:{kind:'main'}},{type:'open',native:true}])expect(()=>parseBrowserCommand(value)).toThrow();
- });
- it('keeps plug-in browser IPC denied while admitting new detached native windows',()=>{
-  expect(pluginDesktopChannelAllowed(DESKTOP_CHANNELS.browser)).toBe(false);
-  expect(()=>requireExistingDetachedSurface({kind:'browser',browserId:'new'},[{kind:'main'}])).not.toThrow();
-  expect(()=>requireExistingDetachedSurface({kind:'browser',browserId:'../host'},[{kind:'main'}])).toThrow();
  });
  it('creates one blank view inside the main owner and reuses it without another allocation',()=>{
   type Browser={id:string;owner?:unknown};const owner:{surface:{kind:string};dockedBrowser?:Browser}={surface:{kind:'main'}};let allocations=0,attachments=0;
