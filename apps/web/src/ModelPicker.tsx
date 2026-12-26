@@ -2,7 +2,7 @@ import {useEffect,useId,useMemo,useRef,useState,useImperativeHandle,type Ref,typ
 import {Popover} from '../../../packages/ui-shell/Popover';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {workareaBoundary} from './popover-boundary';
-import {Bot,Check,ChevronDown,CircleAlert,LayoutGrid,Search,SearchX,Star} from 'lucide-react';
+import {Check,ChevronDown,CircleAlert,Search,SearchX,Star} from 'lucide-react';
 import type {ModelInfo} from '../../../packages/contracts';
 import type {ModelSource} from './project-model-defaults';
 import {SUBSCRIPTION_CONNECTIONS} from '../../../packages/contracts/connections';
@@ -32,40 +32,36 @@ const POPUP_EXIT_MS=140;
 function readFavorites():string[]{
  {const value=readJson<unknown>(storageKeys.modelFavoritesV1,[]);return Array.isArray(value)?value.filter((id):id is string=>typeof id==='string'):[];}
 }
-type ModelFilter={kind:'all'|'favorites'}|{kind:'provider';provider:string};
 
 export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinkingLevel='',onThinkingChange,scopeHint,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
  const desktop=useDesktop();
  const id=useId(),trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null),efforts=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[present,setPresent]=useState(false),[query,setQuery]=useState(''),[activeId,setActiveId]=useState(modelId);
- const [keyboard,setKeyboard]=useState(false),[filter,setFilter]=useState<ModelFilter>({kind:'all'}),[favorites,setFavorites]=useState(readFavorites);
+ const [keyboard,setKeyboard]=useState(false),[favorites,setFavorites]=useState(readFavorites);
  const selected=models.find(model=>model.id===modelId),locked=disabled||(!models.length&&!modelId),combined=Boolean(onThinkingChange),unavailable=Boolean(modelId)&&!models.some(model=>model.id===modelId);
  const levels=[...new Set(selected?.thinkingLevels?.filter(level=>typeof level==='string'&&level.length>0)??[])];
  const selectedEffort=levels.includes(thinkingLevel)?thinkingLevel:'';
- const providers=[...new Set(models.map(model=>model.provider))];
  const filtered=useMemo(()=>{
   const tokens=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return models.filter(model=>tokens.every(token=>(model.name+' '+model.id+' '+providerLabel(model.provider)).toLowerCase().includes(token)));
  },[models,query]);
- const favoriteCount=filtered.filter(model=>favorites.includes(model.id)).length;
+ // Starred models lead in their own group; the rest stay under their provider.
  const groups=useMemo(()=>{
-  const scoped=filter.kind==='provider'?filtered.filter(model=>model.provider===filter.provider):filter.kind==='favorites'?filtered.filter(model=>favorites.includes(model.id)):filtered;
-  const result=new Map<string,ModelInfo[]>();
-  for(const model of scoped){const group=result.get(model.provider)??[];group.push(model);result.set(model.provider,group);}
-  return [...result.entries()];
- },[filtered,filter,favorites]);
+  const starred=filtered.filter(model=>favorites.includes(model.id)),result=new Map<string,ModelInfo[]>();
+  for(const model of filtered){if(starred.includes(model))continue;const label=providerLabel(model.provider),group=result.get(label)??[];group.push(model);result.set(label,group);}
+  return [...(starred.length?[['Favorites',starred] as const]:[]),...result.entries()];
+ },[filtered,favorites]);
  const visible=groups.flatMap(([,group])=>group),active=visible.find(model=>model.id===activeId)??visible[0];
  const optionId=(model:ModelInfo)=>id+'-option-'+models.indexOf(model);
  const name=source==='project-unavailable'?'Choose a model':selected?.name??(modelId||'Select model'),caption=combined&&selectedEffort?effortLabel(selectedEffort):'';
  function close(restoreFocus=false){setOpen(false);if(restoreFocus)trigger.current?.focus();}
- function show(){if(locked)return;setQuery('');setActiveId(modelId);setKeyboard(false);setFilter({kind:'all'});setPresent(true);setOpen(true);}
+ function show(){if(locked)return;setQuery('');setActiveId(modelId);setKeyboard(false);setPresent(true);setOpen(true);}
  useImperativeHandle(ref,()=>({open:show}));
  const emptyModels=!models.length,missingSelection=emptyModels&&!modelId,label=emptyModels?(modelId||'No model'):name;
  const triggerTitle=missingSelection?'No model connected. Open Settings › Models to connect one':heldReason&&disabled?`Model selection is locked: thread is ${heldReason}`:disabled?'Wait for the active run to finish to change models':source==='project'?'Project default for '+(projectName??'project'):name+(caption?' · '+caption:'');
  const triggerLabel=unavailable?'Model, '+modelId+', unavailable':missingSelection||heldReason&&disabled?triggerTitle:'Model';
  function choose(model:ModelInfo){if(locked)return;onChange(model.id);if(!combined)close(true);}
  function chooseEffort(level:string){if(locked||!onThinkingChange||level===thinkingLevel||(level!==''&&!levels.includes(level)))return;onThinkingChange(level);}
- function applyFilter(next:ModelFilter){setFilter(next);setActiveId(modelId);setKeyboard(false);}
  function toggleFavorite(model:ModelInfo){
   const next=favorites.includes(model.id)?favorites.filter(value=>value!==model.id):[...favorites,model.id];
   setFavorites(next);
@@ -101,9 +97,8 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
  }
  function pickerTabOrder():HTMLElement[]{
   const root=popover.current,input=search.current;if(!root||!input)return[];
-  const focusable=visibleFocusable(root),rail=focusable.filter(element=>element.closest('.model-picker-rail'));
-  const rest=focusable.filter(element=>!element.closest('.model-picker-rail')&&element!==input&&(element.classList.contains('model-picker-favorite')||element.classList.contains('model-picker-effort')||element.classList.contains('model-picker-settings')||element.classList.contains('quiet')));
-  return emptyModels?[input,...rest]:[input,...rail,...rest];
+  const rest=visibleFocusable(root).filter(element=>element!==input&&(element.classList.contains('model-picker-favorite')||element.classList.contains('model-picker-effort')||element.classList.contains('model-picker-settings')||element.classList.contains('quiet')));
+  return [input,...rest];
  }
  function focusAfterTrigger(){
   const anchor=trigger.current,document=anchor?.ownerDocument;if(!anchor||!document)return;
@@ -125,7 +120,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
   <Popover anchor={trigger} contentRef={popover} initialFocus={search} open={open&&!locked} present={present}
    getBoundary={()=>workareaBoundary(trigger.current)}
    onReady={()=>{popover.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest'});}}
-   width={combined?720:560} height={440}
+   width={combined?520:380} height={380}
    onDismiss={()=>close()}
    id={id+'-picker'} role={combined?'dialog':undefined} aria-label={combined?'Model and reasoning':undefined}
    className="model-picker-popover" onKeyDown={event=>{
@@ -146,27 +141,18 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
     }
    }}>
    <div className="model-picker-grid" data-combined={combined&&!emptyModels}>
-   <div className="model-picker-rail" role="group" aria-label="Model filters">
-    <button type="button" className="model-picker-rail-item" aria-pressed={filter.kind==='all'} aria-label={'All models, '+filtered.length+(filtered.length===1?' model':' models')} onClick={()=>applyFilter({kind:'all'})}><LayoutGrid size={15} aria-hidden="true"/><span className="model-picker-rail-label">All models</span><small aria-hidden="true">{filtered.length}</small></button>
-    <button type="button" className="model-picker-rail-item" aria-pressed={filter.kind==='favorites'} aria-label={'Favorites, '+favoriteCount+(favoriteCount===1?' model':' models')} onClick={()=>applyFilter({kind:'favorites'})}><Star size={15} aria-hidden="true"/><span className="model-picker-rail-label">Favorites</span><small aria-hidden="true">{favoriteCount}</small></button>
-    <div className="model-picker-rail-sep" aria-hidden="true"/>
-    {providers.map(provider=>{const count=filtered.filter(model=>model.provider===provider).length;return <button type="button" key={provider} className="model-picker-rail-item" data-empty={query.trim()&&count===0?true:undefined} aria-pressed={filter.kind==='provider'&&filter.provider===provider} aria-label={providerLabel(provider)+', '+count+(count===1?' model':' models')} onClick={()=>applyFilter({kind:'provider',provider})}><span className="model-picker-rail-mark" aria-hidden="true">{providerLabel(provider).charAt(0)}</span><span className="model-picker-rail-label">{providerLabel(provider)}</span><small aria-hidden="true">{count}</small></button>;})}
-   </div>
    <div className="model-picker-main">
     <div className="model-picker-search"><Search size={16} aria-hidden="true"/><input ref={search} type="search" aria-label="Search models" placeholder="Search models…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={active?optionId(active):undefined} onChange={event=>{setQuery(event.target.value);setActiveId(modelId);setKeyboard(false);}} onKeyDown={navigate}/><kbd aria-hidden="true">Esc</kbd></div>
     <div id={id+'-list'} role={emptyModels?undefined:'listbox'} aria-label="Available models" tabIndex={-1} className="model-picker-list">
      {emptyModels&&<div className="model-picker-unavailable"><h3>No models available</h3><p>Connect the original account to use this conversation.</p>{onOpenSettings&&<button type="button" className="secondary model-picker-settings" onClick={()=>{close();onOpenSettings();}}>Open model settings</button>}</div>}
-     {!emptyModels&&groups.length===0&&<div className="model-picker-empty" aria-live="polite"><SearchX size={16} aria-hidden="true"/><h3>No matching models</h3>{query.trim()?<>
+     {!emptyModels&&groups.length===0&&<div className="model-picker-empty" aria-live="polite"><SearchX size={16} aria-hidden="true"/><h3>No matching models</h3>
       <p>No models match “{query.trim()}”.</p>
       <button type="button" className="quiet" onClick={()=>{setQuery('');setActiveId(modelId);search.current?.focus();}}>Clear search</button>
-     </>:<>
-      <p>{filter.kind==='favorites'?'Star a model to pin it here.':filter.kind==='provider'?`No ${providerLabel(filter.provider)} models are enabled.`:''}</p>
-      <button type="button" className="quiet" onClick={()=>applyFilter({kind:'all'})}>Show all models</button>
-     </>}</div>}
-     {groups.map(([value,group])=><div role="group" aria-label={providerLabel(value)} className="model-picker-group" key={value}><div className="model-picker-provider" aria-hidden="true">{providerLabel(value)}</div>{group.map(model=>{
+     </div>}
+     {groups.map(([value,group])=><div role="group" aria-label={value} className="model-picker-group" key={value}><div className="model-picker-provider" aria-hidden="true">{value}</div>{group.map(model=>{
       const shortcut=visible.indexOf(model),favorite=favorites.includes(model.id);
       return <div className="model-picker-row" key={model.id}>
-       <div id={optionId(model)} role="option" aria-label={model.name} aria-describedby={optionId(model)+'-identity'} aria-selected={model.id===modelId} data-active={keyboard&&model.id===active?.id} className="model-picker-option" onPointerMove={()=>{setActiveId(model.id);setKeyboard(false);}} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(model)}><Bot size={17} aria-hidden="true"/><span><span>{model.name}</span><small id={optionId(model)+'-identity'}>{model.id}</small></span>{desktop&&shortcut>=0&&shortcut<9&&<kbd aria-hidden="true">Ctrl {shortcut+1}</kbd>}{model.id===modelId&&<Check className="model-picker-check" size={16} aria-hidden="true"/>}</div>
+       <div id={optionId(model)} role="option" aria-label={model.name} aria-describedby={optionId(model)+'-identity'} aria-selected={model.id===modelId} data-active={keyboard&&model.id===active?.id} className="model-picker-option" onPointerMove={()=>{setActiveId(model.id);setKeyboard(false);}} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(model)}><span><span>{model.name}</span><small id={optionId(model)+'-identity'} className={models.some(other=>other!==model&&other.name===model.name)?undefined:'sr-only'}>{model.id}</small></span>{desktop&&shortcut>=0&&shortcut<9&&<kbd aria-hidden="true">Ctrl {shortcut+1}</kbd>}{model.id===modelId&&<Check className="model-picker-check" size={16} aria-hidden="true"/>}</div>
        <button type="button" className="model-picker-favorite" aria-pressed={favorite} aria-label={(favorite?'Remove ':'Add ')+model.id+(favorite?' from favorites':' to favorites')} tabIndex={model.id===active?.id?0:-1} onClick={event=>{event.stopPropagation();toggleFavorite(model);}}><Star size={14} aria-hidden="true" fill={favorite?'currentColor':'none'}/></button>
       </div>;
      })}</div>)}
@@ -174,7 +160,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
     {!emptyModels&&scopeHint&&<p className="model-picker-scope" role="note">{scopeHint}</p>}
    </div>
    {combined&&!emptyModels&&<div className="model-picker-reasoning" role="group" aria-label="Reasoning">
-    <div className="model-picker-reasoning-head"><span>Reasoning</span><small>{selected?.name??(modelId||'Select model')}</small></div>
+    <div className="model-picker-reasoning-head"><span>Reasoning</span></div>
     {levels.length?
      <div ref={efforts} role="radiogroup" aria-label="Reasoning effort" className="model-picker-efforts" onKeyDown={effortNavigate}>
       {['',...levels].map(level=><button type="button" key={level||'default'} role="radio" aria-checked={level===selectedEffort} data-effort={level} tabIndex={level===selectedEffort?0:-1} className="model-picker-effort" onClick={()=>chooseEffort(level)}><span className="model-picker-effort-dot" aria-hidden="true"/>{level?effortLabel(level):'Default'}</button>)}
