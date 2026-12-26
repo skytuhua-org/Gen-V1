@@ -37,7 +37,7 @@ If GitHub opens a file page rather than playing the clip, choose **View raw** or
 
 | View | What it shows |
 | --- | --- |
-| [Dark workspace](workspace-dark.png) | Thread navigation, Workspace and All Agents views, conversation, trace and comparison |
+| [Dark workspace](workspace-dark.png) | Thread list, one conversation and an inline comparison |
 | [Light workspace](workspace-light.png) | The same task in the light theme |
 | [Model picker](models.png) | Searchable illustrative model catalog and reasoning controls |
 | [Skills](skills.png) | Skills & Integrations settings with instructions, supporting files and revision history for a sample skill |

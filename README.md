@@ -39,7 +39,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/public/media/workspace-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/public/media/workspace-light.png" />
-  <img src="docs/public/media/workspace-dark.png" width="100%" alt="Gen V1 workspace showing an inline trace waterfall and option comparison in dark and light themes" />
+  <img src="docs/public/media/workspace-dark.png" width="100%" alt="Gen V1 with its thread list, one conversation and an inline comparison, in dark and light themes" />
 </picture>
 
 <p><sub><em>Gen V1 workspace preview from current source with sample data. The screenshot follows GitHub's light or dark theme.</em></sub></p>
@@ -111,9 +111,9 @@ Turn a multi-step session-store migration into an interactive checklist and chec
       <sub>Filter across connected providers, adjust per-model reasoning effort, and keep existing threads pinned to their original account.</sub>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/public/media/skills.png" width="100%" alt="Skills and Integrations settings showing inspectable instructions, files, and revision history" /><br />
-      <strong>Inspectable skills &amp; Settings</strong><br />
-      <sub>Search all settings, preview appearance changes, and inspect or edit saved Hermes skills with supporting files and revision history.</sub>
+      <img src="docs/public/media/split-chats.png" width="100%" alt="Two chats side by side, each with its own message box" /><br />
+      <strong>Chats side by side</strong><br />
+      <sub>Open up to three chats next to each other, or move any chat to its own window. Each keeps its own draft and Stop button.</sub>
     </td>
   </tr>
   <tr>
