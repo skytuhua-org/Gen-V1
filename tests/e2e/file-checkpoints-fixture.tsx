@@ -4,7 +4,6 @@ import {FileCheckpoints} from '../../apps/web/src/FileCheckpoints';
 import {disabledCheckpointAdapter,type CheckpointOwner,type FileCheckpoint,type FileCheckpointAdapter} from '../../apps/web/src/file-checkpoint-api';
 import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
 import {GitHistory} from '../../apps/web/src/GitHistory';
-import {ComposerTaskActions} from '../../apps/web/src/ComposerToolbar';
 import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences';
 import {taskFixture} from './task-interface-fixture';
 import '@fontsource-variable/inter';
@@ -68,7 +67,7 @@ function Fixture(){
   <header><strong>Gen V1</strong><span>Workspace</span>{state==='race'&&<button onClick={()=>setThreadId('other-thread')}>Switch owner</button>}</header>
   <div className="wo5-checkpoints-workarea"><section className="wo5-checkpoints-conversation" aria-label="Conversation">
    <strong>Audit the workspace</strong><p className="panel-note">Example content</p><p>Review the workspace, sidebar and composer. This is synthetic audit content.</p>
-   <div className="wo5-checkpoints-composer"><textarea aria-label="Prompt" placeholder="Ask anything…"/><ComposerTaskActions onChanges={()=>{}} onCreatePR={()=>{}}/></div>
+   <div className="wo5-checkpoints-composer"><textarea aria-label="Prompt" placeholder="Ask anything…"/></div>
   </section><section className="wo5-checkpoints-tool" aria-label="Changes">
    <FileCheckpoints owner={currentOwner} preferences={{...DEFAULT_PREFERENCES,diffDefaultExpanded:true}} initialSource="History" adapter={state==='unavailable'?undefined:adapter} checkpointSupport={query.get('support')==='unavailable'?'unavailable':'available'}
     current={<div className="panel-empty"><strong>Live working-copy changes</strong><p>Synthetic current Git source · work-one</p></div>}
