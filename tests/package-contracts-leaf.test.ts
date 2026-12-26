@@ -31,13 +31,14 @@ describe('packages/contracts leaf boundary (#3784 T01)', () => {
     expect(outgoing).toEqual([]);
   });
 
-  it('preserves compatibility re-exports in packages/plugins and packages/desktop-contract', () => {
+  it('preserves compatibility re-exports in packages/plugins and packages/desktop-contract while narrowing live desktop surfaces', () => {
     expect(pluginsContracts.pluginIdSchema).toBe(pluginIdSchema);
     expect(pluginsContracts.pluginSurfaceSchema).toBe(pluginSurfaceSchema);
     expect(desktopContract.desktopId).toBe(desktopId);
     expect(desktopContract.desktopSurfaceKey).toBe(desktopSurfaceKey);
-    expect(desktopContract.parseDesktopSurface).toBe(parseDesktopSurface);
     expect(desktopContract.parseDesktopLayout).toBe(parseDesktopLayout);
+    expect(desktopContract.parseDesktopSurface({ kind: 'main' })).toEqual({ kind: 'main' });
+    expect(() => desktopContract.parseDesktopSurface({ kind: 'plugin', pluginId: 'acme-tools', scopeId: 'scope-1', surfaceId: 'view-1' })).toThrow(/Unsupported desktop surface/);
   });
 
   it('rejects invalid plugin surface extra fields and invalid desktop surfaces', () => {

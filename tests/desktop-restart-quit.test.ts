@@ -222,21 +222,8 @@ async function launch(nativeLayout?: unknown, reuseDirectory?: string) {
     const requestId = await window.closeRequest.promise;
     await invoke(channels.closeAnswer, { requestId, allow: true });
   }
-  async function openUsageWindow(threadId: string) {
-    const before = windows.length;
-    const opening = invoke(channels.detach, { kind: 'usage', threadId });
-    await flushMicrotasks();
-    const created = windows[before];
-    if (!created) {
-      const error = await opening.then(() => undefined, (cause: unknown) => cause);
-      throw Error('Detached test window was not created' + (error ? ': ' + String(error instanceof Error ? error.message : error) : ''));
-    }
-    await invoke(channels.ready, undefined, created);
-    await opening;
-    return created;
-  }
   return {
-    sidecars, window, windows, invoke, startQuit, beginQuit, openUsageWindow, flushMicrotasks, exited: exited.promise,
+    sidecars, window, windows, invoke, startQuit, beginQuit, flushMicrotasks, exited: exited.promise,
     relayClosing: relayClosing.promise, closeRelay: () => relayClosed.resolve(),
     openBrowser: () => invoke(channels.browser, { type: 'open' }),
     proxyClosing: proxyClosing.promise, closeProxy: () => proxyClosed.resolve(),
@@ -441,79 +428,119 @@ function closeCancelled(window: FixtureWindow) {
   return window.messages.some(message => message.channel === channels.state && typeof message.value === 'object' && message.value !== null && (message.value as { closeCancelled?: boolean }).closeCancelled === true);
 }
 
-it('prepares independent close guards together so slow affirmative answers finish in one bounded interval', async () => {
-  const fixture = await launch();
-  const first = await fixture.openUsageWindow('thread-close-first');
-  const second = await fixture.openUsageWindow('thread-close-second');
-  const all = [fixture.windows[0]!, first, second];
+it('opens only the main window on upgrade while ignoring and retaining saved detached window records', async () => {
+  const upgradeDirectory = await mkdtemp(join(tmpdir(), 'gen-upgrade-windows-'));
+  const legacyEntries = [
+    { surface: { kind: 'thread', threadId: 'thread-kept-1' }, bounds: { x: 40, y: 40, width: 900, height: 700 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'artifact', threadId: 'thread-kept-1', artifactId: 'artifact-1' }, bounds: { x: 60, y: 60, width: 640, height: 480 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'plan', threadId: 'thread-kept-1' }, bounds: { x: 80, y: 80, width: 430, height: 720 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'usage', threadId: 'thread-kept-1' }, bounds: { x: 90, y: 90, width: 430, height: 720 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'agent', threadId: 'thread-kept-1', agentId: 'agent-1' }, bounds: { x: 100, y: 100, width: 430, height: 720 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'navigation' }, bounds: { x: 110, y: 110, width: 430, height: 720 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'workspace', threadId: 'thread-kept-1', tab: 'files' }, bounds: { x: 120, y: 120, width: 800, height: 600 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'plugin', pluginId: 'example-plugin', scopeId: 'scope-1', surfaceId: 'view-1' }, bounds: { x: 130, y: 130, width: 430, height: 720 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'browser', browserId: 'legacy-standalone-browser' }, bounds: { x: 140, y: 140, width: 900, height: 700 }, open: true, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'quick-ask' }, bounds: { x: 150, y: 150, width: 640, height: 72 }, open: true, visible: false, alwaysOnTop: true },
+  ];
+  await writeFile(join(upgradeDirectory, 'desktop-windows.json'), JSON.stringify({
+    version: 1,
+    startHiddenAtLogin: false,
+    windows: [
+      { surface: { kind: 'main' }, bounds: { x: 52, y: 44, width: 960, height: 700 }, open: true, visible: true, alwaysOnTop: false, dockedBrowserId: 'docked-main-browser' },
+      ...legacyEntries,
+    ],
+  }), 'utf8');
+  const legacyHostEntries = [
+    { surface: { kind: 'thread', threadId: 'thread-kept-1' }, bounds: { x: 40, y: 40, width: 900, height: 700 }, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'plan', threadId: 'thread-kept-1' }, bounds: { x: 80, y: 80, width: 430, height: 720 }, visible: true, alwaysOnTop: false },
+    { surface: { kind: 'plugin', pluginId: 'example-plugin', scopeId: 'scope-1', surfaceId: 'view-1' }, bounds: { x: 130, y: 130, width: 430, height: 720 }, visible: true, alwaysOnTop: false },
+  ];
+  const hostLayout = {
+    version: 1,
+    windows: [
+      { surface: { kind: 'main' }, bounds: { x: 52, y: 44, width: 960, height: 700 }, visible: true, alwaysOnTop: false, dockedBrowserId: 'docked-main-browser' },
+      ...legacyHostEntries,
+    ],
+  };
 
+  const fixture = await launch(hostLayout, upgradeDirectory);
+  vi.useRealTimers();
+  const sidecar = fixture.sidecars[0]!;
+  expect(fixture.windows).toHaveLength(1);
+  expect(fixture.window.initialBounds).toMatchObject({ x: 52, y: 44 });
+  const listed = await fixture.invoke(channels.list) as Array<{ surface: { kind: string } }>;
+  expect(listed.map(item => item.surface)).toEqual([{ kind: 'main' }]);
+  const context = await fixture.invoke(channels.context) as { layoutError?: string; dockedBrowser?: { browserId: string } };
+  expect(context.layoutError).toBeUndefined();
+  expect(context.dockedBrowser?.browserId).toBe('docked-main-browser');
+
+  fixture.window.moveTo({ x: 70, y: 60, width: 960, height: 700 });
+  await eventually(async () => {
+    const persisted = JSON.parse(await readFile(join(upgradeDirectory, 'desktop-windows.json'), 'utf8')) as { windows: unknown[] };
+    expect(persisted.windows).toHaveLength(legacyEntries.length + 1);
+    for (const entry of legacyEntries) expect(persisted.windows).toContainEqual(entry);
+    expect(sidecar.layoutSaves.length).toBeGreaterThan(0);
+    const savedHost = sidecar.layoutSaves.at(-1) as { windows: Array<{ surface: { kind: string }; bounds: { x: number } }> };
+    expect(savedHost.windows).toHaveLength(legacyHostEntries.length + 1);
+    expect(savedHost.windows[0]).toMatchObject({ surface: { kind: 'main' }, bounds: { x: 70 } });
+    for (const entry of legacyHostEntries) expect(savedHost.windows).toContainEqual(entry);
+  });
+});
+
+it('waits for the main window draft flush before finishing quit', async () => {
+  const fixture = await launch();
   fixture.closeRelay();
   const started = Date.now();
   fixture.startQuit();
   await fixture.flushMicrotasks();
   await vi.advanceTimersByTimeAsync(0);
   await fixture.flushMicrotasks();
-  for (const window of all) expect(closeRequests(window)).toHaveLength(1);
+  expect(closeRequests(fixture.window)).toHaveLength(1);
 
   await vi.advanceTimersByTimeAsync(5_000);
-  for (const window of all) await answerClose(fixture, window, true);
+  expect(desktop.appExit).not.toHaveBeenCalled();
+  await answerClose(fixture, fixture.window, true);
   await finishQuit(fixture);
   expect(Date.now() - started).toBe(5_000);
-  expect(all.every(window => window.isDestroyed())).toBe(true);
+  expect(fixture.window.isDestroyed()).toBe(true);
 });
 
-it('bounds an unresponsive multi-window close attempt without forcing windows closed', async () => {
+it('bounds an unresponsive main window close attempt without forcing it closed', async () => {
   const fixture = await launch();
-  const first = await fixture.openUsageWindow('thread-unresponsive-first');
-  const second = await fixture.openUsageWindow('thread-unresponsive-second');
-  const all = [fixture.windows[0]!, first, second];
-
   fixture.closeRelay();
   fixture.startQuit();
   await fixture.flushMicrotasks();
-  for (const window of all) expect(closeRequests(window)).toHaveLength(1);
+  expect(closeRequests(fixture.window)).toHaveLength(1);
 
   await vi.advanceTimersByTimeAsync(14_999);
   expect(desktop.appExit).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
   await fixture.flushMicrotasks();
   expect(desktop.appExit).not.toHaveBeenCalled();
-  for (const window of all) {
-    expect(window.isDestroyed()).toBe(false);
-    expect(closeCancelled(window)).toBe(true);
-  }
+  expect(fixture.window.isDestroyed()).toBe(false);
+  expect(closeCancelled(fixture.window)).toBe(true);
 });
 
-it('keeps windows open after a veto and rejects stale approvals on a later retry', async () => {
+it('keeps the main window open after a veto and rejects stale approvals on a later retry', async () => {
   const fixture = await launch();
-  const first = await fixture.openUsageWindow('thread-veto-first');
-  const second = await fixture.openUsageWindow('thread-veto-second');
-  const all = [fixture.windows[0]!, first, second];
-
   fixture.closeRelay();
   fixture.startQuit();
   await fixture.flushMicrotasks();
-  const stale = new Map(all.map(window => [window, closeRequests(window)[0]!]));
-  await answerClose(fixture, fixture.windows[0]!, true, stale.get(fixture.windows[0]!));
-  await answerClose(fixture, first, false, stale.get(first));
-  await answerClose(fixture, second, true, stale.get(second));
+  const stale = closeRequests(fixture.window)[0]!;
+  await answerClose(fixture, fixture.window, false, stale);
   await fixture.flushMicrotasks();
 
   expect(desktop.appExit).not.toHaveBeenCalled();
-  for (const window of all) {
-    expect(window.isDestroyed()).toBe(false);
-    expect(closeCancelled(window)).toBe(true);
-  }
+  expect(fixture.window.isDestroyed()).toBe(false);
+  expect(closeCancelled(fixture.window)).toBe(true);
 
   fixture.startQuit();
   await fixture.flushMicrotasks();
-  for (const window of all) {
-    const requests = closeRequests(window);
-    expect(requests).toHaveLength(2);
-    expect(requests[1]).not.toBe(stale.get(window));
-    await expect(fixture.invoke(channels.closeAnswer, { requestId: stale.get(window), allow: true }, window)).rejects.toThrow('Stale close acknowledgment');
-    await answerClose(fixture, window, true, requests[1]);
-  }
+  const requests = closeRequests(fixture.window);
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).not.toBe(stale);
+  await expect(fixture.invoke(channels.closeAnswer, { requestId: stale, allow: true }, fixture.window)).rejects.toThrow('Stale close acknowledgment');
+  await answerClose(fixture, fixture.window, true, requests[1]);
   await finishQuit(fixture);
 });
 

@@ -1,7 +1,6 @@
 import {expect,it,vi} from 'vitest';
 import {createPersistenceQueue,reconcileSavedWindows} from '../apps/desktop/persistence.ts';
-import {pluginDesktopRequiresGrant} from '../apps/desktop/window-policy.ts';
-import {type DesktopSurface,desktopSurfaceKey} from '../packages/desktop-contract/index.ts';
+import {type DesktopSurface,desktopSurfaceKey} from '../packages/contracts/desktop-layout.ts';
 it('keeps three closed local references without reopening them when the Store contains only main',()=>{
  const local=[{surface:{kind:'navigation'} as DesktopSurface,open:false,marker:'navigation-bounds'},{surface:{kind:'thread',threadId:'thread-a'} as DesktopSurface,open:false,marker:'thread-bounds'},{surface:{kind:'plan',threadId:'thread-a'} as DesktopSurface,open:false,marker:'plan-bounds'}];
  const active=[{surface:{kind:'main'} as DesktopSurface,open:true,marker:'authoritative-main'}];
@@ -28,7 +27,4 @@ it('writes the final close state after every earlier in-flight state save',async
 });
 it('preserves a failed flush while allowing a later explicit complete state save',async()=>{
  const queue=createPersistenceQueue();await expect(queue.enqueue(async()=>{throw Error('Disk unavailable');})).rejects.toThrow();await expect(queue.flush()).rejects.toThrow();const write=vi.fn(async()=>{});await queue.enqueue(write);await queue.flush();expect(write).toHaveBeenCalledOnce();
-});
-it('permits a bound close acknowledgement after operational access expires',()=>{
- expect(pluginDesktopRequiresGrant('harness-desktop:close-answer')).toBe(false);expect(pluginDesktopRequiresGrant('harness-desktop:ready')).toBe(true);expect(pluginDesktopRequiresGrant('harness-desktop:detach')).toBe(true);
 });
