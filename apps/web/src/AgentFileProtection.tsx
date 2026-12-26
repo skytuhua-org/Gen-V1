@@ -1,5 +1,4 @@
 import {useEffect,useRef,useState} from 'react';
-import {Lock} from 'lucide-react';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Select} from '../../../packages/ui-shell/Select';
 import {authenticated,csrfToken,read,getJson} from './api';
@@ -90,8 +89,8 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
 
   return <section className="settings-card afp" data-setting-id="agent-file-protection">
     <div className="afp-panel" key={scope}>
-      <h2 className="afp-title"><Lock size={15} aria-hidden="true"/>Agent file protection</h2>
-      <p>Deny rules keep matching files out of agent reads, listings, search and mentions.</p>
+      <h2 className="afp-title">Protected files</h2>
+      <p>Files matching these patterns stay hidden from the agent.</p>
       <label className="field">Scope<Select aria-label="Rules scope" disabled={busy||working} value={scope} onValueChange={choose} options={scopes.map(({id,label})=>({value:id,label}))}/></label>
       {scope!=='global'&&<div className="afp-inherited"><h3>Inherited from all local projects</h3>{globalRules.length?<ul>{globalRules.map(rule=><li key={rule}><code>{rule}</code></li>)}</ul>:<p className="settings-empty">No default rules.</p>}</div>}
       <label className="field afp-editor">Deny rules (one pattern per line)<textarea ref={field} data-setting-id="agent-file-deny-rules" aria-describedby="afp-errors afp-hint" aria-invalid={errors.length>0} spellCheck={false} disabled={busy||working} value={draft} onChange={event=>setDraft(event.target.value)} placeholder={'.env\n.env.*\nsecrets/**\n*.pem'}/>

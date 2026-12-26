@@ -69,7 +69,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     <div className="settings-row personal-instructions-head">
       <div className="settings-row-copy">
         <h2>Personal instructions</h2>
-        <p>Applied to every project, before project AGENTS.md. Project instructions win when they conflict.</p>
+        <p>Applies to every project. Project instructions take priority.</p>
       </div>
       <div className="settings-row-control"><button type="button" role="switch" aria-label="Use personal instructions" aria-checked={enabled} className="settings-switch" onClick={() => update({personalInstructionsEnabled: !enabled})}><span/></button></div>
     </div>
