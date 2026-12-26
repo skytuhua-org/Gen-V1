@@ -1,8 +1,8 @@
 export type SignaturePoint = { x: number; y: number };
 export type DrawnSignature = { kind: 'drawn'; points: SignaturePoint[]; strokes?: never } | { kind: 'drawn'; strokes: SignaturePoint[][]; points?: never };
 export type VisualSignature = { kind: 'typed'; text: string } | DrawnSignature | { kind: 'image'; resourceId: string };
-export const MAX_SIGNATURE_POINTS = 2000;
-export const MAX_SIGNATURE_PNG_BYTES = 512 * 1024;
+const MAX_SIGNATURE_POINTS = 2000;
+const MAX_SIGNATURE_PNG_BYTES = 512 * 1024;
 export const signatureStrokes = (mark: DrawnSignature): SignaturePoint[][] => mark.strokes ?? [mark.points];
 
 export function readVisualSignature(value: unknown): VisualSignature | null {

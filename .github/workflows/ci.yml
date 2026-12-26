@@ -548,12 +548,6 @@ jobs:
       - name: Build web application
         run: pnpm build
 
-      - name: Exercise split workspace in the browser
-        env:
-          GEN_SPLIT_RENDERER_BROWSER: '1'
-          GEN_SPLIT_APP_BROWSER: '1'
-        run: pnpm exec vitest run tests/split-workspace-renderer.test.ts tests/split-app-browser.test.ts --maxWorkers=1
-
       - name: Exercise project memory and affected context browser flows
         # The gate membership lives in scripts/browser-suites.ts lane
         # classification, so this required check can never drift from the

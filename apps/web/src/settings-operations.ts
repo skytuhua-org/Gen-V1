@@ -109,7 +109,7 @@ const restoreWhenSettled = (promise: Promise<unknown>, focus: ActiveSettingsFocu
 /** Settings writes retain their owning view until the accepted metadata is read. */
 const pending = new Set<Promise<unknown>>();
 
-export function withSettingsFocusRetention<T>(operation: () => Promise<T>): Promise<T> {
+function withSettingsFocusRetention<T>(operation: () => Promise<T>): Promise<T> {
  const focus = activeSettingsFocus();
  const request = operation();
  restoreWhenSettled(request, focus);

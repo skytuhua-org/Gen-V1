@@ -92,7 +92,7 @@ function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
 }
 
 /** What the agent is doing right now, in its own words when it has said so. */
-export function currentStep(thread: Thread, snapshot: Pick<Snapshot, 'messages'>) {
+function currentStep(thread: Thread, snapshot: Pick<Snapshot, 'messages'>) {
   const last = snapshot.messages.findLast(message => message.threadId === thread.id);
   return last?.role === 'activity' && last.runId === thread.runId ? plainSummary(last.content) : '';
 }

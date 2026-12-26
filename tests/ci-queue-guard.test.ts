@@ -9,7 +9,6 @@ const admission=/^    if: >-\n((?: {6}.+\n)+)/m.exec(workflow)?.[1]??'false';
 const oldSha='a'.repeat(40),newSha='b'.repeat(40);
 const automaticWorkflows=[
   ['CI','ci.yml'],
-  ['Agents UI evidence','agents-ui-evidence.yml'],
   ['CodeQL','codeql.yml'],
   ['Docs links','docs-links.yml'],
   ['M01 M02 M03 integration audit','m01-m03-audit.yml'],

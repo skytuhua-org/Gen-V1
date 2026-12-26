@@ -37,7 +37,7 @@ const threadAge = (value: string, now: number) => {
   return minutes < 1 ? 'now' : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
 };
 
-export const threadStatus = (thread: Thread) =>
+const threadStatus = (thread: Thread) =>
   thread.runId || thread.status === 'working'
     ? 'Working'
     : thread.status === 'awaiting_input'

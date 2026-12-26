@@ -40,7 +40,6 @@ jobs:
             // draft conversion never needs in-flight work preserved for coverage.
             const workflows = [
               {name: 'CI', path: '.github/workflows/ci.yml', file: 'ci.yml'},
-              {name: 'Agents UI evidence', path: '.github/workflows/agents-ui-evidence.yml', file: 'agents-ui-evidence.yml'},
               {name: 'CodeQL', path: '.github/workflows/codeql.yml', file: 'codeql.yml'},
               {name: 'Docs links', path: '.github/workflows/docs-links.yml', file: 'docs-links.yml'},
               {name: 'M01 M02 M03 integration audit', path: '.github/workflows/m01-m03-audit.yml', file: 'm01-m03-audit.yml'},

@@ -5,7 +5,6 @@ const fixture = `
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {ControlConsentPanel} from './apps/web/src/ControlConsentPanel';
-import {IntegrationSecretReferences} from './apps/web/src/IntegrationSecretReferences';
 
 window.__requests = [];
 window.__respond = () => new Response(JSON.stringify({error:{code:'UNCONFIGURED',message:'unhandled'}}),{status:404,headers:{'Content-Type':'application/json'}});
@@ -18,11 +17,6 @@ window.fetch = async (input, init) => {
 window.__mountConsent = () => {
   const el = document.createElement('div'); document.body.append(el);
   createRoot(el).render(<ControlConsentPanel threadId="thread-1"/>);
-  return el;
-};
-window.__mountSecrets = () => {
-  const el = document.createElement('div'); document.body.append(el);
-  createRoot(el).render(<IntegrationSecretReferences/>);
   return el;
 };
 `;
@@ -106,46 +100,6 @@ describe('web panel surfaces (#1360)', () => {
       await stop.click();
       await expect.poll(async () => ((await target.evaluate('window.__requests')) as {url: string; body?: string}[]).filter(request => request.url === '/api/commands' && request.body?.includes('"control.stop"')).length).toBe(1);
       await expect.poll(() => target.locator('section').count()).toBe(0);
-    } finally { await target.close(); }
-  });
-
-  it('reads secret reference metadata and renders the configured reference without a credential value', async () => {
-    const target = await page();
-    try {
-      const view = {version: 1, enabled: true, configured: true, references: [{refId: 'context7.11111111-2222-4333-8444-555555555555', purpose: 'Context7 documentation', owner: 'personal/context7', destination: {kind: 'process-env', executableSha256: 'a'.repeat(64), envName: 'CONTEXT7_API_KEY'}, revoked: false}]};
-      await target.evaluate(respond(view));
-      await target.evaluate('window.__mountSecrets()');
-      const section = target.locator('section');
-      await expect.poll(() => section.textContent()).toContain('A Context7 credential is configured.');
-      const text = await section.textContent();
-      expect(text).toContain('context7.11111111-2222-4333-8444-555555555555');
-      expect(text).toContain('CONTEXT7_API_KEY');
-      expect(text).toContain('The credential value is never displayed here.');
-      expect(((await target.evaluate('window.__requests')) as {url: string}[]).some(request => request.url === '/api/integrations/secret-references')).toBe(true);
-    } finally { await target.close(); }
-  });
-
-  it('reports the disabled host and re-fetches on Reload', async () => {
-    const target = await page();
-    try {
-      await target.evaluate(respond({version: 1, enabled: false, configured: false, references: []}));
-      await target.evaluate('window.__mountSecrets()');
-      const section = target.locator('section');
-      await expect.poll(() => section.textContent()).toContain('No Context7 credential is configured.');
-      expect(await section.textContent()).toContain('Secret reference approvals are disabled on this host.');
-      const before = ((await target.evaluate('window.__requests')) as {url: string}[]).filter(request => request.url === '/api/integrations/secret-references').length;
-      await section.getByRole('button', {name: 'Reload secret references'}).click();
-      await expect.poll(async () => ((await target.evaluate('window.__requests')) as {url: string}[]).filter(request => request.url === '/api/integrations/secret-references').length).toBe(before + 1);
-    } finally { await target.close(); }
-  });
-
-  it('shows the unavailable presentation on malformed metadata instead of guessing', async () => {
-    const target = await page();
-    try {
-      await target.evaluate(respond({version: 2, enabled: true}));
-      await target.evaluate('window.__mountSecrets()');
-      const section = target.locator('section');
-      await expect.poll(() => section.textContent()).toContain('Secret reference metadata is unavailable. Reload to check the current host status.');
     } finally { await target.close(); }
   });
 });

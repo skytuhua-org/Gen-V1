@@ -155,14 +155,10 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
   desktopRuntime("tests/desktop-host.test.ts"),
   desktopRuntime("tests/packaged-providers.test.ts"),
 
-  // Compatibility defect: measured Linux assertion mismatches awaiting cross-platform fix (5 files)
+  // Compatibility defect: measured Linux assertion mismatches awaiting cross-platform fix (4 files)
   triageDefect(
     "tests/account-login.test.ts",
     "Measured Linux assertion mismatch in account login flow (#1318); requires cross-platform fixture reconciliation.",
-  ),
-  triageDefect(
-    "tests/expanded-review-fixtures.test.ts",
-    "Measured Linux assertion mismatch in expanded review fixture snapshot (#1318); requires platform-neutral path/output normalization.",
   ),
   triageDefect(
     "tests/interactive-control-decisions-v6.test.ts",

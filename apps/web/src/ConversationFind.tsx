@@ -257,9 +257,3 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
  return {open:active&&present,trigger:triggerButton,bar};
 }
 
-/** Reusable by ordinary, canvas and scoped transcript owners. No command/draft authority. */
-export function ConversationFind(props:ConversationFindProps){
- const find=useConversationFindControls(props);
- if(props.active===false)return null;
- return <div className="conversation-find-owner">{find.open?find.bar:find.trigger}</div>;
-}

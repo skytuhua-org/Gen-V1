@@ -10,9 +10,6 @@ const popoverAnchors = new WeakMap<Element, () => Element | null>();
 
 const popoverFocusProxies = new WeakMap<Element, HTMLElement>();
 const restoredFocusAnchors = new WeakSet<Element>();
-export function setPopoverFocusProxy(anchor: Element, proxy: HTMLElement) {
-  popoverFocusProxies.set(anchor, proxy);
-}
 
 export function markPopoverFocusRestored(anchor: HTMLElement) {
   restoredFocusAnchors.add(anchor);

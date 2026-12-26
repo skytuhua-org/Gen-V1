@@ -2,7 +2,6 @@
   "$schema": "https://unpkg.com/knip@6.49.0/schema.json",
   "entry": [
     "apps/web/src/registry.tsx",
-    "apps/web/src/plugin-runtime.tsx",
     "apps/desktop/main.ts",
     "apps/desktop/preload.ts",
     "scripts/**/*.ts",

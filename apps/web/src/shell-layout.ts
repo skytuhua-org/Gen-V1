@@ -14,7 +14,7 @@ export interface ShellLayout {
   folded: Record<string, boolean>;
 }
 
-export const SIDE_PANEL_TABS: readonly WorkspaceTab[] = ['diff', 'files', 'terminal', 'pull-request', 'plan', 'notes', 'artifact'];
+const SIDE_PANEL_TABS: readonly WorkspaceTab[] = ['diff', 'files', 'terminal', 'pull-request', 'plan', 'notes', 'artifact'];
 
 const defaults: ShellLayout = {
   sidebarCollapsed: false,
