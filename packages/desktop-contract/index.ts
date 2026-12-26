@@ -1,5 +1,15 @@
-import {desktopId,desktopSurfaceKey,parseDesktopLayout,parseDesktopSurface,type DesktopBounds,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWorkspaceEvent} from '../contracts/desktop-layout.ts';
-export {desktopId,desktopSurfaceKey,parseDesktopLayout,parseDesktopSurface,type DesktopBounds,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWorkspaceEvent};
+import {desktopId,desktopSurfaceKey,parseDesktopLayout,type DesktopBounds,type DesktopLayout,type DesktopLayoutEntry,type DesktopWorkspaceEvent} from '../contracts/desktop-layout.ts';
+export {desktopId,desktopSurfaceKey,parseDesktopLayout,type DesktopBounds,type DesktopLayout,type DesktopLayoutEntry,type DesktopWorkspaceEvent};
+/** Only the single main window exists as a native desktop surface. Legacy
+ * layouts remain readable via `parseDesktopLayout` (re-exported for
+ * apps/server/host.ts until the host imports from packages/contracts). */
+export type DesktopSurface = {kind:'main'};
+export function parseDesktopSurface(value:unknown):DesktopSurface {
+  if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype)throw Error('Invalid desktop surface');
+  const record=value as Record<string,unknown>;
+  if(Object.keys(record).length!==1||record.kind!=='main')throw Error('Unsupported desktop surface');
+  return {kind:'main'};
+}
 export interface DesktopBrowserFindState {open:boolean;openRequest:number;query:string;ordinal:number;matches:number;searching:boolean;error?:string}
 export interface DesktopBrowserState {url:string;title:string;canGoBack:boolean;canGoForward:boolean;loading:boolean;error?:string;find?:DesktopBrowserFindState}
 export type DesktopWindowControl={windowId:string;type:'visibility';visible:boolean}|{windowId:string;type:'always-on-top';enabled:boolean};
@@ -8,7 +18,7 @@ interface DesktopUpdateStatus {state:'unavailable'|'idle'|'checking'|'current'|'
 export interface DesktopBrowserBookmark {id:string;url:string;title:string;createdAt:string;updatedAt:string}
 interface DesktopBrowserBookmarks {revision:number;items:DesktopBrowserBookmark[];limit:number;notice?:string}
 export interface DesktopPowerState {state:'off'|'idle'|'holding'|'unavailable';reason?:'tasks'|'schedules'|'both'}
-export interface DesktopState {windows:DesktopWindowInfo[];browser?:DesktopBrowserState;dockedBrowser?:{browserId:string;state:DesktopBrowserState};browserBookmarks?:DesktopBrowserBookmarks;focusSurface?:DesktopSurface;backendError?:string;layoutError?:string;closeCancelled?:boolean;update?:DesktopUpdateStatus;nativeTitleBar?:boolean;appZoom?:{factor:number;sequence:number;origin?:string};power?:DesktopPowerState}
+export interface DesktopState {windows:DesktopWindowInfo[];dockedBrowser?:{browserId:string;state:DesktopBrowserState};browserBookmarks?:DesktopBrowserBookmarks;backendError?:string;layoutError?:string;closeCancelled?:boolean;update?:DesktopUpdateStatus;nativeTitleBar?:boolean;appZoom?:{factor:number;sequence:number;origin?:string};power?:DesktopPowerState}
 export interface DesktopContext extends DesktopState {windowId:string;surface:DesktopSurface}
 export const DESKTOP_WORKSPACE_EVENT_BYTE_LIMIT=256*1024;
 export interface DesktopWorkspaceChange {connected:boolean;sequence:number;event?:DesktopWorkspaceEvent;gap?:boolean}
@@ -62,8 +72,6 @@ export interface DesktopBridge {
   update?(action:'check'|'restart'):Promise<DesktopUpdateStatus>;
   getContext():Promise<DesktopContext>;
   ready():Promise<DesktopContext>;
-  detach(surface:DesktopSurface):Promise<DesktopWindowInfo>;
-  reattach():Promise<void>;
   minimize():Promise<void>;
   openGitHubDevice?():Promise<void>;
   signIn(provider?:string,accountId?:string):Promise<void | import('../contracts/authentication.ts').AccountLoginFlow>;
@@ -74,8 +82,6 @@ export interface DesktopBridge {
   focus(windowId:string):Promise<void>;
   list():Promise<DesktopWindowInfo[]>;
   control?(command:DesktopWindowControl):Promise<void>;
-  captureLayout?():Promise<DesktopLayout>;
-  applyLayout?(layout:DesktopLayout):Promise<void>;
   loginItem?():Promise<DesktopLoginItemState>;
   setLoginItem?(change:DesktopLoginItemChange):Promise<DesktopLoginItemState>;
   openStartupApps?():Promise<void>;
@@ -93,7 +99,7 @@ export interface DesktopBridge {
 
 export interface DesktopPatchSaveRequest {filename:string;contentBase64:string;sha256:string;threadId?:string}
 export type DesktopPatchSaveResult = DesktopMemoryExportResult;
-export const DESKTOP_CHANNELS={memoryExport:'harness-desktop:memory-export',patchSave:'harness-desktop:patch-save',terminalOutputSave:'harness-desktop:terminal-output-save',settingsExport:'harness-desktop:settings-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',detach:'harness-desktop:detach',reattach:'harness-desktop:reattach',minimize:'harness-desktop:minimize',openGitHubDevice:'harness-desktop:open-github-device',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',list:'harness-desktop:list',browser:'harness-desktop:browser',openExternal:'harness-desktop:open-external',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',captureLayout:'harness-desktop:capture-layout',applyLayout:'harness-desktop:apply-layout',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path',explorerIntegrationGet:'harness-desktop:explorer-integration-get',explorerIntegrationSet:'harness-desktop:explorer-integration-set',spellcheck:'harness-desktop:spellcheck',spellcheckLanguages:'harness-desktop:spellcheck-languages'} as const;
+export const DESKTOP_CHANNELS={memoryExport:'harness-desktop:memory-export',patchSave:'harness-desktop:patch-save',terminalOutputSave:'harness-desktop:terminal-output-save',settingsExport:'harness-desktop:settings-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',minimize:'harness-desktop:minimize',openGitHubDevice:'harness-desktop:open-github-device',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',list:'harness-desktop:list',browser:'harness-desktop:browser',openExternal:'harness-desktop:open-external',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path',explorerIntegrationGet:'harness-desktop:explorer-integration-get',explorerIntegrationSet:'harness-desktop:explorer-integration-set',spellcheck:'harness-desktop:spellcheck',spellcheckLanguages:'harness-desktop:spellcheck-languages'} as const;
 function strictRecord(value:unknown,keys:string[]):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype||Object.keys(value).some(key=>!keys.includes(key)))throw Error('Invalid desktop layout');return value as Record<string,unknown>;}
 export interface DesktopSettingsExportRequest {serialized:string;filename:string}
 export function parseDesktopSettingsExportRequest(value:unknown):DesktopSettingsExportRequest {let record:Record<string,unknown>;try{record=strictRecord(value,['serialized','filename']);}catch{throw Error('Invalid settings export');}if(typeof record.serialized!=='string'||record.serialized.length>65536)throw Error('Invalid settings export');if(typeof record.filename!=='string'||!/^gen-settings-\d{4}-\d{2}-\d{2}\.json$/.test(record.filename))throw Error('Invalid settings export');return {serialized:record.serialized,filename:record.filename};}
