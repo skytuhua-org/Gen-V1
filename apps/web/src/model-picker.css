@@ -72,7 +72,6 @@
 .model-picker-empty p{margin:0;font-size:12px;line-height:1.4}
 .model-picker-empty svg{opacity:.6;margin-bottom:2px}
 .model-picker-empty .quiet{margin-top:4px}
-@container composer-footer (max-width:355px){.composer-toolbar .model-picker-trigger{max-width:205px;font-size:12px;padding-inline:5px;gap:4px}}
 @container (max-width:620px){
  /* Flex column: a percentage max-height on the reasoning footer resolves against the
     definite popup height here, and main keeps a floor so the search row never collapses. */

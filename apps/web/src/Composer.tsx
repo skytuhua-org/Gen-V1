@@ -6,7 +6,7 @@ import {journalCompareAndSwap, journalGeneration, journalRead, journalReadRecord
 import {getPreferences} from '../../../packages/contracts/preferences';
 import {usePromptHistory} from './usePromptHistory';
 import {PromptHistorySearch, type PromptHistorySearchHandle} from './PromptHistorySearch';
-import {modelChoiceKey, thinkingExplicitKey, type ModelSource} from './project-model-defaults';
+import {thinkingExplicitKey, type ModelSource} from './project-model-defaults';
 import {ariaKeyShortcuts, ariaShortcut, shortcutKeys} from './keyboard-bindings';
 import {ContextInspector} from './ContextInspector';
 import {contextSegments} from './ContextMeter';
@@ -21,12 +21,12 @@ import type {CompactionOutcomeV1, ModelInfo, Snapshot, Thread} from '../../../pa
 import type {SharedAgentComposers, ComposerState, ConversationComposerTarget} from './agents-workspace/composer';
 import {ComposerCommands, ComposerSkillBindings, type ComposerCommandsHandle} from './ComposerCommands';
 import type {ModelPickerHandle} from './ModelPicker';
-import {useComposerSkills, skillDraftKey, readSkillBindings, clearAcceptedSkills} from './composer-skill-drafts';
+import {useComposerSkills, skillDraftKey, clearAcceptedSkills} from './composer-skill-drafts';
 import {migrateComposerDraftKeys} from './composer-draft-migration';
 import {delegatedThread} from './workspace-canvas-layout';
 import {changeTerminalExcerpts, clearAcceptedExcerpts, editTerminalExcerpt, excerptDraftKey, readTerminalExcerpts, type TerminalExcerpt} from './terminal-excerpts';
 import {changePastedTexts, clearAcceptedPastes, insertDraftText, pasteDraftKey, readPastedTexts, serializeComposerPrompt, shouldCollapse, normalizePaste, countLines, lineLabel, PASTED_TEXT_MAX_COUNT, PASTED_TEXT_MAX_BYTES, type PastedText} from './pasted-text';
-import {messageOf} from './app-panels';
+import {messageOf} from '../../../packages/ui-shell/format-utils';
 
 export type PrepareThread = (id: string) => Promise<unknown>;
 export type SendErrorPayload = { content: string; modelId: string; threadId: string; retry: () => Promise<unknown>; accepted: () => Promise<unknown> };

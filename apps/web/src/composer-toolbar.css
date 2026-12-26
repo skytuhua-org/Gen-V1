@@ -13,7 +13,8 @@
 .composer-plan-chip{display:inline-flex;align-items:center;gap:4px;min-height:26px;padding:2px 4px 2px 8px;border:1px solid var(--border);border-radius:999px;background:var(--selection-bg);color:var(--text);font-size:12px;font-weight:500;line-height:1;white-space:nowrap;flex:0 0 auto}
 .composer-plan-chip>svg{width:12px;height:12px;color:var(--accent)}
 .composer-plan-chip-remove{display:grid;place-items:center;width:18px;height:18px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
-.composer-plan-chip-remove:hover:not(:disabled){background:var(--hover);color:var(--text)}
+.composer-plan-chip .composer-plan-chip-remove:not(:disabled)>svg{color:inherit}
+.composer-plan-chip .composer-plan-chip-remove:hover:not(:disabled){background:var(--hover);color:var(--text)}
 .composer-plan-chip-remove:disabled{opacity:.45;cursor:default}
 .composer-toolbar-right>.context-anchor{display:inline-flex;align-items:center;flex:0 0 28px}
 .composer-toolbar .context-button{width:28px;height:28px;padding:0;border-radius:50%;display:grid;place-items:center;color:var(--muted);background:transparent;border:0;cursor:pointer}

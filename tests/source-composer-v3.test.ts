@@ -65,7 +65,7 @@ it('allows sending when an old source-context journal entry exists and never del
   composer.dispose();
 });
 
-it('recovers and sends when an old pending record carries legacy source fields without deleting source-context', async () => {
+it('replays an old pending record with its original source fields and never deletes source-context', async () => {
   const legacyRecord = {version: 1, logicalOwner, sourceRefs: [source('retained')], sendMode: 'AFTER_CURRENT', conflictState: 'NONE', revision: 1};
   records.set(legacySourceKey, {value: structuredClone(legacyRecord), generation: 'legacy-gen'});
   records.set('agents-pending:task', {
@@ -87,7 +87,7 @@ it('recovers and sends when an old pending record carries legacy source fields w
   await composer.submit(target);
 
   expect(send).toHaveBeenCalledOnce();
-  expect(send.mock.calls[0][0]).toMatchObject({commandId: 'legacy-cmd', threadId: 'task', content: 'Retry me'});
+  expect(send.mock.calls[0][0]).toMatchObject({commandId: 'legacy-cmd', threadId: 'task', content: 'Retry me', sourceRefs: [source('retained')], sendMode: 'AFTER_CURRENT'});
   expect(records.get(legacySourceKey)).toEqual({value: legacyRecord, generation: 'legacy-gen'});
   expect(records.get('agents-pending:task')?.value).toBeNull();
   composer.dispose();

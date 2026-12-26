@@ -56,7 +56,7 @@ function Harness(){
 createRoot(document.getElementById('root')).render(<Harness/>);`;
 
 describe('composer project control label-in-name and visibility (#1301 UI-002)', () => {
-  const fixturePage = bundledBrowserFixture(fixture);
+  const fixturePage = bundledBrowserFixture(fixture, { timeout: 120_000 });
   it('accessible name contains the visible project label when a project is selected', async () => {
     const page = await fixturePage.open();
     const button = page.locator('#with-project .composer-project');

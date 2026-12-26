@@ -100,6 +100,7 @@ import {Composer} from './apps/web/src/Composer';
 import {EMPTY_USAGE} from './packages/contracts';
 
 const sent: unknown[] = [];
+for (const name of ['SpeechRecognition', 'webkitSpeechRecognition']) Object.defineProperty(window, name, {value: undefined, writable: true, configurable: true});
 (window as unknown as {__sent: unknown[]; __commands: unknown[]}).__sent = sent;
 (window as unknown as {__commands: unknown[]}).__commands = [];
 
@@ -110,7 +111,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? '{}'));
     (window as unknown as {__commands: unknown[]}).__commands.push(body);
     if (body.type === 'message.send') sent.push(body);
-    return Response.json({commandId: body.id ?? 'cmd', seq: 1});
+    return Response.json({commandId: body.id, eventSeq: 1, result: {}});
   }
   if (url.startsWith('/api/skill-catalog')) return Response.json({scope:{kind:'personal'},sources:[],skills:[],inventoryRevision:'a'.repeat(64),nextCursor:null});
   return Response.json({});
@@ -189,10 +190,21 @@ const styles = () => [
   readFileSync('apps/web/src/context-inspector.css', 'utf8'),
   readFileSync('packages/ui-shell/tokens.css', 'utf8'),
   readFileSync('packages/ui-shell/controls.css', 'utf8'),
-].join('\n');
+  readFileSync('apps/web/src/composer-entry.css', 'utf8'),
+].join('\n').replace(/@import[^;]+;/g, '');
 
 describe('redesigned 4-control composer', () => {
-  const fixture = bundledBrowserFixture(composerFixture);
+  const bundled = bundledBrowserFixture(composerFixture, { timeout: 120_000 });
+  // The composer needs a real origin: about:blank has no IndexedDB journal and no randomUUID.
+  const fixture = {
+    open: (opts: { voice?: boolean; plan?: boolean; messages?: boolean; working?: boolean } = {}) => bundled.open({
+      beforeScript: async page => {
+        await page.route('http://localhost/', route => route.fulfill({ contentType: 'text/html', body: '<div id="root"></div>' }));
+        await page.goto('http://localhost/');
+        await page.evaluate(value => { (window as unknown as { __opts: unknown }).__opts = value; }, opts);
+      },
+    }),
+  };
 
   it('shows 4 controls, exact placeholder, quiet project row while empty, no Local pill, and fits 360px', async () => {
     const page = await fixture.open();
@@ -217,6 +229,20 @@ describe('redesigned 4-control composer', () => {
     expect(overflow).toBe(false);
   });
 
+  it('keeps every control inside a 360px row while the Plan chip shows', async () => {
+    const page = await fixture.open({ plan: true });
+    await page.setViewportSize({ width: 360, height: 700 });
+    await page.addStyleTag({ content: styles() });
+    await page.locator('.composer-plan-chip').waitFor();
+    const boxes = await page.locator('.composer-footer-main button').evaluateAll(nodes => nodes.map(node => { const box = node.getBoundingClientRect(); return { left: box.left, right: box.right, width: box.width }; }));
+    expect(boxes).toHaveLength(5);
+    for (const [index, box] of boxes.entries()) {
+      expect(box.width).toBeGreaterThan(0);
+      expect(box.right).toBeLessThanOrEqual(360);
+      if (index) expect(box.left).toBeGreaterThanOrEqual(boxes[index - 1].right);
+    }
+  });
+
   it('opens + menu with Attach files and Plan mode (omitting Voice when unsupported)', async () => {
     const page = await fixture.open();
     await page.getByRole('button', { name: 'Add to message', exact: true }).click();
@@ -228,7 +254,7 @@ describe('redesigned 4-control composer', () => {
   });
 
   it('includes Voice input in + menu only when SpeechRecognition exists and shows Plan chip with remove button', async () => {
-    const page = await fixture.open({ beforeScript: p => p.evaluate(() => { (window as unknown as { __opts: unknown }).__opts = { voice: true, plan: true, messages: true }; }) });
+    const page = await fixture.open({ voice: true, plan: true, messages: true });
     expect(await page.locator('.composer-project-row').count()).toBe(0);
     expect(await page.locator('.composer-plan-chip').textContent()).toContain('Plan');
     expect(await page.getByRole('button', { name: 'Turn off Plan mode', exact: true }).count()).toBe(1);
@@ -263,7 +289,7 @@ describe('redesigned 4-control composer', () => {
   });
 
   it('shows Stop in the Send slot while running', async () => {
-    const page = await fixture.open({ beforeScript: p => p.evaluate(() => { (window as unknown as { __opts: unknown }).__opts = { working: true }; }) });
+    const page = await fixture.open({ working: true });
     const stop = page.getByRole('button', { name: 'Stop agent', exact: true });
     await expect.poll(() => stop.count()).toBe(1);
     expect(await page.getByRole('button', { name: 'Send message', exact: true }).count()).toBe(0);

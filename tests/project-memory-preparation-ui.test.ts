@@ -1,6 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {MemoryPreparationController, type MemoryPreparationTransport, type MemoryRequestInput} from '../apps/web/src/project-memory-preparation';
-import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
 import type {MemoryPreparedRequest, MemoryScope} from '../packages/contracts/project-memory';
 
 const scope: MemoryScope = {projectId: 'project', threadId: 'thread', accountId: 'account', projectIdentity: 'a'.repeat(64), bindingDigest: 'b'.repeat(64)};

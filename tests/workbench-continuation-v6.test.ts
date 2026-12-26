@@ -28,12 +28,6 @@ function fixture(options: ServiceOptions = {}, seedAssistant = true) {
   return {root, store, service, runtime, starts, followUps, thread, assistant, owner, source, workbench, send, event: (event: Record<string, unknown>) => callbacks().onEvent(event as Parameters<RuntimeCallbacks['onEvent']>[0])};
 }
 
-const sourceRef = (owner: LogicalOwnerV1, suffix = 'a') => ({captureId: 'capture-' + suffix, keepCaptured: false, source: {
-  kind: 'MESSAGE' as const, sourceId: 'message-' + suffix, sourceRevision: 'a'.repeat(64), logicalOwner: owner,
-  contentDigest: 'a'.repeat(64), capturedAt: '2026-11-15T10:00:00.000Z',
-  range: {encoding: 'UTF16' as const, start: 1, end: 3, selectedTextDigest: 'b'.repeat(64)},
-}});
-
 /** M15-D01: no retired CodeReviewHost/ResearchHost/Custom creation path exists. */
 describe('M15-D01 retired surface absence', () => {
   it('rejects creating every retired preset; only workspace and all-agents are supported', async () => {
