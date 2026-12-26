@@ -9,6 +9,8 @@
 .empty-workspace .empty-project-step { display:inline; padding:0; color:inherit; font:inherit; letter-spacing:inherit; text-decoration:underline; text-decoration-color:var(--control-border); text-decoration-thickness:1px; text-underline-offset:6px; }
 .empty-workspace .empty-project-step:hover { text-decoration-color:currentColor; }
 .empty-workspace-actions { display:flex; justify-content:center; flex-wrap:wrap; gap:8px; margin-top:18px; }
+/* The empty thread already offers the same action. */
+.chat-view-surface:has(div:not([hidden])>.conversation-empty .empty-workspace-actions) .composer-caption:has(>button) { display:none; }
 @keyframes empty-workspace-in { from { opacity:0; transform:translateY(4px); } }
 @keyframes empty-workspace-fade { from { opacity:0; } }
 @media(max-height:560px) {
@@ -17,5 +19,5 @@
   .chat-view-surface:has(div:not([hidden])>.conversation-empty .empty-workspace)>.composer-dock { padding-bottom:12px; }
 }
 @media(prefers-reduced-motion:reduce) { .empty-state.empty-workspace { animation-name:empty-workspace-fade; } }
-:root[data-motion="reduced"] .empty-state.empty-workspace { animation-name:empty-workspace-fade; }
+:root[data-motion="reduced"] .empty-state.empty-workspace { animation:empty-workspace-fade var(--ui-motion-press) var(--ui-ease-enter) backwards!important; }
 :root[data-motion="off"] .empty-state.empty-workspace { animation:none; }
