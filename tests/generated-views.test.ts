@@ -108,6 +108,9 @@ describe('saved conversations with removed views', () => {
     expect(html.match(/This view is no longer available\./g)).toHaveLength(2);
     expect(html.match(/Show data/g)).toHaveLength(1);
   });
+  it('rejects new documents that ask for the removed window', () => {
+    expect(() => validateSurface({ root: 'r', elements: { r: el('Document', { text: 'Draft', presentation: 'window', editableStateKey: 'draft' }) } })).toThrow();
+  });
   it('shows the saved edit of a document from the removed window', async () => {
     const html = await render({ root: 'r', elements: { r: el('Document', { presentation: 'window', text: 'Original', editableStateKey: 'draft' }) } }, {}, { draft: { text: 'My edited copy', baseHash: 'x' } });
     expect(text(html)).toContain('My edited copy');

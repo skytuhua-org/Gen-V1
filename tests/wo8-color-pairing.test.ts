@@ -38,7 +38,6 @@ describe('T14 running semantics stay fixed under a custom accent',()=>{
  const read=(path:string)=>readFileSync(new URL(path,import.meta.url),'utf8');
  const runningRules=[
   ['../apps/web/src/task-interface.css',/\.status-running\s*\{([^}]+)\}/],
-  ['../apps/web/src/relationship-graph.css',/\.graph-edge\.status-running\s*\{([^}]+)\}/],
   ['../apps/web/src/software-development.css',/\.software-state-running\s*\{([^}]+)\}/],
   ['../apps/web/src/software-development.css',/\.software-stage-node\.software-state-running\s*\{([^}]+)\}/],
   ['../apps/web/src/agents-workspace/agents-workspace.css',/\.agents-work-state\[data-state='RUNNING'\]\s*\{([^}]+)\}/],
@@ -145,7 +144,7 @@ describe('3780-T02 semantic token remediation',()=>{
  const read=(path:string)=>readFileSync(new URL(path,import.meta.url),'utf8');
  const leasedFiles=[
   '../apps/web/src/styles.css','../apps/web/src/context-inspector.css','../apps/web/src/dependency-check.css',
-  '../apps/web/src/thread-switcher.css','../apps/web/src/workspace-tools.css','../apps/web/src/exploration-tools.css',
+  '../apps/web/src/thread-switcher.css','../apps/web/src/workspace-tools.css',
   '../apps/web/src/task-interface.css','../apps/web/src/shell.css','../apps/web/src/connections.css',
   '../packages/ui-shell/tokens.css','../packages/ui-shell/controls.css',
  ];
@@ -212,7 +211,7 @@ describe('3780-T02 semantic token remediation',()=>{
   expect(detail![1]).toContain('z-index:calc(var(--ui-popup-layer) + 1)');
  });
  it('app-level data-motion reduced/off variants accompany media-only motion rules in the affected files',()=>{
-  for(const path of ['../apps/web/src/dependency-check.css','../apps/web/src/thread-switcher.css','../apps/web/src/connections.css','../apps/web/src/exploration-tools.css','../apps/web/src/shell.css']){
+  for(const path of ['../apps/web/src/dependency-check.css','../apps/web/src/thread-switcher.css','../apps/web/src/connections.css','../apps/web/src/shell.css']){
    const source=read(path);
    if(!source.includes('prefers-reduced-motion'))continue;
    expect(source,`${path} honours the app data-motion attribute`).toContain('[data-motion="reduced"]');

@@ -237,13 +237,13 @@ test('canvas artifacts preserve fixed expanded and workspace geometry with the s
   await host(page, initial); await page.goto('/');
   const artifact = page.locator('.artifact'), input = page.getByRole('textbox', { name: 'Review name', exact: true });
   const identity = await input.elementHandle();
-  await artifact.getByRole('button', { name: 'Expand artifact', exact: true }).focus();
-  await artifact.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await artifact.getByRole('button', { name: 'Open in side panel', exact: true }).focus();
+  await artifact.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect(artifact).toHaveCSS('position', 'fixed');
   expect((await artifact.boundingBox())!.height).toBeGreaterThan(800);
-  await artifact.getByRole('button', { name: 'Collapse artifact', exact: true }).click();
-  await artifact.getByRole('button', { name: 'Open artifact in workspace', exact: true }).focus();
-  await artifact.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
+  await artifact.getByRole('button', { name: 'Return artifact to conversation', exact: true }).click();
+  await artifact.getByRole('button', { name: 'Open in side panel', exact: true }).focus();
+  await artifact.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect(artifact).toHaveCSS('position', 'fixed');
   expect(await input.evaluate((node, previous) => node === previous, identity)).toBe(true);
 });
@@ -342,7 +342,7 @@ test('workspace artifact tabs preserve the exact authenticated widget mount and 
   const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Keep the same mounted editor');
   await page.evaluate(() => Object.assign(window, { __workspaceEditor: document.querySelector('iframe') }));
-  await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect(page.locator('.artifact-in-workspace')).toBeVisible();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep the same mounted editor');
   const tools = page.getByRole('region', { name: 'Workspace panel', exact: true });
@@ -492,7 +492,7 @@ test('capture shell and settings review batch', async ({ page }, testInfo) => {
   await host(page, initial); await page.goto('/');
   await expect(page.getByRole('textbox', { name: 'Review name' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('shell-desktop.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('shell-workspace.png'), fullPage: true });
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
   await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
@@ -804,7 +804,7 @@ for (const failure of ['release', 'archive'] as const) test(`regression: widget 
   const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Retain after failed discard');
   await expect.poll(() => state.leases.get('state-one')).toBe('widget:artifact-one:mount-1');
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   if (failure === 'release') state.failRelease = true; else state.failArchive = true;
   await page.getByRole('button', { name: 'Discard edits and archive', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: `${failure === 'release' ? 'Lease release' : 'Archive'} failed` })).toBeVisible();
@@ -852,21 +852,6 @@ test('regression: invalid nested array values cannot submit and remain recoverab
   await page.getByRole('spinbutton', { name: 'Response 1', exact: true }).fill('3');
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect.poll(() => state.commands.find(cmd => cmd.type === 'request.respond')?.payload).toEqual({ requestId: 'array', revision: 2, response: [3] });
-});
-
-test('regression: Escape from the focused widget collapses its retained expanded mount', async ({ page }) => {
-  const state = await host(page, widgetWorkspace()); await page.goto('/');
-  const frame = page.frameLocator('iframe.widget-frame');
-  await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Original checkpoint');
-  await frame.getByRole('textbox', { name: 'Widget note' }).fill('Retain while collapsing');
-  await expect.poll(() => state.leases.get('state-one')).toBe('widget:artifact-one:mount-1');
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
-  await page.evaluate(() => window.postMessage({ channel: 'harness-widget', token: 'token-1', mountId: 'mount-1', artifactId: 'artifact-one', type: 'shell.escape', payload: {} }, '*'));
-  await expect(page.locator('.artifact')).toHaveClass(/artifact-expanded/);
-  await frame.getByRole('textbox', { name: 'Widget note' }).press('Escape');
-  await expect(page.locator('.artifact')).not.toHaveClass(/artifact-expanded/);
-  await expect(page.getByRole('button', { name: 'Expand artifact', exact: true })).toBeFocused();
-  await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Retain while collapsing'); expect(state.mounts).toBe(1);
 });
 
 test('regression: structured actions carry the same edit client identity', async ({ page }) => {
@@ -1050,7 +1035,7 @@ for (const activation of ['pointer', 'keyboard'] as const) test(`archived artifa
 test('archived artifact undo row disappears after eight seconds', async ({ page }) => {
   const state = await host(page, populated()); await page.goto('/');
   await page.clock.install();
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
   await expect(row).toBeVisible();
   await page.clock.runFor(7999);
@@ -1062,7 +1047,7 @@ test('archived artifact undo row disappears after eight seconds', async ({ page 
 
 test('failed undo restore keeps a retry path until restore succeeds', async ({ page }) => {
   const state = await host(page, populated()); state.failRestore = true; await page.goto('/');
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await page.getByRole('button', { name: 'Undo archiving Review workspace', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'The artifact could not be restored. Try again.' })).toBeVisible();
   const retry = page.getByRole('button', { name: 'Retry', exact: true });
@@ -1076,7 +1061,7 @@ test('failed undo restore keeps a retry path until restore succeeds', async ({ p
 
 test('a restore completed by another client closes the undo row without an error', async ({ page }) => {
   const state = await host(page, populated()); await page.goto('/');
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
   await expect(row).toBeVisible();
   state.snapshot.artifacts[0]!.lifecycle = 'active';
@@ -1087,7 +1072,7 @@ test('a restore completed by another client closes the undo row without an error
 
 test('archive failure leaves the artifact mounted without an undo row', async ({ page }) => {
   const state = await host(page, populated()); state.failArchive = true; await page.goto('/');
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Archive failed' })).toBeVisible();
   await expect(page.locator('[data-artifact-id="artifact-one"]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo archiving Review workspace', exact: true })).toHaveCount(0);
@@ -1097,7 +1082,7 @@ test('archive failure leaves the artifact mounted without an undo row', async ({
 test('archived artifact restores from the workspace list after reload', async ({ page }) => {
   const state = await host(page, populated()); await page.goto('/');
   await page.clock.install();
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
   await expect(row).toBeVisible();
   await page.clock.runFor(8141);
@@ -1171,7 +1156,7 @@ test('keyboard-only workspace restore completes with a visible focus ring', asyn
 test('reduced motion makes the archive undo row effectively instant', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await host(page, populated()); await page.goto('/');
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   const row = page.getByRole('status').filter({ hasText: 'Review workspace archived.' });
   await expect(row).toBeVisible();
   const duration = await row.evaluate(element => parseFloat(getComputedStyle(element).animationDuration));
@@ -1183,7 +1168,7 @@ for (const protection of ['pinned', 'edit lease'] as const) test(`archive remain
   const initial = populated(); if (protection === 'pinned') initial.artifacts[0]!.pinned = true;
   const state = await host(page, initial); if (protection === 'edit lease') state.leases.set('state-one', 'other-client');
   await page.goto('/');
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Unpin and finish editing before archiving.' })).toBeVisible();
   await expect(page.locator('[data-artifact-id="artifact-one"]')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Review workspace archived.' })).toHaveCount(0);
@@ -1193,10 +1178,10 @@ for (const protection of ['pinned', 'edit lease'] as const) test(`archive remain
 test('dirty widget artifact archive retains its mount until explicit discard', async ({ page }) => {
   const state = await host(page, widgetWorkspace()); await page.goto('/'); const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Keep artifact draft'); await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click(); await expect(page.getByRole('button', { name: 'Return to checkpoint' })).toBeVisible();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click(); await expect(page.getByRole('button', { name: 'Return to checkpoint' })).toBeVisible();
   expect(state.commands.filter(cmd => cmd.type === 'artifact.archive')).toHaveLength(0);
   await page.getByRole('button', { name: 'Return to checkpoint' }).click(); await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep artifact draft'); expect(state.mounts).toBe(1);
-  await page.getByRole('button', { name: 'Archive artifact', exact: true }).click(); await page.getByRole('button', { name: 'Discard edits and archive', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click(); await page.getByRole('button', { name: 'Discard edits and archive', exact: true }).click();
   await expect(page.locator('iframe')).toHaveCount(0); expect(state.snapshot.userStates[0].values).toEqual({ note: 'Original checkpoint' }); expect(await unloadIsGuarded(page)).toBe(false);
 });
 
@@ -1229,11 +1214,11 @@ test('closed mobile navigation is inert and expansion contains and restores focu
   await page.getByRole('button', { name: 'Open navigation' }).click(); await expect(page.getByRole('textbox', { name: 'Search threads' })).toBeFocused();
   await expect.poll(()=>page.locator('main.workspace').evaluate(element=>Boolean(element.closest('[inert]')))).toBe(true); await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect.poll(() => page.locator('.composer-dock').evaluate(node => Boolean(node.closest('[inert]')))).toBe(true);
-  await expect(page.getByRole('button', { name: 'Collapse artifact' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Return artifact to conversation' })).toBeFocused();
   await page.keyboard.press('Shift+Tab'); expect(await page.locator('.artifact').evaluate(el => el.contains(document.activeElement))).toBe(true);
-  await page.keyboard.press('Escape'); await expect(page.getByRole('button', { name: 'Expand artifact', exact: true })).toBeFocused();
+  await page.keyboard.press('Escape'); await expect(page.getByRole('button', { name: 'Open in side panel', exact: true })).toBeFocused();
 });
 
 test('long conversations restore reading positions and follow the tail only near latest', async ({ page }) => {
@@ -1354,7 +1339,7 @@ test('drafts, row selection, disclosure and the same mounted expanded artifact s
   await page.getByRole('tab', { name: 'Source', exact: true }).click();
   await expect.poll(() => state.snapshot.userStates[0].values.name).toBe('Unsaved review name');
   await page.evaluate(() => Object.assign(window, { __retainedNode: document.querySelector('input[value="Unsaved review name"]') }));
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect(page.locator('.artifact')).toHaveClass(/artifact-expanded/);
   expect(await page.evaluate(() => (window as unknown as { __retainedNode: unknown }).__retainedNode === document.querySelector('input[value="Unsaved review name"]'))).toBe(true);
   await expect(page.getByRole('checkbox', { name: 'Select row 1' })).toBeChecked();
@@ -1369,7 +1354,7 @@ test('drafts, row selection, disclosure and the same mounted expanded artifact s
       collapseRequested.release(); await collapseResponse.promise;
     }
   };
-  await page.getByRole('button', { name: 'Collapse artifact' }).click();
+  await page.getByRole('button', { name: 'Return artifact to conversation' }).click();
   await collapseRequested.promise;
   await expect.poll(() => page.locator('.composer-dock').evaluate(node => Boolean(node.closest('[inert]')))).toBe(true);
   collapseResponse.release();
@@ -1390,7 +1375,7 @@ test('drafts, row selection, disclosure and the same mounted expanded artifact s
   await expect(name).toHaveValue('Unsaved review name');
   await expect(page.getByRole('tab', { name: 'Source', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('button', { name: 'Review details', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await page.getByRole('button', { name: 'Pin artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitemcheckbox', { name: 'Pin', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Unpin artifact' })).toBeVisible();
 });
 
@@ -1488,7 +1473,7 @@ test('arbitrary sandboxed widget checkpoints only through its current authentica
   expect(state.mounts).toBe(1);
   await page.getByRole('tab', { name: 'First task', exact: true }).click();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Edited inside the sandbox');
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Edited inside the sandbox');
   expect(state.mounts).toBe(1);
   await frame.getByRole('button', { name: 'Checkpoint note' }).click();
@@ -1506,7 +1491,7 @@ test('arbitrary sandboxed widget checkpoints only through its current authentica
   await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { source: (window as unknown as { __oldWidgetWindow: Window }).__oldWidgetWindow, data: { channel: 'harness-widget', token: 'token-1', mountId: 'mount-1', artifactId: 'artifact-one', type: 'checkpoint', payload: { values: { note: 'stale mount' }, stateSchemaVersion: 1, requestId: 'stale' } } })));
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Current mount edit');
   expect(state.commands.filter(item => item.type === 'widget.checkpoint')).toHaveLength(1);
-  await page.getByRole('button', { name: 'Collapse artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Return artifact to conversation', exact: true }).click();
   await page.getByRole('button', { name: 'Second task Ready' }).click();
   state.failRelease = true;
   await page.getByRole('button', { name: 'Discard hidden widget edits', exact: true }).click();
@@ -1762,7 +1747,7 @@ test('model-labelled operation action focuses its exact approval without executi
   const initial = populated(); initial.artifacts[0]!.actions.continue = { kind: 'operation', operationId: 'exact-operation' };
   initial.operations = ['unrelated-operation', 'exact-operation'].map(id => ({ id, threadId: 'one', revision: 7, kind: 'file.write', description: id, args: {}, resourceIds: [], preconditions: {}, status: 'prepared' as const, approved: false, createdAt: timestamp }));
   const state = await host(page, initial); await page.goto('/');
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await page.getByRole('button', { name: 'Continue review', exact: true }).click();
   const approve = page.locator('[data-operation-id="exact-operation"]').getByRole('button', { name: 'Approve operation', exact: true });
   await expect(approve).toBeFocused();

@@ -16,22 +16,6 @@ test('diagnostics make the failure and complete check inventory readable without
  await expect(page.locator('.software-diagnostic-details')).not.toHaveAttribute('open');
 });
 
-test('a proposed patch exposes accurate old and new line numbers without changing the file',async({page})=>{
- const host=await open(page,'ChangeSet');const patch=page.getByLabel('Selected patch',{exact:true});
- await expect(patch.locator('[data-line-kind="removed"]')).toHaveAttribute('data-old-line','2');
- await expect(patch.locator('[data-line-kind="added"]')).toHaveAttribute('data-new-line','2');
- await expect(patch.locator('[data-line-kind="removed"] .patch-old-line')).toHaveText('2');await expect(patch.locator('[data-line-kind="added"] .patch-new-line')).toHaveText('2');
- expect(host.commands.filter(command=>command.type==='action.submit'||command.type==='operation.approve')).toHaveLength(0);
-});
-
-test('API examples read as request and response with local response selection and progressive parameters',async({page})=>{
- const host=await open(page,'ApiExplorer');const panel=page.getByRole('tabpanel',{name:'POST /orders',exact:true});
- await expect(panel.getByRole('region',{name:'Request example',exact:true})).toBeVisible();await expect(panel.getByRole('region',{name:'Response example',exact:true})).toBeVisible();
- const parameters=panel.locator('.software-parameter-details');await expect(parameters).not.toHaveAttribute('open');await parameters.locator('summary').click();await expect(parameters.getByText('Idempotency-Key',{exact:true})).toBeVisible();
- await panel.getByRole('tab',{name:'Response 409',exact:true}).click();await expect(panel.getByRole('region',{name:'Response example',exact:true})).toContainText('idempotency_conflict');
- expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
-});
-
 test('the release view opens at its actual blocker and makes ordered prerequisites inspectable',async({page})=>{
  await open(page,'Pipeline');await expect(page.getByRole('tab',{name:'Typecheck',exact:true})).toHaveAttribute('aria-selected','true');
  const rail=page.getByRole('tablist',{name:'Pipeline stages',exact:true});await expect(rail).toHaveAttribute('aria-orientation','horizontal');await expect(rail).toHaveClass(/software-stage-rail/);

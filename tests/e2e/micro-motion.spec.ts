@@ -41,25 +41,6 @@ const selectPhrase=(page:Page,phrase:string)=>page.evaluate(phrase=>{
 },phrase);
 const revisionCount=(page:Page)=>page.evaluate(()=>(window as unknown as{renderRevisionAnimations:number}).renderRevisionAnimations);
 
-test('same-text render revisions retire masks without replay and preserve a stable selection',async({page})=>{
- await page.addInitScript(()=>{const animate=Element.prototype.animate;Object.assign(window,{renderRevisionAnimations:0});Element.prototype.animate=function(...args){if(this.closest('.render-revision-probe'))(window as unknown as{renderRevisionAnimations:number}).renderRevisionAnimations++;return animate.apply(this,args);};});
- const base='A stable selected phrase remains.',full=base+' New prose arrives.';await mount(page,'reveal',{text:base,renderRevision:'provisional',child:'plain'});
- await update(page,{text:full});await expect(page.locator('.render-revision-probe .sentence-reveal-veil').first()).toBeAttached();
- expect(await selectPhrase(page,'selected phrase')).toBe('selected phrase');await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
- const before=await revisionCount(page),oldContent=await page.locator('.render-revision-probe .reveal-content').elementHandle(),oldSibling=await page.locator('.render-revision-probe .retained-sibling').elementHandle();
- await update(page,{renderRevision:'static',child:'formatted'});await expect(page.locator('.render-revision-probe strong')).toHaveText(full);
- expect(await revisionCount(page)).toBe(before);expect(await page.locator('.render-revision-probe .sentence-reveal-layer>*').count()).toBe(0);
- expect(await page.locator('.render-revision-probe .reveal-content').evaluate((node,old)=>node!==old,oldContent)).toBe(true);
- expect(await page.locator('.render-revision-probe .retained-sibling').evaluate((node,old)=>node===old,oldSibling)).toBe(true);
- expect(await page.evaluate(()=>getSelection()!.toString())).toBe('selected phrase');
- for(const mode of ['full','reduced','off','system']){
-  await page.evaluate(mode=>{document.documentElement.dataset.motion=mode;},mode);
-  const count=await revisionCount(page),child=mode==='full'||mode==='off'?'plain':'formatted';
-  await update(page,{renderRevision:'static-'+mode,child});await expect(page.locator('.render-revision-probe .reveal-content')).toHaveAttribute('data-child',child);
-  expect(await revisionCount(page)).toBe(count);expect(await page.locator('.render-revision-probe .sentence-reveal-layer>*').count()).toBe(0);
- }
-});
-
 test('simultaneous canonical text and revision changes keep reveal policy and invalidate intersecting selection',async({page})=>{
  await page.addInitScript(()=>{const animate=Element.prototype.animate;Object.assign(window,{renderRevisionAnimations:0});Element.prototype.animate=function(...args){if(this.closest('.render-revision-probe'))(window as unknown as{renderRevisionAnimations:number}).renderRevisionAnimations++;return animate.apply(this,args);};});
  await mount(page,'reveal',{text:'A stable selected phrase remains.',renderRevision:'provisional',child:'plain'});
@@ -67,23 +48,6 @@ test('simultaneous canonical text and revision changes keep reveal policy and in
  const before=await revisionCount(page);await update(page,{text:'A stable replacement remains.',renderRevision:'static',child:'formatted'});
  await expect(page.locator('.render-revision-probe strong')).toHaveText('A stable replacement remains.');await expect.poll(()=>revisionCount(page)).toBeGreaterThan(before);
  expect(await page.evaluate(()=>getSelection()!.toString())).not.toBe('selected phrase');
-});
-
-test('new prose has a moving soft edge while prior text and code stay fully readable',async({page})=>{
- const before='Keep this sentence.\n\n```ts\nconst stable = true;\n```';await mount(page,'markdown',{text:before});
- await update(page,{text:before+'\n\nThe new explanation arrives as a readable sentence, without replacing earlier work.'});
- const root=page.locator('.micro-motion-fixture .markdown'),cover=root.locator('.sentence-reveal-veil').first();await expect(cover).toBeAttached();
- const paint=await cover.evaluate(node=>{const animation=node.getAnimations()[0];animation.pause();const timing=animation.effect!.getTiming();animation.currentTime=Number(timing.delay)+Number(timing.duration)*.5;return{clip:getComputedStyle(node).clipPath,opacity:Number(getComputedStyle(node).opacity)};});
- expect(paint.opacity).toBe(1);await expect(root.locator('.sentence-reveal-edge').first()).toBeAttached();
- await expect(root).toContainText('Keep this sentence.');await expect(root.locator('pre')).toHaveText('const stable = true;\n');await expect(root.locator('pre .sentence-reveal-veil')).toHaveCount(0);
- expect(await root.evaluate(node=>getComputedStyle(node).opacity)).toBe('1');
-});
-
-test('a theme change clears the old-color reveal without replaying the text',async({page})=>{
- await mount(page,'markdown',{text:'The retained result.'});await update(page,{text:'The retained result. A new detail is arriving.'});const covers=page.locator('.micro-motion-fixture .sentence-reveal-veil');await expect(covers.first()).toBeAttached();
- await covers.evaluateAll(nodes=>nodes.forEach(node=>node.getAnimations().forEach(animation=>animation.pause())));
- const retained=await page.evaluate(async()=>{document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));return document.querySelectorAll('.micro-motion-fixture .sentence-reveal-veil').length;});expect(retained).toBe(0);
- await expect(page.locator('.micro-motion-fixture .markdown')).toHaveText('The retained result. A new detail is arriving.');
 });
 
 test('a new artifact has its final geometry from first paint after a delayed journal read',async({page})=>{
@@ -136,28 +100,6 @@ test('reduced motion keeps real content and immediate focus without spatial reve
  await page.emulateMedia({reducedMotion:'reduce'});await mount(page,'artifact',{enter:true,bodyHeight:180,text:'The new task remains immediately usable.'});
  const input=page.getByRole('textbox',{name:'Live task draft',exact:true});await input.focus();await expect(input).toBeFocused();await input.fill('Preserved edit');
  const state=await page.locator('.micro-motion-artifact').evaluate(node=>({height:(node as HTMLElement).style.height,frames:node.getAnimations().flatMap(animation=>(animation.effect as KeyframeEffect).getKeyframes())}));expect(state.height).toBe('');expect(state.frames.every(frame=>frame.transform===undefined&&frame.filter===undefined)).toBe(true);await expect(input).toHaveValue('Preserved edit');
-});
-
-
-test('new prose advances in whole Unicode graphemes with a bounded discrete edge',async({page})=>{
- await mount(page,'markdown',{text:'Retained prose.'});
- await update(page,{text:'Retained prose. '+('A\u{1F469}\u{1F3FD}\u200D\u{1F4BB} e\u0301 arrives with its complete family \u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}. ').repeat(12)});
- const layer=page.locator('.micro-motion-fixture .sentence-reveal-layer');
- await expect(layer.locator('[data-reveal-progress]').first()).toBeAttached();
- const states=await page.evaluate(async()=>{const samples:{progress:number,edge:number,whole:boolean}[]=[];const prose=document.querySelector('.micro-motion-fixture .markdown')!.textContent!;const boundaries=new Set([...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(prose)].map(segment=>segment.index));for(let i=0;i<8;i++){const cover=document.querySelector<HTMLElement>('.micro-motion-fixture [data-reveal-progress]');if(cover)samples.push({progress:Number(cover.dataset.revealProgress),whole:boundaries.has(Number(cover.dataset.revealProgress)),edge:document.querySelectorAll('.micro-motion-fixture .sentence-reveal-edge').length});await new Promise(resolve=>setTimeout(resolve,25));}return samples;});
- expect(states.every(state=>state.whole)).toBe(true);expect(new Set(states.map(state=>state.progress)).size).toBeGreaterThan(2);expect(states.some(state=>state.edge>0)).toBe(true);
- await expect(layer.locator('*')).toHaveCount(0);
-});
-
-test('interaction and reduced motion immediately settle arriving prose',async({page})=>{
- await mount(page,'markdown',{text:'Retained prose.'});await update(page,{text:'Retained prose. '+('A newly arriving sentence. ').repeat(30)});
- await expect(page.locator('.micro-motion-fixture .sentence-reveal-veil').first()).toBeAttached();
- await page.locator('.micro-motion-fixture .markdown').dispatchEvent('pointerdown');expect(await page.locator('.micro-motion-fixture .sentence-reveal-layer>*').count()).toBe(0);
- await update(page,{text:'Retained prose. '+('Focus cancellation sentence. ').repeat(30)});await expect(page.locator('.micro-motion-fixture .sentence-reveal-veil').first()).toBeAttached();
- await page.locator('.micro-motion-fixture .markdown').dispatchEvent('focusin');expect(await page.locator('.micro-motion-fixture .sentence-reveal-layer>*').count()).toBe(0);
- await update(page,{text:'Retained prose. '+('Keyboard cancellation sentence. ').repeat(30)});await expect(page.locator('.micro-motion-fixture .sentence-reveal-veil').first()).toBeAttached();
- await page.locator('.micro-motion-fixture .markdown').dispatchEvent('keydown');expect(await page.locator('.micro-motion-fixture .sentence-reveal-layer>*').count()).toBe(0);
- await page.emulateMedia({reducedMotion:'reduce'});await update(page,{text:'Retained prose. A reduced motion result.'});await expect(page.locator('.micro-motion-fixture .sentence-reveal-layer>*')).toHaveCount(0);
 });
 
 

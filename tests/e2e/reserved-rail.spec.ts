@@ -73,7 +73,7 @@ async function open(page:Page,value=snapshot()){
 
 test('workspace artifact stays inside its panel while summaries yield space and keeps the same renderer',async({page})=>{
  await page.setViewportSize({width:1920,height:1080});await open(page);await showUsage(page);
- const text=await page.getByText('Inspect the checkout calculation.',{exact:true}).elementHandle();await page.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();
+ const text=await page.getByText('Inspect the checkout calculation.',{exact:true}).elementHandle();await page.getByRole('button',{name:'Open in side panel',exact:true}).click();
  const panel=page.getByRole('region',{name:'Workspace panel',exact:true}),artifact=page.locator('.artifact-in-workspace');await expect(panel).toBeVisible();await expect(artifact).toBeVisible();
  await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeHidden();
  await expect.poll(async()=>{const w=await panel.boundingBox(),a=await artifact.boundingBox();return Boolean(w&&a&&Math.abs(w.x+w.width-1920)<1&&a.x>=w.x&&a.x+a.width<=w.x+w.width+1);}).toBe(true);
@@ -92,7 +92,7 @@ test('the usage summary stays in its rail until an explicit artifact panel takes
  await page.setViewportSize({width:1600,height:1000});await open(page);await showUsage(page);await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();const main=(await frame.boundingBox())!,dock=(await page.getByRole('complementary',{name:'Conversation summaries',exact:true}).boundingBox())!;expect(dock.y).toBeGreaterThanOrEqual(main.y+main.height-1);expect(dock.x+dock.width).toBeCloseTo(main.x+main.width,0);expect(dock.height).toBeLessThanOrEqual(110);
  const planClose=page.locator('.floating-task-plan').getByRole('button',{name:'Close Task plan',exact:true});
  if(await planClose.isVisible())await planClose.click();
- await page.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();await expect.poll(async()=>{const main=await frame.boundingBox(),panel=await page.locator('.workspace-right').boundingBox();return panel&&main?panel.x>main.x+main.width-1&&panel.x+panel.width>1580&&main.width<1100:null;}).toBe(true);
+ await page.getByRole('button',{name:'Open in side panel',exact:true}).click();await expect.poll(async()=>{const main=await frame.boundingBox(),panel=await page.locator('.workspace-right').boundingBox();return panel&&main?panel.x>main.x+main.width-1&&panel.x+panel.width>1580&&main.width<1100:null;}).toBe(true);
 });
 
 test('narrow explicit tools occupy a bounded flow region without covering composer or Stop',async({page})=>{

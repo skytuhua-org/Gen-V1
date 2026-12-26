@@ -7,7 +7,7 @@ describe('overlay entry motion', () => {
   beforeAll(async () => {
     const paths = ['packages/ui-shell/tokens.css', 'packages/ui-shell/popover-motion.css', 'packages/ui-shell/controls.css', 'apps/web/src/styles.css',
       'apps/web/src/shell.css', 'apps/web/src/settings.css', 'apps/web/src/appearance.css',
-      'apps/web/src/thread-hover/thread-hover.css', 'apps/web/src/relationship-graph.css'];
+      'apps/web/src/thread-hover/thread-hover.css'];
     css = (await Promise.all(paths.map(path => readFile(path, 'utf8')))).map(source => source.replace(/@import[^;]+;/g, '')).join('\n');
     browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
   });

@@ -44,7 +44,7 @@ let browser: Browser, server: Server, base: string;
 describe('artifact draft recovery (#1964)', () => {
   beforeAll(async () => {
     const script = (await build({ stdin: { contents: fixture, resolveDir: process.cwd(), loader: 'tsx' }, loader: { '.css': 'empty' }, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"' } })).outputFiles[0]!.text;
-    const cssFiles = ['packages/ui-shell/tokens.css', 'apps/web/src/styles.css', 'apps/web/src/task-motion.css', 'apps/web/src/task-interface.css', 'apps/web/src/task-table.css', 'apps/web/src/loading-state.css', 'apps/web/src/markdown.css', 'apps/web/src/sentence-reveal.css', 'apps/web/src/frontend-fidelity.css'];
+    const cssFiles = ['packages/ui-shell/tokens.css', 'apps/web/src/styles.css', 'apps/web/src/task-motion.css', 'apps/web/src/task-interface.css', 'apps/web/src/task-table.css', 'apps/web/src/loading-state.css', 'apps/web/src/markdown.css', 'apps/web/src/frontend-fidelity.css'];
     const css = (await Promise.all(cssFiles.map(file => readFile(file, 'utf8')))).join('\n');
     server = createServer((_request, response) => { response.setHeader('content-type', 'text/html; charset=utf-8'); response.end(`<style>${css}</style><div id="root"></div><script>${script}</script>`); });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -69,8 +69,8 @@ describe('artifact draft recovery (#1964)', () => {
     await pw(page.getByLabel('Artifact note', { exact: true })).toHaveValue('Original content');
     // First editor context: save a newer revision on the host.
     await page.getByLabel('Artifact note', { exact: true }).fill('Newer saved content');
-    await pw(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15000 });
-    expect(snapshot.userStates[0]!.revision).toBe(1);
+    await pw.poll(() => snapshot.userStates[0]!.revision, { timeout: 15000 }).toBe(1);
+    await pw(page.locator('.save-state')).toHaveCount(0);
     // Crash-window journal state: an older draft still sits in the journal.
     await page.evaluate(() => (window as any).writeDraft('state:task-state', { baseRevision: 0, values: { note: 'Stale recovered draft' } }));
     await page.getByRole('button', { name: 'Unmount artifact', exact: true }).click();
@@ -87,7 +87,8 @@ describe('artifact draft recovery (#1964)', () => {
     expect(await page.evaluate(() => (window as any).readDraft('state:task-state'))).toEqual({ baseRevision: 0, values: { note: 'Stale recovered draft' } });
     // Editing on top of the newer revision still saves normally.
     await page.getByLabel('Artifact note', { exact: true }).fill('Newest user edit');
-    await pw(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15000 });
+    await pw.poll(() => snapshot.userStates[0]!.revision, { timeout: 15000 }).toBe(2);
+    await pw(page.locator('.save-state')).toHaveCount(0);
     expect(snapshot.userStates[0]!.values.note).toBe('Newest user edit');
     expect(snapshot.userStates[0]!.revision).toBe(2);
   });
@@ -96,15 +97,16 @@ describe('artifact draft recovery (#1964)', () => {
     const { page, snapshot } = await openPage();
     await page.getByRole('button', { name: 'Mount artifact', exact: true }).click();
     await page.getByLabel('Artifact note', { exact: true }).fill('Newer saved content');
-    await pw(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15000 });
-    expect(snapshot.userStates[0]!.revision).toBe(1);
+    await pw.poll(() => snapshot.userStates[0]!.revision, { timeout: 15000 }).toBe(1);
+    await pw(page.locator('.save-state')).toHaveCount(0);
     // A draft recovered on top of the current revision applies and saves normally.
     await page.evaluate(() => (window as any).writeDraft('state:task-state', { baseRevision: 1, values: { note: 'Legitimate recovery' } }));
     await page.getByRole('button', { name: 'Unmount artifact', exact: true }).click();
     await page.getByRole('button', { name: 'Mount artifact', exact: true }).click();
     await pw(page.getByLabel('Artifact note', { exact: true })).toHaveValue('Legitimate recovery', { timeout: 10000 });
     await page.getByRole('button', { name: 'Recovered draft · save to sync' }).click();
-    await pw(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 15000 });
+    await pw.poll(() => snapshot.userStates[0]!.revision, { timeout: 15000 }).toBe(2);
+    await pw(page.locator('.save-state')).toHaveCount(0);
     expect(snapshot.userStates[0]!.values.note).toBe('Legitimate recovery');
   });
 });

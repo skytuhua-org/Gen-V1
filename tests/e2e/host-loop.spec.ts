@@ -316,7 +316,7 @@ test('generated operation button requires native approval; restart restores with
   await sendFixture(page, 'operation', host); stage('operation-prepared');
   const artifact = region(page, 'Evidence document');
   await expect(artifact.getByRole('button', { name: 'Apply document replacement' })).toBeVisible();
-  await artifact.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await artifact.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await artifact.getByRole('button', { name: 'Apply document replacement' }).click();
   const approval = region(page, 'Operation approval');
   await expect(approval.getByRole('button', { name: 'Approve operation', exact: true })).toBeFocused();
@@ -390,12 +390,12 @@ test('generated app validates mount tickets, source/channel/current nonce/state;
   const frameHandle = await iframe.elementHandle();
   await iframe.evaluate(element => Object.assign(window, { fixtureIframe: element }));
   await frame.getByRole('textbox', { name: 'Notebook note' }).fill('State remains in this exact iframe while expanded.');
-  await region(page, 'Growing knowledge notebook').getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await region(page, 'Growing knowledge notebook').getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect(region(page, 'Growing knowledge notebook')).toHaveClass(/artifact-expanded/);
   expect(await iframe.evaluate(element => element === (window as unknown as { fixtureIframe: Element }).fixtureIframe)).toBe(true);
   expect(await iframe.getAttribute('src')).toBe(firstUrl);
   await expect(frame.getByRole('textbox', { name: 'Notebook note' })).toHaveValue('State remains in this exact iframe while expanded.');
-  await region(page, 'Growing knowledge notebook').getByRole('button', { name: 'Collapse artifact', exact: true }).click();
+  await region(page, 'Growing knowledge notebook').getByRole('button', { name: 'Return artifact to conversation', exact: true }).click();
   const valid = Object.fromEntries(new URLSearchParams(new URL(firstUrl!).hash.slice(1)));
   const initialCheckpoints = host.commands.filter(value => value.type === 'widget.checkpoint').length;
   // Same identities, wrong source WindowProxy: an actual parent postMessage.

@@ -8,18 +8,6 @@ const naturalOrder = new Intl.Collator(undefined, { numeric: true });
 
 // Declared numeric columns keep all significant digits; String() would switch to exponent notation.
 export const tableCellText = (value: unknown, column: Pick<TableColumn, 'type'>): string => column.type === 'number' && typeof value === 'number' ? numberFormatter.format(value) : tableText(value);
-export const columnWidth = (width: number, minimum = 90) => Math.round(Math.max(minimum, Math.min(420, width)));
-export function keyboardWidth(width: number, key: string, minimum = 90) {
-  return key === 'Home' ? minimum : key === 'End' ? Math.max(minimum, 420) : columnWidth(width + (key === 'ArrowRight' ? 20 : -20), minimum);
-}
-export function reconcileOrder(order: string[], keys: string[]) {
-  return [...order.filter(key => keys.includes(key)), ...keys.filter(key => !order.includes(key))];
-}
-export function moveColumn(order: string[], key: string, position: number) {
-  const next = order.filter(value => value !== key);
-  next.splice(Math.max(0, Math.min(next.length, position)), 0, key);
-  return next;
-}
 export function cycleSort(sort: TableSort, key: string): TableSort {
   return sort?.key !== key ? { key, direction: 'ascending' } : sort.direction === 'ascending' ? { key, direction: 'descending' } : null;
 }
@@ -73,14 +61,4 @@ export function tableView(rows: unknown[], columns: TableColumn[], query: string
 export function tableRowWindow<T>(view: T[], shown: number) {
   const end = Math.min(view.length, Math.max(0, Math.trunc(shown)));
   return { rows: view.slice(0, end), remaining: view.length - end };
-}
-
-/** Bound per-update minima measurement to a strided sample that always covers
- * the first and last rows; small sets pass through unchanged. */
-export function measuredRowSample<T>(rows: T[], limit: number): T[] {
-  if (rows.length <= limit) return rows;
-  const stride = Math.ceil(rows.length / limit);
-  const sample = rows.filter((_, index) => index % stride === 0);
-  if (sample.at(-1) !== rows.at(-1)) sample.push(rows.at(-1)!);
-  return sample;
 }

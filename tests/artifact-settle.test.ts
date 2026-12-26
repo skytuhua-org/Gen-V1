@@ -88,7 +88,7 @@ createRoot(document.getElementById('root')!).render(<Fixture />);
 
 let css: string;
 beforeAll(async () => {
-  const cssFiles = ['packages/ui-shell/tokens.css', 'apps/web/src/styles.css', 'apps/web/src/task-motion.css', 'apps/web/src/task-interface.css', 'apps/web/src/task-table.css', 'apps/web/src/loading-state.css', 'apps/web/src/markdown.css', 'apps/web/src/sentence-reveal.css', 'apps/web/src/frontend-fidelity.css'];
+  const cssFiles = ['packages/ui-shell/tokens.css', 'apps/web/src/styles.css', 'apps/web/src/task-motion.css', 'apps/web/src/task-interface.css', 'apps/web/src/task-table.css', 'apps/web/src/loading-state.css', 'apps/web/src/markdown.css', 'apps/web/src/frontend-fidelity.css'];
   css = (await Promise.all(cssFiles.map(file => readFile(file, 'utf8')))).join('\n');
 });
 const host = useBundledBrowserServer(fixture, {
@@ -101,23 +101,21 @@ const host = useBundledBrowserServer(fixture, {
 
 type EntranceRecord = { target: string; journalHeld: boolean; artifactPending: boolean; duration: number; frames: Array<{ opacity?: string; transform?: string }>; height: number; afterTop?: number };
 type Paint = { height: number | null; afterTop: number; pending: boolean; restoring: boolean; statusVisible: boolean; artifactVisible: boolean };
-type ProbeWindow = Window & { artifactEntrances: EntranceRecord[]; artifactAnimations: Animation[]; artifactPaints: Paint[]; artifactJournalPending?: boolean };
+type ProbeWindow = Window & { artifactEntrances: EntranceRecord[]; artifactPaints: Paint[]; artifactJournalPending?: boolean };
 type Geometry = { height: number; afterTop: number; branchOuter: number | null; branchInner: number | null; answerInner: number | null };
 
 // Each page starts with an empty local journal so tests cannot leak state; sessionStorage
 // marks the first document so a reload (journal-recovery test) keeps what it saved.
 const resetJournal = `if (!sessionStorage.getItem('journal-reset-done')) { indexedDB.deleteDatabase('generative-harness-journal'); sessionStorage.setItem('journal-reset-done', '1'); }`;
 const probes = `
-  (window.artifactEntrances = [], window.artifactAnimations = [], window.artifactPaints = []);
+  (window.artifactEntrances = [], window.artifactPaints = []);
   const animate = Element.prototype.animate;
   Element.prototype.animate = function (frames, options) {
     const animation = animate.call(this, frames, options);
     if (this.matches('.artifact,.artifact > .artifact-body')) {
-      animation.pause();
       const effect = this.getAnimations().find(item => item === animation).effect;
       const shell = this.closest('.artifact');
       window.artifactEntrances.push({ target: this.className, journalHeld: window.artifactJournalPending === true, artifactPending: shell.getAttribute('data-artifact-pending') === 'true', duration: Number(effect.getTiming().duration), frames: effect.getKeyframes().map(frame => ({ opacity: frame.opacity, transform: frame.transform })), height: shell.getBoundingClientRect().height, afterTop: document.querySelector('[data-after-artifact]')?.getBoundingClientRect().top });
-      window.artifactAnimations.push(animation);
     }
     return animation;
   };
@@ -150,8 +148,7 @@ async function geometry(page: Page): Promise<Geometry> {
 async function settleBranch(page: Page, open: boolean) {
   // `open` must be an evaluate argument: closure variables are not serialized
   // into the page, where a bare `open` would resolve to window.open (truthy).
-  // Settle the disclosure's own answer AND branch regions: the answer spring
-  // (280ms) outlives the branch spring (220ms), so waiting on one races.
+  // Settle the disclosure's own answer AND branch regions.
   await expect.poll(async () => page.locator('.disclosure-node').first().evaluate((node, open) => {
     const regions = [node.querySelector('.disclosure > .task-motion-region'), node.querySelector(':scope > .disclosure-branch-region')].filter(Boolean) as HTMLElement[];
     const stuck: string[] = [];
@@ -164,10 +161,8 @@ async function settleBranch(page: Page, open: boolean) {
   }, open), { timeout: 10_000 }).toBe('ok');
 }
 
-async function finishEntrance(page: Page) {
-  await expect.poll(() => entranceCount(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
-  await page.evaluate(() => (window as unknown as ProbeWindow).artifactAnimations.at(-1)!.finish());
-  await pw(page.locator('.artifact')).toHaveAttribute('data-entry-phase', 'settled');
+async function ready(page: Page) {
+  await pw(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
 }
 
 const restoringStatus = (page: Page) => pw(page.locator('.artifact-restoring').getByRole('status', { includeHidden: true })).toHaveText('Restoring Task surface…');
@@ -177,7 +172,7 @@ async function publish(page: Page, options: { journalHeld?: boolean; note?: bool
   // Without a held journal the restore completes before the first paint, so the status may never be observable.
   if (options.journalHeld) { await restoringStatus(page); await releaseArtifactJournal(page); }
   if (options.note !== false) await pw(page.getByRole('textbox', { name: 'Artifact note', exact: true })).toHaveValue('Keep this saved note');
-  await finishEntrance(page);
+  await ready(page);
 }
 
 async function openPage(query: string, options: { hold?: Parameters<typeof holdArtifactJournal>[1] } = {}): Promise<Page> {
@@ -232,65 +227,22 @@ describe('artifact settle and deliberate collapse', () => {
     expect((await paints(page)).some(paint => paint.pending && !paint.artifactVisible), 'the held read samples a hidden artifact reservation').toBe(true);
     await releaseArtifactJournal(page);
     await pw(page.getByRole('textbox', { name: 'Artifact note', exact: true })).toHaveValue('Keep this saved note');
-    await finishEntrance(page);
+    await ready(page);
     const result = await expectArtifactGeometry(page);
     expect(result.paints.some(paint => paint.restoring && paint.height !== null), 'restoration reservation is sampled from the first pending paint').toBe(true);
   });
 
-  it('journal restoration gates the entrance: nothing plays while held, one body reveal after release', async () => {
-    const page = await openPage('?variant=plain', { hold: { note: 'Keep this saved note' } });
-    await page.getByRole('button', { name: 'Publish artifact', exact: true }).click();
-    await restoringStatus(page);
-    expect((await paints(page)).some(paint => paint.pending), 'the journal hold was active during restoration').toBe(true);
-    const premature = (await page.evaluate(() => (window as unknown as ProbeWindow).artifactEntrances)).filter(entry => entry.artifactPending || entry.journalHeld);
-    expect(premature, 'no entrance animation plays while the artifact is pending').toEqual([]);
-    await releaseArtifactJournal(page);
-    await pw(page.getByRole('textbox', { name: 'Artifact note', exact: true })).toHaveValue('Keep this saved note');
-    await expect.poll(() => entranceCount(page), { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
-    const entrances = await page.evaluate(() => (window as unknown as ProbeWindow).artifactEntrances);
-    expect(entrances, 'exactly one entrance plays once the artifact is ready').toHaveLength(1);
-    expect(entrances[0].target).toBe('artifact-body');
-    expect(entrances[0].artifactPending).toBe(false);
-    expect(entrances[0].duration).toBe(220);
-    expect(entrances[0].frames).toEqual([{ opacity: '0', transform: 'translateY(4px)' }, { opacity: '1', transform: 'translateY(0px)' }]);
-    await finishEntrance(page);
-  });
-
-  it('one body entrance keeps outer geometry stable and cleans up when publication is interrupted', async () => {
-    const page = await openPage('?variant=plain&rows=6');
-    await publish(page);
-    const entrances = await page.evaluate(() => (window as unknown as ProbeWindow).artifactEntrances);
-    expect(entrances).toHaveLength(1);
-    expect(entrances[0].target).toBe('artifact-body');
-    const entry = entrances[0];
-    expect(entry.height).toBeGreaterThan(250);
-    const samples = await page.locator('.artifact').evaluate(async node => {
-      const animation = (window as unknown as ProbeWindow).artifactAnimations[0], duration = Number(animation.effect!.getTiming().duration);
-      // Pause before seeking: seeking a finished animation implicitly resumes
-      // it with a pending play task that a later pause() cannot stop.
-      animation.pause();
-      const samples = [];
-      for (const progress of [0, .25, .5, .75, .99]) {
-        animation.currentTime = duration * progress;
-        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-        const body = node.querySelector('.artifact-body')!, style = getComputedStyle(body), shell = getComputedStyle(node);
-        samples.push({ height: node.getBoundingClientRect().height, afterTop: document.querySelector('[data-after-artifact]')!.getBoundingClientRect().top, opacity: Number(style.opacity), translateY: new DOMMatrix(style.transform).m42, shellOpacity: shell.opacity, heightStyle: (node as HTMLElement).style.height, overflowStyle: (node as HTMLElement).style.overflow });
-      }
-      return samples;
-    });
-    for (const sample of samples) {
-      expect(sample.height, 'outer artifact height is final from the first entrance frame').toBeCloseTo(entry.height, 4);
-      expect(sample.afterTop, 'following conversation position is final from the first entrance frame').toBeCloseTo(entry.afterTop!, 4);
-      expect(sample).toMatchObject({ shellOpacity: '1', heightStyle: '', overflowStyle: '' });
-    }
-    expect(samples[0]).toMatchObject({ opacity: 0, translateY: 4 });
-    expect(samples.at(-1)!.translateY).toBeCloseTo(0, 2);
+  it('publishing and restoring an artifact never animate its shell or body', async () => {
+    const page = await openPage('?variant=plain&rows=6', { hold: { note: 'Keep this saved note' } });
+    await publish(page, { journalHeld: true });
+    const published = await geometry(page);
     await page.getByRole('button', { name: 'Unmount artifact', exact: true }).click();
     await pw(page.locator('.artifact')).toHaveCount(0);
-    expect(await page.evaluate(() => (window as unknown as ProbeWindow).artifactAnimations[0].playState)).toBe('idle');
     await page.getByRole('button', { name: 'Restore artifact', exact: true }).click();
     await pw(page.getByRole('textbox', { name: 'Artifact note', exact: true })).toHaveValue('Keep this saved note');
-    expect(await entranceCount(page)).toBe(1);
+    await ready(page);
+    expect((await geometry(page)).height).toBeCloseTo(published.height, 0);
+    expect(await entranceCount(page)).toBe(0);
   });
 
   it('nested disclosures, sibling evidence and focus safety shrink without blank slots', async () => {
@@ -408,7 +360,7 @@ describe('artifact settle and deliberate collapse', () => {
     await pw(error.getByRole('button', { name: /Try again/ })).toBeEnabled();
   });
 
-  it('journal reload restores the bound disclosure state without replaying the entrance', async () => {
+  it('journal reload restores the bound disclosure state without an entrance', async () => {
     const page = await openPage('?variant=disclosure');
     await publish(page);
     await page.getByRole('button', { name: 'Recovered details', exact: true }).click();

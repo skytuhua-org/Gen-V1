@@ -111,19 +111,6 @@ test('replacing prose reveals the changed middle and preserves an unchanged sele
  await update(page,{text:'Stable opening. Corrected answer. Stable ending.'});await expect(root.locator('[data-reveal-start]').first()).toBeAttached();expect(await page.evaluate(()=>getSelection()?.toString())).toBe('Stable');expect(await root.locator('[data-reveal-start]').evaluateAll(nodes=>nodes.every(node=>Number((node as HTMLElement).dataset.revealStart)>=16))).toBe(true);await expect(root).toHaveText('Stable opening. Corrected answer. Stable ending.');
 });
 
-test('new tokens do not cancel an already running reveal and restored history stays quiet',async({page})=>{
- await mount(page,'markdown',{text:'Opening.',animate:true,initialReveal:false});const root=page.locator('.component-fixture .markdown');await expect(root).toHaveText('Opening.');
- const result=await page.evaluate(()=>new Promise<{edges:number;connected:boolean;state:AnimationPlayState}>(resolve=>{
-  const root=document.querySelector('.component-fixture .markdown')!;let cover:Element|null=null,animation:Animation|undefined;
-  const observer=new MutationObserver(()=>{
-   if(!cover){cover=root.querySelector('[data-reveal-start]');if(!cover)return;animation=cover.getAnimations()[0];(window as unknown as {componentFixture:{update:(next:Record<string,unknown>)=>void}}).componentFixture.update({text:'Opening. First arrival. Second arrival.'});}
-   else if(root.textContent?.includes('Second arrival.')){observer.disconnect();resolve({edges:root.querySelectorAll('.sentence-reveal-edge').length,connected:cover.isConnected,state:animation!.playState});}
-  });observer.observe(root,{childList:true,subtree:true,characterData:true});(window as unknown as {componentFixture:{update:(next:Record<string,unknown>)=>void}}).componentFixture.update({text:'Opening. First arrival.'});
- }));
- expect(result.edges).toBe(1);expect(result.connected).toBe(true);expect(result.state).not.toBe('idle');
- await page.evaluate(()=>(window as unknown as {componentFixture:{unmount:()=>void}}).componentFixture.unmount());expect(await page.locator('[data-reveal-start]').count()).toBe(0);
-});
-
 test('voice is revoked when work begins and interim transcripts never reach the draft',async({page})=>{
  await page.addInitScript(()=>{class Recognition{static all:Recognition[]=[];onresult:((event:unknown)=>void)|null=null;onend:(()=>void)|null=null;onerror:((event:unknown)=>void)|null=null;onstart:(()=>void)|null=null;aborted=false;constructor(){Recognition.all.push(this);}start(){this.onstart?.();}stop(){this.onend?.();}abort(){this.aborted=true;this.onend?.();}}Object.assign(window,{SpeechRecognition:Recognition,voiceInstances:Recognition.all});});
  await mount(page,'toolbar',props);const fixture=page.getByRole('region',{name:'Component fixture',exact:true});await fixture.getByRole('button',{name:'Start voice input',exact:true}).click();

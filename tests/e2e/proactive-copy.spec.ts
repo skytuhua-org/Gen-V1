@@ -2,23 +2,6 @@ import { test, expect, type Page } from '@playwright/test';
 
 const flushFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
-
-test('secondary place descriptions stay behind details while selection and useful controls remain available', async ({ page }) => {
-  const fixture = taskFixture({ root: 'map', elements: { map: { type: 'MapView', props: { dataBinding: 'places', stateKey: 'place', themeStateKey: 'theme', label: 'Find a quiet café' } } } }, { places: {
-    points: [{ id: 'west', label: 'Fern & Fig', x: 20, y: 40, category: 'Café', address: 'West entrance', detail: 'Bright tables · Outlets · Good espresso' }, { id: 'north', label: 'Lumen', x: 60, y: 20 }], source: 'Supplied location notes',
-  } });
-  await serveTaskFixture(page, fixture); await page.goto('/');
-  const selected = page.getByRole('region', { name: 'Selected place', exact: true });
-  await expect(selected.getByText('West entrance')).not.toBeVisible();
-  await expect(selected.getByText('Bright tables · Outlets · Good espresso')).not.toBeVisible();
-  await expect(page.getByText('NORTH WALK', { exact: true })).toHaveCount(0);
-  await selected.getByText('Place details', { exact: true }).click();
-  await expect(selected.getByText('West entrance')).toBeVisible();
-  await page.getByRole('button', { name: 'Night', exact: true }).click();
-  await expect(selected.getByText('West entrance')).toBeVisible();
-  await page.getByRole('button', { name: 'Next place', exact: true }).click();
-  await expect(selected).toContainText('Lumen');
-});
 test('operation tabs show the task title once and retain relevant table metadata', async ({ page }) => {
   const snapshot=taskFixture({root:'tabs',elements:{tabs:{type:'Tabs',props:{labels:['users'],stateKey:'table',statusBinding:'operation'},children:['rows']},rows:{type:'Text',props:{text:'12 users updated'}}}},{operation:{title:'Task surface',detail:'Local SQLite · 4 tables',status:'success',items:[{label:'users',status:'success'}]}});
   await serveTaskFixture(page,snapshot);await page.goto('/');

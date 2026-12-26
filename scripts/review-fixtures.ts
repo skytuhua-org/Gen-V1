@@ -1,9 +1,7 @@
 import type { SurfaceSpec, ElementSpec } from '../packages/contracts/index.ts';
 import { CAPABILITIES, validateSurface } from '../packages/ui-catalog/index.ts';
-import {explorationElements} from './exploration-review-data.ts';
-import type {ComparisonData,StatsData} from '../packages/ui-catalog/everyday.ts';
-import type {ReviewQueueData,EditableTableData,ParameterControlsData} from '../packages/ui-catalog/interactions.ts';
-export const INTERACTION_REVIEW_DATA:{ReviewQueue:ReviewQueueData;EditableTable:EditableTableData;ParameterControls:ParameterControlsData}={
+import type {ComparisonData} from '../packages/ui-catalog/everyday.ts';
+export const INTERACTION_REVIEW_DATA={
  ReviewQueue:{title:'Review the release notes',source:'Bundled illustrative notes. Decisions are review feedback, never permission to publish.',items:[{id:'summary',label:'Opening summary',detail:'A shorter explanation of the checkout repair.',evidence:[{label:'Proposed',value:'Checkout totals now include item quantity.'}]},{id:'compatibility',label:'Compatibility note',detail:'Describe the unchanged public interface.',evidence:[{label:'Proposed',value:'Existing callers require no changes.'}]},{id:'timing',label:'Publication timing',detail:'Choose the release window with the team.'}]},
  EditableTable:{title:'Adjust the delivery list',source:'Bundled illustrative delivery records. Submitting edits sends a proposal; no external records are changed.',columns:[{id:'item',label:'Item',type:'text',readOnly:true},{id:'quantity',label:'Quantity',type:'number',required:true,min:1,max:50,step:1},{id:'priority',label:'Priority',type:'choice',options:[{value:'normal',label:'Normal'},{value:'urgent',label:'Urgent'}]},{id:'ready',label:'Ready',type:'boolean'}],rows:[{id:'prints',label:'Prints',values:{item:'Print set',quantity:4,priority:'normal',ready:false}},{id:'frames',label:'Frames',values:{item:'Frame set',quantity:2,priority:'normal',ready:true}}]},
  ParameterControls:{title:'Tune the export',source:'Bundled illustrative export parameters. Apply sends values to the owning task; no export is executed.',controls:[{id:'quality',label:'Quality',type:'range',value:85,min:50,max:100,step:5,required:true},{id:'width',label:'Width',type:'number',value:1600,min:640,max:3840,step:160,required:true},{id:'format',label:'Format',type:'choice',value:'png',options:[{value:'png',label:'PNG'},{value:'webp',label:'WebP'}],required:true},{id:'metadata',label:'Include metadata',type:'boolean',value:false}]},
@@ -20,7 +18,7 @@ export const SIGNING_BOX = { page: 1, x: 76, y: 214, width: 300, height: 60 };
 const node = (type: string, props: Record<string, unknown>, children?: string[]): ElementSpec => ({ type, props, ...(children ? { children } : {}) });
 /** Only the recorder inputs this obviously synthetic value; it is never task data. */
 export const SYNTHETIC_REVIEW_TOKEN='SYNTHETIC_REVIEW_TOKEN_NOT_A_SECRET';
-export const EVERYDAY_REVIEW_DATA:{Stats:StatsData;Comparison:ComparisonData}={
+export const EVERYDAY_REVIEW_DATA:{Stats:Record<string,unknown>;Comparison:ComparisonData}={
   Stats:{title:'Project activity',period:'Last 7 days',source:'Bundled illustrative project observations; no live monitoring connection.',metrics:[
     {id:'requests',label:'Requests',value:12480,comparison:{value:18,label:'versus the previous 7 days',unit:'percent',favorable:true},series:[{label:'Mon',value:1320},{label:'Tue',value:1640},{label:'Wed',value:1880},{label:'Thu',value:1760},{label:'Fri',value:1960},{label:'Sat',value:1830},{label:'Sun',value:2090}]},
     {id:'latency',label:'Response time',value:184,unit:'ms',comparison:{value:-26,label:'versus the previous 7 days',unit:'absolute',favorable:true},series:[{label:'Mon',value:230},{label:'Tue',value:215},{label:'Wed',value:224},{label:'Thu',value:196},{label:'Fri',value:200},{label:'Sat',value:190},{label:'Sun',value:184}]},
@@ -59,9 +57,8 @@ export { graphSpec, graphData, type PRPhase } from './review-pr.ts';
 
 export function migrationSpec(): SurfaceSpec {
   return { root: 'root', elements: {
-    root: node('Stack', { gap: 'sm' }, ['outcome', 'schema', 'tables', 'sqlDetails']),
+    root: node('Stack', { gap: 'sm' }, ['outcome', 'tables', 'sqlDetails']),
     outcome: node('Markdown', { dataBinding: 'migrationSummary' }),
-    schema: node('RelationshipGraph', { dataBinding: 'migrationSchema', stateKey: 'table', orientation: 'horizontal', label: 'Workspace links' }),
     tables: node('Tabs', { stateKey: 'table', labels: ['workspaces', 'users', 'projects', 'messages'], statusBinding: 'migrationTabs' }, ['workspaces', 'users', 'projects', 'messages']),
     ...Object.fromEntries(['workspaces', 'users', 'projects', 'messages'].map(table => [table, node('Table', { rowsBinding: table, changesBinding: table + 'Changes', rowKey: 'id', columns: [{ key: 'id', label: 'id' }, { key: 'name', label: table === 'messages' ? 'message' : 'name' }, ...(table === 'workspaces' ? [] : [{ key: 'workspace', label: 'workspace_id' }])] })])),
     sqlDetails: node('Disclosure', { title: 'SQL and approval details', stateKey: 'migrationSqlOpen' }, ['sql']),
@@ -71,7 +68,7 @@ export function migrationSpec(): SurfaceSpec {
 export function faqSpec(questions: { id: string; title: string; parent?: string }[]): SurfaceSpec {
   const roots = questions.filter(q => !q.parent).map(q => q.id);
   return { root: 'root', elements: {
-    root: node('Stack', { gap: 'md' }, ['history']), history: node('Stack', { gap: 'sm', scroll: 'bounded', label: 'Question history' }, roots),
+    root: node('Stack', { gap: 'md' }, ['history']), history: node('Stack', { gap: 'sm', label: 'Question history' }, roots),
     ...Object.fromEntries(questions.map(q => [q.id, node('Disclosure', { title: q.title, stateKey: q.id + 'Open', dataBinding: q.id, onOpenActionId: 'answer', payload: { questionId: q.id } }, questions.filter(child => child.parent === q.id).map(child => child.id))])),
   } };
 }
@@ -82,10 +79,9 @@ export const MAP_DATA = {
 };
 export function mapSpec(): SurfaceSpec { return { root: 'map', elements: { map: node('MapView', { dataBinding: 'places', stateKey: 'place', themeStateKey: 'mapTheme', label: 'Around Linden Park', feedbackActionId: 'send' }) } }; }
 
-export function catalogSpec(pdfId: string, pngId: string, annotationId=pngId): SurfaceSpec {
+export function catalogSpec(pdfId: string, pngId: string): SurfaceSpec {
   const spec: SurfaceSpec = { root: 'catalog', elements: {
-    catalog: node('Tabs', { labels: ['Controls', 'Data & visuals', 'Documents', 'Content', 'Development','Everyday','Interactions','Explore','Work objects'], stateKey: 'catalogTab' }, ['controls', 'data', 'documents', 'content','development','everyday','interactions','exploration','workObjects']),
-    ...explorationElements(annotationId),
+    catalog: node('Tabs', { labels: ['Controls', 'Data & visuals', 'Documents', 'Content', 'Development','Everyday','Work objects'], stateKey: 'catalogTab' }, ['controls', 'data', 'documents', 'content','development','everyday','workObjects']),
     controls: node('Grid', { columns: 2, gap: 'lg' }, ['controlPanel', 'stepPanel']),
     controlPanel: node('Panel', { title: 'Delivery' }, ['choice', 'input', 'select', 'toggle', 'form']),
     choice: node('ChoiceList', { stateKey: 'delivery', label: 'Delivery options', options: [{ value: 'download', label: 'Download', detail: 'Local' }, { value: 'review', label: 'Review', detail: 'In conversation' }] }),
@@ -95,39 +91,25 @@ export function catalogSpec(pdfId: string, pngId: string, annotationId=pngId): S
     form: node('Form', { actionId: 'inspect', submitLabel: 'Save choice', payloadFromState: { delivery: 'delivery', note: 'note' } }),
     stepPanel: node('Steps', { stateKey: 'catalogStep', steps: [{ key: 'one', label: 'Inspect' }, { key: 'two', label: 'Continue' }] }, ['stepOne', 'stepTwo']),
     stepOne: node('Text', { text: 'Review your delivery note before continuing.' }), stepTwo: node('Button', { label: 'Continue review', actionId: 'inspect', tone: 'primary' }),
-    data: node('Stack', { gap: 'lg' }, ['metrics', 'table', 'chart', 'graph', 'map', 'timeline', 'tree', 'image']),
+    data: node('Stack', { gap: 'lg' }, ['metrics', 'table', 'chart', 'timeline', 'tree', 'image']),
     metrics: node('Split', { ratio: .5 }, ['metric', 'progress']), metric: node('Metric', { label: 'Records', dataBinding: 'count' }), progress: node('Progress', { label: 'Reviewed records', dataBinding: 'progress', max: 12 }),
     table: node('Table', { rowsBinding: 'rows', stateKey: 'selectedRows', rowKey: 'id', columns: [{ key: 'name', label: 'Name' }, { key: 'value', label: 'Count' }] }),
     chart: node('Chart', { title: 'Supplied counts', rowsBinding: 'rows', kind: 'bar', xKey: 'name', yKey: 'value' }),
-    graph: node('RelationshipGraph', { dataBinding: 'graph', stateKey: 'node', orientation: 'horizontal', label: 'Linked evidence' }), map: node('MapView', { dataBinding: 'places', stateKey: 'place', themeStateKey: 'mapTheme', label: 'Explore places' }),
     timeline: node('Timeline', { rowsBinding: 'events' }), tree: node('Tree', { rowsBinding: 'tree' }), image: node('Image', { resourceId: pngId, alt: 'Locally generated color study' }),
-    documents: node('Stack', { gap: 'lg' }, ['pdfPair', 'document', 'code', 'diff', 'unifiedDiff']), pdfPair: node('Split', { ratio: .55 }, ['pdf', 'signature']),
-    pdf: node('DocumentPreview', { resourceId: pdfId, title: 'Catalog agreement.pdf', fieldStateKeys: { Name: 'name' }, signatureStateKey: 'signature', signatureBox: SIGNING_BOX }), signature: node('SignaturePad', { stateKey: 'signature', nameStateKey: 'name', label: 'Signature controls', initialMode: 'generate' }),
-    document: node('Document', { title: 'Delivery brief', text: 'Confirm the delivery method and keep the original source attached.' }),
+    documents: node('Stack', { gap: 'lg' }, ['document', 'code', 'diff', 'unifiedDiff']),
+    document: node('Document', { title: 'Delivery brief', resourceId: pdfId, download: true, text: 'Confirm the delivery method and keep the original source attached.' }),
     code: node('Code', { code: 'const result = await inspect(source);', language: 'typescript' }), diff: node('Diff', { before: 'const value = 1;', after: 'const value = 2;' }),
     unifiedDiff: node('Diff', { diff: ['--- a/value.ts', '+++ b/value.ts', '@@ -1 +1 @@', '-export const value = 1;', '+export const value = 2;', '--- /dev/null', '+++ b/README.md', '@@ -0,0 +1 @@', '+This is a synthetic review example.'].join('\n') }),
-    content: node('Stack', { gap: 'md' }, ['status', 'text', 'markdown', 'evidence', 'disclosure']), status: node('Status', { dataBinding: 'operation' }), text: node('Text', { text: 'Three groups are ready to review.' }),
-    markdown: node('Markdown', { text: '**Evidence:** 8 items. **Review:** 5 items.' }), evidence: node('EvidenceList', { rowsBinding: 'evidence', title: 'Sources' }),
+    content: node('Stack', { gap: 'md' }, ['status', 'text', 'markdown', 'disclosure']), status: node('Status', { dataBinding: 'operation' }), text: node('Text', { text: 'Three groups are ready to review.' }),
+    markdown: node('Markdown', { text: '**Evidence:** 8 items. **Review:** 5 items.' }),
     disclosure: node('Disclosure', { title: 'What is included?', stateKey: 'detailOpen', text: 'Evidence: 8 items. Review: 5 items. Outcomes: 12 items.' }),
-    development:node('Stack',{gap:'lg'},['diagnostics','changeSet','api','pipeline','dependencyCheck','comparison']),
+    development:node('Stack',{gap:'lg'},['diagnostics','pipeline','comparison']),
     diagnostics:node('Diagnostics',{dataBinding:'diagnostics',stateKey:'selectedFailure'}),
-    changeSet:node('ChangeSet',{dataBinding:'changeSet',stateKey:'selectedChange'}),
-    api:node('ApiExplorer',{dataBinding:'api',stateKey:'selectedEndpoint'}),
     pipeline:node('Pipeline',{dataBinding:'pipeline',stateKey:'selectedStage'}),
-    dependencyCheck:node('DependencyCheck',{dataBinding:'dependencyCheck',stateKey:'selectedFinding'}),
     comparison:node('ImageCompare',{beforeResourceId:pngId,afterResourceId:pngId,stateKey:'catalogImageComparison'}),
-    everyday:node('Stack',{gap:'lg'},['statistics','planComparison','privateToken']),
-    statistics:node('Stats',{dataBinding:'metrics',stateKey:'selectedMetric'}),
+    everyday:node('Stack',{gap:'lg'},['planComparison']),
     planComparison:node('Comparison',{dataBinding:'choices',stateKey:'planChoice',actionId:'inspect',actionLabel:'Save selected plan'}),
-    privateToken:node('CredentialEntry',{slotKey:'projectApiToken',label:'API token',service:'Project API'}),
-    interactions:node('Stack',{gap:'lg'},['reviewQueue','editableTable','exportProposal']),
-    exportProposal:node('Split',{ratio:.55,gap:'md'},['exportSource','parameterControls']),
-    exportSource:node('Image',{resourceId:annotationId,alt:'Source image for the export proposal'}),
-    reviewQueue:node('ReviewQueue',{dataBinding:'reviewItems',stateKey:'reviewDraft',actionId:'inspect',actionLabel:'Send review'}),
-    editableTable:node('EditableTable',{dataBinding:'editableRecords',stateKey:'recordEdits',actionId:'inspect',actionLabel:'Submit changes'}),
-    parameterControls:node('ParameterControls',{dataBinding:'parameters',stateKey:'parameterDraft',actionId:'inspect',actionLabel:'Apply settings'}),
-    workObjects: node('Tabs', { labels: ['Workflow', 'Architecture', 'Trace'], stateKey: 'workObjectTab' }, ['workflowBoard', 'architectureCanvas', 'traceWaterfall']),
-    workflowBoard: node('WorkflowBoard', { dataBinding: 'workBoard', stateKey: 'workBoardDraft', actionId: 'inspect' }),
+    workObjects: node('Tabs', { labels: ['Architecture', 'Trace'], stateKey: 'workObjectTab' }, ['architectureCanvas', 'traceWaterfall']),
     architectureCanvas: node('ArchitectureCanvas', { dataBinding: 'workArchitecture', stateKey: 'workArchitectureView', actionId: 'inspect' }),
     traceWaterfall: node('TraceWaterfall', { dataBinding: 'workTrace', stateKey: 'workTraceView', actionId: 'inspect' }),
   } };

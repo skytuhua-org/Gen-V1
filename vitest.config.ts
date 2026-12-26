@@ -19,7 +19,6 @@ const forceRerunTriggers = [
   // this list synchronized with scripts/spawned-entry-points.json; .py and .ps1
   // entries are already covered by the extension triggers above.
   "**/apps/server/main.ts",
-  "**/apps/web/src/pdf-draft.worker.ts",
   "**/packages/capabilities/pdf-worker.ts",
   "**/packages/capabilities/sqlite-worker.mjs",
   "**/packages/core/trusted-module-resolution-preload.ts",

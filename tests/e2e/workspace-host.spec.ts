@@ -854,7 +854,7 @@ test('Workspace artifact uses the shared chooser and retains the anchored chat d
  const h=await fixture(page,{working:false});await page.getByRole('button',{name:'Open conversation Project investigation',exact:true}).click();
  await page.getByRole('button',{name:'Workspace',exact:true}).click();await addCustomArtifacts(page,h);
  const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Retain the conversation draft');const node=await draft.elementHandle();
- await page.locator('.workspace [data-artifact-id="artifact-a"]').getByRole('button',{name:'Open artifact in workspace',exact:true}).click();
+ await page.locator('.workspace [data-artifact-id="artifact-a"]').getByRole('button',{name:'Open in side panel',exact:true}).click();
  const chooser=page.getByRole('combobox',{name:'Workspace artifact',exact:true});
  await expect(page.locator('.artifact-in-workspace')).toBeVisible();
  const toolbar=await page.locator('.workspace-right .panel-toolbar').boundingBox(),artifact=await page.locator('.artifact-in-workspace').boundingBox();
