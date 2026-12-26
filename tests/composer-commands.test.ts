@@ -18,9 +18,8 @@ it('replaces only the exact command token and preserves surrounding text and car
   expect(replaceCommandToken(text, token)).toEqual({text: 'Before after', caret: 7});
   expect(() => replaceCommandToken('changed', token)).toThrow();
 });
-it('offers the deferred /snippets builtin only when an onSnippets handoff exists', () => {
-  expect(builtinCommands(true).map(item => item.id)).toEqual(['model', 'plan', 'build', 'snippets']);
-  expect(builtinCommands(false).map(item => item.id)).toEqual(['model', 'plan', 'build']);
+it('offers only the kept built-in commands', () => {
+  expect(builtinCommands().map(item => item.id)).toEqual(['model', 'plan', 'build']);
 });
 it('collapses exactly one doubled literal space when a mid-sentence token is replaced (#2306)', () => {
   const mid = commandToken('hi /mo there', 6)!;

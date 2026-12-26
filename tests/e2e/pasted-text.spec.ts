@@ -70,17 +70,6 @@ test('A8: a new conversation keeps chips until its first send',async({page})=>{
  await page.getByRole('button',{name:'Send message',exact:true}).click();await expect.poll(()=>f.sends.length).toBe(1);
  expect(f.sends[0].content).toContain('line 1 of the pasted body');await expect(chip(page)).toBeHidden();
 });
-test('A9: saved drafts round-trip chips',async({page})=>{
- await setup(page,{saved:true});await message(page).fill('Prompt text');await paste(page,bigPaste);
- const fixture=page.locator('[data-saved-drafts-fixture]');await fixture.getByRole('button',{name:'Saved drafts',exact:true}).click();
- await page.getByRole('button',{name:'Save current prompt',exact:true}).click();
- await page.getByLabel('Draft name').fill('Paste draft');await page.getByRole('button',{name:'Save draft',exact:true}).click();
- await page.getByRole('button',{name:'Remove pasted text, 50 lines',exact:true}).click();await expect(chip(page)).toBeHidden();
- await fixture.getByRole('button',{name:'Saved drafts',exact:true}).click();
- await page.getByRole('button',{name:/^(Restore|Restore text only|Review)$/}).click();
- const restore=page.getByRole('dialog').last();await restore.getByRole('button',{name:'Replace text',exact:true}).click();
- await expect(chip(page)).toBeVisible();await expect(message(page)).toHaveValue('Prompt text');
-});
 test('A10: a paste starting with a slash command collapses to a chip, not the command menu',async({page})=>{
  await setup(page);await paste(page,'/btw '+bigPaste);
  await expect(chip(page)).toBeVisible();await expect(message(page)).toHaveValue('');await expect(page.getByRole('listbox')).toBeHidden();

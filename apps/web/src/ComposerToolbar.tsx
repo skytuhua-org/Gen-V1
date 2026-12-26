@@ -65,7 +65,6 @@ export function ComposerModelNotice({source,reasoningDropped,projectName,dropped
 const OVERFLOW_TARGETS=([
  {key:'changes',selector:'.composer-secondary-actions .composer-changes'},
  {key:'create-pr',selector:'.composer-secondary-actions .composer-pr'},
- {key:'saved-drafts',selector:'.saved-drafts-trigger'},
  {key:'usage',selector:'.composer-usage-launcher'},
  {key:'context',selector:'.context-anchor .context-button'},
  {key:'voice',selector:'.composer-voice'},

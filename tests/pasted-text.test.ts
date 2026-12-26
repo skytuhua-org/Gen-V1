@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {pastedTextSchema,readPastedTexts,normalizePaste,countLines,shouldCollapse,firstLine,serializeComposerPrompt,PASTED_TEXT_MAX_COUNT,PASTED_TEXT_MAX_BYTES,PASTE_COLLAPSE_CHARS,type PastedText} from '../apps/web/src/pasted-text';
+import {pastedTextSchema,readPastedTexts,normalizePaste,countLines,shouldCollapse,firstLine,insertDraftText,serializeComposerPrompt,PASTED_TEXT_MAX_COUNT,PASTED_TEXT_MAX_BYTES,PASTE_COLLAPSE_CHARS,type PastedText} from '../apps/web/src/pasted-text';
 import {serializeTerminalExcerpts,type TerminalExcerpt} from '../apps/web/src/terminal-excerpts';
 
 const paste=(text:string):PastedText=>({version:1,id:crypto.randomUUID(),createdAt:new Date().toISOString(),text});
@@ -56,5 +56,14 @@ describe('serializeComposerPrompt',()=>{
  });
  it('throws the pasted-text limit message over 64 KiB',()=>{
   const p=paste('a'.repeat(65536));expect(()=>serializeComposerPrompt('t',[p],[])).toThrow(/Shorten or remove a pasted text/);
+ });
+});
+
+describe('insertDraftText',()=>{
+ it('inserts at the caret without deleting text or splitting surrogate pairs',()=>{
+  expect(insertDraftText('abcd','new',2)).toEqual({text:'abnewcd',caret:5});
+  expect(insertDraftText('😀x','new',1)).toEqual({text:'😀newx',caret:5});
+  expect(insertDraftText('ab','x',-5)).toEqual({text:'xab',caret:1});
+  expect(insertDraftText('ab','x',99)).toEqual({text:'abx',caret:3});
  });
 });
