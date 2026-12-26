@@ -8,22 +8,23 @@ it('offers different task structures rather than relabeled versions of one workf
  expect(COMPOSITION_EXAMPLES.length).toBeGreaterThanOrEqual(6);
  const mechanics=new Set(CAPABILITIES.map(item=>item.name));
  for(const example of COMPOSITION_EXAMPLES){validateSurface(example.spec);for(const component of example.components)expect(mechanics.has(component)).toBe(true);}
- for(const family of ['time','review','investigation']){
-  const examples=COMPOSITION_EXAMPLES.filter(example=>example.id.startsWith(family+'-'));expect(examples).toHaveLength(2);
-  const structure=(spec:typeof examples[number]['spec'])=>Object.values(spec.elements).map(node=>[node.type,node.children?.length??0]);
-  expect(structure(examples[0].spec)).not.toEqual(structure(examples[1].spec));
- }
+ const investigation=COMPOSITION_EXAMPLES.filter(example=>example.id.startsWith('investigation-'));
+ expect(investigation).toHaveLength(2);
+ const structure=(spec:typeof investigation[number]['spec'])=>Object.values(spec.elements).map(node=>[node.type,node.children?.length??0]);
+ expect(structure(investigation[0].spec)).not.toEqual(structure(investigation[1].spec));
 });
 it('keeps composition examples out of the cheap index and returns at most two relevant examples with schema discovery',async()=>{
  expect(await discoverCapabilities({})).not.toHaveProperty('compositionExamples');
- const detail=await discoverCapabilities({query:'SchedulePicker',details:true});expect(detail).toHaveProperty('compositionExamples');
+ const detail=await discoverCapabilities({query:'Diagnostics',details:true});expect(detail).toHaveProperty('compositionExamples');
  const examples=(detail as unknown as {compositionExamples:typeof COMPOSITION_EXAMPLES}).compositionExamples;
- expect(examples).toHaveLength(2);expect(examples.every(example=>example.components.includes('SchedulePicker'))).toBe(true);
- expect(await discoverCapabilities({query:'SchedulePicker',details:true,offset:1})).not.toHaveProperty('compositionExamples');
+ expect(examples.length).toBeGreaterThanOrEqual(1);expect(examples.length).toBeLessThanOrEqual(2);
+ expect(examples.every(example=>example.components.includes('Diagnostics'))).toBe(true);
+ expect(await discoverCapabilities({query:'Diagnostics',details:true,offset:1})).not.toHaveProperty('compositionExamples');
 });
 it('guides object-specific composition within the current inline constraints without growing the prompt',()=>{
  expect(PRESENTATION_POLICY).toContain('working object');expect(PRESENTATION_POLICY).toContain('composer width');expect(PRESENTATION_POLICY).toContain('chat owns scrolling');
  expect(PRESENTATION_POLICY).not.toContain('1040px');expect(PRESENTATION_POLICY).not.toContain('blue-filled');
+ expect(PRESENTATION_POLICY).toContain('Never ask for a secret in chat or in a form; tell the user to add it in Settings, Agent, Environment variables.');
  expect(Buffer.byteLength(PRESENTATION_POLICY)).toBeLessThan(10000);
 });
 
@@ -32,16 +33,8 @@ it('keeps task-specific mechanics discoverable without repeating them in every l
  const examples=Object.fromEntries(COMPOSITION_EXAMPLES.map(example=>[example.id,example]));
  expect(examples['visit-facts'].purpose).toMatch(/member hours.*visitor windows.*reservation limits.*deadlines.*guest\/safety.*booking/);
  expect(examples['kit-comparison'].purpose).toMatch(/concrete totals.*one chooser/);
- expect(examples['time-visits'].components).toEqual(expect.arrayContaining(['MapView','SchedulePicker']));
- expect(examples['review-copy'].components).toContain('ReviewQueue');
- expect(examples['review-patch'].components).toEqual(expect.arrayContaining(['Diff','ReviewQueue']));
- expect(examples['document-signing'].purpose).toMatch(/Omit routine banners.*source\/signature explanation/);
- const descriptions=Object.fromEntries(CAPABILITIES.map(item=>[item.name,item.description]));
- expect(descriptions.RelationshipGraph).toContain('vertical commit rows');
- expect(descriptions.DocumentPreview).toContain('Source and signature details');
- expect(descriptions.SignaturePad).toContain('Multi-stroke marks');
- const detail=await discoverCapabilities({query:'DocumentPreview',details:true});
- expect(JSON.stringify(detail)).toContain('Source and signature details');
+ const detail=await discoverCapabilities({query:'TraceWaterfall',details:true});
+ expect(JSON.stringify(detail)).toContain('timing waterfall');
 });
 it('lets ordinary topics continue in the main conversation composer instead of an automatic question form',()=>{
  expect(PRESENTATION_POLICY).not.toContain('A question Form clears');
@@ -51,16 +44,15 @@ it('lets ordinary topics continue in the main conversation composer instead of a
  expect(guidance).not.toContain('durable new root question');
  expect(guidance).toContain('main conversation composer');
 });
-it('pairs document editing with the signing composition as distinct arrangements',()=>{
+it('keeps the inline document example valid without editable window props',()=>{
  const examples=Object.fromEntries(COMPOSITION_EXAMPLES.map(example=>[example.id,example]));
- const edit=examples['document-edit'],signing=examples['document-signing'];
- expect(edit).toBeDefined();expect(signing).toBeDefined();
- validateSurface(edit.spec);validateSurface(signing.spec);
- expect(edit.spec.root).toBe('handoff');expect(signing.spec.root).toBe('signing');
- const types=(spec:typeof edit.spec)=>Object.values(spec.elements).map(node=>node.type);
- expect(types(edit.spec)).toEqual(['Document']);
- expect(edit.spec.elements.handoff.props.editableStateKey).toBe('handoffDraft');
- expect(types(signing.spec)).toContain('DocumentPreview');expect(types(signing.spec)).toContain('SignaturePad');
+ const edit=examples['document-edit'];
+ expect(edit).toBeDefined();
+ validateSurface(edit.spec);
+ expect(edit.spec.root).toBe('handoff');
+ expect(Object.values(edit.spec.elements).map(node=>node.type)).toEqual(['Document']);
+ expect(edit.spec.elements.handoff.props).not.toHaveProperty('editableStateKey');
+ expect(edit.spec.elements.handoff.props).not.toHaveProperty('presentation');
 });
 it('keeps a single preference form distinct from kit comparison',()=>{
  const examples=Object.fromEntries(COMPOSITION_EXAMPLES.map(example=>[example.id,example]));
@@ -74,20 +66,8 @@ it('keeps a single preference form distinct from kit comparison',()=>{
  expect(prefs.spec.elements.prefs.type).toBe('Form');expect(prefs.spec.elements.prefs.props.actionId).toBe('submitPreference');
  expect(types(kits.spec)).toContain('Comparison');
 });
-it('pairs image annotation with the export composition as distinct arrangements',()=>{
- const examples=Object.fromEntries(COMPOSITION_EXAMPLES.map(example=>[example.id,example]));
- const feedback=examples['image-feedback'],exp=examples['image-export'];
- expect(feedback).toBeDefined();expect(exp).toBeDefined();
- validateSurface(feedback.spec);validateSurface(exp.spec);
- expect(feedback.spec.root).toBe('pins');
- const types=(spec:typeof feedback.spec)=>Object.values(spec.elements).map(node=>node.type);
- expect(types(feedback.spec)).toEqual(['ImageAnnotator']);
- expect(types(exp.spec)).toContain('Split');expect(types(exp.spec)).toContain('Image');expect(types(exp.spec)).toContain('ParameterControls');
- const mechanics=new Set(CAPABILITIES.map(item=>item.name));
- for(const id of ['document-edit','preferences-single','image-feedback'])for(const component of examples[id].components)expect(mechanics.has(component)).toBe(true);
-});
-it('returns the new examples within the two-entry discovery bound',async()=>{
- for(const [query,id] of [['Document','document-edit'],['Select','preferences-single'],['ImageAnnotator','image-feedback']] as const){
+it('returns kept examples within the two-entry discovery bound',async()=>{
+ for(const [query,id] of [['Document','document-edit'],['Select','preferences-single'],['TraceWaterfall','investigation-trace']] as const){
   const detail=await discoverCapabilities({query,details:true}) as unknown as {compositionExamples:typeof COMPOSITION_EXAMPLES};
   expect(detail.compositionExamples.length).toBeLessThanOrEqual(2);
   expect(detail.compositionExamples.some(example=>example.id===id)).toBe(true);

@@ -222,8 +222,6 @@ describe('appearance theme contrast audit', () => {
       ['files/files.css', '.files-filter input'],
       ['files/files.css', '.files-error button'],
       ['model-picker.css', '.model-picker-search'],
-      ['map-view.css', '.task-map-themes'],
-      ['relationship-graph.css', '.task-graph-check'],
     ]) {
       const rule = [...source('apps/web/src/' + path).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
         .find(rule => rule[1]!.split(',').some(name => name.trim() === selector));
@@ -235,7 +233,6 @@ describe('appearance theme contrast audit', () => {
 
   it('keeps scroll containers and landmarks subtle', () => {
     for (const [path, selector] of [
-      ['interaction-tools.css', '.editable-table-scroll'],
       ['task-table.css', '.task-table .task-table-scroll'],
       ['shell.css', '.verification-panel'],
     ]) {
@@ -264,27 +261,22 @@ describe('appearance theme contrast audit', () => {
 
   it('keeps search, textarea, button and radio boundaries on the control token', () => {
     const boundaries = {
-      'apps/web/src/exploration-tools.css': ['.exploration-field textarea', '.log-search'],
       'apps/web/src/conversation-find.css': ['.conversation-find'],
       'apps/web/src/everyday-data.css': ['.everyday-option-selector'],
       'apps/web/src/file-checkpoints.css': ['.file-checkpoints button'],
-      'apps/web/src/document-preview.css': ['.document-preview-failure button'],
       'apps/web/src/image-compare.css': ['.image-compare-message button'],
       'apps/web/src/github-sign-in.css': ['.github-sign-in button'],
       'apps/web/src/project-memory.css': ['.project-memory-body button'],
       'apps/web/src/settings.css': ['.settings-result', '.settings-switch'],
-      'apps/web/src/interaction-tools.css': ['.review-item-nav[aria-current=step]', '.review-decision-choice'],
       'apps/web/src/software-development.css': ['.software-list button', '.software-blocking-checks button'],
       'apps/web/src/model-picker.css': ['.model-picker-search'],
       'apps/web/src/task-table.css': ['.task-table .task-table-follow', '.task-table-filter-field'],
-      'apps/web/src/work-objects.css': ['.trace-filter', '.architecture-node', '.workflow-card'],
+      'apps/web/src/work-objects.css': ['.trace-filter', '.architecture-node'],
       'apps/web/src/frontend-fidelity.css': ['.document-download>a'],
       'packages/ui-shell/feedback.css': ['.ui-error .ui-error-retry'],
       'apps/web/src/appearance-settings.css': ['.appearance-settings .color-swatch'],
       'apps/web/src/terminal-excerpts.css': ['.terminal-excerpt-chip'],
-      'apps/web/src/map-view.css': ['.task-map-point', '.task-map-themes'],
       'apps/web/src/files/files.css': ['.files-filter input', '.files-error button'],
-      'apps/web/src/relationship-graph.css': ['.task-graph-check'],
       'apps/web/src/styles.css': ['.jump-latest'],
     };
     for (const [path, selectors] of Object.entries(boundaries)) {
@@ -321,11 +313,8 @@ describe('appearance theme contrast audit', () => {
   it('distinguishes selected controls and current review items from resting controls', () => {
     for (const [path, selectors] of Object.entries({
       'apps/web/src/everyday-data.css': ['.everyday-option-card[data-selected=true] .everyday-option-selector'],
-      'apps/web/src/work-objects.css': ['.workflow-card[data-selected=true]', '.architecture-node[aria-pressed=true]'],
-      'apps/web/src/interaction-tools.css': ['.review-decision-choice[data-selected=true]'],
+      'apps/web/src/work-objects.css': ['.architecture-node[aria-pressed=true]'],
       'apps/web/src/task-interface.css': ['.task-choice.is-selected'],
-      'apps/web/src/exploration-tools.css': ['.schedule-interval[aria-selected=true]'],
-      'apps/web/src/software-development.css': ['.software-response-tabs button[aria-selected=true]'],
       'apps/web/src/planning-question.css': ['.planning-option.is-selected'],
       'apps/web/src/connections.css': ['.connection-account-row[data-chosen="true"]'],
     })) {
@@ -351,9 +340,6 @@ describe('appearance theme contrast audit', () => {
         expect(rule?.[2], selector).not.toContain('var(--selection-border');
       }
     }
-    const review = source('apps/web/src/interaction-tools.css');
-    expect(review).toMatch(/\.review-item-nav\{[^}]*border:1px solid transparent/);
-    expect(review).toMatch(/\.review-item-nav\[aria-current=step\]\{[^}]*border-color:var\(--control-border\)/);
   });
 
   it('fails the pairs it would catch if a token regressed', () => {

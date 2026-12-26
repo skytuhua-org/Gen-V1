@@ -31,38 +31,38 @@ describe('artifact source disclosure behavior', () => {
     edgeOnWindows: true,
   });
 
-  it('exposes trigger state, closes from every control, and restores focus', async () => {
+  it('opens source from the artifact menu, closes from every control, and restores focus', async () => {
     const page = await browserFixture.newPage();
     await page.addInitScript(resetJournal);
     await page.route('**/api/**', route => route.fulfill({ status: 404 }));
     await page.goto(browserFixture.origin);
     await pw(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
 
-    const trigger = page.locator('.artifact-secondary-tools button').first();
-    await pw(trigger).toHaveAttribute('aria-expanded', 'false');
-    await pw(trigger).toHaveAttribute('aria-controls', 'artifact-source-task-surface');
-    await trigger.click();
-    await pw(trigger).toHaveAccessibleName('Hide artifact source');
-    await pw(trigger).toHaveAttribute('aria-expanded', 'true');
+    const menuTrigger = page.getByRole('button', { name: 'Artifact actions', exact: true });
+    await pw(menuTrigger).toBeVisible();
+    await menuTrigger.click();
+    await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
     const region = page.getByRole('region', { name: 'Immutable source for Focused source, revision 1', exact: true });
     await pw(region).toBeVisible();
 
     const pre = page.getByLabel('Artifact source text', { exact: true });
     await pre.focus();
     await page.keyboard.press('Escape');
-    await pw(trigger).toBeFocused();
+    await pw(menuTrigger).toBeFocused();
     await pw(region).toBeHidden();
-    await pw(trigger).toHaveAccessibleName('View artifact source');
 
-    await trigger.click();
+    await menuTrigger.click();
+    await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
     await page.getByRole('button', { name: 'Close source', exact: true }).click();
-    await pw(trigger).toBeFocused();
+    await pw(menuTrigger).toBeFocused();
     await pw(region).toBeHidden();
 
-    await trigger.click();
-    await page.getByRole('button', { name: 'Hide artifact source', exact: true }).click();
-    await pw(trigger).toBeFocused();
+    await menuTrigger.click();
+    await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
+    await pw(region).toBeVisible();
+    await menuTrigger.click();
+    await page.getByRole('menuitem', { name: 'Hide source', exact: true }).click();
+    await pw(menuTrigger).toBeFocused();
     await pw(region).toBeHidden();
-    await pw(trigger).toHaveAttribute('aria-expanded', 'false');
   }, 30_000);
 });

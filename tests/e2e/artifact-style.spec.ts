@@ -107,24 +107,6 @@ for (const width of [1440, 960]) test(`long email choices retain readable width 
   await reloadApp(page);await expect(page.getByRole('radio',{name:/legal@studio.example/})).toBeChecked();
 });
 
-test('a preview worker failure reports its own message', async ({ page }) => {
-  await page.addInitScript(() => {
-    const Real = window.Worker;
-    window.Worker = class extends Real {
-      constructor(url: string | URL, options?: WorkerOptions) {
-        super(url, options);
-        if (!options?.name?.startsWith('pdf-draft')) return;
-        this.terminate();
-        setTimeout(() => this.onerror?.(new ErrorEvent('error', { message: 'The draft bundle is unavailable.' })), 50);
-      }
-    } as unknown as typeof Worker;
-  });
-  await host(page, fixture(structuredClone(signing))); await openApp(page);
-  const failure = page.locator('.document-preview-failure');
-  await expect(failure).toContainText('The PDF draft worker could not process this document.');
-  await expect(failure).toContainText('The draft bundle is unavailable.');
-});
-
 test('new composition schemas are strict, bounded and preserve stable step identities', () => {
   for (const spec of [signing, operational, faq]) expect(() => validateSurface(spec)).not.toThrow();
   const single = (type: string, props: Record<string, unknown>) => ({ root: 'a', elements: { a: { type, props } } });
@@ -147,9 +129,9 @@ test('current question and mapped form values survive expansion, thread switchin
   const signatureResource = (state.snapshot.userStates[0].values.signature as { resourceId: string }).resourceId;
   await page.getByRole('button', { name: 'Next step', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Confirm your details' })).toBeVisible();
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Confirm your details' })).toBeVisible();
-  await page.getByRole('button', { name: 'Collapse artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Return artifact to conversation', exact: true }).click();
   await expect.poll(() => state.snapshot.userStates[0].values.currentStep).toBe('Review');
   await page.getByRole('button', { name: 'Other task Ready' }).click();
   await expect(page.locator('[data-split-view="thread:two"]')).toBeVisible();
@@ -185,7 +167,7 @@ test('bound relationships expose source status and map the selected stable node 
   await expect(page.getByRole('tab', { name: 'Files', exact: true })).toBeFocused();
   await page.keyboard.press('End'); await expect(page.locator('.diff')).toBeVisible();
   await reloadApp(page); await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('button', { name: 'View artifact source' }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
   await expect(page.locator('.artifact-source')).toContainText('Immutable source');
 });
 
@@ -219,7 +201,7 @@ test('artifact source disclosure is the next keyboard region and scoped Escape o
   await expect(page.getByLabel('Artifact source text', { exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => document.activeElement?.closest('.artifact-body') !== null)).toBe(true);
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Source order' })).toBeVisible();
   expect(await page.getByLabel('Artifact source text', { exact: true }).evaluate(element => getComputedStyle(element).maxHeight)).toBe('240px');
   await page.getByLabel('Artifact source text', { exact: true }).focus();
@@ -241,7 +223,7 @@ for (const width of [320, 360]) test(`artifact source horizontal scrolling stays
   await host(page, fixture(sourceSpec, 'Narrow source'));
   await openApp(page);
   await expect(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
-  await page.getByRole('button', { name: 'View artifact source' }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
   const pre = page.getByLabel('Artifact source text', { exact: true });
   await expect(pre).toBeVisible();
   expect(await pre.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
@@ -258,10 +240,10 @@ test('workspace artifact source pre height follows the artifact body allowance',
   await host(page, fixture(sourceSpec, 'Workspace source'));
   await openApp(page);
   await expect(page.locator('.artifact')).not.toHaveAttribute('data-artifact-pending');
-  await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
+  await page.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   const artifact = page.locator('.artifact-in-workspace');
   await expect(artifact).toBeVisible();
-  await artifact.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  await artifact.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
   const pre = artifact.getByLabel('Artifact source text', { exact: true });
   await expect(pre).toBeVisible();
   await expect.poll(async () => artifact.evaluate(element => {
@@ -281,7 +263,7 @@ test('artifact source preserves exact widget HTML characters', async ({ page }) 
   artifact.widget = { hash: 'source-widget', html, inputSchema: { type: 'object' }, eventSchema: { type: 'object' }, stateSchema: { type: 'object' }, stateSchemaVersion: 1 };
   await host(page, snapshot);
   await openApp(page);
-  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
   const pre = page.getByLabel('Artifact source text', { exact: true });
   await expect(pre).toBeVisible();
   expect(await pre.textContent()).toBe(html);
@@ -292,7 +274,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`artifact source uses
   await host(page, fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: `${colorScheme} theme` } } } }, `${colorScheme} source`));
   await openApp(page);
   await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
-  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
   const colors = await page.getByRole('region', { name: `Immutable source for ${colorScheme} source, revision 1` }).evaluate(element => {
     const region = getComputedStyle(element), pre = getComputedStyle(element.querySelector('pre')!);
     return { background: region.backgroundColor, border: region.borderBottomColor, text: pre.color };
@@ -308,7 +290,7 @@ for (const motion of ['reduced', 'off'] as const) test(`artifact source honors $
   await host(page, snapshot);
   await openApp(page);
   await expect(page.locator('html')).toHaveAttribute('data-motion', motion);
-  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
+  await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
   const region = page.getByRole('region', { name: `Immutable source for ${motion} source, revision 1` });
   await expect(region).toBeVisible();
   const animation = await region.evaluate(element => ({ name: getComputedStyle(element).animationName, duration: getComputedStyle(element).animationDuration }));
@@ -317,26 +299,6 @@ for (const motion of ['reduced', 'off'] as const) test(`artifact source honors $
   await page.keyboard.press('Escape');
   await expect(region).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'View artifact source', exact: true })).toBeFocused();
-});
-
-test('artifact source keeps the expanded artifact focus containment intact', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await host(page, fixture({ root: 'root', elements: { root: { type: 'Text', props: { text: 'Expanded source focus fixture' } } } }, 'Expanded source'));
-  await openApp(page);
-  await page.getByRole('button', { name: 'Expand artifact', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Collapse artifact', exact: true })).toBeFocused();
-  await page.keyboard.press('Shift+Tab');
-  expect(await page.locator('.artifact').evaluate(element => element.contains(document.activeElement))).toBe(true);
-  await page.getByRole('button', { name: 'View artifact source', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Immutable source for Expanded source, revision 1' })).toBeVisible();
-  await page.keyboard.press('Shift+Tab');
-  expect(await page.locator('.artifact').evaluate(element => element.contains(document.activeElement))).toBe(true);
-  await page.getByLabel('Artifact source text', { exact: true }).focus();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Expanded source' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'View artifact source', exact: true })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Expand artifact', exact: true })).toBeFocused();
 });
 
 test('tall inline artifact chrome stays within its own scroll bounds', async ({ page }) => {
@@ -375,7 +337,7 @@ test('tall inline artifact chrome stays within its own scroll bounds', async ({ 
       const title = (await header.boundingBox())!, strip = (await views.boundingBox())!;
       return Math.abs(strip.y - title.y - title.height);
     }).toBeLessThan(3);
-    expect(await header.getByRole('button', { name: 'Expand artifact', exact: true }).evaluate(node => {
+    expect(await header.getByRole('button', { name: 'Open in side panel', exact: true }).evaluate(node => {
       const { x, y, width, height } = node.getBoundingClientRect();
       return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
     })).toBe(true);
@@ -390,7 +352,7 @@ test('tall inline artifact chrome stays within its own scroll bounds', async ({ 
   expect(outgoing.y + outgoing.height).toBeLessThanOrEqual(viewport.y + 2);
   await expect(second.getByRole('tablist', { name: 'Views', exact: true })).toBeVisible();
   await move('task-object', 340);
-  await header.getByRole('button', { name: 'Expand artifact', exact: true }).click();
+  await header.getByRole('button', { name: 'Open in side panel', exact: true }).click();
   const expanded = page.getByRole('dialog', { name: 'First inline report', exact: true });
   await expect(expanded).toBeVisible();
   await expect(expanded.locator('.artifact-header')).toHaveCSS('position', 'static');
@@ -462,11 +424,11 @@ test('connected FAQ branches and follow-up draft retain independent state', asyn
   await page.getByRole('button', { name: 'How do transfers work?' }).click();
   await page.getByRole('button', { name: 'How do transfers work?' }).click();
   await expect(page.getByText('The timing depends on the selected payment network.')).toBeVisible();
-  await page.getByRole('button', { name: 'Expand artifact' }).click();
-  await expect(page.getByRole('button', { name: 'Collapse artifact', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Open in side panel' }).click();
+  await expect(page.getByRole('button', { name: 'Return artifact to conversation', exact: true })).toBeFocused();
   await expect(page.getByRole('textbox', { name: 'Ask a follow-up' })).toHaveValue('Can I schedule a transfer?');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Expand artifact' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Open in side panel' })).toBeFocused();
 });
 
 test('capture synthetic signing, operations and FAQ against supplied reference compositions', async ({ page }) => {

@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
 import {openApp,reloadApp,warmApp} from './app-ready';
 test.beforeAll(async({browser,baseURL})=>{await warmApp(browser,baseURL);});
-import {taskFixture,serveTaskFixture,linkedMapData,linkedMapSpec} from './task-interface-fixture';
+import {taskFixture,serveTaskFixture} from './task-interface-fixture';
 import {plateauThenJump} from './settle';
 
 const flushFrames=(page:Page)=>page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
@@ -49,12 +49,4 @@ test('frequent running detail updates remain opaque instead of replaying status 
   for(let i=2;i<=9;i++){host.setInput('run',{status:'running',label:'Running tests',detail:`${i} of 20`});await host.publish();await flushFrames(page);}
   expect(await page.evaluate(()=>(window as unknown as {statusAnimations:number}).statusAnimations)).toBe(0);
   await expect(status).toContainText('9 of 20');
-});
-
-test('a restored map selection aligns immediately without a synthetic carousel journey',async({page})=>{
-  const snapshot=taskFixture(linkedMapSpec,{places:linkedMapData},{selectedPlace:'cafe'});
-  await serveTaskFixture(page,snapshot);await page.addInitScript(()=>{const scroll=Element.prototype.scrollTo;Object.assign(window,{restoredMapScroll:[]});Element.prototype.scrollTo=(function(this:Element,...args:unknown[]){if(this.classList.contains('task-map-carousel'))(window as unknown as {restoredMapScroll:unknown[]}).restoredMapScroll.push(args[0]);return (scroll as (...a:unknown[])=>void).apply(this,args);}) as typeof scroll;});
-  await openApp(page);await expect(page.getByRole('region',{name:'Selected place',exact:true})).toContainText('Garden cafe');
-  const calls=await page.evaluate(()=>(window as unknown as {restoredMapScroll:{behavior?:string}[]}).restoredMapScroll);
-  expect(calls.length).toBeGreaterThan(0);expect(calls.every(call=>call.behavior!=='smooth')).toBe(true);
 });

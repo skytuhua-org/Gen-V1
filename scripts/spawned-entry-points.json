@@ -12,15 +12,6 @@
       "notes": "Desktop backend sidecar entry is constructed indirectly by nodeSidecarArguments and spawned by the desktop supervisor."
     },
     {
-      "path": "apps/web/src/pdf-draft.worker.ts",
-      "kind": "web-worker",
-      "coverage": "launcher",
-      "evidence": [
-        "tests/pdf-draft-worker-v3.test.ts"
-      ],
-      "notes": "Browser worker is exercised through the pdf-draft owner lane; the entry is not imported by the test module graph."
-    },
-    {
       "path": "packages/capabilities/pdf-worker.ts",
       "kind": "node-worker-thread",
       "coverage": "launcher",

@@ -1,46 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import { graphData, graphSpec } from '../../scripts/review-fixtures';
 import { branchGraphData, branchGraphSpec, migrationTableSpec, serveTaskFixture, taskFixture } from './task-interface-fixture';
 
 const flushFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-
-test('PR phases retain busy actions and add resolution history before merged checks exit', async ({ page }) => {
-  const initial = taskFixture(graphSpec('vertical', 'conflicts'), { graph: graphData('conflicts') });
-  initial.artifacts[0].actions = { resolve: { kind: 'agent' }, merge: { kind: 'agent' } };
-  const fixture = await serveTaskFixture(page, initial); await page.goto('/');
-  const resolve = page.getByRole('button', { name: 'Resolve conflicts', exact: true }); await expect(resolve).toBeVisible();
-  const identity = await resolve.elementHandle(), beforeRows = await page.locator('[data-node-id]').count();
-  fixture.snapshot.artifacts[0].spec = graphSpec('vertical', 'resolving'); fixture.setInput('graph', graphData('resolving', 8)); await fixture.publish();
-  const busy = page.getByRole('button', { name: 'Resolving…', exact: true }); await expect(busy).toBeDisabled();
-  expect(await busy.evaluate((node, old) => node === old, identity)).toBe(true);
-  fixture.snapshot.artifacts[0].spec = graphSpec('vertical', 'ready'); fixture.setInput('graph', graphData('ready')); await fixture.publish();
-  await expect(page.getByRole('button', { name: 'Merge', exact: true })).toBeVisible();
-  expect(await page.locator('[data-node-id]').count()).toBeGreaterThan(beforeRows);
-  fixture.snapshot.artifacts[0].spec = graphSpec('vertical', 'merged'); fixture.setInput('graph', graphData('merged')); await fixture.publish();
-  await expect(page.locator('.task-graph')).toHaveAttribute('data-tone', 'merged');
-  await expect(page.locator('.task-graph-checks')).toHaveCount(0);
-});
-
-test('vertical row dots and existing SVG endpoints remain attached throughout history insertion', async ({ page }) => {
-  const fixture = await serveTaskFixture(page, taskFixture(branchGraphSpec('vertical'), { graph: branchGraphData })); await page.goto('/');
-  await expect(page.locator('[data-node-id=base]')).toBeVisible();
-  await expect.poll(() => page.locator('.task-graph').evaluate(graph => graph.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running' ).length)).toBe(0);
-  fixture.setInput('graph', { ...branchGraphData, nodes: [{ id: 'inserted', label: 'Resolved merge', lane: 0, status: 'success' }, ...branchGraphData.nodes] });
-  await fixture.publish(); await expect(page.locator('[data-node-id=inserted]')).toBeVisible();
-  const samples = await page.locator('.task-graph').evaluate(async graph => {
-    const gaps: number[] = [], rowPositions: number[] = [], arrivingOpacity: number[] = [], start = performance.now();
-    while (performance.now() - start < 420) {
-      const path = graph.querySelector<SVGPathElement>('.graph-edge')!, point = path.getPointAtLength(0), transform = path.getScreenCTM()!;
-      const endpoint = new DOMPoint(point.x, point.y).matrixTransform(transform), dot = graph.querySelector('[data-node-id=base] .task-graph-dot')!.getBoundingClientRect();
-      gaps.push(Math.hypot(endpoint.x - dot.x - dot.width / 2, endpoint.y - dot.y - dot.height / 2)); rowPositions.push(dot.y); arrivingOpacity.push(Number(getComputedStyle(graph.querySelector('[data-node-id=inserted]')!).opacity));
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-    }
-    return { gaps, rowPositions, arrivingOpacity };
-  });
-  expect(Math.max(...samples.gaps)).toBeLessThan(2);
-  expect(Math.max(...samples.rowPositions) - Math.min(...samples.rowPositions)).toBeGreaterThan(2);
-  expect(Math.min(...samples.arrivingOpacity)).toBeLessThan(.95);
-});
 
 test('accepted cell values reveal with the change highlight and sweep follows declared rows without replay', async ({ page }) => {
   const initial = taskFixture(migrationTableSpec, { rows: [{ id: 'one', name: 'Ada', workspace_id: null }, { id: 'two', name: 'Lin', workspace_id: null }], projects: [], changes: { rows: [] } });
@@ -111,20 +72,6 @@ test('context shell keeps header, body and footer bands and compacting shimmers 
   await expect(dialog.locator('.context-compaction-shimmer')).toBeVisible(); await expect(dialog.locator('header')).toContainText('60%');
   await flushFrames(page); await expect(dialog.locator('header')).toContainText('60%');
   await flushFrames(page); await expect(dialog.locator('header')).toContainText('60%');
-});
-
-test('reduced motion skips graph travel and context shimmer while preserving source state', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  const initial = taskFixture(branchGraphSpec('vertical'), { graph: branchGraphData });
-  initial.usage['task-thread'] = { contextTokens: 600000, contextWindow: 1000000, inputTokens: 1000, outputTokens: 500, cost: null, sessionPercent: null, weeklyPercent: null, activity: 'compacting' };
-  const fixture = await serveTaskFixture(page, initial); await page.goto('/');
-  fixture.setInput('graph', { ...branchGraphData, nodes: [{ id: 'inserted', label: 'Resolved merge', lane: 0 }, ...branchGraphData.nodes] }); await fixture.publish();
-  await expect(page.locator('[data-node-id=inserted]')).toBeVisible();
-  expect(await page.locator('.task-graph').evaluate(node => node.getAnimations({ subtree: true }).filter(animation => animation.playState === 'running' && ['transform', 'height', 'd'].some(key => animation.effect instanceof KeyframeEffect && animation.effect.getKeyframes().some(frame => Object.hasOwn(frame, key)))).length)).toBe(0);
-  await page.getByRole('button', { name: 'Inspect context usage' }).click();
-  await expect(page.locator('.context-compaction-shimmer')).toHaveCount(1);
-  await expect(page.locator('.context-compaction-shimmer')).toBeHidden();
-  await expect(page.getByRole('dialog', { name: 'Context inspector' }).locator('header')).toContainText('60%');
 });
 test('a token decrease without a host receipt never claims freed tokens and keeps controls responsive', async ({ page }) => {
   const initial=taskFixture(branchGraphSpec('vertical'),{graph:branchGraphData});

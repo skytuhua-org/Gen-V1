@@ -3,7 +3,6 @@ import type { Store } from '../storage/store.ts';
 import { checkedDurableState, durableStateRow } from '../storage/durable-rows.ts';
 import { HarnessError, type ActionDefinition, type ArtifactPresentation, type ArtifactRecord, type DataBinding, type DataRecord, type InputRequest, type Operation, type ResourceGrant, type SurfaceSpec } from '../contracts/index.ts';
 import { admitSchema } from './widgets.ts';
-import { documentExportEvidence } from '../ui-catalog/document-export-evidence.ts';
 
 
 function invalidUiState(): never {throw new HarnessError('UI_STORE_INVALID','Durable UI admission state is invalid.');}
@@ -74,23 +73,10 @@ export function admitArtifactContents(store: Store, threadId: string, args: Reco
   }
   const sourceActions = (args.actions === undefined ? existing?.actions ?? {} : object(args.actions)) as Record<string,ActionDefinition>;
   const actions = Object.fromEntries(Object.entries(sourceActions).map(([id,action])=>{object(action);return [id,{...action}];}));
-  const credentialSlots=new Set<string>();
-  const checkedParents=new Set<string>();
-  const inspectCredentialParents=(id:string,inForm=false)=>{const visit=id+':'+inForm;if(checkedParents.has(visit))return;checkedParents.add(visit);const node=spec?.elements[id];if(!node)return;if(node.type==='CredentialEntry'&&inForm)throw new HarnessError('INVALID_SPEC','Credential entry must be separate from action forms');for(const child of node.children??[])inspectCredentialParents(child,inForm||node.type==='Form');};
-  if(spec)inspectCredentialParents(spec.root);
-  for (const [nodeId, node] of Object.entries(spec?.elements ?? {})) {
-    if(node.type==='CredentialEntry'){const key=String(node.props.slotKey);if(credentialSlots.has(key))throw new HarnessError('INVALID_SPEC','Credential slots must have unique keys');credentialSlots.add(key);}
+  for (const node of Object.values(spec?.elements ?? {})) {
     for (const resourceKey of ['resourceId', 'beforeResourceId', 'afterResourceId']) if (typeof node.props[resourceKey] === 'string') {
       const resource = storedUiResource(store, node.props[resourceKey] as string);
       if (!resource || resource.threadId !== threadId) throw new HarnessError('CAPABILITY_DENIED', 'Component resource is not granted to this thread');
-    }
-    if (node.type === 'DocumentPreview' && typeof node.props.exportOperationId === 'string') {
-      const operation = storedUiOperation(store, node.props.exportOperationId);
-      const old = existing?.spec?.elements[nodeId];
-      try {
-        const ids = operation ? operation.resourceIds : [];
-        documentExportEvidence(threadId, node.props.exportOperationId, operation ? [operation] : [], ids.map(id => storedUiResource(store, id)).filter((grant): grant is ResourceGrant => Boolean(grant)), { resourceId: String(node.props.resourceId), resourcePath: node.props.resourcePath as string | undefined }, old?.type === 'DocumentPreview' ? { resourceId: String(old.props.resourceId), resourcePath: old.props.resourcePath as string | undefined } : undefined);
-      } catch { throw new HarnessError('CAPABILITY_DENIED', 'Completed PDF export is not available for this preview'); }
     }
     for (const key of ['actionId', 'onOpenActionId', 'feedbackActionId']) if (typeof node.props[key] === 'string' && !Object.hasOwn(actions, node.props[key])) throw new HarnessError('INVALID_SPEC', 'Component references an undeclared action');
     for (const key of ['rowsBinding', 'dataBinding', 'changesBinding']) if (typeof node.props[key] === 'string' && !Object.hasOwn(bindings, node.props[key] as string)) throw new HarnessError('INVALID_DATA_REF', 'Component references an undeclared binding');

@@ -7,7 +7,6 @@ import { validateSurface } from '../packages/ui-catalog';
 import type { CompositionExample } from '../packages/ui-catalog/composition-examples';
 import { registry } from '../apps/web/src/registry';
 import { Comparison } from '../apps/web/src/EverydayData';
-import { mapActionPayload } from '../apps/web/src/task-context';
 import { KIT_INPUTS, VISIT_INPUTS } from '../evals/copy-clarity';
 
 async function discover(name: string, id: string) {
@@ -44,17 +43,6 @@ it('discovery keeps comparison totals and fit reasons with one selection mechani
   expect(html).not.toContain('type="radio"');
   for (const fact of ['USD 220', '>270<', '>160<', 'Observers', 'Weight', 'Setup', '>4<', '>2<', '>8<', '>7<', '>5<', '>12<', '>10<', '20 over budget', 'Two observers short', 'tax, shipping and stock', 'does not place an order']) expect(html).toContain(fact);
   expect(Object.values(spec.elements).filter(node => node.type === 'Disclosure')).toHaveLength(0);
-});
-
-it('signing discovery omits routine framing while retaining actual document and signature bindings', async () => {
-  const spec = await discover('DocumentPreview', 'document-signing');
-  const nodes = Object.values(spec.elements);
-  expect(nodes.filter(node => node.type === 'Disclosure' || node.type === 'Text')).toHaveLength(0);
-  const preview = nodes.find(node => node.type === 'DocumentPreview')!.props;
-  expect(preview).toMatchObject({ resourceId: 'granted-agreement', fieldStateKeys: { Name: 'name', Title: 'title', Email: 'email', SignedDate: 'signedDate' }, signatureStateKey: 'signature' });
-  expect(preview).not.toHaveProperty('exportOperationId');
-  const form = nodes.find(node => node.type === 'Form')!.props;
-  expect(mapActionPayload(form, { name: 'Alex Morgan', email: 'legal@studio.example', signedDate: '2026-10-30', title: 'Designer', signature: { resourceId: 'saved-signature' } })).toEqual({ name: 'Alex Morgan', email: 'legal@studio.example', signedDate: '2026-10-30', title: 'Designer', signature: { resourceId: 'saved-signature' } });
 });
 
 it('retains long requested source text and legal words without a runtime phrase filter', () => {

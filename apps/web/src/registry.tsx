@@ -1,14 +1,11 @@
 import {ArtifactImage} from './ArtifactImage';
-import {SentenceReveal} from './SentenceReveal';
-import {WindowDocument} from './DocumentWindow';
-import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, useEffect } from 'react';
+import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, useEffect } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
-import { ExternalLink, FileText, Check, AlertTriangle, CornerDownLeft, LoaderCircle } from 'lucide-react';
+import { ExternalLink, FileText, CornerDownLeft, LoaderCircle } from 'lucide-react';
 import { Markdown } from './Markdown';
 import {splitDiffLines} from './diff-line-kind';
-import { ArtifactTitle, ChoiceList, RelationshipGraph, Status, Steps } from './task-interface';
+import { ArtifactTitle, ChoiceList, Status, Steps } from './task-interface';
 export { ArtifactTitle } from './task-interface';
-import type { DocumentPreviewProps, SignaturePadProps } from '../../../packages/ui-catalog/documents';
 
 // Load task families on first use, rather than paying for every possible
 // interaction before the conversation and composer can become usable.
@@ -18,26 +15,19 @@ function lazyRegistry(load: () => Promise<ComponentRegistry>, names: string[]): 
     return [name, (props: ComponentRenderProps) => <Suspense fallback={<span role="status" className="muted">Loading {name}…</span>}><Component {...props} /></Suspense>];
   }));
 }
-const SOFTWARE_REGISTRY = lazyRegistry(() => import('./SoftwareDevelopment').then(module => module.SOFTWARE_REGISTRY), ['Diagnostics', 'ChangeSet', 'ApiExplorer', 'Pipeline']);
+const SOFTWARE_REGISTRY = lazyRegistry(() => import('./SoftwareDevelopment').then(module => module.SOFTWARE_REGISTRY), ['Diagnostics', 'Pipeline']);
 const IMAGE_COMPARE_REGISTRY = lazyRegistry(() => import('./ImageCompare').then(module => module.IMAGE_COMPARE_REGISTRY), ['ImageCompare']);
-const EVERYDAY_REGISTRY = lazyRegistry(() => import('./EverydayData').then(module => module.EVERYDAY_REGISTRY), ['Stats', 'Comparison', 'CredentialEntry']);
-const INTERACTION_REGISTRY = lazyRegistry(() => import('./InteractionTools').then(module => module.INTERACTION_REGISTRY), ['ReviewQueue', 'EditableTable', 'ParameterControls']);
-const EXPLORATION_REGISTRY = lazyRegistry(() => import('./ExplorationTools').then(module => module.EXPLORATION_REGISTRY), ['ImageAnnotator', 'SchedulePicker', 'LogExplorer']);
-const WORK_OBJECT_REGISTRY = lazyRegistry(() => import('./WorkObjects').then(module => module.WORK_OBJECT_REGISTRY), ['WorkflowBoard', 'ArchitectureCanvas', 'TraceWaterfall']);
-
-const DocumentPreview = lazy(() => import('./DocumentPreview').then(module => ({ default: module.DocumentPreview })));
-const SignaturePad = lazy(() => import('./SignaturePad').then(module => ({ default: module.SignaturePad })));
+const EVERYDAY_REGISTRY = lazyRegistry(() => import('./EverydayData').then(module => module.EVERYDAY_REGISTRY), ['Comparison']);
+const WORK_OBJECT_REGISTRY = lazyRegistry(() => import('./WorkObjects').then(module => module.WORK_OBJECT_REGISTRY), ['ArchitectureCanvas', 'TraceWaterfall']);
 
 export { ArtifactActions } from './task-context';
-import { mapActionPayload, statePath, useChoiceValidation, useTaskAction, type ChoiceRegistration } from './task-context';
+import { inputPath, mapActionPayload, statePath, useChoiceValidation, useTaskAction, type ChoiceRegistration } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
 import { ActionIndicator } from '../../../packages/ui-shell/Feedback';
 import { Disclosure } from './TaskDisclosure';
 import { animateTask } from './task-motion';
 import { readMotionPolicy } from './motion-policy';
 import { Table } from './TaskTable';
-import { MapView } from './MapView';
-import { TaskHistory } from './TaskHistory';
 import { tabStateData } from '../../../packages/ui-catalog/workflow';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { Select as ShellSelect } from '../../../packages/ui-shell/Select';
@@ -60,49 +50,17 @@ function useData(props: Record<string, unknown>) {
 }
 export const ArtifactElements = createContext<Record<string, { type: string }>>({});
 const FormBusy = createContext(false);
-function DocumentPair({ children, gap = 20, columns, split = false }: { children: ReactNode; gap?: number; columns?: string; split?: boolean }) {
-  return <div className="document-pair-container" style={{ gap }}><div className="surface-split document-pair" data-arrangement={split ? 'split' : 'stack'} style={{ gridTemplateColumns: columns }}>{children}</div></div>;
-}
-function childTypes(element: ComponentRenderProps['element'], elements: Record<string, { type: string }>, children: ReactNode) {
-  const types = (element.children ?? []).filter(key => elements[key]).map(key => elements[key].type);
-  return types.length === Children.count(children) ? types : [];
-}
 function Layout({ element, children }: ComponentRenderProps) {
-  const { props } = element, elements = useContext(ArtifactElements);
+  const { props } = element;
   const gaps: Record<string, number> = { none: 0, xs: 4, sm: 8, md: 16, lg: 24 };
   const gap = gaps[string(props.gap)] ?? 14;
-  let content = children;
-  if (!props.columns && string(props.direction, 'column') === 'column') {
-    const types = childTypes(element, elements, children), nodes = Children.toArray(children), grouped: ReactNode[] = [];
-    for (let index = 0; index < nodes.length; index++) {
-      const pair = [types[index], types[index + 1]];
-      // Only adjacent PDF/signature siblings form a pair; other authored content
-      // keeps its place in the Stack, and explicit grids keep their columns.
-      if (pair.includes('DocumentPreview') && pair.includes('SignaturePad')) {
-        grouped.push(<DocumentPair key={element.children?.[index]} gap={gap}>{nodes[index]}{nodes[index + 1]}</DocumentPair>); index++;
-      } else grouped.push(nodes[index]);
-    }
-    if (grouped.length < nodes.length) content = grouped;
-  }
-  const layout = <div className={`surface-layout layout-${string(props.direction, 'column')}`} style={{ gap, gridTemplateColumns: props.columns ? `repeat(${Math.min(6, Math.max(1, Number(props.columns) || 1))}, minmax(0, 1fr))` : undefined, alignItems: string(props.align) === 'start' ? 'flex-start' : string(props.align) === 'end' ? 'flex-end' : string(props.align) === 'center' ? 'center' : undefined }}>{content}</div>;
-  return props.scroll === 'bounded' ? <TaskHistory label={string(props.label, 'Question history')}>{layout}</TaskHistory> : layout;
+  return <div className={`surface-layout layout-${string(props.direction, 'column')}`} style={{ gap, gridTemplateColumns: props.columns ? `repeat(${Math.min(6, Math.max(1, Number(props.columns) || 1))}, minmax(0, 1fr))` : undefined, alignItems: string(props.align) === 'start' ? 'flex-start' : string(props.align) === 'end' ? 'flex-end' : string(props.align) === 'center' ? 'center' : undefined }}>{children}</div>;
 }
 function Split({ element, children }: ComponentRenderProps) {
-  const elements = useContext(ArtifactElements), types = childTypes(element, elements, children);
   const ratio = Math.max(.1, Math.min(.9, Number(element.props.ratio) || .5)), columns = `${ratio}fr ${1 - ratio}fr`;
-  return types.length === 2 && types.filter(type => type === 'DocumentPreview').length === 1
-    ? <DocumentPair columns={columns} split>{children}</DocumentPair>
-    : <div className="surface-split" style={{ gridTemplateColumns: columns }}>{children}</div>;
+  return <div className="surface-split" style={{ gridTemplateColumns: columns }}>{children}</div>;
 }
-function SignatureLoading({ label = 'Your signature' }: SignaturePadProps) {
-  // Reuse the control's shell geometry while its independently lazy logic loads.
-  return <section className="signature-pad" aria-busy="true"><div className="signature-heading"><span>{label}</span><span className="sr-only" role="status">Loading signature control…</span></div><div className="signature-loading-geometry" aria-hidden="true" inert>
-    <div className="signature-modes">{['Generate', 'Draw', 'Upload'].map(mode => <button key={mode} disabled>{mode}</button>)}</div>
-    <div className="signature-well"/><div className="signature-controls"/><details className="signature-help"><summary>Signature help</summary></details>
-  </div></section>;
-}
-function Text({ element: { props } }: ComponentRenderProps) { return <SentenceReveal text={string(props.text,string(props.content))} animate as="p" className={`surface-text tone-${string(props.tone)} size-${string(props.size)}`}>{string(props.text,string(props.content))}</SentenceReveal>; }
-function Heading({ element: { props } }: ComponentRenderProps) { return <h3>{string(props.text, string(props.title))}</h3>; }
+function Text({ element: { props } }: ComponentRenderProps) { return <p className={`surface-text tone-${string(props.tone)} size-${string(props.size)}`}>{string(props.text,string(props.content))}</p>; }
 function Panel({ element: { props }, children }: ComponentRenderProps) { const artifactTitle = useContext(ArtifactTitle); return <section className={`surface-section${props.align === 'center' ? ' surface-section-centered' : ''}`}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}{props.description ? <p className="muted">{string(props.description)}</p> : null}{children}</section>; }
 function Input({ element: { props }, bindings }: ComponentRenderProps) {
   const [value, setValue] = useField(props, bindings), formBusy = useContext(FormBusy);
@@ -263,20 +221,23 @@ function Button({ element: { props } }: ComponentRenderProps) {
     if (validation && !validation.valid) return;
     submission.submit(mapActionPayload(props, store.getSnapshot().values), validation?.captures ?? [], target);
   };
-  const tone = props.tone === 'primary' || props.variant === 'primary' ? 'primary' : props.tone === 'danger' ? 'secondary tone-danger' : 'secondary';
+  // An unavailable action must not read as the main call to action.
+  const tone = disabled && !submission.busy ? 'secondary' : props.tone === 'primary' || props.variant === 'primary' ? 'primary' : props.tone === 'danger' ? 'secondary tone-danger' : 'secondary';
   const trigger = useRef<HTMLButtonElement>(null);
   return <span className="surface-action"><button type="button" ref={trigger} className={`widget-action-trigger ${tone}`} disabled={disabled} aria-busy={submission.busy || undefined} title={!props.actionId ? 'This control has no registered action.' : undefined} onClick={event => submit(event.currentTarget)}>{string(props.label, 'Continue')}<ActionIndicator state={submission.indicator} /></button><SubmissionFeedback submission={submission} retry={() => submit(null)} focusSuccessor={trigger} /></span>;
 }
 function Chart({ element: { props } }: ComponentRenderProps) {
+  const artifactTitle = useContext(ArtifactTitle);
   const data = list(useData(props) ?? props.data);
   const xKey = string(props.xKey, 'label'), yKey = string(props.yKey, 'value');
+  const titleText = string(props.title);
   const values = data.map(row => {
     try {
       const value = Number(obj(row)[yKey]);
       return Number.isFinite(value) ? value : 0;
     } catch { return 0; }
   });
-  const max = values.reduce((maximum, value) => Math.max(maximum, Math.abs(value)), 1);
+  const truncate = (value: string, max: number) => value.length > max ? `${value.slice(0, max - 1)}…` : value;
   const line = props.kind === 'line' || props.kind === 'scatter';
   // Normalize an overflowing signed range before subtraction. Ordinary ranges
   // keep their precision, including very small or closely spaced endpoints.
@@ -294,18 +255,65 @@ function Chart({ element: { props } }: ComponentRenderProps) {
   const xMin = numericXs.reduce((minimum, value) => Math.min(minimum, value), Infinity);
   const xMax = numericXs.reduce((maximum, value) => Math.max(maximum, value), -Infinity);
   const points = values.map((value, i) => ({
-    x: 30 + (numericX ? fraction(numericXs[i]!, xMin, xMax) : i / Math.max(1, values.length - 1)) * 540,
-    y: yMin === yMax ? 210 : 210 - fraction(value, yMin, yMax) * 180,
+    x: values.length === 1 ? 300 : 30 + (numericX ? fraction(numericXs[i]!, xMin, xMax) : i / (values.length - 1)) * 540,
+    y: yMin === yMax ? 120 : 210 - fraction(value, yMin, yMax) * 180,
   }));
-  return <figure className="chart"><figcaption>{string(props.title)}</figcaption>{!data.length ? <p className="muted">No chart data available.</p> : <><svg role="img" aria-label={string(props.title, 'Data chart')} viewBox={`0 0 600 ${line ? 250 : Math.max(80, data.length * 36)}`}><title>{string(props.title, 'Data chart')}</title>{line ? <><line x1="25" y1="215" x2="580" y2="215" stroke="var(--border)" />{props.kind === 'line' && <polyline fill="none" stroke="var(--accent)" strokeWidth="2" points={points.map(point => `${point.x},${point.y}`).join(' ')} />}{values.map((value, i) => <g key={i}><circle cx={points[i]!.x} cy={points[i]!.y} r="4" fill="var(--accent)"><title>{display(obj(data[i])[xKey])}: {value}</title></circle><text x={points[i]!.x} y="237" textAnchor="middle" fill="currentColor" fontSize="10">{display(obj(data[i])[xKey]).slice(0, 12)}</text></g>)}</> : data.map((row, i) => <g key={i} transform={`translate(0,${i * 36})`}><text x="0" y="23" fill="currentColor" fontSize="12">{display(obj(row)[xKey]).slice(0, 18)}</text><rect x="135" y="7" width={Math.abs(values[i]!) / max * 390} height="21" rx="3" fill="var(--accent)" /><text x="535" y="23" fill="currentColor" fontSize="12">{values[i]}</text></g>)}</svg><details><summary>View chart data</summary><pre>{JSON.stringify(data, null, 2)}</pre></details></>}</figure>;
+  const labelStep = Math.max(1, Math.ceil(values.length / 8));
+  const barTrackLeft = 148, barTrackWidth = 372, barHeight = Math.max(44, data.length * 36);
+  const zeroX = yMin < 0 && yMax > 0 ? barTrackLeft + fraction(0, yMin, yMax) * barTrackWidth : yMax <= 0 && yMin < 0 ? barTrackLeft + barTrackWidth : barTrackLeft;
+  const barScale = Math.max(Math.abs(yMin), Math.abs(yMax)) || 1;
+  return <figure className="chart">
+    {titleText && titleText !== artifactTitle ? <figcaption>{titleText}</figcaption> : null}
+    {!data.length ? <p className="muted">No chart data available.</p> : <>
+      <svg role="img" aria-label={titleText || 'Data chart'} viewBox={`0 0 600 ${line ? 250 : barHeight}`}>
+        <title>{titleText || 'Data chart'}</title>
+        {line ? <>
+          <line x1="25" y1="215" x2="580" y2="215" stroke="var(--border)" />
+          {props.kind === 'line' && values.length > 1 && <polyline fill="none" stroke="var(--accent)" strokeWidth="2" points={points.map(point => `${point.x},${point.y}`).join(' ')} />}
+          {values.map((value, i) => {
+            const rawLabel = display(obj(data[i])[xKey]);
+            const showLabel = values.length <= 10 || i === 0 || i === values.length - 1 || i % labelStep === 0;
+            const anchor = values.length === 1 ? 'middle' : i === 0 ? 'start' : i === values.length - 1 ? 'end' : 'middle';
+            return <g key={i}>
+              <circle cx={points[i]!.x} cy={points[i]!.y} r="4" fill="var(--accent)"><title>{rawLabel}: {value}</title></circle>
+              {showLabel && <text x={points[i]!.x} y="237" textAnchor={anchor} fill="currentColor" fontSize="10"><title>{rawLabel}</title>{truncate(rawLabel, 14)}</text>}
+            </g>;
+          })}
+        </> : <>
+          {yMin < 0 && <line x1={zeroX} y1="0" x2={zeroX} y2={barHeight} stroke="var(--border)" />}
+          {data.map((row, i) => {
+            const rawLabel = display(obj(row)[xKey]), value = values[i]!;
+            const endX = yMin < 0 && yMax > 0 ? barTrackLeft + fraction(value, yMin, yMax) * barTrackWidth : value < 0 ? zeroX - Math.abs(value) / barScale * barTrackWidth : zeroX + Math.abs(value) / barScale * barTrackWidth;
+            const x = Math.min(zeroX, endX), width = Math.max(0, Math.abs(endX - zeroX));
+            return <g key={i} transform={`translate(0,${i * 36})`}>
+              <text x="0" y="23" fill="currentColor" fontSize="12"><title>{rawLabel}</title>{truncate(rawLabel, 16)}</text>
+              <rect x={x} y="7" width={width} height="21" rx="3" fill={'var(--accent)'}><title>{rawLabel}: {value}</title></rect>
+              <text x="530" y="23" fill="currentColor" fontSize="12">{value}</text>
+            </g>;
+          })}
+        </>}
+      </svg>
+      <details><summary>View chart data</summary><pre>{JSON.stringify(data, null, 2)}</pre></details>
+    </>}
+  </figure>;
 }
 function TreeNode({ value, depth = 0 }: { value: unknown; depth?: number }) {
   if (depth > 12) return <span className="muted">Nested content exceeds display depth.</span>;
   const item = obj(value);
-  return <li><details open={depth === 0}><summary>{string(item.label, string(item.name, string(item.title, 'Item')))}</summary>{item.content ? <p>{display(item.content)}</p> : null}{list(item.children).length > 0 && <ul>{list(item.children).map((child, i) => <TreeNode key={i} value={child} depth={depth + 1} />)}</ul>}</details></li>;
+  const label = string(item.label, string(item.name, string(item.title, 'Item')));
+  const children = list(item.children);
+  if (!item.content && children.length === 0) return <li className="tree-leaf"><span>{label}</span></li>;
+  return <li><details open={depth === 0}><summary>{label}</summary>{item.content ? <p>{display(item.content)}</p> : null}{children.length > 0 && <ul>{children.map((child, i) => <TreeNode key={i} value={child} depth={depth + 1} />)}</ul>}</details></li>;
 }
-function Tree({ element: { props } }: ComponentRenderProps) { const data = useData(props) ?? props.items; return <ul className="tree">{list(data).map((node, i) => <TreeNode key={i} value={node} />)}</ul>; }
-function Code({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <figure className="code-block">{props.title ? <figcaption>{string(props.title)}</figcaption> : null}<pre><code>{typeof data === 'string' ? data : string(props.code, string(props.content, data ? display(data) : ''))}</code></pre></figure>; }
+function Tree({ element: { props } }: ComponentRenderProps) {
+  const items = list(useData(props) ?? props.items);
+  if (!items.length) return <p className="muted">No items.</p>;
+  return <ul className="tree">{items.map((node, i) => <TreeNode key={i} value={node} />)}</ul>;
+}
+function Code({ element: { props } }: ComponentRenderProps) {
+  const artifactTitle = useContext(ArtifactTitle), data = useData(props), title = string(props.title);
+  return <figure className="code-block">{title && title !== artifactTitle ? <figcaption>{title}</figcaption> : null}<pre><code>{typeof data === 'string' ? data : string(props.code, string(props.content, data ? display(data) : ''))}</code></pre></figure>;
+}
 const artifactDiffClass = {context:'',add:'added',remove:'removed',header:'diff-header',hunk:'diff-hunk'};
 function Diff({ element: { props } }: ComponentRenderProps) {
   const data = useData(props);
@@ -315,12 +323,31 @@ function Diff({ element: { props } }: ComponentRenderProps) {
     : string(pair.diff, string(pair.content, string(props.diff, string(props.content))));
   return <pre className="diff">{splitDiffLines(code).map((line, index) => <span key={index} className={artifactDiffClass[line.kind]}>{line.text || ' '}</span>)}</pre>;
 }
-function Document({ element: { props }, children }: ComponentRenderProps) { const data = useData(props); const text=typeof props.text==='string'?props.text:typeof data==='string'?data:undefined;const path = typeof props.resourcePath === 'string' ? '?' + new URLSearchParams({ path: props.resourcePath }) : '';if(props.presentation==='window')return <WindowDocument props={props} text={text}/>; return <section className={`document${props.download ? ' document-download' : ''}`}><div className="document-heading"><FileText size={16} />{string(props.title, 'Document')}</div>{props.text || props.content || typeof data === 'string' ? <Markdown text={string(props.text, string(props.content, string(data)))} /> : null}{children}{typeof props.resourceId === 'string' && <a href={`/api/resources/${encodeURIComponent(props.resourceId)}/content${path}`} download={props.download === true || undefined} target={props.download ? undefined : '_blank'} rel="noreferrer">{string(props.linkLabel, props.download ? 'Download PDF' : 'Open granted document')}<ExternalLink size={12} /></a>}</section>; }
-function Progress({ element: { props } }: ComponentRenderProps) { const source = useData(props); const value = Number(source ?? props.value); const max = Number(props.max) || 100; return <div className="surface-progress"><div>{string(props.label)}{Number.isFinite(value) && <span>{value} / {max}</span>}</div><progress aria-label={string(props.label, 'Progress')} value={Number.isFinite(value) ? value : undefined} max={max} /></div>; }
+function Document({ element: { props }, children }: ComponentRenderProps) {
+  const artifactTitle = useContext(ArtifactTitle), store = useStateStore(), data = useData(props), title = string(props.title);
+  // Documents saved by the removed document window keep the edited text under editableStateKey.
+  const edited = typeof props.editableStateKey === 'string' ? obj(store.get(statePath(props.editableStateKey))).text : undefined;
+  const text = string(edited, string(props.text, string(props.content, string(data))));
+  const path = typeof props.resourcePath === 'string' ? '?' + new URLSearchParams({ path: props.resourcePath }) : '';
+  return <section className={`document${props.download ? ' document-download' : ''}`}>{title && title !== artifactTitle ? <div className="document-heading"><FileText size={16} />{title}</div> : null}{text ? <Markdown text={text} /> : null}{children}{typeof props.resourceId === 'string' && <a href={`/api/resources/${encodeURIComponent(props.resourceId)}/content${path}`} download={props.download === true || undefined} target={props.download ? undefined : '_blank'} rel="noreferrer">{string(props.linkLabel, props.download ? 'Download PDF' : 'Open granted document')}<ExternalLink size={12} /></a>}</section>;
+}
+function Progress({ element: { props } }: ComponentRenderProps) {
+  const source = useData(props), raw = source ?? props.value;
+  const numeric = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+  const hasValue = Number.isFinite(numeric) && numeric >= 0;
+  const rawMax = Number(props.max), max = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 100;
+  return <div className="surface-progress"><div><span>{string(props.label)}</span>{hasValue && <span className="surface-progress-value">{numeric} / {max}</span>}</div><progress aria-label={string(props.label, 'Progress')} value={hasValue ? Math.min(numeric, max) : undefined} max={max} /></div>;
+}
 const timelineStatusKind:Record<string,StatusKind>={...operationStatusKind,pending:'pending',working:'running',completed:'success',success:'success',error:'error',stopped:'neutral','needs-input':'pending',awaiting_input:'pending'};
-function Timeline({ element: { props } }: ComponentRenderProps) { const items = list(useData(props) ?? props.items); return <ol className="timeline">{items.map((entry, i) => { const item = obj(entry),status=string(item.status),tone=Object.hasOwn(timelineStatusKind,status)?timelineStatusKind[status]:'neutral'; return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{item.description ? <p>{string(item.description)}</p> : null}</div><small>{string(item.time, string(item.status))}</small></li>; })}</ol>; }
-function Evidence({ element: { props } }: ComponentRenderProps) { const data = useData(props); const href = string(props.href); return <div className="evidence"><Check size={14} /><div>{string(props.label, string(props.title, 'Evidence'))}{props.source ? <small>{string(props.source)}</small> : null}{data !== undefined && <pre>{display(data)}</pre>}</div>{/^https?:\/\//.test(href) && <a aria-label="Open evidence source" href={href} target="_blank" rel="noreferrer"><ExternalLink size={14} /></a>}</div>; }
-function Notice({ element: { props }, children }: ComponentRenderProps) { return <div className={`notice tone-${string(props.tone)}`}><AlertTriangle size={15} /><div>{props.title ? <strong>{string(props.title)}</strong> : null}{props.text ? <p>{string(props.text)}</p> : null}{children}</div></div>; }
+function Timeline({ element: { props } }: ComponentRenderProps) {
+  const items = list(useData(props) ?? props.items);
+  if (!items.length) return <p className="muted">No timeline events.</p>;
+  return <ol className="timeline">{items.map((entry, i) => {
+    const item = obj(entry), status = string(item.status), tone = Object.hasOwn(timelineStatusKind, status) ? timelineStatusKind[status] : 'neutral';
+    const body = item.description ?? item.detail;
+    return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{body != null && body !== '' ? <p>{display(body)}</p> : null}</div><small>{string(item.time, string(item.status))}</small></li>;
+  })}</ol>;
+}
 function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) {
   const [value, setValue] = useField(props, bindings), store = useStateStore(), artifactTitle = useContext(ArtifactTitle);
   const labels = list(props.labels), active = labels.includes(value) ? value : labels[0];
@@ -461,7 +488,6 @@ function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) 
     {typeof props.statusBinding === 'string' && !parsed.success && <small className="muted">Operation details unavailable.</small>}
   </div>;
 }
-function Badge({ element: { props } }: ComponentRenderProps) { return <span className={`badge tone-${string(props.tone)}`}>{string(props.text, string(props.label))}</span>; }
 function Form({ element: { props }, children }: ComponentRenderProps) {
   const submission = useArtifactSubmission(string(props.actionId));
   const store = useStateStore(), artifactTitle = useContext(ArtifactTitle), composing = useRef(false);
@@ -512,28 +538,37 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
 function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit ? ` ${string(props.unit)}` : ''}</strong></div>; }
-function EvidenceList({ element: { props } }: ComponentRenderProps) { const rows = list(useData(props)); return <section>{props.title ? <h3>{string(props.title)}</h3> : null}<ul className="evidence-list">{rows.map((row, i) => { const item = obj(row); return <li key={i}><Check size={13} /><div>{typeof row === 'string' ? row : string(item.label, string(item.title, string(item.text, display(row))))}{item.source ? <small>{display(item.source)}</small> : null}</div></li>; })}</ul></section>; }
 function Image({ element: { props } }: ComponentRenderProps) { if (typeof props.resourceId === 'string') return <ArtifactImage key={props.resourceId} resourceId={props.resourceId} alt={string(props.alt)} />; const src = /^https?:\/\//.test(string(props.src)) ? string(props.src) : undefined; return src ? <img className="surface-image" src={src} alt={string(props.alt)} loading="lazy" referrerPolicy="no-referrer" /> : <p className="muted">No granted image is available.</p>; }
-function Link({ element: { props } }: ComponentRenderProps) { return /^https?:\/\//.test(string(props.href)) ? <a href={string(props.href)} target="_blank" rel="noreferrer">{string(props.label, string(props.href))}<ExternalLink size={12} /></a> : <span>{string(props.label)}</span>; }
 
 export const registry: ComponentRegistry = {
   ...SOFTWARE_REGISTRY,
   ...IMAGE_COMPARE_REGISTRY,
   ...EVERYDAY_REGISTRY,
-  ...INTERACTION_REGISTRY,
-  ...EXPLORATION_REGISTRY,
   ...WORK_OBJECT_REGISTRY,
-  ChoiceList, Steps, RelationshipGraph, Status, MapView,
-  DocumentPreview: ({ element: { props } }) => <Suspense fallback={<div className="document-preview muted" data-preview-state="loading" role="status">Loading document preview…</div>}><DocumentPreview {...props as DocumentPreviewProps} /></Suspense>,
-  SignaturePad: ({ element: { props } }) => <Suspense fallback={<SignatureLoading {...props as SignaturePadProps}/>}><SignaturePad {...props as SignaturePadProps} /></Suspense>,
-  Stack: Layout, Row: props => <Layout {...props} element={{ ...props.element, props: { ...props.element.props, direction: 'row' } }} />, Grid: Layout, Split, Columns: Layout, Section: Panel, Card: Panel, Panel,
-  Text, Heading, Markdown: BoundMarkdown, Metric, EvidenceList, Image,
-  Input, Textarea: props => <Input {...props} element={{ ...props.element, props: { ...props.element.props, multiline: true } }} />, TextArea: props => <Input {...props} element={{ ...props.element, props: { ...props.element.props, multiline: true } }} />,
-  Checkbox, Toggle: Checkbox, Select, Button, Form, Disclosure, Accordion: Disclosure, Tabs, Table, DataTable: Table, Chart, BarChart: Chart, Tree, FileTree: Tree, Document, Code, CodeBlock: Code, Diff, Progress, Timeline, Evidence, Notice, Alert: Notice, Badge, Link,
-  Divider: () => <hr />, Spacer: () => <div className="surface-spacer" />,
+  ChoiceList, Steps, Status,
+  Stack: Layout, Grid: Layout, Split, Panel,
+  Text, Markdown: BoundMarkdown, Metric, Image,
+  Input, Toggle: Checkbox, Select, Button, Form, Disclosure, Tabs, Table, Chart, Tree, Document, Code, Diff, Progress, Timeline,
 };
 
-export function Unsupported({ element }: ComponentRenderProps) { return <p className="notice">The component “{element.type}” is unavailable in this catalog.</p>; }
+export function Unsupported({ element, children }: ComponentRenderProps) {
+  const store = useStateStore();
+  const artifactTitle = useContext(ArtifactTitle);
+  const props = obj(element.props);
+  const bound = Object.entries(props).flatMap(([key, alias]) => {
+    const value = key.endsWith('Binding') && typeof alias === 'string' ? store.get(inputPath(alias)) : undefined;
+    return value === undefined ? [] : [[alias, value] as const];
+  });
+  const literal = Object.fromEntries(Object.entries(props).filter(([key]) => ['data', 'rows', 'items', 'nodes', 'edges'].includes(key)));
+  const data = bound.length === 1 ? bound[0]![1] : bound.length ? Object.fromEntries(bound) : Object.keys(literal).length ? literal : undefined;
+  const title = string(props.title) || string(props.label) || string(obj(data).title);
+  return <section className="unsupported-view" data-unsupported-type={element.type}>
+    {title && title !== artifactTitle && <h3 className="unsupported-view-title">{title}</h3>}
+    <p className="muted unsupported-view-message">This view is no longer available.</p>
+    {data !== undefined && <details className="unsupported-view-data"><summary>Show data</summary><pre>{JSON.stringify(data, null, 2)}</pre></details>}
+    {Children.count(children) > 0 && <div className="unsupported-view-children">{children}</div>}
+  </section>;
+}
 export function schemaDefaults(schema: Record<string, unknown>): unknown {
   if (Object.hasOwn(schema, 'default')) return structuredClone(schema.default);
   if (schema.type === 'boolean') return false;

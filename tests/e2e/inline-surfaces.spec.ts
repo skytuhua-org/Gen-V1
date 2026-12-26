@@ -2,14 +2,11 @@ import {test,expect,type Locator,type Page} from '@playwright/test';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {serveTaskFixture,taskFixture,type TaskSpec} from './task-interface-fixture';
-import {createSigningPdfFixture} from './document-preview-fixture';
 
 // Explicit intercepted renderer fixtures: no model, calendar, repository or executor effects.
 const schedule={title:'Review windows',timeZone:'America/Los_Angeles',slots:Array.from({length:40},(_,index)=>({id:`slot-${index}`,start:new Date(Date.UTC(2026,10,3,16,index*10)).toISOString(),end:new Date(Date.UTC(2026,10,3,16,index*10+5)).toISOString(),label:`Design review ${index+1}`,availability:'available'}))};
 const reviews={title:'Review the release notes',items:Array.from({length:20},(_,index)=>({id:`item-${index}`,label:`Release note ${index+1}`,detail:'Review this change before continuing.',evidence:[{label:'Change',value:'Keeps the existing callers compatible.'}]}))};
-const logs={title:'Checkout investigation',events:Array.from({length:90},(_,index)=>({id:`event-${index}`,timestamp:new Date(Date.UTC(2026,10,3,16,0,index)).toISOString(),level:index%4===0?'warning':'info',message:`Checkout event ${index+1}`,detail:'Supplied event details.'}))};
 const rows=Array.from({length:90},(_,index)=>({id:`row-${index}`,name:`Record ${index+1}`,status:'Ready'}));
-const graph={nodes:Array.from({length:28},(_,index)=>({id:`commit-${index}`,label:`Commit ${index+1}`,lane:index%2,status:'neutral'})),edges:Array.from({length:27},(_,index)=>({from:`commit-${index}`,to:`commit-${index+1}`}))};
 const tail=Array(40).fill('Continue reviewing the next part of this conversation.').join('\n\n');
 
 async function open(page:Page,type:string,props:Record<string,unknown>,data:Record<string,unknown>={},withTail=true){
@@ -63,34 +60,9 @@ test('canvas task interfaces have a visible normal-flow container aligned with t
   }
 });
 
-test('long schedule windows grow in chat and preserve a selected time through refresh and reload',async({page})=>{
-  const host=await open(page,'SchedulePicker',{dataBinding:'data',stateKey:'view',actionId:'ask'},{data:schedule});
-  const slots=page.locator('.schedule-slots');await expect(slots.getByRole('option')).toHaveCount(40);await natural(slots);await wheelMovesChat(page,slots);
-  await slots.getByRole('option').nth(2).click();await expect.poll(()=>host.snapshot.userStates[0].values.view).toMatchObject({selectedId:'slot-2'});
-  await host.publish();await expect(slots.getByRole('option').nth(2)).toHaveAttribute('aria-selected','true');await page.reload();await expect(slots.getByRole('option').nth(2)).toHaveAttribute('aria-selected','true');
-});
-
-test('review navigation grows with its items while decisions and comments survive chat scrolling and reload',async({page})=>{
-  const host=await open(page,'ReviewQueue',{dataBinding:'data',stateKey:'view',actionId:'ask',actionLabel:'Send review'},{data:reviews});
-  const nav=page.locator('.review-queue-layout>nav');await expect(nav.locator('li')).toHaveCount(20);await natural(nav);await wheelMovesChat(page,nav);
-  await nav.locator('button').first().click();await page.getByRole('radio',{name:'Request changes',exact:true}).check();await page.getByRole('textbox',{name:'Review comment',exact:true}).fill('Keep the existing callers compatible.');
-  await expect.poll(()=>host.snapshot.userStates[0].values.view).toMatchObject({selectedId:'item-0',items:{'item-0':{decision:'revise',comment:'Keep the existing callers compatible.'}}});
-  await host.publish();await page.reload();await expect(page.getByRole('radio',{name:'Request changes',exact:true})).toBeChecked();await expect(page.getByRole('textbox',{name:'Review comment',exact:true})).toHaveValue('Keep the existing callers compatible.');
-});
-
-test('supplied log events grow naturally and wheel input goes to chat',async({page})=>{
-  await open(page,'LogExplorer',{dataBinding:'data',stateKey:'view',actionId:'ask'},{data:logs});
-  const region=page.locator('.log-events');await expect(region.locator('.log-event')).toHaveCount(90);await natural(region);await wheelMovesChat(page,region);
-});
-
 test('table rows remain in one natural document flow without an inner vertical scroller',async({page})=>{
   await open(page,'Table',{rowsBinding:'data',columns:[{key:'name',label:'Record'},{key:'status',label:'Status'}],rowKey:'id',stateKey:'selection'},{data:rows});
   const region=page.locator('.table-scroll');await expect(page.locator('tbody tr')).toHaveCount(90);await natural(region);await wheelMovesChat(page,region);
-});
-
-test('long vertical history grows in chat rather than trapping graph wheel input',async({page})=>{
-  await open(page,'RelationshipGraph',{dataBinding:'data',stateKey:'selected',orientation:'vertical',label:'Branch review'},{data:graph});
-  const region=page.locator('.task-graph-viewport');await expect(page.locator('.task-node')).toHaveCount(28);await natural(region);await wheelMovesChat(page,region);
 });
 
 test('question history and long code use chat scrolling while branches retain their saved state',async({page})=>{
@@ -100,57 +72,6 @@ test('question history and long code use chat scrolling while branches retain th
   const questions=page.locator('.task-history');await expect(questions).toBeVisible();await natural(questions);await wheelMovesChat(page,questions);
   await page.getByRole('button',{name:'Question 1',exact:true}).click();await expect.poll(()=>host.snapshot.userStates[0].values['question-0']).toBe(true);await page.reload();await expect(page.getByRole('button',{name:'Question 1',exact:true})).toHaveAttribute('aria-expanded','true');
   const code=page.locator('.code-block pre');await natural(code);await wheelMovesChat(page,code);
-});
-
-test('wheel input over the PDF preview scrolls chat while the real page remains ready',async({page})=>{
-  const bytes=await createSigningPdfFixture({pages:1});const spec:TaskSpec={root:'root',elements:{root:{type:'Stack',props:{gap:'md'},children:['pdf','tail']},pdf:{type:'DocumentPreview',props:{resourceId:'agreement',title:'Agreement.pdf'}},tail:{type:'Text',props:{text:tail}}}};
-  await serveTaskFixture(page,taskFixture(spec));await page.route('**/api/resources/agreement/content',route=>route.fulfill({contentType:'application/pdf',body:Buffer.from(bytes)}));await page.goto('/');
-  await expect(page.locator('.document-preview')).toHaveAttribute('data-preview-state','ready',{timeout:20000});
-  const region=page.locator('.document-preview-scroll');await wheelMovesChat(page,region);await expect(page.locator('.document-preview canvas')).toBeVisible();
-});
-
-test('narrow inline PDF compositions fit the actual column without hiding the right edge',async({page})=>{
-  const bytes=await createSigningPdfFixture({pages:1});
-  const snapshot=taskFixture({root:'grid',elements:{grid:{type:'Grid',props:{columns:6},children:['pdf']},pdf:{type:'DocumentPreview',props:{resourceId:'agreement',title:'Review.pdf'}}}});
-  await serveTaskFixture(page,snapshot);await page.route('**/api/resources/agreement/content',route=>route.fulfill({contentType:'application/pdf',body:Buffer.from(bytes)}));await page.goto('/');
-  const preview=page.locator('.document-preview');await expect(preview).toHaveAttribute('data-preview-state','ready',{timeout:20000});
-  const bounds=await preview.evaluate(node=>{const box=node.getBoundingClientRect(),canvas=node.querySelector('canvas')!.getBoundingClientRect();return{left:canvas.left-box.left,right:box.right-canvas.right};});
-  expect(bounds.left).toBeGreaterThanOrEqual(0);expect(bounds.right).toBeGreaterThanOrEqual(0);
-});
-
-test('Fit page keeps the complete inline PDF reachable through chat across zoom changes',async({page})=>{
-  await page.setViewportSize({width:1440,height:1000});await page.emulateMedia({reducedMotion:'reduce'});
-  const bytes=await createSigningPdfFixture({pages:1});
-  const spec:TaskSpec={root:'root',elements:{root:{type:'Stack',props:{gap:'md'},children:['pdf','tail']},pdf:{type:'DocumentPreview',props:{resourceId:'agreement',title:'Agreement.pdf'}},tail:{type:'Text',props:{text:tail}}}};
-  await serveTaskFixture(page,taskFixture(spec));await page.route('**/api/resources/agreement/content',route=>route.fulfill({contentType:'application/pdf',body:Buffer.from(bytes)}));await page.goto('/');
-  const preview=page.locator('.document-preview'),canvas=preview.locator('canvas'),viewport=page.locator('.document-preview-scroll');
-  await expect(preview).toHaveAttribute('data-preview-state','ready',{timeout:20000});const original=await canvas.elementHandle();
-  const completePage=async()=>{
-    await expect.poll(()=>viewport.evaluate(node=>{
-      const view=node.getBoundingClientRect(),page=node.querySelector('canvas')!.getBoundingClientRect();
-      return Math.max(0,page.bottom-view.bottom,view.top-page.top,view.left-page.left,page.right-view.right);
-    })).toBeLessThan(2);
-    // Move the chat, not the document viewport, until the actual final canvas pixels are on screen.
-    await canvas.evaluate(node=>{const chat=document.querySelector('.conversation-scroll')!,box=node.getBoundingClientRect(),view=chat.getBoundingClientRect();chat.scrollTop+=box.bottom-3-(view.top+view.height/2);});
-    await expect.poll(()=>canvas.evaluate(node=>{
-      const box=node.getBoundingClientRect(),view=document.querySelector('.conversation-scroll')!.getBoundingClientRect(),x=box.left+box.width/2,y=box.bottom-3;
-      return y>view.top&&y<view.bottom&&document.elementFromPoint(x,y)===node;
-    })).toBe(true);
-    expect(await canvas.evaluate((node,old)=>node===old,original)).toBe(true);
-    expect(await canvas.evaluate(node=>{const canvas=node as HTMLCanvasElement;return canvas.getContext('2d')!.getImageData(Math.floor(canvas.width/2),canvas.height-3,1,1).data[3];})).toBe(255);
-    expect(await viewport.evaluate(node=>node.scrollTop)).toBe(0);
-    await expect(preview).toHaveAttribute('data-preview-state','ready');
-  };
-  await page.getByRole('button',{name:'Fit PDF page',exact:true}).click();
-  await expect(preview).toHaveAttribute('data-fit','page');
-  await completePage();const defaultHeight=(await canvas.boundingBox())!.height;
-  const zoomIn=page.getByRole('button',{name:'Zoom in PDF',exact:true}),zoomOut=page.getByRole('button',{name:'Zoom out PDF',exact:true});
-  await expect(zoomIn).toBeDisabled();
-  await zoomOut.click();await expect.poll(async()=>(await canvas.boundingBox())!.height).toBeLessThan(defaultHeight-2);await expect(preview).toHaveAttribute('data-preview-state','ready');await completePage();
-  const middleHeight=(await canvas.boundingBox())!.height;
-  await zoomOut.click();await expect.poll(async()=>(await canvas.boundingBox())!.height).toBeLessThan(middleHeight-2);await expect(preview).toHaveAttribute('data-preview-state','ready');await completePage();await expect(zoomOut).toBeDisabled();
-  await zoomIn.click();await zoomIn.click();await expect.poll(async()=>Math.abs((await canvas.boundingBox())!.height-defaultHeight)).toBeLessThan(2);await expect(preview).toHaveAttribute('data-preview-state','ready');await completePage();await expect(zoomIn).toBeDisabled();
-  await wheelMovesChat(page,viewport);
 });
 
 if(process.env.INLINE_SURFACES_CAPTURE_DIR)test('capture contained schedule and review in light dark and narrow layouts',async({browser})=>{

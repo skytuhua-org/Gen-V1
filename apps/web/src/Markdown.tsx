@@ -1,7 +1,6 @@
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FileReferenceContext, FileReferenceNode } from './FileReference';
 import { findTextReferences, parseCodeSpanReference } from './file-references';
-import {SentenceReveal} from './SentenceReveal';
 import {CopyButton} from './CopyButton';
 import {highlightable, parseFenceLanguage} from './code-language';
 import {MarkdownMath,useMathRenderOwner,type MathRenderOwner} from './MarkdownMath';
@@ -283,21 +282,21 @@ function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],anim
   }
   return nodes;
 }
-export const Markdown = memo(function Markdown({ text,animate=false,initialReveal=false,policy,streaming=false }: { text: string;animate?:boolean;initialReveal?:boolean;policy?:MarkdownPolicy;streaming?:boolean }) {
+export const Markdown = memo(function Markdown({ text,animate=false,policy,streaming=false }: { text: string;animate?:boolean;initialReveal?:boolean;policy?:MarkdownPolicy;streaming?:boolean }) {
   const math=useMarkdownMath(text);
   // R6: reference verification gates on the explicit streaming/completion signal,
-  // never the visual arrival-animation flag - a live-arriving message keeps its
-  // initialReveal flag after the run ends, but references must linkify then.
+  // never the arrival flag - a live-arriving message keeps `animate` after the
+  // run ends, but references must linkify then.
   const referenceContext = useContext(FileReferenceContext);
   const fileRefs = Boolean(referenceContext) && !streaming;
   const rendered = useMemo(() => { REF_BUDGET.count = 0; return blocks(text,policy,undefined,animate,mathContextOf(math),fileRefs); }, [text,policy,animate,fileRefs,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
-  return <SentenceReveal className="markdown" text={text} animate={animate} initialReveal={initialReveal}>{rendered}</SentenceReveal>;
+  return <div className="markdown">{rendered}</div>;
 });
 
 /** Main-reply adapter: shares one memoized block walk between the prose and an
  * opt-in outline composed outside the prose root. Equal labels gain a
  * positional suffix in source order. */
-export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,initialReveal=false,renderOutline,streaming=false }: { text:string;animate?:boolean;initialReveal?:boolean;renderOutline?:(headings:ReplyHeading[])=>ReactNode;streaming?:boolean }) {
+export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,renderOutline,streaming=false }: { text:string;animate?:boolean;initialReveal?:boolean;renderOutline?:(headings:ReplyHeading[])=>ReactNode;streaming?:boolean }) {
   const math=useMarkdownMath(text);
   const referenceContext = useContext(FileReferenceContext);
   const fileRefs = Boolean(referenceContext) && !streaming;
@@ -315,5 +314,5 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,in
     }
     return {nodes,headings};
   }, [text,renderOutline,animate,fileRefs,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
-  return <>{renderOutline?.(parsed.headings)}<SentenceReveal className="markdown" text={text} animate={animate} initialReveal={initialReveal}>{parsed.nodes}</SentenceReveal></>;
+  return <>{renderOutline?.(parsed.headings)}<div className="markdown">{parsed.nodes}</div></>;
 });
