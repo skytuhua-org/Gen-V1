@@ -2,7 +2,6 @@ import {e2ePlaywrightConfig,resolveE2eOutputDir} from './playwright-config-facto
 export default e2ePlaywrightConfig({
   projects:[
     {name:'project-picker',testMatch:'project-picker.spec.ts',timeout:15000,expect:{timeout:15000},outputDir:resolveE2eOutputDir('../../.harness-ui-shell/project-picker','PROJECT_EVIDENCE_DIR')},
-    {name:'saved-layout-chooser',testMatch:'saved-layout-chooser.spec.ts',timeout:15000,expect:{timeout:15000},outputDir:resolveE2eOutputDir('../../.harness-layout','GEN_LAYOUT_EVIDENCE')},
   ],
   expectTimeout:null,
   output:{dir:'../../.harness-ui-shell/project-picker',dirEnv:'PROJECT_EVIDENCE_DIR'},

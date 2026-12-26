@@ -54,7 +54,7 @@ it('reconciles accepted snapshots before publishing them to views', async () => 
   const source = await readFile('apps/web/src/App.tsx', 'utf8');
   const apply = source.indexOf('const apply = useCallback');
   const reconcile = source.indexOf('reconcileRunProgress(value);', apply);
-  const publish = source.indexOf('snapshotRef.current = value; setSnapshot(value);', apply);
+  const publish = source.indexOf('setSnapshot(value);', apply);
   expect(apply).toBeGreaterThanOrEqual(0);
   expect(reconcile).toBeGreaterThan(apply);
   expect(publish).toBeGreaterThan(reconcile);

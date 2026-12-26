@@ -14,8 +14,8 @@ import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
 
 const layout = {sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:true,rightPanelWidth:280,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
 function Fixture(){
-  const [openTabs,setOpenTabs]=useState(['artifact','plan','diff','files','terminal','notes','output','usage']);
-  const [activeTab,setActiveTab]=useState('artifact');
+  const [openTabs,setOpenTabs]=useState(['diff','files','terminal','pull-request','plan','notes','artifact']);
+  const [activeTab,setActiveTab]=useState('diff');
   window.setTab=(id)=>setActiveTab(id);
   const value={activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:true,activeTab,setActiveTab,openTabs,openTab:(t)=>setOpenTabs(o=>o.includes(t)?o:[...o,t]),closeTab:(t)=>{const remaining=openTabs.filter(x=>x!==t);setOpenTabs(remaining);setActiveTab(a=>a===t?(remaining[remaining.length-1]??'artifact'):a);}};
   return <div style={{width:280,overflow:'hidden'}}><WorkspaceProvider value={value}><WorkspacePanel snapshot={{artifacts:[],threads:[],counts:{}} as never} preferences={DEFAULT_PREFERENCES} layout={layout} setWidth={()=>{}}/></WorkspaceProvider></div>;
@@ -37,15 +37,15 @@ describe('Workspace tab strip (#1741)', () => {
     const smoothScrollTimeout = {timeout: 5000};
     expect(await strip().evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
     const before = await strip().evaluate(el => el.scrollLeft);
-    await page.evaluate(() => window.setTab!('usage'));
+    await page.evaluate(() => window.setTab!('notes'));
     await expect.poll(async () => {
-      const tab = page.locator('#workspace-tab-usage');
+      const tab = page.locator('#workspace-tab-notes');
       const tr = await tab.evaluate(el => el.getBoundingClientRect());
       const sr = await strip().evaluate(el => el.getBoundingClientRect());
       return tr.right <= sr.right + 1;
     },smoothScrollTimeout).toBe(true);
     await expect.poll(async () => {
-      const close = page.getByRole('button', {name: 'Close Usage tab', exact: true});
+      const close = page.getByRole('button', {name: 'Close Notes tab', exact: true});
       const tr = await close.evaluate(el => el.getBoundingClientRect());
       const sr = await strip().evaluate(el => el.getBoundingClientRect());
       return tr.right <= sr.right + 1;
@@ -54,42 +54,42 @@ describe('Workspace tab strip (#1741)', () => {
   });
 
   it('does not scroll when the active tab is already fully visible', async () => {
-    await page.evaluate(() => window.setTab!('artifact'));
+    await page.evaluate(() => window.setTab!('diff'));
     await expect.poll(async () => strip().evaluate(el => el.scrollLeft)).toBe(0);
-    await page.evaluate(() => window.setTab!('plan'));
+    await page.evaluate(() => window.setTab!('files'));
     await page.waitForTimeout(200);
     expect(await strip().evaluate(el => el.scrollLeft)).toBe(0);
   });
 
   it('keeps manual strip scrolling while the active tab is unchanged', async () => {
-    await page.evaluate(() => window.setTab!('artifact'));
+    await page.evaluate(() => window.setTab!('diff'));
     await expect.poll(async () => strip().evaluate(el => el.scrollLeft)).toBe(0);
     await strip().evaluate(el => { el.scrollLeft = el.scrollWidth; el.dispatchEvent(new Event('scroll')); });
     const manual = await strip().evaluate(el => el.scrollLeft);
     expect(manual).toBeGreaterThan(0);
     await page.waitForTimeout(350);
     expect(await strip().evaluate(el => el.scrollLeft)).toBe(manual);
-    expect(await active().getAttribute('id')).toBe('workspace-tab-artifact');
+    expect(await active().getAttribute('id')).toBe('workspace-tab-diff');
   });
 
   it('arrow keys move focus+selection with wrap-around; Tab exits the strip', async () => {
-    await page.evaluate(() => window.setTab!('artifact'));
-    await page.locator('#workspace-tab-artifact').focus();
+    await page.evaluate(() => window.setTab!('diff'));
+    await page.locator('#workspace-tab-diff').focus();
     const activeId = async () => active().getAttribute('id');
     await page.keyboard.press('ArrowRight');
-    await expect.poll(activeId).toBe('workspace-tab-plan');
-    await expect.poll(async () => page.evaluate(() => document.activeElement?.id)).toBe('workspace-tab-plan');
+    await expect.poll(activeId).toBe('workspace-tab-files');
+    await expect.poll(async () => page.evaluate(() => document.activeElement?.id)).toBe('workspace-tab-files');
     await page.keyboard.press('End');
-    await expect.poll(activeId).toBe('workspace-tab-usage');
+    await expect.poll(activeId).toBe('workspace-tab-artifact');
     await page.keyboard.press('ArrowRight');
-    await expect.poll(activeId).toBe('workspace-tab-artifact');
+    await expect.poll(activeId).toBe('workspace-tab-diff');
     await page.keyboard.press('ArrowLeft');
-    await expect.poll(activeId).toBe('workspace-tab-usage');
-    await page.keyboard.press('Home');
     await expect.poll(activeId).toBe('workspace-tab-artifact');
+    await page.keyboard.press('Home');
+    await expect.poll(activeId).toBe('workspace-tab-diff');
     // Roving tabindex: only the selected tab is tabbable.
     expect(await page.locator('[role=tab][tabindex="0"]').count()).toBe(1);
-    expect(await page.locator('[role=tab][tabindex="-1"]').count()).toBe(7);
+    expect(await page.locator('[role=tab][tabindex="-1"]').count()).toBe(6);
   });
 
   it('reveals the replacement active tab after manual scrolling and close handoff', async () => {
@@ -98,14 +98,14 @@ describe('Workspace tab strip (#1741)', () => {
       const sr = await strip().evaluate(el => el.getBoundingClientRect());
       return tr.left >= sr.left - 1 && tr.right <= sr.right + 1;
     };
-    await page.evaluate(() => window.setTab!('artifact'));
+    await page.evaluate(() => window.setTab!('diff'));
     await expect.poll(async () => strip().evaluate(el => el.scrollLeft)).toBe(0);
     await strip().evaluate(el => { el.scrollLeft = el.scrollWidth; el.dispatchEvent(new Event('scroll')); });
     expect(await strip().evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
-    await page.evaluate(() => window.setTab!('usage'));
-    await expect.poll(() => itemVisible('usage'), {timeout: 5000}).toBe(true);
-    await page.getByRole('button', {name: 'Close Usage tab', exact: true}).click();
-    await expect.poll(async () => active().getAttribute('id')).toBe('workspace-tab-output');
-    await expect.poll(() => itemVisible('output'), {timeout: 5000}).toBe(true);
+    await page.evaluate(() => window.setTab!('artifact'));
+    await expect.poll(() => itemVisible('artifact'), {timeout: 5000}).toBe(true);
+    await page.getByRole('button', {name: 'Close Artifact tab', exact: true}).click();
+    await expect.poll(async () => active().getAttribute('id')).toBe('workspace-tab-notes');
+    await expect.poll(() => itemVisible('notes'), {timeout: 5000}).toBe(true);
   });
 });

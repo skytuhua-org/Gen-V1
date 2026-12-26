@@ -3,7 +3,6 @@ import {mkdir} from 'node:fs/promises';
 import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell-api';
 
 
-import {scopedContext,scopedEnvelope,scopedMessage} from '../scoped-conversation-fixture';
 import {growingQaSpec,serveTaskFixture,serveTaskSplitLayout,taskFixture} from './task-interface-fixture';
 async function setup(page:Page,count=3,prepare?:(snapshot:ReturnType<typeof shellSnapshot>)=>void){
  const snapshot=shellSnapshot();snapshot.messages=Array.from({length:count},(_,i)=>({...snapshot.messages[0],id:'m'+i,content:i===0?'Review the **work**space, sidebar and composer.':i===1?'I reviewed the workspace and found two areas to check.':'The workspace panel starts closed.',role:i===0?'user':'assistant'}));
@@ -181,10 +180,6 @@ test('ignores composing keyboard events',async({page})=>{
 });
 test('extends loaded history beyond 100; keeps the selected range when older messages mount',async({page})=>{
  await setup(page,125);await open(page);await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 100'})).toBeVisible();await page.getByRole('button',{name:'Load older messages',exact:true}).click();await expect(page.locator('.message')).toHaveCount(125);await expect(page.getByRole('status').filter({hasText:'26 of 125'})).toBeVisible();await expect(page.getByRole('combobox',{name:'Find scope'})).toContainText('Messages + surfaces');
-});
-test('scoped reader keeps partial scope and exposes real loading and retry errors',async({page})=>{
- let older=false,hold:()=>void=()=>{};let fail=false;const gate=new Promise<void>(resolve=>{hold=resolve;});await page.route('**/api/**',async r=>{const url=new URL(r.request().url());if(url.pathname==='/api/bootstrap')return r.fulfill({json:{csrfToken:'fixture'}});if(url.pathname.endsWith('/transcript')){if(url.searchParams.has('cursor')){await gate;older=true;if(fail)return r.fulfill({status:503,json:{error:{code:'UNAVAILABLE'}}});}return r.fulfill({json:{...scopedEnvelope,messages:[scopedMessage(older?'old':'m','workspace')],nextCursor:older?null:'older'}});}if(url.pathname.endsWith('/updates'))return r.fulfill({json:{...scopedEnvelope,fromSequence:scopedContext.sequence,owner:null,transcriptChanged:false}});return r.fulfill({json:scopedContext});});
- await page.goto('/fixture?scoped=1');await expect(page.locator('[data-message-id]')).toHaveCount(1);await page.getByLabel('Find in conversation',{exact:true}).click();await phrase(page).fill('workspace');await page.getByRole('search').getByText('Load older messages').click();await expect(page.getByRole('search').getByText('Loading older messages…')).toBeVisible();fail=true;hold();await expect(page.getByRole('search').getByRole('alert')).toContainText('Could not load');await expect(page.getByRole('combobox',{name:'Find scope'})).toContainText('Messages + surfaces');
 });
 test('keyboard and reduced/off motion find paths are immediate at desktop and smoke widths',async({page},info)=>{
  await setup(page);await page.emulateMedia({reducedMotion:'reduce'});await open(page);await phrase(page).fill('workspace');await page.keyboard.press('Enter');

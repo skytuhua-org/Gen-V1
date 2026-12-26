@@ -1,4 +1,25 @@
 import { createContext, useContext, type ReactNode } from 'react';
+import type { WORKSPACE_PANEL_KINDS } from '../../../packages/contracts/workspace.ts';
+
+export const PaneCompactContext = createContext(false);
+export const panelLabels: Record<typeof WORKSPACE_PANEL_KINDS[number], string> = {
+  thread: 'Conversation',
+  agent: 'Delegated agent',
+  artifact: 'Artifact',
+  context: 'Project context',
+  plan: 'Task plan',
+  usage: 'Usage',
+  notes: 'Notes',
+  navigation: 'Navigation',
+  workspace: 'Tool launcher',
+  browser: 'Browser',
+  terminal: 'Terminal',
+  files: 'Files',
+  diff: 'Changes',
+  output: 'Executor output',
+  'pull-request': 'Pull request',
+  'linked-pull-requests': 'Linked pull requests',
+};
 
 export type WorkspaceTab = 'artifact' | 'plan' | 'files' | 'diff' | 'notes' | 'output' | 'usage' | 'terminal' | 'pull-request' | 'linked-pull-requests';
 type DocumentWindowPlacement = 'docked' | 'floating';
@@ -13,8 +34,6 @@ export interface WorkspaceContextValue {
   openTabs?: WorkspaceTab[];
   openTab?: (tab: WorkspaceTab) => void;
   closeTab?: (tab: WorkspaceTab) => void;
-  pinnedTabs?: WorkspaceTab[];
-  setTabPinned?: (tab: WorkspaceTab, pinned: boolean) => void;
   documentWindow?: OpenDocumentWindow | null;
   requestOpenDocument?: (id:string) => void;
   closeDocument?: (id:string) => void;

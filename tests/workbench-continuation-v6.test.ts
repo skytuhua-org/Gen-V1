@@ -45,7 +45,7 @@ describe('M15-D01 retired surface absence', () => {
       expect(repository.command({id: 'supported-' + preset, type: 'workspace.canvas.create', threadId: 'thread-a', payload: {name: 'Live', preset}})).toBeDefined();
   });
   it('restores no retired review host in the shared workspace surfaces', () => {
-    for (const file of ['apps/web/src/WorkspaceSurfaceBody.tsx', 'apps/web/src/App.tsx', 'apps/web/src/WorkspaceSplitLayout.tsx', 'packages/ui-shell/ChatView.tsx', 'apps/web/src/WorkActivity.tsx']) {
+    for (const file of ['apps/web/src/WorkspaceSurfaceBody.tsx', 'apps/web/src/App.tsx', 'packages/ui-shell/ChatView.tsx', 'apps/web/src/WorkActivity.tsx']) {
       const text = readFileSync(join(__dirname, '..', file), 'utf8');
       for (const retired of ['CodeReviewHost', 'ResearchHost', 'CustomWorkspaceHost', 'VisualsHost'])
         expect(text, `${file} must not recreate ${retired}`).not.toContain(retired);

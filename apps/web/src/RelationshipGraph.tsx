@@ -8,7 +8,7 @@ import { animateTask, MotionRegion, reducedMotion, TASK_MOTION } from './task-mo
 import { readMotionPolicy, observeMotionPolicy } from './motion-policy';
 import { StatusIcon } from './task-status';
 import {Popover} from '../../../packages/ui-shell/Popover';
-import {createThreadHoverInteraction} from './thread-hover/interaction';
+import {createThreadHoverInteraction} from './hover-interaction';
 import './relationship-graph.css';
 
 type SourceNode = RelationshipData['nodes'][number];

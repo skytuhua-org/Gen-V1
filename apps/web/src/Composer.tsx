@@ -23,7 +23,7 @@ import {ComposerCommands, ComposerSkillBindings, type ComposerCommandsHandle} fr
 import type {ModelPickerHandle} from './ModelPicker';
 import {useComposerSkills, skillDraftKey, clearAcceptedSkills} from './composer-skill-drafts';
 import {migrateComposerDraftKeys} from './composer-draft-migration';
-import {delegatedThread} from './workspace-canvas-layout';
+import {delegatedThread} from './thread-helpers';
 import {changeTerminalExcerpts, clearAcceptedExcerpts, editTerminalExcerpt, excerptDraftKey, readTerminalExcerpts, type TerminalExcerpt} from './terminal-excerpts';
 import {changePastedTexts, clearAcceptedPastes, insertDraftText, pasteDraftKey, readPastedTexts, serializeComposerPrompt, shouldCollapse, normalizePaste, countLines, lineLabel, PASTED_TEXT_MAX_COUNT, PASTED_TEXT_MAX_BYTES, type PastedText} from './pasted-text';
 import {messageOf} from '../../../packages/ui-shell/format-utils';
