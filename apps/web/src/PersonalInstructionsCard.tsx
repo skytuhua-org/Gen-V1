@@ -21,7 +21,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const loaded = useRef<{digest: string | null; text: string}>({digest: null, text: ''});
-  const editing = useRef('');
+  const editing = useRef(''), editor = useRef<HTMLTextAreaElement>(null);
   editing.current = draft;
 
   const reload = useCallback(async (keepDraft = false) => {
@@ -75,7 +75,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     </div>
     {view?.status === 'EXCLUDED' && <p className="personal-instructions-excluded" role="alert">Not applied: {view.reason === 'SOURCE_TOO_LARGE' ? 'the file is over the size limit' : view.reason === 'UNSUPPORTED_DIRECTIVE' ? 'the file contains an include or hook directive' : view.reason === 'SOURCE_NOT_TEXT' ? 'the file is not plain UTF-8 text' : 'the file is unavailable'}. Fix the text and save.</p>}
     {conflict && <p className="personal-instructions-conflict" role="status">Changed on disk. <button type="button" className="link" onClick={() => void reload()}>Reload</button></p>}
-    <textarea id="personal-instructions-editor" aria-label="Personal instructions" aria-describedby="personal-instructions-counter personal-instructions-error" placeholder="e.g. Answer in British English. Prefer pnpm. Ask before committing." value={draft} data-off={!enabled} spellCheck={false}
+    <textarea ref={editor} id="personal-instructions-editor" aria-label="Personal instructions" aria-describedby="personal-instructions-counter personal-instructions-error" placeholder="e.g. Answer in British English. Prefer pnpm. Ask before committing." value={draft} data-off={!enabled} spellCheck={false}
       onChange={event => { setDraft(event.target.value); setSaved(false); }}
       onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); void save(); } }}/>
     {!enabled && <p className="personal-instructions-off">Off. Saved text is kept but not sent.</p>}
@@ -84,8 +84,8 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
       <span className="personal-instructions-actions">
         {desktop?.personalInstructions && <><button type="button" className="quiet" onClick={() => void desktop.personalInstructions!('open').catch(cause => setError(String(cause)))}>Open file</button>
         <button type="button" className="quiet" onClick={() => void desktop.personalInstructions!('reveal').catch(cause => setError(String(cause)))}>Show in folder</button></>}
-        {(dirty || over) && <><button type="button" className="quiet" disabled={!dirty || saving} onClick={() => { if (view) { loaded.current = {digest: view.digest, text: view.text}; setDraft(view.text); setConflict(false); } }}>Revert</button>
-        <button type="button" className="primary" disabled={!dirty || over || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button></>}
+        {(dirty || over) && <><button type="button" className="quiet" disabled={!dirty || saving} onClick={() => { editor.current?.focus(); if (view) { loaded.current = {digest: view.digest, text: view.text}; setDraft(view.text); setConflict(false); } }}>Revert</button>
+        <button type="button" className="primary" disabled={!dirty || over || saving} onClick={() => { editor.current?.focus(); void save(); }}>{saving ? 'Saving…' : 'Save'}</button></>}
       </span>
     </div>}
     {(error || saved) && <p className="personal-instructions-status">

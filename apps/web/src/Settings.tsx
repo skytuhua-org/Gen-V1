@@ -172,8 +172,7 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
     return <div key={group.key} ref={element => { if (element) rows.current.set(group.key, element); else rows.current.delete(group.key); }} className={`grant-row${removing === group.key ? ' removing' : ''}`}>
       <div className="grant-main">
         <strong>{group.label}{count > 1 && <span className="grant-count">×{count}</span>}</strong>
-        <span className="grant-path" title={`${group.path}
-Used in ${ownerLabel}`}>{group.path}</span>
+        <span className="grant-path" title={`${group.path} · ${ownerLabel}`}>{group.path}</span>
       </div>
       <span className="settings-state">{group.writable ? 'Edits with approval' : 'Read only'}</span>
       <ActionMenu label={`${group.label} options`} icon={<MoreHorizontal size={14} aria-hidden="true"/>} iconOnly open={menu === group.key} onOpenChange={open => setMenu(open ? group.key : null)} disabled={busy} items={items}/>

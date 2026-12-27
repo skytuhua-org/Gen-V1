@@ -15,7 +15,7 @@ import type {SharedAgentComposers} from './agents-workspace/composer';
 
 export const visibleInputRequest = (item: InputRequest, threadId: string | undefined) => item.threadId === threadId && (item.status === 'pending' || (item.status === 'accepted' && Boolean(item.presentation)));
 /** A question with one short list of answers needs no form: each answer is a button. */
-export function singleChoice(schema: Record<string, unknown>): { name?: string; options: unknown[] } | null {
+function singleChoice(schema: Record<string, unknown>): { name?: string; options: unknown[] } | null {
   const properties = schema.properties as Record<string, { enum?: unknown }> | undefined, names = Object.keys(properties ?? {});
   if (properties && (names.length !== 1 || !(Array.isArray(schema.required) && schema.required.includes(names[0])))) return null;
   const options = properties ? properties[names[0]!]?.enum : schema.enum;
