@@ -163,7 +163,7 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
  const discardText=(file:GitFile)=>{
   if(file.oldPath)return{body:`Undo the rename: restore ${file.oldPath} and move ${file.path} to the Recycle Bin.`,confirm:'Move to Recycle Bin'};
   if(file.untracked||file.index==='A')return{body:'Move this new file to the Recycle Bin.',confirm:'Move to Recycle Bin'};
-  return{body:`Restore this file to the last commit (${value?.head.slice(0,7)??''}). ${checkpointsAvailable?'A checkpoint of the current file is saved first; restore it from Restore a checkpoint.':"Your edits to it can't be undone."}`,confirm:'Discard changes'};
+  return{body:`Restore this file to the last commit (${value?.head.slice(0,7)??''}). ${checkpointsAvailable?'A checkpoint of the current file is saved first; restore it from Restore a checkpoint. A file that cannot be saved there goes to the Recycle Bin.':"Your edits to it can't be undone."}`,confirm:'Discard changes'};
  };
  const discard=async(file:GitFile)=>{
   if(!value||discardPending)return;

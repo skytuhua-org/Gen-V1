@@ -17,7 +17,7 @@ import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts'
 import {gitProjectFixture} from './fixtures/git-project.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
-afterEach(async()=>{vi.restoreAllMocks();__setCapabilityFlagForTests('workspace.manualEditV1',undefined);__setCapabilityFlagForTests('workspace.checkpointsV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
+afterEach(async()=>{vi.restoreAllMocks();__setCapabilityFlagForTests('workspace.manualEditV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
 
 const sha256='a'.repeat(64);
 const threadRecord=(id:string,projectId:string,kind:'main'|'side'|'delegate'='main')=>({id,title:id,projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'ready' as const,epoch:0,runId:null,modelId:null,sessionPath:null,kind});
@@ -148,30 +148,30 @@ it('edit-capability route: side/delegate/archived threads and missing bindings m
   store.put('archivedThread','old','old',threadRecord('old','project'));
  });
  const get=(threadId:string)=>app.inject('/api/projects/project/file/edit-capability?threadId='+threadId).then(reply=>reply.json());
- expect(await get('side')).toEqual({available:false,checkpoints:false,reason:'thread_kind'});
- expect(await get('delegate')).toEqual({available:false,checkpoints:false,reason:'thread_kind'});
- expect(await get('old')).toEqual({available:false,checkpoints:false,reason:'archived'});
- expect(await get('main')).toEqual({available:true,checkpoints:false});
+ expect(await get('side')).toEqual({available:false,checkpoints:true,reason:'thread_kind'});
+ expect(await get('delegate')).toEqual({available:false,checkpoints:true,reason:'thread_kind'});
+ expect(await get('old')).toEqual({available:false,checkpoints:true,reason:'archived'});
+ expect(await get('main')).toEqual({available:true,checkpoints:true});
 });
 
 it('edit-capability route: binding failure reports no_project',async()=>{
  __setCapabilityFlagForTests('workspace.manualEditV1',true);
  const{app}=await routeFixture({binding:vi.fn(async()=>{throw new HarnessError('CAPABILITY_DENIED','no')})} as Partial<ProjectTools>);
- expect((await app.inject('/api/projects/missing/file/edit-capability')).json()).toEqual({available:false,checkpoints:false,reason:'no_project'});
+ expect((await app.inject('/api/projects/missing/file/edit-capability')).json()).toEqual({available:false,checkpoints:true,reason:'no_project'});
 });
 
-it('save route: flag off is CAPABILITY_DENIED; success returns sha/bytes and disabled checkpoint',async()=>{
+it('save route: flag off is CAPABILITY_DENIED; success returns sha/bytes',async()=>{
  const{app,projects}=await routeFixture();
  const denied=await app.inject({method:'POST',url:'/api/projects/project/file/save',payload:{path:'a.txt',text:'x',expectedSha256:sha256}});
  expect(denied.statusCode).toBe(403);expect(denied.json().error.code).toBe('CAPABILITY_DENIED');
  __setCapabilityFlagForTests('workspace.manualEditV1',true);
  const ok=await app.inject({method:'POST',url:'/api/projects/project/file/save',payload:{path:'a.txt',text:'x',expectedSha256:sha256}});
- expect(ok.statusCode).toBe(200);expect(ok.json()).toEqual({sha256:'b'.repeat(64),bytes:4,checkpoint:'disabled'});
- expect(projects.saveFile).toHaveBeenCalledWith('project',undefined,'a.txt','x',sha256,undefined);
+ expect(ok.statusCode).toBe(200);expect(ok.json()).toEqual({sha256:'b'.repeat(64),bytes:4,checkpoint:'excluded'});
+ expect(projects.saveFile).toHaveBeenCalledWith('project',undefined,'a.txt','x',sha256,expect.any(Function));
 });
 
 it('save route: checkpoint capture records the manual-edit preimage',async()=>{
- __setCapabilityFlagForTests('workspace.manualEditV1',true);__setCapabilityFlagForTests('workspace.checkpointsV1',true);
+ __setCapabilityFlagForTests('workspace.manualEditV1',true);
  const capture=vi.spyOn(CheckpointService.prototype,'createFromBytes');
  const{app,store}=await routeFixture({saveFile:vi.fn(async(_p,_t,_path,_text,_sha,preWrite)=>{await preWrite?.(Buffer.from('old'),{dev:'1',ino:'2'});return{sha256:'b'.repeat(64),bytes:4};})} as Partial<ProjectTools>);
  store.internal('fixture',null,()=>store.put('thread','main','main',threadRecord('main','project')));
@@ -182,7 +182,7 @@ it('save route: checkpoint capture records the manual-edit preimage',async()=>{
 });
 
 it('save route: checkpoint capture failure degrades to unavailable without failing the save',async()=>{
- __setCapabilityFlagForTests('workspace.manualEditV1',true);__setCapabilityFlagForTests('workspace.checkpointsV1',true);
+ __setCapabilityFlagForTests('workspace.manualEditV1',true);
  const capture=vi.spyOn(CheckpointService.prototype,'createFromBytes').mockRejectedValue(new Error('capture failed'));
  const{app,store}=await routeFixture({saveFile:vi.fn(async(_p,_t,_path,_text,_sha,preWrite)=>{await preWrite?.(Buffer.from('old'),{dev:'1',ino:'1'});return{sha256:'b'.repeat(64),bytes:4};})} as Partial<ProjectTools>);
  store.internal('fixture',null,()=>store.put('thread','main','main',threadRecord('main','project')));

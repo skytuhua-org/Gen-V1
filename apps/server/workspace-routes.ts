@@ -94,25 +94,24 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   reply.header('Cache-Control','no-store');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=z.strictObject({threadId:identifier.optional()}).parse(request.query);
   if(!capabilityEnabled('workspace.manualEditV1'))return manualEditCapabilityV1.parse({available:false,checkpoints:false,reason:'flag_off'});
-  const checkpoints=capabilityEnabled('workspace.checkpointsV1');
-  if(threadId&&storedExecutionArchiveMarker(service.store,threadId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'archived'});
+  if(threadId&&storedExecutionArchiveMarker(service.store,threadId))return manualEditCapabilityV1.parse({available:false,checkpoints:true,reason:'archived'});
   const thread=threadId?storedExecutionThread(service.store,threadId):undefined;
-  if(thread&&(thread.kind==='side'||thread.kind==='delegate'||thread.sideParentId))return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'thread_kind'});
-  try{await projects.binding(projectId,threadId);return manualEditCapabilityV1.parse({available:true,checkpoints});}
-  catch{return manualEditCapabilityV1.parse({available:false,checkpoints,reason:'no_project'});}
+  if(thread&&(thread.kind==='side'||thread.kind==='delegate'||thread.sideParentId))return manualEditCapabilityV1.parse({available:false,checkpoints:true,reason:'thread_kind'});
+  try{await projects.binding(projectId,threadId);return manualEditCapabilityV1.parse({available:true,checkpoints:true});}
+  catch{return manualEditCapabilityV1.parse({available:false,checkpoints:true,reason:'no_project'});}
  });
  app.post('/api/projects/:projectId/file/save',{bodyLimit:MANUAL_EDIT_LIMITS.bodyLimit},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
   if(!capabilityEnabled('workspace.manualEditV1'))throw new HarnessError('CAPABILITY_DENIED','Manual editing is disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=manualEditSaveRequestV1.parse(request.body);
-  const checkpointsOn=capabilityEnabled('workspace.checkpointsV1'),bound=await projects.binding(projectId,input.threadId),owner=workspaceOwnerScope(projectId,input.threadId,bound.workspace);
-  let checkpoint:'captured'|'excluded'|'unavailable'|'disabled'=checkpointsOn?'excluded':'disabled',checkpointId:string|undefined;
-  const result=await projects.saveFile(projectId,input.threadId,input.path,input.text,input.expectedSha256,checkpointsOn?async (preimage,identity)=>{
+  const bound=await projects.binding(projectId,input.threadId),owner=workspaceOwnerScope(projectId,input.threadId,bound.workspace);
+  let checkpoint:'captured'|'excluded'|'unavailable'='excluded',checkpointId:string|undefined;
+  const result=await projects.saveFile(projectId,input.threadId,input.path,input.text,input.expectedSha256,async (preimage,identity)=>{
    try{
     const stored=await checkpoints.createFromBytes({owner,files:[{path:input.path,data:preimage,identity}],label:'Manual edit: '+input.path,provenance:{kind:'manual_edit',operationId:'man-'+randomUUID()}});
     checkpointId=stored.id;checkpoint=stored.files.length>0?'captured':'excluded';
    }catch{checkpoint='unavailable';}
-  }:undefined);
+  });
   return manualEditSaveResponseV1.parse({sha256:result.sha256,bytes:result.bytes,checkpoint,...(checkpointId?{checkpointId}:{})});
  });
  app.get('/api/projects/:projectId/pull-requests',async request=>{
@@ -141,25 +140,19 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  const admitOwner=(computed:CheckpointScope,presented:unknown)=>{const owner=ownerPayload.parse(presented);if(JSON.stringify(owner)!==JSON.stringify(computed))throw new HarnessError('CAPABILITY_DENIED','The checkpoint owner does not match this thread.');};
  app.get('/api/projects/:projectId/checkpoints/capability',async request=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=querySchema.parse(request.query);
-  if(!capabilityEnabled('workspace.checkpointsV1'))return{available:false,restore:capabilityEnabled('workspace.restoreV1')};
-  try{const{owner}=await checkpointOwner(projectId,threadId);return{available:true,restore:capabilityEnabled('workspace.restoreV1'),owner};}
-  catch{return{available:false,restore:capabilityEnabled('workspace.restoreV1')};}
+  try{const{owner}=await checkpointOwner(projectId,threadId);return{available:true,restore:true,owner};}
+  catch{return{available:false,restore:true};}
  });
  const checkpoints=new CheckpointService(service.store);
- // Discards snapshot the file under workspace.checkpointsV1 so the edit can be
- // recovered from History; a checkpoint failure aborts the discard untouched.
+ // Discards snapshot the file so the edit can be recovered; a checkpoint
+ // failure aborts the discard untouched.
  if(projects.options)projects.options.beforeDiscard=async input=>{
-  if(!capabilityEnabled('workspace.checkpointsV1'))return;
   const{owner,root}=await checkpointOwner(input.projectId,input.threadId);
   const snapshot=await checkpoints.create({owner,root,paths:input.paths,label:'Before discard',provenance:{kind:'discard_backup',operationId:input.operationId}});
-  // A path the checkpoint skipped (binary, oversized, secret-named) has no
-  // History backup, so discarding it would lose the edit the dialog promised to keep.
-  const excluded=snapshot.exclusions.filter(entry=>input.paths.includes(entry.path));
-  if(excluded.length)throw new HarnessError('UNSUPPORTED_PATH',`No History backup can be kept for ${excluded.map(entry=>entry.path).join(', ')} (${excluded[0]!.reason}), so the discard was cancelled.`);
+  return snapshot.exclusions.map(entry=>entry.path);
  };
  app.post('/api/projects/:projectId/checkpoints/save',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
-  if(!capabilityEnabled('workspace.checkpointsV1'))throw new HarnessError('CAPABILITY_DENIED','File checkpoints are disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({label:z.string().trim().min(1).max(100).optional()}).parse(request.body);
   const threadId=input.threadId??input.owner.threadId??undefined;
   const{owner,root}=await checkpointOwner(projectId,threadId);admitOwner(owner,input.owner);
@@ -172,9 +165,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  // §4: secret-scan preflight + approval routes (issue #1331 T05).
  app.post('/api/projects/:projectId/secret-scan',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
-  if(!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=secretScanPreflightRequestSchema.parse(request.body),scanHost=projects.secretScanHost();
-  if(!scanHost.active())throw new HarnessError('CAPABILITY_DENIED','Secret checks are turned off in settings.');
   const status=await projects.gitStatus(projectId,input.threadId);
   if(input.scope==='commit'){
    if(input.revision!==undefined&&input.revision!==status.revision)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh before running the check.');
@@ -197,42 +188,36 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  });
  app.post('/api/projects/:projectId/secret-scan/approve',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
-  if(!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=secretApprovalRequestSchema.parse(request.body);
   return projects.secretScanHost().approve({projectId,threadId:input.threadId,scanId:input.scanId,fingerprints:input.fingerprints,acknowledgedHigh:input.acknowledgedHigh});
  });
 
  app.post('/api/projects/:projectId/checkpoints/list',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
-  if(!capabilityEnabled('workspace.checkpointsV1'))throw new HarnessError('CAPABILITY_DENIED','File checkpoints are disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({cursor:z.string().max(128).optional()}).parse(request.body);
   const{owner}=await checkpointOwner(projectId,input.threadId??input.owner.threadId??undefined);admitOwner(owner,input.owner);
   return checkpoints.list(owner,{cursor:input.cursor});
  });
  app.post('/api/projects/:projectId/checkpoints/detail',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
-  if(!capabilityEnabled('workspace.checkpointsV1'))throw new HarnessError('CAPABILITY_DENIED','File checkpoints are disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({checkpointId:identifier}).parse(request.body);
   const{owner}=await checkpointOwner(projectId,input.threadId??input.owner.threadId??undefined);admitOwner(owner,input.owner);
   return checkpoints.detail(owner,input.checkpointId);
  });
  app.post('/api/projects/:projectId/checkpoints/review',{bodyLimit:256*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
-  if(!capabilityEnabled('workspace.checkpointsV1'))throw new HarnessError('CAPABILITY_DENIED','File checkpoints are disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({checkpointId:identifier,paths:z.array(z.string().min(1).max(1024)).min(1).max(100)}).parse(request.body);
   const{owner,root}=await checkpointOwner(projectId,input.threadId??input.owner.threadId??undefined);admitOwner(owner,input.owner);
   return checkpoints.review(owner,input.checkpointId,{paths:input.paths,root});
  });
  app.post('/api/projects/:projectId/checkpoints/restore/plan',{bodyLimit:256*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
-  if(!capabilityEnabled('workspace.restoreV1'))throw new HarnessError('CAPABILITY_DENIED','Checkpoint restore is disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({checkpointId:identifier,selectedPaths:z.array(z.string().min(1).max(1024)).min(1).max(100),approvalId:identifier}).parse(request.body);
   const{owner,root}=await checkpointOwner(projectId,input.threadId??input.owner.threadId??undefined);admitOwner(owner,input.owner);
   return checkpoints.planRestore(owner,{checkpointId:input.checkpointId,root,selectedPaths:input.selectedPaths,approvalId:input.approvalId});
  });
  app.post('/api/projects/:projectId/checkpoints/restore/apply',{bodyLimit:64*1024},async(request,reply)=>{
   reply.header('Cache-Control','no-store');
-  if(!capabilityEnabled('workspace.restoreV1'))throw new HarnessError('CAPABILITY_DENIED','Checkpoint restore is disabled.');
   const{projectId}=z.object({projectId:identifier}).parse(request.params),input=checkpointBody.extend({planId:identifier,approvalId:identifier}).parse(request.body);
   const{owner,root}=await checkpointOwner(projectId,input.threadId??input.owner.threadId??undefined);admitOwner(owner,input.owner);
   return checkpoints.applyRestore(owner,{planId:input.planId,approvalId:input.approvalId,root});

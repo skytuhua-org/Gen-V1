@@ -8,7 +8,6 @@ import { mkdirSync, openSync, readSync, writeSync, closeSync, existsSync } from 
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { HarnessError } from '../contracts/index.ts';
-import { capabilityEnabled } from '../core/capability-flags.ts';
 import type { SecretScanResultV1 } from './secret-scan.ts';
 
 const SCAN_KIND = 'workspaceSecretScan';
@@ -61,13 +60,11 @@ type Store = {
 
 const now = () => new Date().toISOString();
 
+/** Always on. A saved `secretScan: false` is ignored, because no screen can
+ * turn the check back on. */
 export class SecretScanHost {
   private fingerprintKey: Buffer | undefined;
   constructor(private readonly store: Store) {}
-
-  /** The host capability flag alone decides. A saved `secretScan: false` is
-   * ignored, because no screen can turn the check back on. */
-  active(): boolean { return capabilityEnabled('workspace.secretScanV1'); }
 
   key(): Buffer {
     if (this.fingerprintKey) return this.fingerprintKey;

@@ -199,16 +199,13 @@ export class GitHubTools{
    // §3: scan outgoing commits before any write. Outgoing = reachable from
    // the pushed head and not on any remote ref; capped at 200 commits.
    const scanHost=new SecretScanHost(this.projects.store);
-   if((input as {secretApprovalId?:string}).secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
-   if(scanHost.active()){
-    const binding={head:status.head,branch:status.branch??''};
-    try{
-     const scanResult=await scanOutgoingPushCommits(args=>this.projects.git(path,args,undefined,undefined,SCAN_OUTPUT_LIMIT),status.head,scanHost.key());
-     scanHost.enforce({projectId,threadId:threadId??'',scope:'push',binding,result:scanResult,...((input as {secretApprovalId?:string}).secretApprovalId!==undefined?{secretApprovalId:(input as {secretApprovalId?:string}).secretApprovalId!}:{})});
-    }catch(error){
-     if(error instanceof HarnessError&&(error.code==='SECRET_DETECTED'||error.code==='SECRET_APPROVAL_INVALID'||error.code==='SECRET_SCAN_FAILED'))throw error;
-     throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was pushed.',{cause:String(error)});
-    }
+   const binding={head:status.head,branch:status.branch??''};
+   try{
+    const scanResult=await scanOutgoingPushCommits(args=>this.projects.git(path,args,undefined,undefined,SCAN_OUTPUT_LIMIT),status.head,scanHost.key());
+    scanHost.enforce({projectId,threadId:threadId??'',scope:'push',binding,result:scanResult,...((input as {secretApprovalId?:string}).secretApprovalId!==undefined?{secretApprovalId:(input as {secretApprovalId?:string}).secretApprovalId!}:{})});
+   }catch(error){
+    if(error instanceof HarnessError&&(error.code==='SECRET_DETECTED'||error.code==='SECRET_APPROVAL_INVALID'||error.code==='SECRET_SCAN_FAILED'))throw error;
+    throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was pushed.',{cause:String(error)});
    }
    beforeWrite?.();
    try{redactor.redact(await this.projects.git(path,['-c','credential.https://github.com.helper='+helper,'push','--','https://github.com/'+repo+'.git',status.head+':refs/heads/'+status.branch],undefined,environment));}
