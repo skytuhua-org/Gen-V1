@@ -23,7 +23,7 @@ const PLACEHOLDER_RATIONALE = /^(triage|todo|tbd|wip|broken|fails|unknown|misc|o
 
 // Ratchet cap from #3757 reconciliation on main@420361fa8564 (58 files).
 // Shrink this number as Linux exclusions are retired; never grow it ad hoc.
-export const HISTORICAL_LINUX_EXCLUSION_MAX = 48;
+export const HISTORICAL_LINUX_EXCLUSION_MAX = 45;
 
 const linuxBroker = (path: string, rationale?: string): LinuxTestExclusion => ({
   path,

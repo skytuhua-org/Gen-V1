@@ -20,7 +20,7 @@ export type BackendCommandRunner=(file:string,args:readonly string[],options?:{l
  * long-lived worker to private host-created byte pipes. Exit reporting is
  * separate from cleanup: terminate resolves true only when backend-owned
  * teardown was confirmed. */
-export interface InteractiveBackendProcess{
+interface InteractiveBackendProcess{
  stdin:NodeJS.WritableStream;
  stdout:NodeJS.ReadableStream;
  stderr:NodeJS.ReadableStream;
@@ -565,5 +565,3 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
   };
   return Object.freeze(backend);
 }
-
-export type {ExecutionBackend};

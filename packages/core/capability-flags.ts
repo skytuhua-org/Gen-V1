@@ -49,22 +49,14 @@ type M02FlagKey = (typeof M02_FLAG_KEYS)[number];
 export const M04_FLAG_KEYS = ["context.compilerV1", "tools.deferredV1", "context.lossAwareCompactionV1", "context.precomputeExperimentV1", "context.autoCompactionV1", "tools.grantAwareSurfaceV1"] as const;
 type M04FlagKey = (typeof M04_FLAG_KEYS)[number];
 
-// M08 flag set: managed-workspace lifecycle. All default false and only the
-// host that owns this registry can enable one — the provenance journal,
-// checkpoint provider/restore protocol, and the write-delegate child
-// worktrees each stay behind their own key.
+// Workspace capabilities default off and require separate host approval.
 const M08_FLAG_KEYS = [
   "workspace.provenanceV1",
   "workspace.checkpointsV1",
   "workspace.restoreV1",
-  "workspace.writeDelegateV1",
   "workspace.manualEditV1",
 ] as const;
 type M08FlagKey = (typeof M08_FLAG_KEYS)[number];
-
-const M04_CORE_FLAG_KEYS = ["context.compilerV1"] as const;
-type M04CoreFlagKey = (typeof M04_CORE_FLAG_KEYS)[number];
-
 
 // M11 flag set: model transport. Instrumentation ships on; the optimizer
 // surfaces each stay behind its own key until paired cold/repeated evidence,
@@ -72,32 +64,19 @@ type M04CoreFlagKey = (typeof M04_CORE_FLAG_KEYS)[number];
 const M11_FLAG_KEYS = [
   "models.requestMetricsV1",
   "models.publicStreamingV1",
-  "models.statelessPoolExperimentV1",
 ] as const;
 type M11FlagKey = (typeof M11_FLAG_KEYS)[number];
-
 
 // M16 flag set: consented browser/desktop control. Each risky sub-capability
 // keeps its own key and its own proof; one core test never unlocks both.
 const M16_FLAG_KEYS = ["control.consentedBrowserV1", "control.selectedDesktopV1"] as const;
 type M16FlagKey = (typeof M16_FLAG_KEYS)[number];
 
-
 // M18 flag set: CI failure log excerpts and one-click fix-with-agent sends.
 // Off until the host excerpt/redaction proof and the quoted-data send path
 // carry their own evidence; no route or UI unlocks before it.
 const M18_FLAG_KEYS = ["workspace.ciFixV1"] as const;
 type M18FlagKey = (typeof M18_FLAG_KEYS)[number];
-
-// Data flag set: database browser. Connections, schema browsing, read-only
-// queries and approved writes are all gated behind one release flag.
-const DATA_FLAG_KEYS = ["data.databaseBrowserV1"] as const;
-type DataFlagKey = (typeof DATA_FLAG_KEYS)[number];
-
-// Media flag set: subscription image generation in threads. Off until the
-// provider call path is proven on a real signed-in account (#1311 T01).
-const MEDIA_FLAG_KEYS = ["media.imageGenerationV1"] as const;
-type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 
 // Secret-scan flag set: pre-write scanning of every Gen-performed commit and
 // push for likely secrets, with user-bound approvals. Off until the scanner,
@@ -106,7 +85,7 @@ type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
 type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M11FlagKey | M16FlagKey | M18FlagKey | SecretScanFlagKey | DataFlagKey | MediaFlagKey;
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M11FlagKey | M16FlagKey | M18FlagKey | SecretScanFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "control.consentedBrowserV1", owner: "m16", description: "Consented control of an explicitly selected browser tab; requires an approved driver and explicit per-session consent." },
@@ -117,19 +96,15 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "workspace.provenanceV1", owner: "m08", description: "Edit provenance journal: prepared markers and proven/process-window receipts." },
   { key: "workspace.checkpointsV1", owner: "m08", description: "File checkpoint capture and the host checkpoint provider behind the read adapter." },
   { key: "workspace.restoreV1", owner: "m08", description: "Reviewed restore protocol with pre-restore checkpoint and per-file preimage checks." },
-  { key: "workspace.writeDelegateV1", owner: "m08", description: "Write-capable child worktrees gated by the M03 child profile and an M02 approval." },
   { key: "workspace.manualEditV1", owner: "m08", description: "User-initiated text file edits from the Files surface with SHA precondition and guarded atomic save." },
   { key: "models.requestMetricsV1", owner: "m11", description: "Publish measured per-request observations into the thread Usage dialog." },
   { key: "models.publicStreamingV1", owner: "m11", description: "Public streaming via a typed parser-approved delta channel; off until a real source parser integration exists." },
-  { key: "models.statelessPoolExperimentV1", owner: "m11", description: "Warm stateless transport reuse experiment; off until adapter proof and paired evidence." },
   { key: "tools.deferredV1", owner: "m04", description: "Progressive tool schema disclosure." },
   { key: "context.lossAwareCompactionV1", owner: "m04", description: "Loss-aware native compaction." },
   { key: "context.autoCompactionV1", owner: "m04", description: "Cost-driven automatic compaction triggering; off until trigger custody and memory-preservation evidence pass." },
   { key: "tools.grantAwareSurfaceV1", owner: "m04", description: "Filter shipped host tool schemas by the resource grants present in the input; grant-bound tools without any matching grant can never execute." },
   { key: "context.precomputeExperimentV1", owner: "m04", description: "Experimental summary precomputation." },
   { key: "workspace.ciFixV1", owner: "m18", description: "Pull-request failure log excerpts and one-click fix-with-agent sends; off until host excerpt/redaction proof exists." },
-  { key: "data.databaseBrowserV1", owner: "data", description: "Database connections, schema browser, read-only queries and approved writes." },
-  { key: "media.imageGenerationV1", owner: "media", description: "Image generation in threads over the signed-in ChatGPT/Codex subscription; off until the provider call path and tool gating are proven." },
   { key: "workspace.secretScanV1", owner: "secret-scan", description: "Scan commits and pushes for secrets and require user approval for findings." },
 ];
 let hostFlags = createCapabilityFlags<CapabilityFlagKey>(hostDefinitions);
