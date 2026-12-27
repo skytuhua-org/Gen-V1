@@ -5,8 +5,9 @@ import { createServer, type Server } from 'node:http';
 import { resolve } from 'node:path';
 
 const entry = `import './apps/web/src/styles.css';
+import './apps/web/src/workspace-tools.css';
 import { createRoot } from 'react-dom/client';
-import { PullRequestsBody } from './apps/web/src/WorkspaceSurfaceBody';
+import { PullRequestsBody } from './apps/web/src/PullRequestsPanel';
 const params = new URLSearchParams(location.search);
 const journalKey = params.get('key') || 't:1';
 createRoot(document.getElementById('root')!).render(
@@ -53,9 +54,14 @@ async function mount(items: { number: number; title: string; url: string; state:
   return page;
 }
 
-it('shows one short draft form directly when there is no pull request', async () => {
+it('shows a centered empty state and opens the draft form on Create draft PR', async () => {
   const page = await mount([]);
-  await browserExpect(page.locator('.pr-draft-form')).toBeVisible({ timeout: 8000 });
+  const empty = page.locator('.pr-empty-state');
+  await browserExpect(empty).toBeVisible({ timeout: 8000 });
+  await browserExpect(empty).toContainText('No pull request for this thread yet.');
+  await browserExpect(page.locator('.pr-draft-form')).toHaveCount(0);
+  await empty.getByRole('button', { name: 'Create draft PR', exact: true }).click();
+  await browserExpect(page.locator('.pr-draft-form')).toBeVisible();
   await browserExpect(page.getByLabel('Title')).toBeVisible();
   await browserExpect(page.getByLabel('Description')).toBeVisible();
   await browserExpect(page.getByLabel('Base branch')).toBeVisible();
@@ -63,18 +69,18 @@ it('shows one short draft form directly when there is no pull request', async ()
   await page.close();
 });
 
-it('shows a helpful empty state when read-only and there is no pull request', async () => {
+it('shows a centered link empty state when read-only and there is no pull request', async () => {
   const page = await mount([], null, undefined, false);
-  await browserExpect(page.locator('.pr-empty-state')).toContainText('No pull request yet');
-  await browserExpect(page.locator('.pr-empty-state')).toContainText('This thread’s pull request appears here.');
-  await browserExpect(page.locator('.pr-empty-state').getByRole('button', { name: 'Refresh' })).toBeVisible();
+  await browserExpect(page.locator('.pr-empty-state')).toContainText('No pull request for this thread yet.');
+  await browserExpect(page.locator('.pr-empty-state').getByRole('button', { name: 'Link pull request' })).toBeVisible();
   await page.close();
 });
 
-it('shows title, state, checks, GitHub link, and Review menu when a pull request exists', async () => {
+it('shows number, title, state, checks, GitHub link, and Review menu when a pull request exists', async () => {
   const refreshed: string[] = [];
   const page = await mount([{ number: 7, title: 'Add the thing', url: 'https://github.com/owner/repo/pull/7', state: 'OPEN' }], detailFixture, refreshed);
-  await browserExpect(page.locator('.pr-review')).toContainText('#7 Add the thing');
+  await browserExpect(page.locator('.pr-toolbar-number')).toContainText('#7');
+  await browserExpect(page.locator('.pr-review')).toContainText('Add the thing');
   await browserExpect(page.locator('.pr-state').first()).toContainText('Open');
   await browserExpect(page.getByRole('link', { name: 'Open #7 on GitHub' })).toHaveAttribute('href', 'https://github.com/owner/repo/pull/7');
   await browserExpect(page.getByText(/Stale source observation/)).toBeVisible();
@@ -86,7 +92,7 @@ it('shows title, state, checks, GitHub link, and Review menu when a pull request
   await browserExpect(page.getByRole('menuitem', { name: 'Request changes' })).toBeVisible();
   await page.keyboard.press('Escape');
   expect(refreshed.some(query => query.includes('refresh=1'))).toBe(false);
-  await page.getByRole('button', { name: 'Refresh' }).first().click();
+  await page.getByRole('button', { name: 'Refresh pull request' }).click();
   await expect.poll(() => refreshed.some(query => query.includes('refresh=1')), { timeout: 10000 }).toBe(true);
   await page.close();
 });
@@ -104,20 +110,21 @@ it('opens the secret-check sheet when a create-with-push is refused', async () =
       } },
     }) });
   });
+  await page.getByRole('button', { name: 'Create draft PR', exact: true }).click();
   const form = page.locator('.pr-draft-form');
   await browserExpect(form).toBeVisible({ timeout: 8000 });
   await page.getByLabel('Title').fill('My draft');
   await form.locator('input[type="checkbox"]').check();
-  await page.getByRole('button', { name: 'Create draft PR', exact: true }).click();
+  await form.getByRole('button', { name: 'Create draft PR', exact: true }).click();
   const sheet = page.getByRole('dialog');
   await browserExpect(sheet).toBeVisible({ timeout: 8000 });
   await browserExpect(sheet.locator('.secret-check-path')).toHaveAttribute('title', 'src/config.ts');
   await page.close();
 });
 
-it('wires link validation errors inside the link disclosure and clears them when valid', async () => {
+it('wires link validation errors inside the link form and clears them when valid', async () => {
   const page = await mount([]);
-  await page.locator('.pr-link-disclosure summary').click();
+  await page.getByRole('button', { name: 'Link existing pull request', exact: true }).click();
   const input = page.locator('.pr-link-form input');
   await input.fill('0');
   await input.blur();
@@ -135,17 +142,17 @@ it('wires link validation errors inside the link disclosure and clears them when
 
 it('asks only for this thread\'s pull requests, never the whole repository', async () => {
   const page = await mount([]);
-  await browserExpect(page.locator('.pr-draft-form')).toBeVisible({ timeout: 8000 });
+  await browserExpect(page.locator('.pr-empty-state')).toBeVisible({ timeout: 8000 });
   const listed = page.waitForRequest(request => new URL(request.url()).pathname === '/api/pull-requests');
-  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Refresh pull request' }).click();
   expect(new URL((await listed).url()).searchParams.get('linked')).toBe('1');
   await page.close();
 });
 
 it('keeps controls at least 28px high', async () => {
   const page = await mount([]);
-  await browserExpect(page.locator('.pr-draft-form')).toBeVisible({ timeout: 8000 });
-  for (const name of ['Refresh', 'Create draft PR']) {
+  await browserExpect(page.locator('.pr-empty-state')).toBeVisible({ timeout: 8000 });
+  for (const name of ['Refresh pull request', 'Create draft PR']) {
     const box = await page.getByRole('button', { name, exact: true }).boundingBox();
     expect(box!.height, name).toBeGreaterThanOrEqual(28);
   }
@@ -162,31 +169,22 @@ const richDetailFixture = { ...detailFixture, item: { ...detailFixture.item, tit
   { name: 'Linux unit tests', status: 'IN_PROGRESS' },
 ] } };
 
-it('keeps long rows inside narrow panels and exposes keyboard selection', async () => {
+it('keeps long rows inside narrow panels and exposes a PR switcher', async () => {
   const page = await mount(prRows, richDetailFixture);
-  const first = page.locator('.live-change-list li').first(), button = first.getByRole('button');
-  await browserExpect(page.locator('.live-change-list li')).toHaveCount(2, { timeout: 8000 });
-  await button.focus();
-  await page.keyboard.press('Enter');
-  await browserExpect(button).toHaveAttribute('aria-current', 'true');
-  await browserExpect(button).toBeFocused();
-  await browserExpect(first).toHaveAttribute('data-selected', 'true');
+  await browserExpect(page.locator('.pr-summary-title')).toContainText('Follow-up', { timeout: 8000 });
+  await page.getByRole('combobox', { name: 'Pull request' }).click();
+  await page.getByRole('option', { name: new RegExp('^#7 ') }).click();
   await browserExpect(page.locator('.pr-review')).toContainText(longTitle);
   await browserExpect(page.locator('.pr-check-list li')).toHaveCount(2);
-  for (const width of [390, 768, 1600]) {
+  for (const width of [280, 390, 720]) {
     await page.setViewportSize({ width, height: 844 });
-    const outside = await page.evaluate(() => {
-      const panel = document.querySelector('.live-pull-requests')!, right = panel.getBoundingClientRect().right - parseFloat(getComputedStyle(panel).paddingRight);
-      return [...document.querySelectorAll('.live-change-list li, .live-change-list li *, .pr-review, .pr-review *')].filter(node => node.getBoundingClientRect().width > 0 && node.getBoundingClientRect().right > right + 0.5).map(node => `${node.tagName}.${node.className}`);
+    const overflow = await page.evaluate(() => {
+      const panel = document.querySelector('.live-pull-requests')!;
+      return panel.scrollWidth > panel.clientWidth + 1;
     });
-    expect(outside, String(width)).toEqual([]);
-  }
-  for (const [theme, expected] of [['light', 'rgb(237, 237, 237)'], ['dark', 'rgb(31, 31, 31)']]) {
-    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-    await browserExpect.poll(() => first.evaluate(row => getComputedStyle(row).backgroundColor)).toBe(expected);
+    expect(overflow, String(width)).toBe(false);
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  expect((await first.evaluate(row => getComputedStyle(row).transitionDuration)).split(',').every(value => value.trim() === '0s')).toBe(true);
   await page.close();
 });
 
@@ -199,21 +197,22 @@ it('keeps focus and values after a failed creation, without stealing focus the u
     await gate;
     await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'ACTION_NOT_APPLIED', message: 'The action was not applied.', details: { state: 'not-applied', operationId } } }) });
   });
-  const submit = page.getByRole('button', { name: 'Create draft PR', exact: true }), failure = page.locator('.error-text').filter({ hasText: 'The action was not applied.' });
+  await page.getByRole('button', { name: 'Create draft PR', exact: true }).click();
+  const submit = page.locator('.pr-draft-form').getByRole('button', { name: 'Create draft PR', exact: true });
+  const failure = page.locator('.error-text').filter({ hasText: 'The action was not applied.' });
   await page.getByLabel('Title').fill('My draft');
   await submit.click();
   await browserExpect(failure).toBeVisible({ timeout: 8000 });
   await browserExpect(submit).toBeFocused();
   await browserExpect(page.getByLabel('Title')).toHaveValue('My draft');
-  await page.locator('.pr-link-disclosure summary').click();
   gate = new Promise(accept => { release = accept; });
   await submit.click();
   await browserExpect(submit).toHaveAttribute('aria-busy', 'true');
-  const link = page.locator('.pr-link-form input');
-  await link.focus();
+  const desc = page.getByLabel('Description');
+  await desc.focus();
   release();
   await browserExpect(submit).not.toHaveAttribute('aria-busy', 'true', { timeout: 8000 });
-  await browserExpect(link).toBeFocused();
+  await browserExpect(desc).toBeFocused();
   await page.close();
 });
 
@@ -232,8 +231,9 @@ it('does not create an unconfirmed PR twice', async () => {
       result: { url: 'https://github.com/owner/repo/pull/99', head: headA, revision, repo: 'owner/repo' },
     }) });
   });
+  await page.getByRole('button', { name: 'Create draft PR', exact: true }).click();
   await page.getByLabel('Title').fill('Idempotent PR');
-  const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
+  const submit = page.locator('.pr-draft-form').getByRole('button', { name: 'Create draft PR', exact: true });
   await submit.click();
   const retry = page.getByRole('button', { name: 'Retry original PR action', exact: true });
   await browserExpect(retry).toBeVisible({ timeout: 8000 });

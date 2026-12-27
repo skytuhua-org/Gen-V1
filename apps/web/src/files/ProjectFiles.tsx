@@ -5,7 +5,7 @@ import {
 	useState,
 	type ReactNode,
 } from "react";
-import { Check, Pencil } from "lucide-react";
+import { Check, Code2, Eye, Hash, Pencil, WrapText } from "lucide-react";
 import { authenticated, read } from "../api";
 import { toast } from "../../../../packages/ui-shell/Toast";
 import { Modal } from "../../../../packages/ui-shell/Modal";
@@ -116,7 +116,9 @@ function ProjectFilesReader({
 			path: string;
 			fragment: string;
 		} | null>(null),
-		[previewFocusNonce, setPreviewFocusNonce] = useState(0);
+		[previewFocusNonce, setPreviewFocusNonce] = useState(0),
+		[goToRequest, setGoToRequest] = useState(0);
+	const moreAnchorRef = useRef<HTMLButtonElement | null>(null);
 	const wrap = wrapOverride ?? preferences.wordWrap;
 	const imageKind = selected ? imageKindFor(selected.name) : null,
 		useImage = imageKind !== null && imageMode !== "source";
@@ -473,14 +475,13 @@ function ProjectFilesReader({
 	) : canEdit && file ? (
 		<button
 			type="button"
-			className="files-edit-open"
+			className="icon-button files-edit-open"
 			disabled={!editable}
 			title={editable ? `Edit ${selected?.name} (E)` : editReason}
 			aria-label={editable ? "Edit file" : `Edit file: ${editReason}`}
 			onClick={() => editable && setEditing(true)}
 		>
-			<Pencil size={14} />
-			<span>Edit</span>
+			<Pencil size={14} aria-hidden="true" />
 		</button>
 	) : undefined;
 	const previewKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
@@ -499,6 +500,9 @@ function ProjectFilesReader({
 		<ProjectTextPreview
 			text={text ?? ""}
 			wrap={wrap}
+			hideToolbar
+			goToRequest={goToRequest}
+			goToAnchorRef={moreAnchorRef}
 			pending={preview.pending}
 			onToggleWrap={() =>
 				setWrapOverride((value) =>
@@ -520,6 +524,7 @@ function ProjectFilesReader({
 					svg={imageKind === "svg"}
 					mode={imageMode}
 					onMode={setImageMode}
+					hideBar
 				/>
 				<small className="files-checksum">
 					SHA-256 {previewValue.image.sha256}
@@ -543,15 +548,6 @@ function ProjectFilesReader({
 			/>
 		) : (
 			<div key={effectiveMode} className="files-mode-enter">
-				{imageKind === "svg" && imageMode === "source" && (
-					<div className="files-image-bar">
-						<FilesModeToggle
-							options={imageModeOptions(true)}
-							value="source"
-							onChange={setImageMode}
-						/>
-					</div>
-				)}
 				{missing && (
 					<p className="files-message" role="status">
 						{`Line ${line} is past the end of this file.`}
@@ -633,30 +629,64 @@ function ProjectFilesReader({
 				preview={{
 					...preview,
 					controls:
-						markdown && file && !file.binary && file.text !== null && !editing ? (
-							<span
-								className="files-mode"
-								role="group"
-								aria-label="Preview mode"
+						useImage ? (
+							<FilesModeToggle
+								options={imageModeOptions(imageKind === "svg")}
+								value={imageMode}
+								onChange={setImageMode}
+							/>
+						) : imageKind === "svg" && imageMode === "source" && !editing ? (
+							<FilesModeToggle
+								options={imageModeOptions(true)}
+								value="source"
+								onChange={setImageMode}
+							/>
+						) : markdown && file && !file.binary && file.text !== null && !editing ? (
+							<button
+								type="button"
+								className="icon-button"
+								aria-label={effectiveMode === "preview" ? "View source" : "Preview Markdown"}
+								aria-pressed={effectiveMode === "source"}
+								title={effectiveMode === "preview" ? "View source" : "Preview Markdown"}
+								onClick={() => changeMode(effectiveMode === "preview" ? "source" : "preview")}
 							>
-								<button
-									type="button"
-									aria-pressed={effectiveMode === "preview"}
-									onClick={() => changeMode("preview")}
-								>
-									Preview
-								</button>
-								<button
-									type="button"
-									aria-pressed={effectiveMode === "source"}
-									onClick={() => changeMode("source")}
-								>
-									Source
-								</button>
-							</span>
+								{effectiveMode === "preview" ? (
+									<Code2 size={14} aria-hidden="true" />
+								) : (
+									<Eye size={14} aria-hidden="true" />
+								)}
+							</button>
 						) : undefined,
 					body: previewBody,
 				}}
+				extraMenuItems={
+					file && !file.binary && file.text !== null && !editing && !(effectiveMode === "preview" && markdown)
+						? [
+								{
+									id: "wrap-lines",
+									label: "Wrap lines",
+									icon: <WrapText size={14} aria-hidden="true" />,
+									checked: wrap,
+									onSelect: () => setWrapOverride((value) => (value === null ? !wrap : !value)),
+								},
+								{
+									id: "go-to-line",
+									label: "Go to line",
+									icon: <Hash size={14} aria-hidden="true" />,
+									disabled: preview.pending,
+									onSelect: () => setGoToRequest((n) => n + 1),
+								},
+							]
+						: undefined
+				}
+				moreAnchorRef={moreAnchorRef}
+				onBackFromFile={() =>
+					guarded(() => {
+						setImageMode("fit");
+						setEditing(false);
+						setSelected(null);
+					})
+				}
 				copyTarget={copyTarget}
 				revealVersion={revealVersion}
 				contentCopy={contentCopy}

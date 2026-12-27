@@ -1,5 +1,8 @@
-.file-checkpoints { min-width:0; color:var(--text); font-size:13px; }
-.file-checkpoints-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:42px; padding:8px 12px; border-bottom:1px solid var(--border); }
+.file-checkpoints { height:100%; min-height:0; display:flex; flex-direction:column; min-width:0; color:var(--text); font-size:13px; background:var(--canvas); }
+.file-checkpoints-panel,.file-checkpoints-subview,.file-checkpoints-view { flex:1; min-height:0; display:flex; flex-direction:column; }
+.file-checkpoints-panel[hidden],.file-checkpoints-view[hidden] { display:none; }
+.file-checkpoints-scroll { flex:1; min-height:0; overflow:auto; padding:12px 16px 16px; display:flex; flex-direction:column; }
+.file-checkpoints-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:40px; padding:0 16px; border-bottom:1px solid var(--border); }
 .file-checkpoints-toolbar>strong { margin-right:auto; font-weight:550; }
 .file-checkpoints [role="tablist"] { display:flex; flex-wrap:wrap; gap:4px; }
 .file-checkpoints button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:32px; padding:6px 10px; border:1px solid var(--control-border); border-radius:var(--radius,6px); background:var(--selection-bg); color:var(--text); font:inherit; cursor:pointer; transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move); }
@@ -7,7 +10,7 @@
 .file-checkpoints [role="tab"][aria-selected="true"] { color:var(--text); background:var(--selection-bg); }
 .file-checkpoints button:disabled { color:var(--muted); cursor:not-allowed; }
 .file-checkpoints :is(button,input,[tabindex="0"],summary):focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:2px; }
-.file-checkpoints-history { padding:16px; overflow-wrap:anywhere; }
+.file-checkpoints-history { flex:1; min-height:0; display:flex; flex-direction:column; padding:0; overflow-wrap:anywhere; background:var(--canvas); }
 .file-checkpoints-heading { display:flex; align-items:center; gap:8px; }
 .file-checkpoints-heading h3 { flex:1; min-width:0; }
 .file-checkpoints-heading>.file-checkpoints-back.file-checkpoints-back { margin-bottom:0; }

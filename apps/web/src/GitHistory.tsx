@@ -1,10 +1,10 @@
 import {useEffect,useRef,useState} from 'react';
-import {ChevronLeft,ChevronRight,GitCommitHorizontal,RotateCw} from 'lucide-react';
+import {ChevronLeft,ChevronRight,GitCommitHorizontal,History,RotateCw} from 'lucide-react';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {GitHistoryCommitDetailSchema,GitHistoryPageSchema,GitHistoryPatchSchema,type GitHistoryCommit,type GitHistoryCommitDetail,type GitHistoryPatch} from '../../../packages/contracts/code-review.ts';
 import {z} from 'zod';
 import {ApiError,getJson} from './api.ts';
-import {errorMessage} from '../../../packages/ui-shell/format-utils';
+import {PanelEmptyState,plainErrorText} from './PanelEmptyState';
 import {displayFilePath} from './files/FilesView';
 import {CheckpointDiff,checkpointErrorFallback,escapeAction,formatTime,plural} from './FileCheckpoints';
 import {CopyButton} from './CopyButton';
@@ -25,7 +25,7 @@ export const relative=(iso:string)=>{
 const statusLabel=(status:string)=>status.startsWith('R')?'Renamed':status.startsWith('C')?'Copied':status==='A'?'Added':status==='D'?'Deleted':status==='T'?'Type changed':status==='M'?'Modified':status;
 const stale=(error:unknown)=>error instanceof ApiError&&['HISTORY_EXPIRED','HISTORY_CHANGED','COMPARISON_EXPIRED'].includes(error.code);
 const unavailable=(error:unknown)=>error instanceof ApiError&&['PROJECT_NOT_CONNECTED','CAPABILITY_DENIED'].includes(error.code);
-const unavailableCard=(connectable=true)=><div className="file-checkpoints-history-empty"><strong>Git history unavailable</strong>{connectable?<p className="file-checkpoints-caption">Git history needs a connected project folder. Connect a folder, then refresh.</p>:<div className="surface-prerequisite"><ConnectFolderNotice connectable={false}/></div>}</div>;
+const unavailableCard=(connectable=true)=><PanelEmptyState className="file-checkpoints-history-empty" icon={<History size={22}/>} message={connectable?'Connect a project folder to view Git history.':''} action={!connectable?<ConnectFolderNotice connectable={false}/>:undefined}/>;
 export function GitHistory({base,query,preferences,connectable=true,onBack}:{base:string;query:URLSearchParams;preferences:UiPreferences;onConnect?:()=>void;connectable?:boolean;onBack?:()=>void}){
   const [commits,setCommits]=useState<GitHistoryCommit[]>([]),[snapshotId,setSnapshotId]=useState<string>(),[upstreamRef,setUpstreamRef]=useState<string|null>(null),[nextCursor,setNextCursor]=useState<string>(),[selected,setSelected]=useState<GitHistoryCommit>();
   const [error,setError]=useState<{text:string;stale:boolean;unavailable:boolean}>(),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[cursor,setCursor]=useState<string>();
@@ -38,19 +38,19 @@ export function GitHistory({base,query,preferences,connectable=true,onBack}:{bas
       if(controller.signal.aborted)return;
       setCommits(previous=>cursor?[...previous,...page.commits]:page.commits);
       setSnapshotId(page.snapshotId??undefined);setUpstreamRef(page.upstreamRef);setNextCursor(page.nextCursor??undefined);
-    }).catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause,checkpointErrorFallback),stale:stale(cause),unavailable:unavailable(cause)});}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    }).catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':plainErrorText(cause,checkpointErrorFallback),stale:stale(cause),unavailable:unavailable(cause)});}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return()=>controller.abort();
   },[base,queryKey,attempt,cursor]);
   return <div className="file-checkpoints-history git-history">
-    <div hidden={Boolean(selected)}>
-      <div className="file-checkpoints-heading">{onBack&&<button type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back</button>}<h3>Git history</h3>{!error?.unavailable&&<button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={refresh}><RotateCw size={13} aria-hidden="true"/>Refresh history</button>}</div>
-      <p className="file-checkpoints-caption">Recent commits, newest first.</p>
+    <div hidden={Boolean(selected)} className="file-checkpoints-view">
+      <div className="panel-toolbar file-checkpoints-heading"><span className="panel-toolbar-main">{onBack&&<button type="button" className="icon-button" aria-label="Back" title="Back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/></button>}<span className="panel-toolbar-title">Git history</span></span>{!error?.unavailable&&<span className="panel-toolbar-actions"><button type="button" className="icon-button" aria-label="Refresh history" title="Refresh history" disabled={loading} onClick={refresh}><RotateCw size={14} aria-hidden="true"/></button></span>}</div>
+      <div className="file-checkpoints-scroll">
       {upstreamRef&&<p className="file-checkpoints-note" role="note">Unpushed marks commits missing from local {upstreamRef}; that copy may be out of date.</p>}
       {!upstreamRef&&commits.some(row=>row.pushState==='unknown')&&<p className="file-checkpoints-note" role="note">Push status unavailable.</p>}
-      {loading&&commits.length===0&&<p role="status" className="file-checkpoints-note">Loading commits…</p>}
+      {loading&&commits.length===0&&<PanelEmptyState role="status" message="Loading commits…"/>}
       {loading&&commits.length>0&&<p role="status" className="file-checkpoints-note">Loading more commits…</p>}
       {error&&(error.unavailable?unavailableCard(connectable):<ErrorState message={error.text} retryLabel={error.stale?'Refresh history':undefined} onRetry={error.stale?refresh:()=>setAttempt(value=>value+1)}/>)}
-      {!loading&&!error&&commits.length===0&&<p className="file-checkpoints-empty"><span>No commits yet.</span> Commits on this working copy will appear here.</p>}
+      {!loading&&!error&&commits.length===0&&<PanelEmptyState icon={<GitCommitHorizontal size={22}/>} message="No commits on this working copy yet."/>}
       {commits.length>0&&<ul className="file-checkpoints-list file-checkpoints-entries git-history-list">{commits.map(row=><li key={row.oid}>
         <button type="button" className="git-history-row" aria-label={`Open commit ${row.subject||row.oid.slice(0,10)}`} title={row.oid} onClick={event=>{opener.current=event.currentTarget;setSelected(row);}}>
           <GitCommitHorizontal size={14} aria-hidden="true"/>
@@ -60,6 +60,7 @@ export function GitHistory({base,query,preferences,connectable=true,onBack}:{bas
         </button>
       </li>)}</ul>}
       {nextCursor&&<button type="button" className="file-checkpoints-quiet file-checkpoints-more" disabled={loading} onClick={()=>setCursor(nextCursor)}>Load more commits</button>}
+      </div>
     </div>
     {selected&&snapshotId&&<GitHistoryCommitView key={selected.oid+':'+snapshotId} base={base} query={query} snapshotId={snapshotId} commit={selected} preferences={preferences} onBack={()=>{setSelected(undefined);queueMicrotask(()=>opener.current?.focus());}} onRefresh={refresh} connectable={connectable}/>}
   </div>;
@@ -73,7 +74,7 @@ function GitHistoryCommitView({base,query,snapshotId,commit,preferences,onBack,o
     const params=new URLSearchParams(queryKey);params.set('snapshotId',snapshotId);params.set('oid',commit.oid);
     void get(GitHistoryCommitDetailSchema,base+'/git/history/commit?'+params,controller.signal)
       .then(value=>{if(!controller.signal.aborted)setDetail(value);})
-      .catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':errorMessage(cause,checkpointErrorFallback),stale:stale(cause),unavailable:unavailable(cause)});});
+      .catch(cause=>{if(!controller.signal.aborted)setError({text:stale(cause)?'History changed. Refresh history to continue.':plainErrorText(cause,checkpointErrorFallback),stale:stale(cause),unavailable:unavailable(cause)});});
     return()=>controller.abort();
   },[base,queryKey,snapshotId,commit.oid,attempt]);
   return <section aria-label="Commit review" className="file-checkpoints-review git-history-commit" onKeyDown={escapeAction(onBack)}>
@@ -100,7 +101,7 @@ function GitHistoryFileDiff({base,query,comparisonId,file}:{base:string;query:UR
     const params=new URLSearchParams(queryKey);params.set('comparisonId',comparisonId);params.set('path',file);
     void get(GitHistoryPatchSchema,base+'/git/history/file?'+params,controller.signal)
       .then(value=>{if(!controller.signal.aborted)setPatch(value);})
-      .catch(cause=>{if(!controller.signal.aborted)setError(errorMessage(cause,checkpointErrorFallback));});
+      .catch(cause=>{if(!controller.signal.aborted)setError(plainErrorText(cause,checkpointErrorFallback));});
     return()=>controller.abort();
   },[base,queryKey,comparisonId,file,attempt]);
   if(error)return <ErrorState className="git-history-file-error" message={error} onRetry={()=>setAttempt(value=>value+1)}/>;

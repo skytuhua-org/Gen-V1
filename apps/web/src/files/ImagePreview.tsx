@@ -48,12 +48,14 @@ export function ProjectImagePreview({
 	svg,
 	mode,
 	onMode,
+	hideBar = false,
 }: {
 	name: string;
 	image: ProjectImage;
 	svg: boolean;
 	mode: FilesMode;
 	onMode: (mode: FilesMode) => void;
+	hideBar?: boolean;
 }) {
 	const [url, setUrl] = useState("");
 	const [size, setSize] = useState<{
@@ -87,25 +89,27 @@ export function ProjectImagePreview({
 				: undefined;
 	return (
 		<div className="files-image">
-			<div className="files-image-bar">
-				<FilesModeToggle
-					options={imageModeOptions(svg)}
-					value={mode}
-					onChange={onMode}
-				/>
-				<span className="files-image-meta">
-					{size
-						? `${
-								size.width === 0
-									? "SVG (no fixed size)"
-									: `${size.width} × ${size.height} px`
-							} · `
-						: ""}
-					<span className="files-image-size" title={formatExactBytes(image.bytes)}>
-						{formatFileSize(image.bytes)}
+			{!hideBar && (
+				<div className="files-image-bar">
+					<FilesModeToggle
+						options={imageModeOptions(svg)}
+						value={mode}
+						onChange={onMode}
+					/>
+					<span className="files-image-meta">
+						{size
+							? `${
+									size.width === 0
+										? "SVG (no fixed size)"
+										: `${size.width} × ${size.height} px`
+								} · `
+							: ""}
+						<span className="files-image-size" title={formatExactBytes(image.bytes)}>
+							{formatFileSize(image.bytes)}
+						</span>
 					</span>
-				</span>
-			</div>
+				</div>
+			)}
 			<div className="files-image-stage" data-mode={mode}>
 				{failed ? (
 					<p className="files-message files-error">
@@ -137,6 +141,20 @@ export function ProjectImagePreview({
 					/>
 				) : null}
 			</div>
+			{hideBar && (
+				<div className="files-image-meta files-image-footer">
+					{size
+						? `${
+								size.width === 0
+									? "SVG (no fixed size)"
+									: `${size.width} × ${size.height} px`
+							} · `
+						: ""}
+					<span className="files-image-size" title={formatExactBytes(image.bytes)}>
+						{formatFileSize(image.bytes)}
+					</span>
+				</div>
+			)}
 		</div>
 	);
 }

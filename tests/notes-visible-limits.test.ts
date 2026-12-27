@@ -62,10 +62,11 @@ describe('Notes field counters',()=>{
   expect(over).toContain('Shorten this note by 1 UTF-8 bytes.');
   expect(over.match(/memory-count is-over/g)?.length).toBe(2);
  });
- it('renders a persistent visible textarea label and an h2 surface heading',()=>{
+ it('renders a persistent visible textarea label without repeating the tab heading',()=>{
   const html=renderToStaticMarkup(createElement(TaskMemory,{snapshot:{memory:[note]} as Snapshot,threadId:'t1'}));
   expect(html).toContain('Note content');
-  expect(html).toContain('<h2>Notes</h2>');
+  expect(html).not.toContain('<h2>Notes</h2>');
+  expect(html).toContain('1 saved');
  });
 });
 
@@ -95,15 +96,12 @@ describe('Notes cap',()=>{
 });
 
 describe('thread memory empty state (issue #3874)',()=>{
- it('renders the exact explanatory empty state with a labelled Add note control',()=>{
+ it('renders the centered empty state with a labelled Add note control',()=>{
   const html=panel([], 't1');
   expect(html).toContain('class="panel-empty memory-empty"');
-  expect(html).toContain('No notes yet');
   expect(html).toContain('Write down something the agent should remember in this thread.');
   expect(html).not.toContain('No saved notes.');
-  const button=html.match(/<button[^>]*>Add note<\/button>/)![0];
-  expect(button).toContain('aria-describedby="memory-empty-explainer"');
-  expect(html).toContain('id="memory-empty-explainer"');
+  expect(html).toContain('Add note');
  });
  it('hides the empty state when notes exist',()=>{
   const html=panel([{...note}], 't1');
