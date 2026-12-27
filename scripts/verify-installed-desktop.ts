@@ -508,14 +508,13 @@ export async function assertInstalledConnectionReady(providerId:string,read:()=>
 }
 
 async function openInstalledConnection(page:Page,providerId:string){
- const item=page.locator(`.connection-item[data-provider="${providerId}"]`),toggle=item.locator('.connection-item-toggle');
- if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
- const row=item.locator('.connection-row');await expect(row).toBeVisible();await row.scrollIntoViewIfNeeded();return row;
+ await page.locator(`[data-provider-nav="${providerId}"]`).click();
+ const row=page.locator(`.providers-detail[data-provider="${providerId}"]`);await expect(row).toBeVisible();await row.scrollIntoViewIfNeeded();return row;
 }
-/** Needs the Accounts section of Settings to be open. */
+/** Needs the Providers page of Settings to be open. The older ChatGPT connection is listed only while it is in use. */
 export async function assertInstalledConnections(page:Page){
- for(const connection of SUBSCRIPTION_CONNECTIONS.filter(item=>item.status==='available')){
-  const row=await openInstalledConnection(page,connection.id),button=row.getByRole('button',{name:/^(Sign in to |Retry sign-in$)/}).first();
+ for(const connection of SUBSCRIPTION_CONNECTIONS.filter(item=>item.status==='available'&&item.id!=='openai-codex')){
+  const row=await openInstalledConnection(page,connection.id),button=row.getByRole('button',{name:/^(Sign in|Retry sign-in)$/}).first();
   await assertInstalledConnectionReady(connection.id,async()=>(await button.isEnabled())?'enabled':`disabled:${await row.locator('.connection-account-auth').getAttribute('data-state')??'missing'}`);
  }
 }
@@ -546,7 +545,7 @@ async function launchInstalled(executable:string,directory:string,iteration:numb
    await message.fill('Keep this installed-app draft.');
    await expect.poll(()=>page.evaluate(()=>new Promise<unknown>((accept,reject)=>{const opened=indexedDB.open('generative-harness-journal',1);opened.onerror=()=>reject(opened.error);opened.onsuccess=()=>{const db=opened.result,read=db.transaction('entries').objectStore('entries').get('draft:new');read.onsuccess=()=>{accept(read.result?.value);db.close();};read.onerror=()=>{reject(read.error);db.close();};};}))).toBe('Keep this installed-app draft.');
    }
-   await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Accounts',exact:true}).click();
+   await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Providers',exact:true}).click();
    await assertInstalledConnections(page);
    await page.screenshot({path:join(directory,'installed-settings.png')});await openInstalledConnection(page,'gemini-cli');await page.screenshot({path:join(directory,'installed-official-connections.png')});
    await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();await page.screenshot({path:join(directory,'installed-main.png')});
