@@ -48,6 +48,7 @@ export type ProjectSelection = {threadId?:string;opener:HTMLElement|null;prepare
 /** Model resolution context handed to composers for provenance and notices (issue #1481). */
 export interface ComposerModelResolution {
  source?: ModelSource; reasoningDropped?: boolean; thinkingLevel?: string; droppedLevel?: string;
+ unavailableModelId?: string;
  projectId?: string | null; projectName?: string; projectColor?: string;
  projectDefault?: { modelId: string; thinkingLevel: string | null } | null;
 }
@@ -416,7 +417,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         </div>
       </div>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{pasteAnnouncement || (promptHistory.browsing ? `Prompt ${promptHistory.position} of ${promptHistory.total} from history${promptHistory.sourceTitle ? `, from ${promptHistory.sourceTitle}` : ''}` : '')}</span>
-      <ComposerModelNotice source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
+      <ComposerModelNotice source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} unavailableModelId={modelResolution?.unavailableModelId&&(modelResolution.source!=='bound'||selectionMissing)?modelResolution.unavailableModelId:undefined} selectionUnavailable={selectionMissing||(Boolean(modelResolution?.unavailableModelId)&&unavailable&&!catalogEmpty)} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
       <input type="file" multiple ref={file} hidden onChange={event=>{if(event.target.files)void upload(event.target.files);event.target.value='';}}/>
       <ComposerToolbar
         modelPickerRef={modelPicker}
@@ -456,6 +457,6 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         <span>{projectLabel ?? 'Select project'}</span>
       </button>
     </div>}
-    <div className="composer-caption">{pasteCaption ? <span className="muted">{pasteCaption}</span> : unavailable && !working ? selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
+    <div className="composer-caption">{pasteCaption ? <span className="muted">{pasteCaption}</span> : unavailable && !working ? selectionMissing ? modelResolution?.unavailableModelId ? null : 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
   </div>;
 }

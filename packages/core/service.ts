@@ -14,10 +14,10 @@ import { projectHostRequest } from './host-context-projection.ts';
 import { projectContextGrantDigest, withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
-import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
+import {collectWorktreeGarbage,removeWorkingCopies,workingCopiesOf} from '../workspace/worktree-gc.ts';
 import { conversation, listThreads, messageForAgent, parseThreadMessage, readThread } from './thread-tools.ts';
 import { storedWorkspaceBinding, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
-import { stat, open, unlink, readFile, mkdir, type FileHandle } from "node:fs/promises";
+import { stat, open, unlink, readFile, mkdir, realpath, rm, type FileHandle } from "node:fs/promises";
 import { existsSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, relative, resolve, sep } from "node:path";
 import { Store, digest } from "../storage/store.ts";
@@ -773,6 +773,7 @@ export class Service {
         p.text, p.baseDigest === null || p.baseDigest === undefined ? null : text(p, 'baseDigest', 80));
       return this.store.command(command, () => view);
     }
+    if (command.type === 'thread.delete') return this.deleteThread(command);
     if (command.type === 'thread.restore') return this.store.command(command, () => {
       const archived = command.threadId && this.store.get<Thread>('thread', command.threadId);
       if (!archived || !this.store.get('archivedThread', archived.id)) throw new HarnessError('NOT_FOUND', 'Archived thread unavailable');
@@ -954,6 +955,32 @@ export class Service {
     if (["request.respond","request.detail","action.submit","operation.reject"].includes(command.type)) this.background(this.deliverOutbox(thread.id));
     if (["request.respond","request.detail","action.submit","operation.approve"].includes(command.type)) this.dispatchApprovedPrepared(thread.id);
     return receipt;
+  }
+  /** Removes a conversation for good, with its side chats, helpers, attachments and engine session. Project files stay. */
+  private async deleteThread(command: HostCommand): Promise<CommandReceipt> {
+    const thread = command.threadId ? this.store.get<Thread>('thread', command.threadId) : null;
+    if (!thread) { const done = this.store.receipt(command); if (done) return done; throw new HarnessError('NOT_FOUND', 'This chat no longer exists.'); }
+    const family = () => this.store.all<Thread>('thread').filter(item => item.id === thread.id || item.sideParentId === thread.id || item.parentThreadId === thread.id);
+    const assertIdle = () => { if (family().some(item => item.runId || this.deliveries.has(item.id) || this.mainAdmissions.has(item.id)) || this.planning.hasActiveChildren(thread.id)) throw new HarnessError('RUN_BUSY', 'Stop the agent before you delete this chat.'); };
+    assertIdle();
+    if (this.reviewing) await this.cancelReview();
+    let ids: string[] = [], sessions: string[] = [], copies: ReturnType<typeof workingCopiesOf> = [];
+    // The chat is gone before any file is, so a refused delete never costs a folder.
+    const receipt = this.store.command(command, () => {
+      assertIdle();
+      const items = family();
+      ids = items.map(item => item.id); sessions = items.flatMap(item => item.sessionPath ? [item.sessionPath] : []); copies = workingCopiesOf(this.store, new Set(ids));
+      for (const id of ids) this.store.removeThread(id);
+      return { deleted: ids };
+    });
+    for (const id of ids) { void this.controlRuntime.stopDispatch(id); this.controlConsent.stop(id); }
+    const root = this.store.dataDir + sep;
+    for (const path of [...sessions, ...ids.map(id => resolve(this.store.dataDir, 'attachments', id))]) {
+      // Follow links first: only what really lies in the data folder may go.
+      const real = await realpath(path).catch(() => '');
+      if (real.startsWith(root)) await rm(real, { recursive: true, force: true }).catch(() => {});
+    }
+    return { ...receipt, result: { ...receipt.result as object, keptFolders: await removeWorkingCopies(this.store, copies) } };
   }
   private applyCommand(command: HostCommand, thread: Thread): unknown {
     const p = command.payload;
@@ -1226,7 +1253,7 @@ export class Service {
       const input: Outbox = { id: command.id, threadId: thread.id, content: agentText, status: "persisted", runId: null,messageId:message.id,...(attachmentIds !== undefined ? { attachmentIds } : {}),...(requestContextId?{requestContextId}:{}), ...sourceFields };
       for (const grant of acceptedAttachments) this.store.put('resource', grant.id, thread.id, { ...grant, consumedByInputId: command.id });
       this.store.put("message", message.id, thread.id, message); this.enqueueInput(input);
-      this.store.put("thread", thread.id, thread.id, { ...current, accountId:binding.accountId,modelId, thinkingLevel, error: null, ...(["completed", "failed"].includes(current.status) ? { status: "ready" } : {}), updatedAt: now(), ...(["New thread", "Side question"].includes(current.title) ? { title: normalizeThreadTitle(content).slice(0, 65).trimEnd() || "New thread" } : {}) });
+      this.store.put("thread", thread.id, thread.id, { ...current, ...(current.presentation?.settled ? { presentation: { ...current.presentation, settled: undefined } } : {}), accountId:binding.accountId,modelId, thinkingLevel, error: null, ...(["completed", "failed"].includes(current.status) ? { status: "ready" } : {}), updatedAt: now(), ...(["New thread", "Side question"].includes(current.title) ? { title: normalizeThreadTitle(content).slice(0, 65).trimEnd() || "New thread" } : {}) });
       if(before)rollbackAdmission=this.requestCustody.advanceAdmission(before,this.requestBasis(this.thread(thread.id),modelId,thinkingLevel));
       return { messageId: message.id, inputId: input.id };
     });

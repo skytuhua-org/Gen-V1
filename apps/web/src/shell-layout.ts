@@ -12,6 +12,8 @@ export interface ShellLayout {
   openTabs: WorkspaceTab[];
   activeArtifactId: string | null;
   folded: Record<string, boolean>;
+  /** The status card beside the conversation. */
+  statusOpen: boolean;
   /** Threads shown beside the main chat. */
   beside: string[];
 }
@@ -29,6 +31,7 @@ const defaults: ShellLayout = {
   openTabs: [],
   activeArtifactId: null,
   folded: {},
+  statusOpen: true,
   beside: [],
 };
 
@@ -59,6 +62,7 @@ export function readShellLayout(): ShellLayout {
       folded: value.folded && typeof value.folded === 'object'
         ? Object.fromEntries(Object.entries(value.folded).filter(([key, state]) => key.length < 220 && typeof state === 'boolean'))
         : {},
+      statusOpen: value.statusOpen !== false,
       beside: Array.isArray(value.beside) ? [...new Set(value.beside.filter(id => typeof id === 'string'))].slice(0, MAX_BESIDE) : [],
     };
   } catch {

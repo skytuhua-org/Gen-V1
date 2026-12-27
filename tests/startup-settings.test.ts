@@ -31,6 +31,6 @@ describe('start-at-sign-in registry row (#1594 T06)',()=>{
  it('drives the switch through the three login-item bridge channels',()=>{
   const source=readFileSync('apps/web/src/StartupSettings.tsx','utf8');
   for(const method of ['loginItem','setLoginItem','openStartupApps'])expect(source).toContain(method);
-  expect(readFileSync('apps/web/src/Settings.tsx','utf8')).toContain('StartupSettings');
+  expect(readFileSync('apps/web/src/settings-pages/GeneralPages.tsx','utf8')).toContain('StartupSettings');
  });
 });

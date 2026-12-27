@@ -25,7 +25,7 @@ async function openSettings(page: Page, state: ProxyState, calls: { method: stri
   });
   await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
   await page.goto('/');
-  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+  await page.getByRole('button', { name: /^Settings/ }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   return { host, dialog };
@@ -56,7 +56,7 @@ test('search finds the card and Save persists a canonical endpoint with bypass',
 test('remove asks for in-place confirmation and DELETEs the revision', async ({ page }) => {
   const state: ProxyState = { ...pristine(), url: 'https://proxy.example:8443', hasCredentials: true }, calls: { method: string; body: Record<string, unknown> }[] = [];
   const { dialog } = await openSettings(page, state, calls);
-  await dialog.getByRole('tab', { name: 'Accounts' }).click(); await dialog.locator('.settings-advanced>summary').click();
+  await dialog.getByRole('tab', { name: 'Providers' }).click();
   const card = dialog.locator('[data-setting-id="network-proxy"]');
   await expect(card.getByText('https://proxy.example:8443')).toBeVisible();
   await card.getByRole('button', { name: 'Remove proxy' }).click();
@@ -72,7 +72,7 @@ test('remove asks for in-place confirmation and DELETEs the revision', async ({ 
 test('remove saved credentials keeps the endpoint and sends explicit clear evidence', async ({ page }) => {
   const state: ProxyState = { ...pristine(), url: 'https://proxy.example:8443', hasCredentials: true }, calls: { method: string; body: Record<string, unknown> }[] = [];
   const { dialog } = await openSettings(page, state, calls);
-  await dialog.getByRole('tab', { name: 'Accounts' }).click(); await dialog.locator('.settings-advanced>summary').click();
+  await dialog.getByRole('tab', { name: 'Providers' }).click();
   const card = dialog.locator('[data-setting-id="network-proxy"]');
   await expect(card.getByText('Credentials saved')).toBeVisible();
   await card.getByRole('button', { name: 'Change' }).click();
@@ -90,7 +90,7 @@ test('remove saved credentials keeps the endpoint and sends explicit clear evide
 test('a stale revision conflict refreshes the card and keeps the saved endpoint', async ({ page }) => {
   const state: ProxyState = { ...pristine(), url: 'https://proxy.example:8443' }, calls: { method: string; body: Record<string, unknown> }[] = [];
   const { dialog } = await openSettings(page, state, calls);
-  await dialog.getByRole('tab', { name: 'Accounts' }).click(); await dialog.locator('.settings-advanced>summary').click();
+  await dialog.getByRole('tab', { name: 'Providers' }).click();
   const card = dialog.locator('[data-setting-id="network-proxy"]');
   state.revision = 7; // someone else saved in between
   await card.getByRole('button', { name: 'Change' }).click();

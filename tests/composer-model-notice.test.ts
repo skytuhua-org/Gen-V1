@@ -35,6 +35,18 @@ it('renders nothing for non-project sources', () => {
   }
 });
 
+it('renders one plain sentence when a saved default falls back or a chat model is no longer offered', () => {
+  const fallback = render({source: 'first', unavailableModelId: 'openai/gpt-daybreak-red-latest', modelName: 'GPT-6.3 Astra', onChooseModel: () => {}, onDismiss: () => {}});
+  expect(fallback).toContain('gpt-daybreak-red-latest is not available with your accounts, so this chat uses GPT-6.3 Astra.');
+  expect(fallback).toContain('aria-label="Dismiss"');
+  expect(render({source: 'first', unavailableModelId: 'openai/gpt-daybreak-red-latest', modelName: 'GPT-6.3 Astra', dismissed: true, onChooseModel: () => {}, onDismiss: () => {}})).toBe('');
+
+  const missing = render({source: 'bound', unavailableModelId: 'openai/gpt-daybreak-red-latest', selectionUnavailable: true, modelName: 'openai/gpt-daybreak-red-latest', onChooseModel: () => {}, onDismiss: () => {}});
+  expect(missing).toContain('gpt-daybreak-red-latest is not available with your accounts.');
+  expect(missing).toContain('>Choose model</button>');
+  expect(missing).not.toContain('aria-label="Dismiss"');
+});
+
 it('keeps per-owner journal keys distinct and locks resolved sources', () => {
   expect(modelChoiceKey('new')).toBe('modelPick:new');
   expect(modelChoiceKey('thread-1')).toBe('modelPick:thread-1');

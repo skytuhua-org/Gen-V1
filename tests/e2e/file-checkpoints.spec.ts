@@ -6,7 +6,7 @@ test.beforeEach(async({page})=>{await page.addInitScript(()=>{const calls:unknow
 const openView=(page:Page,view:string)=>{const url=new URL(page.url());url.searchParams.set('view',view);return page.goto(url.toString());};
 for(const width of [1440,1024,768])test(`History and existing diff review fit ${width}`,async({page},testInfo)=>{
  await page.setViewportSize({width,height:1000});await page.goto('/file-checkpoints');
- await expect(page.getByRole('heading',{name:'File checkpoints',exact:true})).toBeVisible();
+ await expect(page.locator('.panel-toolbar-title')).toHaveText('File checkpoints');
  await expect(page.locator('time').first()).toHaveAttribute('datetime','2026-11-10T18:42:00Z');
  await expect(page.locator('.file-checkpoints')).toContainText('2 files');
  await page.screenshot({path:testInfo.outputPath(`5-after-${width}.png`),fullPage:true});
@@ -22,7 +22,7 @@ for(const width of [1440,1024,768])test(`History and existing diff review fit ${
 });
 test('Recorded empty state explains what appears there (#2767)',async({page})=>{
  await page.goto('/file-checkpoints?state=empty-recorded');await openView(page,'recorded');
- const empty=page.locator('.panel-empty').filter({hasText:'No changes yet'});await expect(empty.getByText('No changes yet',{exact:true})).toBeVisible();await expect(empty).toContainText('Changes the agent makes in this thread appear here.');
+ const empty=page.locator('.panel-empty');await expect(empty).toContainText('Changes the agent makes in this thread appear here.');
  expect(await empty.getByText('Changes the agent makes in this thread appear here.',{exact:true}).evaluate(node=>getComputedStyle(node).color)).not.toBe('rgb(0, 0, 0)');
 });
 test('Git history unavailable states are informational while real failures keep Retry (#2773)',async({page})=>{
@@ -35,9 +35,7 @@ test('Git history unavailable states are informational while real failures keep 
   return route.fulfill({status:400,json:{error:failure}});
  });
  await page.goto('/file-checkpoints');await openView(page,'git');
- const unavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
- await expect(unavailable).toBeVisible();
- await expect(unavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
+ await expect(page.locator('.file-checkpoints-history-empty')).toContainText('Connect a project folder to view Git history.');
  await expect(page.locator('.ui-error')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
  await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toHaveCount(0);
@@ -51,9 +49,9 @@ test('Git history unavailable states are informational while real failures keep 
  await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toBeVisible();
  failure={code:'CAPABILITY_DENIED',message:'Reconnect this project to read its Git history.'};
  await commit.click();
- const detailUnavailable=page.locator('.file-checkpoints-history-empty').filter({hasText:'Git history unavailable'});
+ const detailUnavailable=page.locator('.file-checkpoints-history-empty');
  await expect(detailUnavailable).toBeVisible();
- await expect(detailUnavailable).toContainText('Git history needs a connected project folder. Connect a folder, then refresh.');
+ await expect(detailUnavailable).toContainText('Connect a project folder to view Git history.');
  await expect(page.locator('.ui-error')).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Retry',exact:true})).toHaveCount(0);
 });
@@ -65,7 +63,7 @@ test('Git history stale errors keep the header refresh available (#3158)',async(
  await expect(page.locator('.file-checkpoints-heading').getByRole('button',{name:'Refresh history',exact:true})).toBeVisible();
 });
 test('empty, failed/retry, denied and unavailable are honest read states',async({page})=>{
- await page.goto('/file-checkpoints?state=empty');await expect(page.getByText('No file checkpoints available.',{exact:true})).toBeVisible();
+ await page.goto('/file-checkpoints?state=empty');await expect(page.getByText('No file checkpoints yet.',{exact:true})).toBeVisible();
  await page.goto('/file-checkpoints?state=error');await expect(page.getByRole('alert')).toContainText('could not be read');
  await page.getByRole('button',{name:'Retry',exact:true}).click();await expect(page.getByRole('button',{name:'Review Before updating workspace layout',exact:true})).toBeVisible();
  await page.goto('/file-checkpoints?state=denied');await expect(page.getByRole('alert')).toContainText('denied');
@@ -74,7 +72,7 @@ test('empty, failed/retry, denied and unavailable are honest read states',async(
 });
 test('held responses are cancelled on owner changes and cannot paint stale history',async({page})=>{
  await page.goto('/file-checkpoints?state=race');await expect(page.getByRole('status')).toContainText('Loading checkpoints');
- await page.getByRole('button',{name:'Switch owner'}).click();await expect(page.getByText('No file checkpoints available.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Switch owner'}).click();await expect(page.getByText('No file checkpoints yet.',{exact:true})).toBeVisible();
  await page.evaluate(()=>window.dispatchEvent(new Event('checkpoint-release')));
  await expect(page.getByRole('button',{name:/Review Before/})).toHaveCount(0);
 });
@@ -155,15 +153,15 @@ test('leaving during detail loading cancels the review request',async({page})=>{
  expect(await page.evaluate(()=>(window as unknown as {checkpointCalls:{kind:string}[]}).checkpointCalls.some(call=>call.kind==='review'))).toBe(false);
 });
 
-for(const width of [1440,1024,768])test(`QA r2: held list does not move the painted caption at ${width}`,async({page})=>{
+for(const width of [1440,1024,768])test(`QA r2: held list does not move the toolbar at ${width}`,async({page})=>{
  await page.setViewportSize({width,height:1000});await page.goto('/file-checkpoints?state=loading');await expect(page.getByRole('status')).toBeVisible();
  await page.locator('.file-checkpoints-history').evaluate(element=>Promise.all([...element.getAnimations(),...element.parentElement!.getAnimations()].map(animation=>animation.finished)));
- const caption=page.locator('.file-checkpoints-caption'),before=(await caption.boundingBox())!;
+ const toolbar=page.locator('.file-checkpoints-heading'),before=(await toolbar.boundingBox())!;
  await page.evaluate(()=>{const shifts:number[]=[];Object.defineProperty(window,'checkpointShifts',{value:shifts});new PerformanceObserver(list=>{for(const entry of list.getEntries())if(!(entry as PerformanceEntry&{hadRecentInput:boolean}).hadRecentInput)shifts.push((entry as PerformanceEntry&{value:number}).value);}).observe({type:'layout-shift'});});
  await flushFrames(page);await page.evaluate(()=>window.dispatchEvent(new Event('checkpoint-release')));
  await expect(page.getByRole('button',{name:'Review Before updating workspace layout',exact:true})).toBeVisible();
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
- expect((await caption.boundingBox())!.y).toBeCloseTo(before.y,2);
+ expect((await toolbar.boundingBox())!.y).toBeCloseTo(before.y,2);
  expect(await page.evaluate(()=>(window as unknown as {checkpointShifts:number[]}).checkpointShifts.reduce((sum,value)=>sum+value,0))).toBe(0);
 });
 test('QA r2: long checkpoint requests remain bounded and every part keeps its identity',async({page},testInfo)=>{
@@ -282,6 +280,5 @@ for (const [state,copy] of [
   await openView(page,'recorded');
   const panel=page.locator('.file-checkpoints');
   await expect(panel).toContainText(copy);
-  await expect(panel).toContainText('No changes yet');
   await expect(panel.locator('details')).toHaveCount(0);
 });

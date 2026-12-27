@@ -161,6 +161,14 @@ export class GitHubTools{
  }
  async repo(projectId:string,threadId?:string){const{path}=await this.projects.binding(projectId,threadId),url=(await this.projects.git(path,['remote','get-url','origin'])).trim(),match=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(url);if(!match)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an origin remote hosted on github.com.');return{path,repo:repository.parse(match[1])};}
  async list(projectId:string,threadId?:string){const{path,repo}=await this.repo(projectId,threadId),items=checkedGithubOutput(pullRequestListSchema,this.parseOutput(await this.run(path,['pr','list','--repo',repo,'--state','all','--limit','50','--json','number,title,url,state,headRefOid,headRefName,isDraft'])));for(const item of items)pullIdentity(item,repo);return{repo,items};}
+ /** The pull requests opened from the branch this chat works on. */
+ async forBranch(projectId:string,threadId?:string){
+  const{path,repo}=await this.repo(projectId,threadId),branch=(await this.projects.git(path,['branch','--show-current'])).trim();
+  if(!branch||branch==='main'||branch==='master')return[];
+  const items=checkedGithubOutput(pullRequestListSchema,this.parseOutput(await this.run(path,['pr','list','--repo',repo,'--head',branch,'--state','all','--limit','5','--json','number,title,url,state,headRefOid,headRefName,isDraft'])));
+  for(const item of items)pullIdentity(item,repo);
+  return items;
+ }
  /** Fetch into the private family on an explicit user click (R3): signed-in credential helper when available, anonymous otherwise. */
  async fetch(projectId:string,threadId:string|undefined,beforeWrite?:()=>void){
   const{repo}=await this.repo(projectId,threadId);

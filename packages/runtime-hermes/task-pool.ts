@@ -29,7 +29,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
  const exactLocal=(ctx:RunContext)=>{const owned=localRuns.get(ctx.threadId);return owned?.runId===ctx.runId&&owned.epoch===ctx.epoch;};
  const releaseLocal=(ctx:RunContext)=>{if(exactLocal(ctx))localRuns.delete(ctx.threadId);};
  const catalogCallbacks=(value:RuntimeCallbacks):RuntimeCallbacks=>({...value,onEvent:event=>{if(event.type==='settled')releaseLocal(event);value.onEvent(event);}});
- const check=()=>{if(disposed)throw new HarnessError('HERMES_DISPOSED','The Hermes runtime has closed.');};
+ const check=()=>{if(disposed)throw new HarnessError('HERMES_DISPOSED','The agent engine has closed.');};
  const secondary=(readOnly=false)=>{const engine=createEngine({...options,nativeCatalog:borrowed,readOnly,sharedLibrary:(params,authority)=>canonical.sourceTool(params,authority),onSourceEvent:event=>{if(event.event==='settled'&&event.ctx)void canonical.sourceTool({releaseOwner:true,ctx:event.ctx}).catch(()=>{});options.onSourceEvent?.(event);}},dependencies);engines.add(engine);return engine;};
  const task=(threadId:string)=>{check();let engine=main.get(threadId);if(engine)return engine;if([...main.values()].filter(value=>value.sourceBusy||value.reviewBusy).length>=3)throw new HarnessError('HERMES_SOURCE_BUSY','Three personal main agents already own source workers.');if(primaryThread===undefined){primaryThread=threadId;engine=canonical;}else{
    const idle=main.size>=3?[...main].find(([,value])=>!value.sourceBusy&&!value.reviewBusy):undefined;

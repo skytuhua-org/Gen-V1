@@ -4,6 +4,10 @@ Changes are grouped by release. Verification scopes are recorded separately from
 
 ## Unreleased
 
+- Settle a thread when it is done; it moves to Settled at the bottom of the sidebar, and a new message brings it back. Threads settle by themselves after a week. This replaces archiving. Delete removes a thread for good.
+- A status card in the chat shows the machine, checkout, branch, pull requests, changes and subagents.
+- ChatGPT sign-in lists only the models it can use, newest first, with GPT-6.3-Astra.
+- The assistant says it is Gen V1 and names its model.
 - The sidebar has groups you name yourself. Each chat shows its project icon, status, what you asked last and its provider, and the search shows the words it found. A filter shows one project.
 - MCP servers: add a command or a web address under Settings, Agent. The agent sees the tools and asks before each one that can change something.
 - Chats can work together: the agent can list and read other chats, and send one a message after you approve it. The answer comes back.

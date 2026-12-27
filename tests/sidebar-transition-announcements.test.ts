@@ -21,7 +21,7 @@ const browserFixture=useBundledBrowserServer(sidebarFixtureSource(`
    setRows(current=>current.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row));
    return true;
   };
- `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={matching} selectedId="alpha" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}`,'','<Toaster/>'));
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={matching} selectedId="alpha" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} settle={()=>{}} remove={()=>{}}`,'','<Toaster/>'));
 
 const status=(page:import('@playwright/test').Page)=>page.locator('.sr-only[role="status"]');
 

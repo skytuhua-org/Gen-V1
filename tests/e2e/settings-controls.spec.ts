@@ -72,10 +72,10 @@ for(const theme of ['dark','light'] as const)test(`ornament remains decorative a
     for(const sheet of sheets)sheet.disabled=true;const off=sample();for(const sheet of sheets)sheet.disabled=false;return {on,off,count:sheets.length};
   });
   expect(unchanged.count).toBeGreaterThan(0);expect(unchanged.on).toEqual(unchanged.off);
-  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});await expect(dialog).toBeVisible();
+  await page.getByRole('button', { name: /^Settings/ }).first().click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});await expect(dialog).toBeVisible();
   await dialog.getByRole('tablist',{name:'Settings sections'}).getByRole('tab',{name:'Appearance',exact:true}).click();await expect(dialog.getByRole('heading',{name:'Appearance',exact:true})).toBeVisible();await capture(`settings-${theme}`);
   expect(await dialog.evaluate(node=>getComputedStyle(node).boxShadow)).not.toBe('none');
-  await flatFill('.ui-modal.settings-dialog','--canvas');await flatFill('.settings-navigation','--sidebar');
+  await flatFill('.ui-modal.settings-dialog','--surface');await flatFill('.settings-navigation',theme==='dark'?'--canvas':'--subtle');
   const mark=page.locator('.sidebar .brand-mark');await flatFill('.sidebar .brand-mark','--ornament-mark');
   const markColors=await mark.evaluate(node=>{const s=getComputedStyle(node);return {fill:s.backgroundColor,ink:s.color};});
   expect(markColors).toEqual(theme==='dark'?{fill:'rgb(238, 238, 238)',ink:'rgb(17, 17, 17)'}:{fill:'rgb(32, 32, 32)',ink:'rgb(255, 255, 255)'});
@@ -127,7 +127,7 @@ async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate
   await expect(composer).toBeEnabled();
   await composer.fill('Retain this conversation draft');
   if (width < 760) { await composer.blur(); await page.keyboard.press('Control+,'); }
-  else { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); }
+  else { await page.getByRole('button', { name: /^Settings/ }).first().click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   return { ...host, dialog, composer, nav: dialog.getByRole('tablist', { name: 'Settings sections' }), search: dialog.getByRole('searchbox', { name: 'Search all settings' }) };
@@ -146,6 +146,7 @@ async function scalarText(content: Locator) {
 test('saving settings restores focus to the initiating control', async ({page}) => {
   const {dialog} = await openSettings(page);
   const shortcut = dialog.getByRole('combobox', {name: 'Send shortcut', exact: true});
+  await dialog.getByRole('tablist', {name: 'Settings sections'}).getByRole('tab', {name: 'Chat', exact: true}).click();
   await shortcut.focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowDown');
@@ -162,7 +163,8 @@ test('saving settings restores focus to the initiating control', async ({page}) 
 });
 
 test('failed settings saves restore focus to the initiating control', async ({page}) => {
-  const {dialog} = await openSettings(page);
+  const {dialog, nav} = await openSettings(page);
+  await nav.getByRole('tab', {name: 'Chat', exact: true}).click();
   await page.route('**/api/commands', async route => {
     const command = route.request().postDataJSON() as HostCommand;
     if (command.type !== 'settings.update') return route.fallback();
@@ -179,6 +181,8 @@ test('failed settings saves restore focus to the initiating control', async ({pa
 test('saving settings restores focus at narrow width', async ({page}) => {
   await page.setViewportSize({width: 520, height: 720});
   const {dialog} = await openSettings(page);
+  await dialog.getByRole('combobox', {name: 'Settings section', exact: true}).click();
+  await page.getByRole('option', {name: 'Chat', exact: true}).click();
   const spelling = dialog.getByRole('switch', {name: 'Check spelling', exact: true});
   await spelling.focus();
   await page.keyboard.press('Space');
@@ -188,7 +192,8 @@ test('saving settings restores focus at narrow width', async ({page}) => {
 });
 
 test('rapid repeated activation queues only one settings write and restores focus', async ({page}) => {
-  const {dialog, commands} = await openSettings(page);
+  const {dialog, nav, commands} = await openSettings(page);
+  await nav.getByRole('tab', {name: 'Chat', exact: true}).click();
   let releaseWrite!: () => void;
   const pendingWrite = new Promise<void>(resolve => { releaseWrite = resolve; });
   await page.route('**/api/commands', async route => {
@@ -228,8 +233,7 @@ test('the accent picker has one keyboard stop, saves each move at once and keeps
 
 test('Environments and every section stay free of stray scalars through blank, matching, empty and reset search', async ({ page }, info) => {
   const { dialog, nav, search, composer } = await openSettings(page);
-  await nav.getByRole('tab', { name: 'Agent', exact: true }).click();
-  await dialog.locator('.settings-advanced>summary').click();
+  await nav.getByRole('tab', { name: 'Environment variables', exact: true }).click();
   await expect(dialog.getByText('No variables configured.', { exact: true })).toBeVisible();
   await dialog.screenshot({ path: info.outputPath('environments.png') });
   expect(await scalarText(dialog.locator('.settings-content'))).toEqual([]);
@@ -288,18 +292,17 @@ test('Accounts states every provider honestly, and provider search opens and foc
   await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;return route.fulfill({json:{providerId,accountId:null,state:states[providerId]??'signed-out',identity:unavailableIdentity(),lastCheckedAt:null,localSignout:false,message:'Synthetic status.'}});});
   for(const provider of [{id:'gemini-cli',query:'Gemini'},{id:'cursor-sdk',query:'Cursor'},{id:'gemini-cli',query:'Gemini'}]){
     await search.fill(provider.query);await dialog.getByRole('button',{name:new RegExp('^'+provider.query)}).click();
-    const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target.locator('.connection-row')).toBeVisible();
-    await expect(dialog.locator('.connection-row:visible')).toHaveCount(1);
+    const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
+    await expect(dialog.locator('.providers-detail:visible')).toHaveCount(1);
     await expect.poll(()=>target.evaluate(node=>node.contains(document.activeElement))).toBe(true);
   }
-  for(const [id,label] of [['openai','Signed in'],['claude-code','Signed in'],['github-copilot','Needs attention'],['gemini-cli','Status unknown'],['xai','Not signed in']])await expect(dialog.locator(`[data-provider="${id}"] .connection-status`)).toHaveText(label);
+  for(const [id,label] of [['openai','Signed in'],['claude-code','Signed in'],['github-copilot','Needs attention'],['gemini-cli','Status unknown'],['xai','Not signed in']])await expect(dialog.locator(`[data-provider-nav="${id}"] .providers-list-status`)).toHaveText(label);
 });
 
 test('runtime search reveals one environment controls target and keeps focus in its section',async({page})=>{
   const {dialog,search}=await openSettings(page);await search.fill('environment variables');await dialog.getByRole('button',{name:/^Environment variables/}).click();
   await expect(dialog.locator('[data-setting-id="harness-runtime"]')).toHaveCount(1);
   const target=dialog.locator('[data-setting-id="harness-runtime"]');await expect(target.locator('.environment-settings')).toBeVisible();
-  await expect(dialog.locator('.settings-advanced')).toHaveJSProperty('open',true);
   await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
 });
 
@@ -312,7 +315,6 @@ test('browser notification delivery controls are disabled without permission req
     Object.defineProperty(window, 'Notification', { configurable: true, value: { requestPermission: async () => { (window as unknown as { __notifRequests: number }).__notifRequests++; return 'denied'; } } });
   });
   await nav.getByRole('tab', { name: 'General', exact: true }).click();
-  await dialog.locator('.settings-advanced>summary').click();
   for (const name of ['Task notifications', 'Preview privacy']) await expect(dialog.getByRole('combobox', { name, exact: true })).toHaveCount(0);
   for (const name of ['In-app notifications', 'Quiet hours']) await expect(dialog.getByRole('switch', { name, exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __notifRequests: number }).__notifRequests)).toBe(0);
@@ -320,7 +322,8 @@ test('browser notification delivery controls are disabled without permission req
 });
 
 test('dropdown popovers anchor to their trigger inside the settings dialog with default motion', async ({ page }) => {
-  const { dialog, commands } = await openSettings(page);
+  const { dialog, nav, commands } = await openSettings(page);
+  await nav.getByRole('tab', { name: 'Chat', exact: true }).click();
   // Let the entrance animation finish; a forwards-filled transform used to keep the dialog
   // as the containing block for the fixed popover, shifting it and clipping it at the dialog edge.
   await page.evaluate(() => Promise.all(document.getAnimations().filter(animation => animation.playState === 'running' ).map(animation => animation.finished.catch(() => {}))));
@@ -344,7 +347,8 @@ test('dropdown popovers anchor to their trigger inside the settings dialog with 
 });
 
 test('a dropdown opened during the dialog entrance re-anchors when the entrance ends', async ({ page }) => {
-  const { dialog } = await openSettings(page);
+  const { dialog, nav } = await openSettings(page);
+  await nav.getByRole('tab', { name: 'Chat', exact: true }).click();
   const trigger = dialog.getByRole('combobox', { name: 'Send shortcut', exact: true });
   await trigger.click();
   const list = dialog.getByRole('listbox', { name: 'Send shortcut', exact: true });
@@ -366,8 +370,7 @@ test('preferences and supported environment actions remain usable after search r
   await expect.poll(() => commands.filter(command => command.type === 'settings.update').map(command => command.payload.preferences)).toContainEqual(expect.objectContaining({ chatWidth: 'full' }));
   await expect(dialog.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
   await expect(dialog.getByRole('combobox', { name: 'Chat width', exact: true })).toContainText('Full width');
-  await nav.getByRole('tab', { name: 'Agent', exact: true }).click();
-  await dialog.locator('.settings-advanced>summary').click();
+  await nav.getByRole('tab', { name: 'Environment variables', exact: true }).click();
   await expect(search).toHaveValue('');
   const entry = { scope: 'device', name: 'EXAMPLE_VALUE', secret: false, configured: true, updatedAt: '2026-11-05T00:00:00.000Z' };
   const mutations: { method: string; payload: Record<string, unknown> }[] = [];
@@ -395,32 +398,32 @@ for (const theme of ['dark', 'light'] as const) for (const zoom of [1, 1.25, 1.5
   test(`${theme} navigation separates hover from selection and shows keyboard focus at ${zoom * 100}% CSS zoom`, async ({ page }, info) => {
     const { dialog, nav, search } = await openSettings(page, theme);
     await page.evaluate(value => { document.documentElement.style.zoom = String(value); }, zoom);
-    const accounts = nav.getByRole('tab', { name: 'Accounts', exact: true }), agent = nav.getByRole('tab', { name: 'Agent', exact: true });
-    await accounts.click();
-    const restingBackground = await agent.evaluate(node => getComputedStyle(node).backgroundColor);
-    await agent.hover();
-    await expect.poll(() => agent.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(restingBackground);
+    const providersTab = nav.getByRole('tab', { name: 'Providers', exact: true }), toolsTab = nav.getByRole('tab', { name: 'Tools', exact: true });
+    await providersTab.click();
+    const restingBackground = await toolsTab.evaluate(node => getComputedStyle(node).backgroundColor);
+    await toolsTab.hover();
+    await expect.poll(() => toolsTab.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(restingBackground);
     await dialog.screenshot({ path: info.outputPath('navigation.png') });
-    const selected = await accounts.boundingBox(), hovered = await agent.boundingBox();
-    expect(hovered!.y - selected!.y - selected!.height).toBeGreaterThanOrEqual(4 * zoom - 0.1);
+    const selected = await providersTab.boundingBox(), hovered = await toolsTab.boundingBox();
+    expect(hovered!.y - selected!.y - selected!.height).toBeGreaterThanOrEqual(1 * zoom - 0.1);
     await expect(nav.locator('[aria-current]')).toHaveCount(1);
-    await expect(accounts).toHaveAttribute('aria-current', 'page');
-    await expect(agent).not.toHaveAttribute('aria-current');
-    const selectedStyle = await accounts.evaluate(node => { const style = getComputedStyle(node); return [style.backgroundColor, style.color, style.fontWeight]; });
-    await expect.poll(() => agent.evaluate(node => { const style = getComputedStyle(node); return [style.backgroundColor, style.color, style.fontWeight]; })).not.toEqual(selectedStyle);
+    await expect(providersTab).toHaveAttribute('aria-current', 'page');
+    await expect(toolsTab).not.toHaveAttribute('aria-current');
+    const selectedStyle = await providersTab.evaluate(node => { const style = getComputedStyle(node); return [style.backgroundColor, style.color, style.fontWeight]; });
+    await expect.poll(() => toolsTab.evaluate(node => { const style = getComputedStyle(node); return [style.backgroundColor, style.color, style.fontWeight]; })).not.toEqual(selectedStyle);
     await search.focus();
     await page.keyboard.press('Tab');
-    await expect(accounts).toBeFocused();
+    await expect(providersTab).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(nav.locator(':focus')).toHaveCount(0);
     await page.keyboard.press('Shift+Tab');
-    await expect(accounts).toBeFocused();
+    await expect(providersTab).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(agent).toBeFocused();
-    await expect(agent).toHaveAttribute('aria-current', 'page');
-    await expect(accounts).not.toHaveAttribute('aria-current');
-    await expect(dialog.getByRole('tabpanel', { name: 'Agent', exact: true })).toBeVisible();
-    const focus = await agent.evaluate(node => { const style = getComputedStyle(node); return { visible: node.matches(':focus-visible'), width: style.outlineWidth, offset: style.outlineOffset, style: style.outlineStyle, pixelRatio: devicePixelRatio }; });
+    await expect(toolsTab).toBeFocused();
+    await expect(toolsTab).toHaveAttribute('aria-current', 'page');
+    await expect(providersTab).not.toHaveAttribute('aria-current');
+    await expect(dialog.getByRole('tabpanel', { name: 'Tools', exact: true })).toBeVisible();
+    const focus = await toolsTab.evaluate(node => { const style = getComputedStyle(node); return { visible: node.matches(':focus-visible'), width: style.outlineWidth, offset: style.outlineOffset, style: style.outlineStyle, pixelRatio: devicePixelRatio }; });
     expect(focus.visible).toBe(true);
     expect(focus.style).toBe('solid');
     expect(parseFloat(focus.width) * zoom).toBeGreaterThanOrEqual(1.9);
@@ -456,16 +459,17 @@ test('appearance changes save and apply at once; a failed save keeps the accepte
   const choose = async (label: string, option: string) => { await dialog.getByRole('combobox', { name: label, exact: true }).click(); await dialog.getByRole('option', { name: option, exact: true }).click(); };
   await choose('Density', 'Touch');
   await expect(page.locator('html')).toHaveAttribute('data-density', 'touch');
-  await choose('Chat width', 'Full width');
-  await expect(page.locator('.app-shell:not(.embedded-thread-app)')).toHaveAttribute('data-chat-width', 'full');
-  await dialog.locator('.settings-advanced>summary').click();
   await dialog.getByRole('switch', { name: 'High contrast', exact: true }).click();
   await expect(page.locator('.app-shell:not(.embedded-thread-app)')).toHaveAttribute('data-contrast', 'high');
   await choose('Motion', 'Off');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'off');
   await choose('Diff colors', 'Blue and orange');
+  await nav.getByRole('tab', { name: 'Chat', exact: true }).click();
+  await choose('Chat width', 'Full width');
+  await expect(page.locator('.app-shell:not(.embedded-thread-app)')).toHaveAttribute('data-chat-width', 'full');
   await expect.poll(() => getPreferences(snapshot.settings)).toMatchObject({ density: 'touch', chatWidth: 'full', contrast: 'high', motion: 'off', diffColors: 'blue-orange' });
-  expect(commands.filter(command => command.type === 'settings.update').map(command => command.payload.preferences)).toEqual([{ density: 'touch' }, { chatWidth: 'full' }, { contrast: 'high' }, { motion: 'off' }, { diffColors: 'blue-orange' }]);
+  expect(commands.filter(command => command.type === 'settings.update').map(command => command.payload.preferences)).toEqual([{ density: 'touch' }, { contrast: 'high' }, { motion: 'off' }, { diffColors: 'blue-orange' }, { chatWidth: 'full' }]);
+  await nav.getByRole('tab', { name: 'Appearance', exact: true }).click();
   await page.route('**/api/commands', route => route.request().postDataJSON().type === 'settings.update' ? route.fulfill({ status: 503, json: { error: { message: 'Synthetic save failure' } } }) : route.fallback());
   await choose('Density', 'Compact');
   await expect(dialog.getByText('Synthetic save failure', { exact: true })).toBeVisible();
@@ -486,7 +490,7 @@ test('a pending post-save refresh does not hold closing or reopening Settings', 
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
+  await page.getByRole('button', { name: /^Settings/ }).first().click();
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   release();
   await nav.getByRole('tab', { name: 'Appearance', exact: true }).click();
@@ -529,16 +533,16 @@ for(const theme of ['dark','light'] as const) test(`${theme} short narrow settin
 for (const [theme, width] of [['dark', 1440], ['light', 1440], ['dark', 390], ['light', 390]] as const) test(`all Settings sections remain clear and reachable ${theme} ${width}`, async ({page}, info) => {
   await page.setViewportSize({width, height: 900}); await page.emulateMedia({reducedMotion: 'reduce'});
   const host = await openSettings(page, theme), picker = host.dialog.getByRole('combobox', {name: 'Settings section', exact: true});
-  const sections = ['General', 'Appearance', 'Accounts', 'Agent', 'About'];
+  const sections = ['General', 'Appearance', 'Chat', 'Keyboard shortcuts', 'Providers', 'Tools', 'Instructions and hooks', 'Projects and files', 'Protected files', 'Environment variables', 'About'];
   if (width < 700) await expect(picker).toBeVisible(); else await expect(host.nav).toBeVisible();
   for (const [index, label] of sections.entries()) {
     if (width < 700) { await picker.click(); await host.dialog.getByRole('option', {name: label, exact: true}).click(); }
     else await host.nav.getByRole('tab', {name: label, exact: true}).click();
     await expect(host.dialog.getByRole('heading', {level: 1})).toHaveText(label);
     if (width >= 700 && label === 'General') {
-      expect((await host.dialog.boundingBox())!.width).toBeLessThanOrEqual(960);
+      expect((await host.dialog.boundingBox())!.width).toBeLessThanOrEqual(1010);
       expect((await host.nav.getByRole('tab',{name:'General',exact:true}).boundingBox())!.height).toBeLessThanOrEqual(36);
-      expect((await host.dialog.locator('.settings-row').first().boundingBox())!.height).toBeLessThanOrEqual(66);
+      expect((await host.dialog.locator('.settings-row').first().boundingBox())!.height).toBeLessThanOrEqual(80);
     }
     const tones = await host.dialog.evaluate((node, narrow) => {
       const label = node.querySelector(narrow ? '.settings-section-select .ui-select-trigger>span' : '.settings-navigation [aria-current="page"] span')!;
@@ -586,7 +590,7 @@ test('grant removal confirmation traps Tab focus inside the strip until resolved
   const host=await openSettings(page,'dark',snapshot=>{
     snapshot.resources=[{id:'grant-1',threadId:'task-thread',kind:'file',path:'/fixture/agreement.pdf',label:'agreement.pdf',writable:false,createdAt:'2026-10-29T23:00:00.000Z'}];
   });
-  await host.nav.getByRole('tab',{name:'Agent',exact:true}).click();
+  await host.nav.getByRole('tab',{name:'Projects and files',exact:true}).click();
   const trigger=host.dialog.getByRole('button',{name:'agreement.pdf options',exact:true});
   await expect(trigger).toBeVisible();
   await trigger.click();
@@ -624,11 +628,9 @@ test.describe('touch Settings targets',()=>{
     await expect(host.dialog.getByRole('heading',{level:1})).toHaveText('Appearance');
     expect(await host.dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   });
-  test('the Advanced disclosure keeps a full touch target on wide layouts',async({page})=>{
+  test('Environment variables is reachable directly on wide touch layouts',async({page})=>{
     await page.setViewportSize({width:1440,height:1000});const host=await openSettings(page);
-    await host.nav.getByRole('tab',{name:'Agent',exact:true}).tap();
-    const summary=host.dialog.locator('.settings-advanced>summary');await expect(summary).toBeVisible();
-    expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(44);await summary.tap();
+    await host.nav.getByRole('tab',{name:'Environment variables',exact:true}).tap();
     await expect(host.dialog.getByText('No variables configured.',{exact:true})).toBeVisible();
   });
 });

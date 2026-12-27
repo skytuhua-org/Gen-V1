@@ -53,6 +53,8 @@ summary { cursor:pointer; line-height:1.6; }
 .field-hint { display:block; margin-top:4px; font-size:12px; line-height:16px; color:var(--muted); }
 .primary,.secondary,.quiet { border-radius:8px; padding:8px 12px; font-size:12px; min-height:32px; white-space:nowrap; }
 .primary { color:white; background:var(--accent-solid); }
+.dialog-actions .danger { padding:8px 12px; border-radius:8px; min-height:32px; font-size:12px; color:var(--danger-fg); background:var(--danger-bg); }
+.dialog-actions .danger:hover:not(:disabled) { background:color-mix(in srgb,var(--danger-fg) 22%,var(--danger-bg)); }
 .primary:hover:not(:disabled) { background:var(--accent-hover); }
 .secondary { background:var(--subtle); }
 .secondary:hover:not(:disabled),.quiet:hover:not(:disabled) { background:var(--hover); }
@@ -385,6 +387,15 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 .dialog>p { margin-bottom:17px; font-size:13px; }
 .dialog form { display:flex; flex-direction:column; gap:15px; }
 .dialog-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:9px; }
+/* A question with buttons under it: as small as its text. */
+.ui-modal.dialog:has(>.dialog-actions) { width:min(360px,calc(100% - 16px)); padding:14px 16px; border-radius:12px; }
+.ui-modal.dialog:has(>.dialog-actions)>.ui-modal-header { margin-bottom:6px; }
+.ui-modal.dialog:has(>.dialog-actions)>.ui-modal-header h2 { font-size:14px; }
+.ui-modal.dialog:has(>.dialog-actions) .ui-modal-close { min-width:24px; min-height:24px; margin-right:-4px; padding:0; }
+.ui-modal.dialog:has(>.dialog-actions)>p { margin:0 0 6px; color:var(--muted); font-size:12px; line-height:1.5; }
+.ui-modal.dialog>.dialog-actions { margin-top:12px; }
+.ui-modal.dialog>.dialog-actions button { min-height:28px; padding:4px 12px; border-radius:7px; }
+.ui-modal.dialog>.dialog-actions .quiet { background:var(--hover); color:var(--text); }
 .terminal-command { background:var(--subtle); border-radius:7px; padding:10px 12px; color:var(--text); user-select:all; font-size:12px; }
 .sidebar-scrim { display:none; }
 .spinning { animation:spin 1s linear infinite; }

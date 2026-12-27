@@ -51,12 +51,12 @@ export class HermesClient {
  private releaseGuard?:()=>void;
  constructor(private options:ClientOptions){}
  private ensure():Promise<ChildProcessWithoutNullStreams> {
-  if(this.closed)return Promise.reject(new HarnessError('HERMES_CLOSED','The Hermes source worker has closed.'));
+  if(this.closed)return Promise.reject(new HarnessError('HERMES_CLOSED','The agent engine has closed.'));
   return this.startup??=(async()=>{
    const home=resolve(this.options.home);
    const held=new Promise<void>(done=>{this.releaseGuard=done;});
    await new Promise<void>((ready,reject)=>{this.guard=withHermesHome(home,async()=>{this.guardAcquired=true;ready();await held;},()=>this.fail('HERMES_STORAGE_CHANGED'));void this.guard.catch(error=>{reject(error);if(this.child&&!this.closed)this.fail('HERMES_STORAGE_CHANGED');});});
-   if(this.closed)throw new HarnessError('HERMES_CLOSED','The Hermes source worker has closed.');
+   if(this.closed)throw new HarnessError('HERMES_CLOSED','The agent engine has closed.');
    const bundled=join(root,'hermes-python','python.exe'),useBundle=process.platform==='win32'&&existsSync(bundled);
    const python=this.options.python??{executable:useBundle?bundled:process.env.HARNESS_HERMES_PYTHON??(process.platform==='win32'?join(process.env.SystemRoot??'C:/Windows','py.exe'):'python3.14'),args:[...(process.platform==='win32'&&!useBundle&&!process.env.HARNESS_HERMES_PYTHON?['-3.14']:[]),'-I','-S','-B',this.options.workerPath??join(root,'packages/runtime-hermes/worker.py')]};
    const child=spawn(python.executable,python.args,{cwd:home,env:environment(home),windowsHide:true,detached:process.platform!=='win32',stdio:['pipe','pipe','pipe']});this.child=child;
@@ -71,7 +71,7 @@ export class HermesClient {
   })();
  }
  private send(value:unknown):void {
-  if(!this.child||this.closed)throw new HarnessError('HERMES_CLOSED','The Hermes source worker has closed.');
+  if(!this.child||this.closed)throw new HarnessError('HERMES_CLOSED','The agent engine has closed.');
   const frame=JSON.stringify(value)+'\n';if(Buffer.byteLength(frame)>MAX_FRAME_BYTES)throw new HarnessError('HERMES_FRAME_LIMIT','The source-worker message exceeds its transport limit.');
   this.child.stdin.write(frame,error=>{if(error)this.fail('HERMES_PIPE');});
  }
@@ -85,13 +85,13 @@ export class HermesClient {
    if(!record(value)){this.fail('HERMES_PROTOCOL');return;}
    if(typeof value.id==='string'){
     const pending=this.pending.get(value.id);if(!pending)continue;clearTimeout(pending.timer);this.pending.delete(value.id);
-    if(record(value.error)){const code=typeof value.error.code==='string'&&/^[A-Z0-9_]{1,100}$/.test(value.error.code)?value.error.code:'HERMES_SOURCE_ERROR';pending.reject(new HarnessError(code,'The Hermes source worker could not complete this request.'));}
-    else if(Object.hasOwn(value,'result'))pending.resolve(value.result);else pending.reject(new HarnessError('HERMES_PROTOCOL','The Hermes source worker returned an invalid reply.'));
+    if(record(value.error)){const code=typeof value.error.code==='string'&&/^[A-Z0-9_]{1,100}$/.test(value.error.code)?value.error.code:'HERMES_SOURCE_ERROR';pending.reject(new HarnessError(code,'The agent engine could not complete this request.'));}
+    else if(Object.hasOwn(value,'result'))pending.resolve(value.result);else pending.reject(new HarnessError('HERMES_PROTOCOL','The agent engine returned an invalid reply.'));
     continue;
    }
    if(record(value.hostCall)){
     const call=value.hostCall;if(typeof call.id!=='string'||typeof call.name!=='string'||!record(call.args)){this.fail('HERMES_PROTOCOL');return;}
-    const work=Promise.resolve().then(()=>{if(this.closed)throw new HarnessError('HERMES_CLOSED','The Hermes source worker has closed.');if(!this.options.onHostCall)throw new HarnessError('HERMES_TOOL_DENIED','No host tool is available to this source worker.');return this.options.onHostCall(call as unknown as HermesHostCall);});
+    const work=Promise.resolve().then(()=>{if(this.closed)throw new HarnessError('HERMES_CLOSED','The agent engine has closed.');if(!this.options.onHostCall)throw new HarnessError('HERMES_TOOL_DENIED','No host tool is available to this source worker.');return this.options.onHostCall(call as unknown as HermesHostCall);});
     this.hostCalls.add(work);void work.then(result=>{if(!this.closed)this.send({hostResult:{id:call.id,result}});},error=>{if(!this.closed)this.send({hostResult:{id:call.id,error:hostToolError(error)}});}).catch(()=>this.fail('HERMES_PIPE')).finally(()=>this.hostCalls.delete(work));
     continue;
    }
@@ -101,7 +101,7 @@ export class HermesClient {
  }
  async request<T=unknown>(method:string,params:Record<string,unknown>={}):Promise<T> {
   if(method==='hello'&&params.home!==undefined&&resolve(String(params.home))!==resolve(this.options.home))throw new HarnessError('CAPABILITY_DENIED','The source home cannot change after the worker is owned.');
-  await this.ensure();if(this.closed)throw new HarnessError('HERMES_CLOSED','The Hermes source worker has closed.');
+  await this.ensure();if(this.closed)throw new HarnessError('HERMES_CLOSED','The agent engine has closed.');
   await assertHermesTree(resolve(this.options.home));
   const id=randomUUID();return new Promise<T>((resolve,reject)=>{
    const timer=setTimeout(()=>this.fail('HERMES_REQUEST_TIMEOUT'),this.options.timeoutMs??30_000);timer.unref();
@@ -114,7 +114,7 @@ export class HermesClient {
   return text?' Worker stderr: '+(text.length>MAX_STDERR_DIAGNOSTIC_CHARS?'...'+text.slice(-MAX_STDERR_DIAGNOSTIC_CHARS):text):'';
  }
  private fail(code:string):void {
-  if(this.closed)return;const error=new HarnessError(code,'The Hermes source worker stopped before completing its request.'+this.stderrDiagnostic());
+  if(this.closed)return;const error=new HarnessError(code,'The agent engine stopped before completing its request.'+this.stderrDiagnostic());
   this.closed=true;for(const pending of this.pending.values()){clearTimeout(pending.timer);pending.reject(error);}this.pending.clear();
   try{this.options.onFailure?.(error);}catch{/* An observer cannot prevent owned teardown. */}
   this.stopping??=this.stop();void this.stopping.catch(()=>{});
@@ -130,7 +130,7 @@ export class HermesClient {
   if(results[0].status==='rejected')throw new AggregateError([results[0].reason],'Could not close the source-worker process owner.');
  }
  async dispose():Promise<void> {
-  if(!this.closed){this.closed=true;const error=new HarnessError('HERMES_CLOSED','The Hermes source worker has closed.');for(const pending of this.pending.values()){clearTimeout(pending.timer);pending.reject(error);}this.pending.clear();}
+  if(!this.closed){this.closed=true;const error=new HarnessError('HERMES_CLOSED','The agent engine has closed.');for(const pending of this.pending.values()){clearTimeout(pending.timer);pending.reject(error);}this.pending.clear();}
   if(this.startup)await this.startup.catch(()=>{});
   try{await(this.stopping??=this.stop());}catch(error){this.stopping=undefined;throw error;}
  }

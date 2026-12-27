@@ -92,8 +92,8 @@ def scripted_acp() -> None:
                     print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}}}}), flush=True)
             elif "PLAIN_LANE_SHAPE_FIXTURE" in prompt:
                 content = json.dumps({
-                    "identity": "Hermes Agent inside Generative Harness" in prompt,
-                    "help": "Hermes configuration or troubleshooting" in prompt,
+                    "identity": "You are the assistant in Gen V1" in prompt and "You are Hermes" not in prompt,
+                    "help": "For help with Gen V1 itself" in prompt,
                     "profile": "Active isolated Hermes profile" in prompt,
                     "timestamp": "Conversation started:" in prompt,
                     "acpPreamble": "active ACP agent backend" in prompt,
@@ -1562,7 +1562,7 @@ class WorkerFixture(unittest.TestCase):
         self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
         settled = self.until_settled()[-1]["data"]
         full_shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": False, "user": True})
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": False, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": False, "user": True})
         tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [
             {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "additionalProperties": False, "required": ["edits", "path"], "properties": {"path": {"type": "string"}, "edits": {"minItems": 1, "maxItems": 100, "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["find", "replace"], "properties": {"find": {"type": "string", "minLength": 1, "maxLength": 100000}, "replace": {"type": "string", "maxLength": 100000}}}}}}},
             {"name": "repository_search", "description": "Fixed-string search granted UTF-8 files; bounded excerpts and hashes.", "parameters": {"additionalProperties": False, "type": "object", "required": ["query"], "properties": {"caseSensitive": {"type": "boolean"}, "maxMatches": {"maximum": 100, "minimum": 1, "type": "integer"}, "path": {"type": "string"}, "query": {"maxLength": 200, "type": "string"}}}},

@@ -3,10 +3,10 @@
   "kind": "NATIVE_AUTHORITY_RESIDUAL_EVIDENCE_V1",
   "evidenceClass": "COMMAND_BOUND_CURRENT_SOURCE_TEST_MATRIX",
   "command": "pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md",
-  "generatedAt": "2026-12-27T13:00:54.331Z",
+  "generatedAt": "2026-12-27T17:04:26.995Z",
   "platform": "win32",
   "nodeVersion": "v24.14.0",
-  "gitHead": "4267b1c2882a8c7c48abb70dd45bf4deb8ea1ed6",
+  "gitHead": "793403c4ebf853a4ef94b6cd0a052a7426e20d8d",
   "sourceInputs": [
     {
       "path": "apps/server/effect-service.ts",
@@ -75,7 +75,7 @@
     },
     {
       "path": "packages/core/service.ts",
-      "sha256": "94a60bcf3aab7ccb456fd8faaf6871c784bc8227878db0c5ef434990ea4882ca",
+      "sha256": "17d915ab825b91c230d890f1719ee43d5a837fa46ca4490c0fe4f1114b658b52",
       "role": "production-provenance"
     },
     {
@@ -110,7 +110,7 @@
     },
     {
       "path": "packages/runtime-pi/models.ts",
-      "sha256": "938e766b6792d7d4fb6ef966cb2ece789e966af2ec030268e2b9130e96a0a8d2",
+      "sha256": "8d214167d5e2cb8d6c1f50f816eab59e1ea05f0ff933b74a1e957a87cf6b5ee9",
       "role": "production-provenance"
     },
     {
@@ -125,7 +125,7 @@
     },
     {
       "path": "packages/storage/store.ts",
-      "sha256": "946512c570c550460ba107737416b1da4752be235ff860c8c2f9a7cc6260b861",
+      "sha256": "d85825eb0494f2c048555813b6cb7fd964a5e2196d9b4afdc23a4a962bc3cb22",
       "role": "production-provenance"
     },
     {
@@ -228,14 +228,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"signed single-use\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:08.215Z",
-      "endedAt": "2026-12-27T13:00:11.791Z",
-      "durationMs": 3576,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:03:01.903Z",
+      "endedAt": "2026-12-27T17:03:07.823Z",
+      "durationMs": 5920,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:00:08\n   Duration  3.22s (tests 79%, import 12%, transform 9%)\n\n",
-      "stderrTail": "(node:39124) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:03:02\n   Duration  5.34s (tests 76%, import 14%, transform 10%)\n\n",
+      "stderrTail": "(node:10048) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
       ],
@@ -259,14 +259,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"forged and stale\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:11.792Z",
-      "endedAt": "2026-12-27T13:00:14.811Z",
-      "durationMs": 3019,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:03:07.824Z",
+      "endedAt": "2026-12-27T17:03:13.506Z",
+      "durationMs": 5682,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:00:12\n   Duration  2.70s (tests 76%, import 14%, transform 10%)\n\n",
-      "stderrTail": "(node:50068) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:03:08\n   Duration  5.12s (tests 72%, import 15%, transform 12%)\n\n",
+      "stderrTail": "(node:34576) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
       ],
@@ -290,13 +290,13 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t \"actual Windows effect-key custody\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:14.811Z",
-      "endedAt": "2026-12-27T13:00:33.648Z",
-      "durationMs": 18837,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:03:13.507Z",
+      "endedAt": "2026-12-27T17:03:48.168Z",
+      "durationMs": 34661,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  21:00:15\n   Duration  18.51s (tests 100%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  01:03:14\n   Duration  34.06s (tests 100%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/tool-effect-hard-crash-v3.test.mjs"
@@ -321,14 +321,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"live revocation prevents new admission and late publication\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:33.648Z",
-      "endedAt": "2026-12-27T13:00:36.615Z",
-      "durationMs": 2967,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:03:48.168Z",
+      "endedAt": "2026-12-27T17:03:54.314Z",
+      "durationMs": 6146,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:00:33\n   Duration  2.65s (tests 76%, import 14%, transform 10%)\n\n",
-      "stderrTail": "(node:48900) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  01:03:48\n   Duration  5.34s (tests 75%, import 14%, transform 10%)\n\n",
+      "stderrTail": "(node:35520) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
       ],
@@ -350,14 +350,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:36.615Z",
-      "endedAt": "2026-12-27T13:00:39.198Z",
-      "durationMs": 2583,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:03:54.314Z",
+      "endedAt": "2026-12-27T17:03:59.224Z",
+      "durationMs": 4910,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  21:00:36\n   Duration  2.25s (tests 99%, import 1%)\n\n",
-      "stderrTail": "(node:47616) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  01:03:54\n   Duration  4.34s (tests 99%, import 1%)\n\n",
+      "stderrTail": "(node:31664) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/runtime-worker-settlement.test.ts"
       ],
@@ -379,14 +379,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:39.198Z",
-      "endedAt": "2026-12-27T13:00:39.966Z",
-      "durationMs": 768,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:03:59.224Z",
+      "endedAt": "2026-12-27T17:04:00.738Z",
+      "durationMs": 1514,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  21:00:39\n   Duration  454ms (tests 49%, import 36%, transform 13%, worker 2%)\n\n",
-      "stderrTail": "(node:9040) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  01:03:59\n   Duration  910ms (tests 55%, import 32%, transform 11%, worker 1%)\n\n",
+      "stderrTail": "(node:29428) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/plugin-advisory-composition-v3.test.ts"
       ],
@@ -410,13 +410,13 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/package-screening-cache-v3.test.ts -t \"concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:39.966Z",
-      "endedAt": "2026-12-27T13:00:40.582Z",
-      "durationMs": 616,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:04:00.738Z",
+      "endedAt": "2026-12-27T17:04:01.959Z",
+      "durationMs": 1221,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  21:00:40\n   Duration  281ms (import 72%, transform 20%, tests 5%, worker 3%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  01:04:01\n   Duration  577ms (import 72%, transform 19%, tests 6%, worker 3%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/package-screening-cache-v3.test.ts"
@@ -441,14 +441,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/context-result-host.test.ts -t \"revokes an owner during an awaited context read\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:40.582Z",
-      "endedAt": "2026-12-27T13:00:41.972Z",
-      "durationMs": 1390,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:04:01.959Z",
+      "endedAt": "2026-12-27T17:04:04.645Z",
+      "durationMs": 2686,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  21:00:40\n   Duration  1.07s (import 55%, transform 29%, tests 15%)\n\n",
-      "stderrTail": "(node:37952) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  01:04:02\n   Duration  2.10s (import 60%, transform 30%, tests 9%)\n\n",
+      "stderrTail": "(node:24400) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/context-result-host.test.ts"
       ],
@@ -472,14 +472,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t \"actual product DPAPI custody\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:41.972Z",
-      "endedAt": "2026-12-27T13:00:45.454Z",
-      "durationMs": 3482,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:04:04.645Z",
+      "endedAt": "2026-12-27T17:04:10.996Z",
+      "durationMs": 6351,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  21:00:42\n   Duration  3.14s (tests 65%, import 22%, transform 13%)\n\n",
-      "stderrTail": "(node:13076) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nProtected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  01:04:05\n   Duration  5.72s (tests 61%, import 24%, transform 15%)\n\n",
+      "stderrTail": "(node:18172) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nProtected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE\n",
       "testFiles": [
         "tests/protected-effect-host-v3.test.mjs"
       ],
@@ -503,14 +503,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"delivers the exact configured credential once\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:45.454Z",
-      "endedAt": "2026-12-27T13:00:47.594Z",
-      "durationMs": 2140,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:04:10.996Z",
+      "endedAt": "2026-12-27T17:04:14.856Z",
+      "durationMs": 3860,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  21:00:45\n   Duration  1.81s (tests 45%, import 36%, transform 19%)\n\n",
-      "stderrTail": "(node:19872) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  01:04:11\n   Duration  3.27s (tests 40%, import 39%, transform 21%)\n\n",
+      "stderrTail": "(node:35644) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/context7-approved-operation-v3.test.mjs"
       ],
@@ -534,14 +534,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"drains a real pending child\" --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:47.595Z",
-      "endedAt": "2026-12-27T13:00:51.303Z",
-      "durationMs": 3708,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:04:14.857Z",
+      "endedAt": "2026-12-27T17:04:21.142Z",
+      "durationMs": 6285,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  21:00:47\n   Duration  3.38s (tests 71%, import 19%, transform 10%)\n\n",
-      "stderrTail": "(node:48888) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  01:04:15\n   Duration  5.68s (tests 63%, import 24%, transform 13%)\n\n",
+      "stderrTail": "(node:45072) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/context7-approved-operation-v3.test.mjs"
       ],
@@ -566,14 +566,14 @@
         "--maxWorkers=1"
       ],
       "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-status-v3.test.mjs --maxWorkers=1",
-      "cwd": "C:\\Users\\user\\Documents\\gen-v1-fix",
-      "startedAt": "2026-12-27T13:00:51.303Z",
-      "endedAt": "2026-12-27T13:00:54.324Z",
-      "durationMs": 3021,
+      "cwd": "C:\\Users\\user\\Documents\\gen-v1-build",
+      "startedAt": "2026-12-27T17:04:21.142Z",
+      "endedAt": "2026-12-27T17:04:26.979Z",
+      "durationMs": 5837,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-fix\n\n\n Test Files  4 passed (4)\n      Tests  55 passed (55)\n   Start at  21:00:51\n   Duration  2.70s (tests 61%, import 30%, transform 8%, worker 1%)\n\n    Isolate  4 workers spawned · ~115ms startup each (spawn + environment, per file)\n             at least ~344ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
-      "stderrTail": "(node:11496) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
+      "stdoutTail": "\n RUN  v5.1.2 C:/Users/user/Documents/gen-v1-build\n\n\n Test Files  4 passed (4)\n      Tests  55 passed (55)\n   Start at  01:04:21\n   Duration  5.22s (tests 53%, import 39%, transform 8%, worker 1%)\n\n    Isolate  4 workers spawned · ~241ms startup each (spawn + environment, per file)\n             at least ~723ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
+      "stderrTail": "(node:21160) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/secret-resolution-races-v3.test.ts",
         "tests/secret-approval-lifetime-v3.test.ts",

@@ -160,11 +160,11 @@ test("svg previews as image and Source shows the xml text", async ({
 	await expect(
 		toggle(page).getByRole("button", { name: "Source" }),
 	).toHaveAttribute("aria-pressed", "true");
-	const barBox = await page.locator(".files-image-bar").boundingBox();
+	const barBox = await page.locator(".files-toolbar").boundingBox();
 	const sourceBox = await preview(page).locator(".files-text-preview").boundingBox();
 	expect(barBox).not.toBeNull();
 	expect(sourceBox).not.toBeNull();
-	expect(barBox!.height).toBeLessThan(60);
+	expect(barBox!.height).toBeLessThanOrEqual(48);
 	expect(sourceBox!.y - (barBox!.y + barBox!.height)).toBeLessThan(40);
 	await toggle(page).getByRole("button", { name: "Fit" }).click();
 	await expect(
@@ -179,7 +179,7 @@ test("RESOURCE_LIMIT error shows the image size limit message", async ({
 	await images(page);
 	await go();
 	await page.getByRole("button", { name: /^big\.png(?:\s|$)/ }).click();
-	await expect(page.locator(".files-error[role=status]")).toContainText(
+	await expect(page.getByRole("alert")).toContainText(
 		"Image preview is limited to 10 MiB.",
 	);
 });
@@ -189,7 +189,7 @@ test("UNSUPPORTED host error surfaces its message", async ({ page }) => {
 	await images(page);
 	await go();
 	await page.getByRole("button", { name: /^bad\.png(?:\s|$)/ }).click();
-	await expect(page.locator(".files-error[role=status]")).toContainText(
+	await expect(page.getByRole("alert")).toContainText(
 		"not a valid PNG image",
 	);
 });

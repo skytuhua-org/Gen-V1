@@ -24,9 +24,13 @@
 :root[data-motion=reduced] .terminal-link-hint,
 :root[data-motion=off] .terminal-link-hint,
 .app-shell[data-panel-animations=false] .terminal-link-hint { animation: none; }
-.terminal-name{flex:1;min-width:0;display:inline-flex;align-items:center;gap:var(--ui-space-2);flex-wrap:wrap}
-.terminal-name-heading{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.terminal-name-input{width:200px;max-width:100%;min-width:96px;min-height:var(--ui-row-compact);background:var(--surface);color:var(--text);border:1px solid var(--control-border);border-radius:var(--control-radius,8px);padding:0 var(--ui-space-2);font:inherit}
+.terminal-name{flex:1;min-width:0;display:inline-flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow:hidden}
+.terminal-name-heading{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:500}
+.terminal-status-label{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);white-space:nowrap}
+.terminal-status-label::before{content:'';width:6px;height:6px;border-radius:999px;background:var(--muted);flex:none}
+.terminal-status-label[data-phase="running"]::before{background:var(--success-fg,var(--success))}
+.terminal-status-label[data-phase="read-interrupted"]::before,.terminal-status-label[data-phase="unconfirmed"]::before{background:var(--danger-fg,var(--danger))}
+.terminal-name-input{flex:1;max-width:200px;min-width:80px;height:26px;min-height:26px;background:var(--subtle);color:var(--text);border:1px solid var(--control-border);border-radius:6px;padding:0 8px;font:inherit;font-size:12.5px}
 .terminal-name-input[aria-invalid="true"]{border-color:var(--danger,#c0392b)}
 .terminal-name-help{color:var(--muted);font-size:12px}
 .terminal-name-input{transition:background var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move)}

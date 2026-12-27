@@ -41,11 +41,11 @@ describe('recoverable browser shell layout', () => {
   });
 });
 
-describe('five-section settings inventory', () => {
-  it('exposes the five supported sections with unique registered rows', () => {
-    expect(SETTINGS_SECTIONS.map(([, label]) => label)).toEqual(['General', 'Appearance', 'Accounts', 'Agent', 'About']);
-    expect(SETTINGS_ROWS.find(row => row.id === 'harness-integrations')).toMatchObject({ section: 'agent', title: 'Integrations' });
-    expect(SETTINGS_ROWS.find(row => row.id === 'harness-skills')).toMatchObject({ section: 'agent', title: 'Skills' });
+describe('grouped settings inventory', () => {
+  it('exposes the eleven supported sections with unique registered rows', () => {
+    expect(SETTINGS_SECTIONS.map(([, label]) => label)).toEqual(['General', 'Appearance', 'Chat', 'Keyboard shortcuts', 'Providers', 'Tools', 'Instructions and hooks', 'Projects and files', 'Protected files', 'Environment variables', 'About']);
+    expect(SETTINGS_ROWS.find(row => row.id === 'harness-integrations')).toMatchObject({ section: 'tools', title: 'Integrations' });
+    expect(SETTINGS_ROWS.find(row => row.id === 'harness-skills')).toMatchObject({ section: 'tools', title: 'Skills' });
     expect(new Set(SETTINGS_ROWS.map(row => row.id)).size).toBe(SETTINGS_ROWS.length);
     for (const [section] of SETTINGS_SECTIONS) expect(SETTINGS_ROWS.some(row => row.section === section), section).toBe(true);
     expect(SETTINGS_ROWS.every(row => settingAvailability(row) === 'Registered')).toBe(true);

@@ -8,7 +8,7 @@ describe('canonical workspace surface names', () => {
     expect(panelLabels.notes).toBe('Notes');
   });
   it('panel surface labels match the simplified side panel', () => {
-    const source = readFileSync('apps/web/src/WorkspacePanel.tsx', 'utf8');
+    const source = readFileSync('apps/web/src/WorkspacePanel.tsx', 'utf8') + '\n' + readFileSync('apps/web/src/WorkspacePanelParts.tsx', 'utf8');
     expect(source).toContain("label: 'Diff'");
     expect(source).toContain("label: 'Files'");
     expect(source).toContain("label: 'Terminal'");

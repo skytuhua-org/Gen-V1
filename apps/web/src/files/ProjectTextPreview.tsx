@@ -35,6 +35,12 @@ interface ProjectTextPreviewProps {
 	targetSeq?: number;
 	/** True when the target came from a file-reference reveal: the line pulses once on landing. */
 	targetPulse?: boolean;
+	/** External trigger to open the Go to line popover from the single Files toolbar. */
+	goToRequest?: number;
+	/** External anchor element for the Go to line popover when toolbar is hidden. */
+	goToAnchorRef?: React.RefObject<HTMLButtonElement | null>;
+	/** Hide the secondary toolbar row when hosted inside FilesView's single toolbar. */
+	hideToolbar?: boolean;
 }
 
 export function ProjectTextPreview({
@@ -46,6 +52,9 @@ export function ProjectTextPreview({
 	targetLine,
 	targetSeq = 0,
 	targetPulse = false,
+	goToRequest = 0,
+	goToAnchorRef,
+	hideToolbar = false,
 }: ProjectTextPreviewProps) {
 	const lines = useMemo(() => parseSourceLines(text), [text]);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -142,6 +151,12 @@ export function ProjectTextPreview({
 	useEffect(() => {
 		if (pending) setGotoOpen(false);
 	}, [pending]);
+	useEffect(() => {
+		if (goToRequest > 0 && !pending) {
+			setGotoError("");
+			setGotoOpen(true);
+		}
+	}, [goToRequest, pending]);
 	// Opening the dialog pre-fills and selects the current target (or top visible line).
 	const prefillGo = useCallback(() => {
 		const input = inputRef.current, scroller = scrollRef.current;
@@ -440,30 +455,32 @@ export function ProjectTextPreview({
 			onPointerMove={onPointerMove}
 			onPointerUp={endDrag}
 		>
-			<div className="files-text-toolbar">
-				<button
-					type="button"
-					aria-label="Wrap lines"
-					aria-pressed={wrap}
-					onClick={onToggleWrap}
-				>
-					Wrap
-				</button>
-				<button
-					type="button"
-					ref={goButtonRef}
-					aria-label="Go to line"
-					aria-keyshortcuts={ariaShortcut(goChord)}
-					title={`Go to line (${shortcutKeys(goChord, shortcutPlatform())})`}
-					disabled={pending}
-					onClick={() => {
-						setGotoError("");
-						setGotoOpen((open) => !open);
-					}}
-				>
-					Go to line
-				</button>
-			</div>
+			{!hideToolbar && (
+				<div className="files-text-toolbar">
+					<button
+						type="button"
+						aria-label="Wrap lines"
+						aria-pressed={wrap}
+						onClick={onToggleWrap}
+					>
+						Wrap
+					</button>
+					<button
+						type="button"
+						ref={goButtonRef}
+						aria-label="Go to line"
+						aria-keyshortcuts={ariaShortcut(goChord)}
+						title={`Go to line (${shortcutKeys(goChord, shortcutPlatform())})`}
+						disabled={pending}
+						onClick={() => {
+							setGotoError("");
+							setGotoOpen((open) => !open);
+						}}
+					>
+						Go to line
+					</button>
+				</div>
+			)}
 			<div
 				ref={scrollRef}
 				className="files-text-lines"
@@ -490,7 +507,7 @@ export function ProjectTextPreview({
 				{status}
 			</span>
 			<Popover
-				anchor={goButtonRef}
+				anchor={hideToolbar && goToAnchorRef ? goToAnchorRef : goButtonRef}
 				initialFocus={inputRef}
 				onReady={prefillGo}
 				open={gotoOpen}

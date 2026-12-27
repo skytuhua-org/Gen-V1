@@ -17,7 +17,7 @@ describe('ModelPicker disabled states',()=>{
  });
  it('keeps a retained unavailable model id visible with an empty catalog',()=>{
   const html=renderToStaticMarkup(createElement(ModelPicker,{models:[],modelId:'review/local-fixture',onChange:()=>{}}));
-  expect(html).toContain('>review/local-fixture<');
+  expect(html).toContain('>local-fixture<');
   expect(html).not.toContain('No model yet. Sign in under Settings, Accounts');
  });
  it('keeps the model name with the locked reason when held',()=>{

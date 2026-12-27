@@ -52,13 +52,13 @@ describe("Pi progressive tool exposure", () => {
       expect(resourceLoader.getExtensions().errors).toEqual([]);
       expect(resourceLoader.getExtensions().extensions.flatMap(extension => [...extension.tools.keys()])).toEqual(["tool_search"]);
       expect(resourceLoader.getAgentsFiles().agentsFiles).toEqual([]);
-      expect(resourceLoader.getSystemPrompt()).toContain("You are the assistant in Generative Harness");
+      expect(resourceLoader.getSystemPrompt()).toContain("You are the assistant in Gen V1");
       expect(resourceLoader.getAppendSystemPrompt().join("\n")).toContain("private thread memory");
       expect(session.getActiveToolNames()).toContain("tool_search");
       expect(session.getActiveToolNames()).toContain("task_finish");
       const activeNames = new Set(session.getActiveToolNames());
       const activeSchemaBytes = schemaBytes(session.getAllTools().filter(tool => activeNames.has(tool.name)));
-      expect(activeSchemaBytes).toBe(29745);
+      expect(activeSchemaBytes).toBe(29912);
       expect(schemaBytes(base) - activeSchemaBytes).toBe(1493);
       for (const name of ["repository_map", "repository_status", "repository_log", "database_inspect", "pdf_inspect"]) expect(session.getActiveToolNames()).not.toContain(name);
       expect(session.getCallableToolNames()).toContain("repository_map");

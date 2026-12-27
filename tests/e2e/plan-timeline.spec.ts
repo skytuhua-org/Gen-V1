@@ -19,7 +19,7 @@ test("does not keep a removed owner working after an authoritative snapshot drop
   const removed = timelineSnapshot(); removed.threads = []; removed.data = [];
   await page.evaluate(snapshot => window.planFixture.update(snapshot), removed);
   await expect(page.locator('[data-agent-id="ui"]')).toHaveCount(0);
-  await expect(page.getByText('Plan unavailable', {exact: true})).toBeVisible();
+  await expect(page.getByText('This plan is unavailable. Ask the agent to refresh it.', {exact: true})).toBeVisible();
 });
 
 test("all details are expanded and assigned branches nest and rejoin before the dependent step", async ({
@@ -215,7 +215,7 @@ for (const theme of ["dark", "light"])
       }));
       expect(bounds.scroll).toBeLessThanOrEqual(bounds.width);
       expect(bounds.inset).toBe("16px");
-      expect(bounds.font).toBe("14px");
+      expect(bounds.font).toBe("13px");
       await page.screenshot({ path: test.info().outputPath(`${theme}-${zoom}.png`), fullPage: true });
     });
   }

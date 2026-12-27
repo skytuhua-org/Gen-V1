@@ -30,6 +30,36 @@ export function enforceResponsesMaxOutputTokenCap(stream:PiStreamFunction,maxTok
 
 const SUBSCRIPTION_PROVIDERS = SUBSCRIPTION_PROVIDER_IDS;
 const AUTH_HELP = "Subscription authentication is unavailable. Run pnpm agent:login using the same data directory and choose an available OAuth or dedicated plan-key connection, then refresh models. No app-side API billing fallback; provider Extra Usage still applies.";
+const CHATGPT_TIER_ORDER = ['astra', 'sol', 'terra', 'luna'] as const;
+const CHATGPT_MODEL_PATTERN = /^gpt-(\d+)(?:\.(\d+))?(?:-([a-z0-9-]+))?$/;
+
+function parseChatGptModel(id: string): { major: number; minor: number; tierRank: number } | null {
+  const match = CHATGPT_MODEL_PATTERN.exec(id);
+  if (!match) return null;
+  const major = Number(match[1]);
+  const minor = match[2] ? Number(match[2]) : 0;
+  const tier = match[3] ?? '';
+  const tierIndex = CHATGPT_TIER_ORDER.indexOf(tier as (typeof CHATGPT_TIER_ORDER)[number]);
+  return { major, minor, tierRank: tierIndex === -1 ? CHATGPT_TIER_ORDER.length : tierIndex };
+}
+
+function sortChatGptModels<T extends { id: string }>(models: readonly T[]): T[] {
+  return [...models].sort((left, right) => {
+    const a = parseChatGptModel(left.id), b = parseChatGptModel(right.id);
+    if (!a && !b) return left.id.localeCompare(right.id);
+    if (!a) return 1;
+    if (!b) return -1;
+    if (a.major !== b.major) return b.major - a.major;
+    if (a.minor !== b.minor) return b.minor - a.minor;
+    if (a.tierRank !== b.tierRank) return a.tierRank - b.tierRank;
+    return left.id.localeCompare(right.id);
+  });
+}
+
+function openAiCodexPlanModelIds(runtime: SubscriptionRuntime): Set<string> {
+  const codex = runtime.getProvider('openai-codex');
+  return new Set((codex?.getModels?.() ?? []).map(model => model.id));
+}
 
 export async function createSubscriptionRuntime(authPath: string, options: { provider?: SubscriptionProviderId; tolerateUnavailable?: boolean } = {}) {
   const sdk = await loadSdk();
@@ -70,7 +100,22 @@ export async function createSubscriptionRuntime(authPath: string, options: { pro
         const provider = runtime.getProvider(id);
         if (!provider?.auth.oauth?.isSubscription) throw new HarnessError("PI_AUTH_REQUIRED", AUTH_HELP);
         // Remove API-key resolution itself, so lost/expired OAuth cannot switch billing modes.
-        runtime.registerNativeProvider({ ...provider, auth: { oauth: provider.auth.oauth } });
+        if (id === 'openai' || id === 'openai-codex') {
+          // ChatGPT OAuth tokens reach only the Codex plan catalog; read it from the SDK at runtime.
+          const planIds = id === 'openai' ? openAiCodexPlanModelIds(runtime) : undefined;
+          const baseFilterModels = provider.filterModels;
+          const baseFilterAllModels = provider.filterAllModels;
+          const restrictAndSort = <T extends { id: string }>(models: readonly T[]): T[] =>
+            sortChatGptModels(planIds ? models.filter(model => planIds.has(model.id)) : models);
+          runtime.registerNativeProvider({
+            ...provider,
+            auth: { oauth: provider.auth.oauth },
+            filterModels: (models, credential) => restrictAndSort(baseFilterModels ? baseFilterModels(models, credential) : models),
+            filterAllModels: (models, credential) => restrictAndSort(baseFilterAllModels ? baseFilterAllModels(models, credential) : models),
+          });
+        } else {
+          runtime.registerNativeProvider({ ...provider, auth: { oauth: provider.auth.oauth } });
+        }
       }
       eligible.push(id);
     } catch (error) { if (!options.tolerateUnavailable) throw error; unavailable ??= error; }
@@ -106,7 +151,14 @@ export async function selectSubscriptionModel(authPath: string, modelId: string)
   const expected = isPlanProvider(provider) || (provider === 'openai' && storedOpenAiEvaluation) ? 'api_key' : 'oauth';
   if (auth?.type !== expected) throw new HarnessError("PI_AUTH_REQUIRED", AUTH_HELP);
   const available = await runtime.getAvailable(provider);
-  if (!available.some(candidate => candidate.provider === provider && candidate.id === id)) throw new HarnessError("PI_MODEL_UNAVAILABLE", "The selected model is unavailable for this subscription account. Refresh models and choose an available model.");
+  if (!available.some(candidate => candidate.provider === provider && candidate.id === id)) {
+    throw new HarnessError(
+      "PI_MODEL_UNAVAILABLE",
+      provider === 'openai' && !storedOpenAiEvaluation
+        ? `The selected model (${provider}/${id}) is not available with a ChatGPT sign-in. Refresh models and choose an available ChatGPT model.`
+        : "The selected model is unavailable for this subscription account. Refresh models and choose an available model.",
+    );
+  }
   return { sdk, runtime, model };
 }
 

@@ -63,12 +63,12 @@ function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeou
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
   const controls = Object.values(config.arms).filter(arm => arm.harness === 'pi-standalone-sdk');
   const control = controls[0];
-  if (controls.length !== 1 || !control || control.version !== '1.8.0' || control.driver.protocolVersion !== 1 || control.driver.commandId !== driverId ||
+  if (controls.length !== 1 || !control || control.version !== '1.12.0' || control.driver.protocolVersion !== 1 || control.driver.commandId !== driverId ||
     !isDeepStrictEqual(control.flags, { inMemorySessions: true, retriesDisabled: false })) {
     throw new Error('Frozen manifest does not authorize exactly one version-pinned standalone Pi control arm');
   }
   const dependency = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies?: Record<string, string> }).dependencies?.['@earendil-works/pi-coding-agent'];
-  if (dependency !== '1.8.0') throw new Error('Standalone Pi control requires the source-pinned Pi SDK 1.8.0 dependency');
+  if (dependency !== '1.12.0') throw new Error('Standalone Pi control requires the source-pinned Pi SDK 1.12.0 dependency');
   if (control.driver.argvDigest !== driverArgvDigest(process.argv.slice(2))) throw new Error('Frozen standalone Pi driver argv does not match this invocation');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
@@ -516,7 +516,7 @@ function outputDocument(manifest: Manifest, rows: readonly Row[], stopped: strin
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Standalone Pi control uses SDK 1.8.0 with bounded agent-level retries enabled (maximum two) and provider-level retries disabled, in-memory sessions, an isolated empty agent directory, and capability-matched tools (no shell tool). Zero-tool lanes run with all tools disabled; repository lanes are read-only; coding lanes permit read/edit/write/search only. Coverage is complete only when every observed stream invocation terminates with exactly one reconciled provider response or an exactly accounted pre-stream rejection.',
+    limitations: 'Standalone Pi control uses SDK 1.12.0 with bounded agent-level retries enabled (maximum two) and provider-level retries disabled, in-memory sessions, an isolated empty agent directory, and capability-matched tools (no shell tool). Zero-tool lanes run with all tools disabled; repository lanes are read-only; coding lanes permit read/edit/write/search only. Coverage is complete only when every observed stream invocation terminates with exactly one reconciled provider response or an exactly accounted pre-stream rejection.',
   };
 }
 
@@ -600,7 +600,7 @@ export async function runPiControl(options: {
   try {
     const modelRuntime = await ModelRuntime.create({ authPath, modelsPath: join(agentDir, 'models.json'), refreshOnCreate: false, allowModelNetwork: false });
     const model = modelRuntime.getModel('openai', 'gpt-6.1-terra');
-    if (!model || model.api !== 'openai-responses' || model.baseUrl !== 'https://api.openai.com/v1' || !model.reasoning) throw new Error('Pinned Pi 1.8.0 Terra OpenAI Responses route is unavailable');
+    if (!model || model.api !== 'openai-responses' || model.baseUrl !== 'https://api.openai.com/v1' || !model.reasoning) throw new Error('Pinned Pi 1.12.0 Terra OpenAI Responses route is unavailable');
     const rows: Row[] = [];
     const cacheReceipts: CacheReceipt[] = [];
     let spent = 0;

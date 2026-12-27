@@ -10,23 +10,14 @@ describe('settings registry search', () => {
     expect(searchSettings('', rows, 'desktop')).toEqual([]);
     expect(searchSettings('   ', rows, 'desktop')).toEqual([]);
   });
-  it('finds every remaining row by its exact label on desktop', () => {
+  it('finds every registered row by its exact label on desktop', () => {
     for (const row of rows) {
       expect(ids(row.title, 'desktop'), `${row.id}: "${row.title}"`).toContain(row.id);
     }
   });
-  it('marks Advanced rows so search opens the Advanced disclosure', () => {
-    for (const id of [
-      'start-at-sign-in', 'keep-awake-tasks', 'time-format', 'archive-confirmation',
-      'in-app-notifications', 'notification-volume', 'notification-preview', 'notification-quiet-hours',
-      'spellcheck-language', 'harness-keyboard-reference',
-      'appearance-motion', 'appearance-contrast', 'diff-color-scheme', 'word-wrap',
-      'network-proxy',
-      'agent-file-protection', 'harness-runtime', 'hooks-enabled', 'skill-learning-enabled', 'project-model-defaults',
-      'settings-transfer',
-    ]) {
-      expect(rows.find(row => row.id === id)?.advanced, id).toBe(true);
-    }
+  it('removes archive confirmation from the UI inventory', () => {
+    expect(rows.find(row => row.id === 'archive-confirmation')).toBeUndefined();
+    expect(ids('Archive confirmation', 'desktop')).toEqual([]);
   });
   it('requires every token to match (AND semantics)', () => {
     expect(ids('diff colors')).toContain('diff-color-scheme');

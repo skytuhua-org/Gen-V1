@@ -44,7 +44,7 @@ function parseResponse<T>(schema: z.ZodType<T>, value: unknown): T {
 export const readSchema = <T>(schema: z.ZodType<T>) => async (response: Response): Promise<T> => parseResponse(schema, await read<unknown>(response));
 
 const nonEmpty = z.string().min(1);
-const bootstrapSchema = z.object({ csrfToken: nonEmpty, widgetOrigin: nonEmpty.optional() });
+const bootstrapSchema = z.object({ csrfToken: nonEmpty, widgetOrigin: nonEmpty.optional(), machineName: nonEmpty.optional() });
 const commandReceiptSchema = z.object({
   commandId: nonEmpty, result: z.unknown(),
   // The host emits eventSeq; some older harnesses and fixtures alias it as seq.
@@ -103,6 +103,7 @@ const workspaceEventSchema = z.looseObject({
 
 export let csrfToken = '';
 export let widgetOrigin = 'http://localhost:4318';
+export let machineName = '';
 let bootstrapPromise: Promise<void> | undefined;
 // Keep the initial desktop launch secret in this document's memory so anchor
 // navigation cannot replace the value used for session bootstrap and renewal.
@@ -115,7 +116,7 @@ function readLaunchToken(): string | undefined {
 const desktopLaunchToken = readLaunchToken();
 export function bootstrap() {
   const headers = desktopLaunchToken ? { 'x-harness-launch': desktopLaunchToken } : undefined;
-  return bootstrapPromise ??= fetch('/api/bootstrap', { credentials: 'same-origin', ...(headers ? { headers } : {}) }).then(readSchema(bootstrapSchema)).then(value => { csrfToken = value.csrfToken; if (value.widgetOrigin) widgetOrigin = value.widgetOrigin; }).catch(error => { bootstrapPromise = undefined; throw error; });
+  return bootstrapPromise ??= fetch('/api/bootstrap', { credentials: 'same-origin', ...(headers ? { headers } : {}) }).then(readSchema(bootstrapSchema)).then(value => { csrfToken = value.csrfToken; if (value.widgetOrigin) widgetOrigin = value.widgetOrigin; machineName = value.machineName ?? ''; }).catch(error => { bootstrapPromise = undefined; throw error; });
 }
 
 async function renewSession(previous: Promise<void> | undefined) {

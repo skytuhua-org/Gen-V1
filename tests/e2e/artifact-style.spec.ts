@@ -104,7 +104,7 @@ test('current question and mapped form values survive expansion, thread switchin
   await expect(page.getByRole('heading', { name: 'Confirm your details' })).toBeVisible();
   await page.getByRole('button', { name: 'Return artifact to conversation', exact: true }).click();
   await expect.poll(() => state.snapshot.userStates[0].values.currentStep).toBe('Review');
-  await page.getByRole('button', { name: 'Older 1', exact: true }).click();
+  await page.getByRole('button', { name: /^Settled [0-9]+$/ }).click();
   await page.getByRole('button', { name: 'Other task Ready' }).click();
   await expect(page.locator('[data-thread-id="two"] [aria-current="page"]')).toBeVisible();
   await page.getByRole('button', { name: 'Service agreement Ready' }).click();

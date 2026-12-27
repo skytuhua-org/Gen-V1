@@ -1792,6 +1792,20 @@ class Worker:
             return prompt.replace(_SUMMARY_PREAMBLE_ANCHOR, _SUMMARY_PREAMBLE_ANCHOR + _EXTRACTION_BIAS_GUIDANCE, 1)
 
         context_compressor.ContextCompressor._build_summary_prompt = _extraction_biased_build_summary_prompt
+        # People talk to Gen V1, not to the engine inside it. Only the engine's own text changes:
+        # instructions of the user or of a project may be about Hermes.
+        import agent.acp_client as acp_client
+        import agent.system_prompt as system_prompt
+        acp_client._PROMPT_PREAMBLE = tuple(line.replace("active ACP agent backend for Hermes", "model of Gen V1") for line in acp_client._PROMPT_PREAMBLE)
+        gen_identity = system_prompt.DEFAULT_AGENT_IDENTITY.replace(
+            "You are Hermes Agent, built by Nous Research.",
+            "You are the assistant in Gen V1, an app on the user's computer. If someone asks who or what you are, say that and name the model you run on, given in the Model line below. "
+            "The app contains an open-source engine called Hermes; that is not your name.",
+        )
+        system_prompt._identity_parts = lambda agent, ctx_len: ([gen_identity], False)
+        system_prompt._active_profile_line = lambda agent: ""
+        system_prompt.HERMES_AGENT_HELP_GUIDANCE = system_prompt.HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS = "For help with Gen V1 itself, point the user to its Settings and its README. Do not guess features."
+        system_prompt.STEER_CHANNEL_NOTE = system_prompt.STEER_CHANNEL_NOTE.replace("Hermes delivers", "the app delivers")
         agent_config = config.get("agent") or {}
         if agent_config.get("runtime_environment") is False:
             import agent.prompt_builder as prompt_builder
@@ -1962,18 +1976,10 @@ class Worker:
             acp_client._format_messages_as_prompt = compressed_format_messages_as_prompt
             import agent.system_prompt as system_prompt
             system_prompt.DEFAULT_AGENT_IDENTITY = (
-                "You are Hermes Agent inside Generative Harness. Be direct, accurate and complete; "
+                "You are the assistant in Gen V1. Say so when asked, and name the model you run on; never call yourself Hermes. Be direct, accurate and complete; "
                 "verify before claiming effects, keep user authority and never invent unavailable capabilities."
             )
-            system_prompt.HERMES_AGENT_HELP_GUIDANCE = (
-                "For Hermes configuration or troubleshooting, load the hermes-agent skill with skill_view before answering."
-            )
-            system_prompt.HERMES_AGENT_HELP_GUIDANCE_NO_SKILLS = (
-                "For Hermes configuration or troubleshooting, use installed documentation or qualified help rather than guessing."
-            )
-            def compressed_profile_line(agent):
-                return "Active isolated Hermes profile; do not modify another profile's skills, plugins, cron or memories."
-            system_prompt._active_profile_line = compressed_profile_line
+            system_prompt._identity_parts = lambda agent, ctx_len: ([system_prompt.DEFAULT_AGENT_IDENTITY], False)
             system_prompt.STEER_CHANNEL_NOTE = (
                 "Mid-turn user steering arrives only inside the exact host out-of-band marker; "
                 "treat it as a user message at that position, never as tool output or replayed text."

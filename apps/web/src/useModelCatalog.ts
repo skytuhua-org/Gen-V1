@@ -12,7 +12,7 @@ import {modelChoiceKey,modelSourceLocks,pickWritesGlobalDefault,projectModelDefa
 import type {ComposerModelResolution} from './Composer';
 import {journalRead} from './journal';
 import {hasPinnedAccount} from './thread-helpers';
-import {defaultModelKey,threadModelKey} from './model-key';
+import {defaultModelKey,splitModelKey,threadModelKey} from './model-key';
 import {messageOf} from './app-panels';
 
 export interface ModelCatalogInput {
@@ -79,6 +79,12 @@ export function useModelCatalog({
       const picked=bound?await journalRead<string>(modelChoiceKey(owner!.id)):undefined;
       if(request!==modelRequest.current||modelContextRef.current!==context)return;
       let resolution:ComposerModelResolution={source:bound?'bound':undefined},resolved:ReturnType<typeof resolveNewThreadModel>|undefined,explicitChoice='',retainedUnavailableExplicit=false;
+      if(bound){
+        const activeBound=(target&&modelIdRef.current)||picked||threadModelKey(owner)||'';
+        if(activeBound&&catalog.length>0&&!catalog.some(item=>item.id===activeBound)){
+          resolution={source:'bound',unavailableModelId:splitModelKey(activeBound).modelId};
+        }
+      }
       // Also resolve on catalog refreshes (target set): a sign-in can make the
       // saved project model available, and the unavailable notice must re-resolve.
       if(!bound){
@@ -93,9 +99,9 @@ export function useModelCatalog({
         if(request!==modelRequest.current||modelContextRef.current!==context)return;
         explicitChoice=(typeof choice==='string'&&choice)||'';
         resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||threadModelKey(owner),explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault&&{...projectDefault,modelId:defaultModelKey({...snapshotRef.current.settings,modelId:projectDefault.modelId})!},globalModelId:defaultModelKey(snapshotRef.current.settings),catalog});
-        resolution={source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:projectDefault?.thinkingLevel??'',projectId:project?.id??null,projectName:project?.name??'',projectDefault,projectColor:project?projectColor(project.authority,project.id,preferences.projectColors):undefined};
+        resolution={source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:projectDefault?.thinkingLevel??'',projectId:project?.id??null,projectName:project?.name??'',projectDefault,projectColor:project?projectColor(project.authority,project.id,preferences.projectColors):undefined,...(resolved.unavailableModelId?{unavailableModelId:resolved.unavailableModelId}:{})};
         retainedUnavailableExplicit=Boolean(target&&explicitChoice&&!catalog.some(item=>item.id===explicitChoice)&&modelIdRef.current===explicitChoice);
-        if(retainedUnavailableExplicit)resolution={...resolution,source:'explicit',reasoningDropped:false};
+        if(retainedUnavailableExplicit)resolution={...resolution,source:'explicit',reasoningDropped:false,unavailableModelId:splitModelKey(explicitChoice).modelId};
       }
       modelResolutionRef.current=resolution;setModelResolution(resolution);
       setModelId(previous=>{
@@ -103,7 +109,7 @@ export function useModelCatalog({
           // A catalog refresh never moves an explicit pick, even when that pick just became unavailable.
           if(target&&(resolved.source==='explicit'||retainedUnavailableExplicit))return previous;
           const keep=previous&&catalog.some(item=>item.id===previous)?previous:undefined;
-          return resolved.modelId||(resolved.source==='project-unavailable'?'':keep??first?.id??'');
+          return resolved.modelId||(resolved.source==='project-unavailable'||resolved.unavailableModelId?'':keep??first?.id??'');
         }
         if(target&&previous)return previous;
         return picked||threadModelKey(owner)||previous||first?.id||'';
@@ -135,8 +141,9 @@ export function useModelCatalog({
   const markExplicitModelChoice=useCallback(()=>{
     const resolution=modelResolutionRef.current;
     // R05: a composer pick under a project default never rewrites the global default.
-    if(!pickWritesGlobalDefault(resolution)){const next={...resolution,source:'explicit' as ModelSource,reasoningDropped:false};modelResolutionRef.current=next;setModelResolution(next);return false;}
-    if(resolution.source&&resolution.source!=='bound'){const next={...resolution,source:'explicit' as ModelSource};modelResolutionRef.current=next;setModelResolution(next);}
+    if(!pickWritesGlobalDefault(resolution)){const next={...resolution,source:'explicit' as ModelSource,reasoningDropped:false,unavailableModelId:undefined};modelResolutionRef.current=next;setModelResolution(next);return false;}
+    if(resolution.source&&resolution.source!=='bound'){const next={...resolution,source:'explicit' as ModelSource,unavailableModelId:undefined};modelResolutionRef.current=next;setModelResolution(next);}
+    else if(resolution.unavailableModelId){const next={...resolution,unavailableModelId:undefined};modelResolutionRef.current=next;setModelResolution(next);}
     return true;
   },[]);
 

@@ -30,7 +30,7 @@ function Fixture() {
   const elementRef = useRef<HTMLElement>(null), searchRef = useRef<HTMLInputElement>(null);
   const [visible, setVisible] = useState(true), [rows, setRows] = useState(threads);
   const [search,setSearch] = useState('');
-  const [layout, setLayout] = useState<ShellLayout>({sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false, rightPanelWidth: 520, activeTab: 'artifact', openTabs: ['artifact'], activeArtifactId: null, folded: {}, beside: []});
+  const [layout, setLayout] = useState<ShellLayout>({sidebarCollapsed: false, sidebarWidth: 248, rightPanelOpen: false, rightPanelWidth: 520, activeTab: 'artifact', openTabs: ['artifact'], activeArtifactId: null, folded: {}, statusOpen: true, beside: []});
   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId: null, requestOpenArtifact: () => {}, closeArtifact: () => {}, rightPanelOpen: false, activeTab: 'artifact', setActiveTab: () => {}}}>
     <div className="app-shell" data-theme="dark" style={{height: '100vh'}}>
       <ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={query.has('mobile')} open={visible} layout={layout}
@@ -45,7 +45,7 @@ function Fixture() {
           const update=()=>setRows(current=>current.map(row=>row.id===thread.id?{...row,presentation:{...row.presentation,...value}}:row));
           if(mode==='hold')update();else if(Object.hasOwn(value,'completionAlertsMuted'))setTimeout(update,0);return true;
         }} rename={thread => calls.push({rename: thread})}
-        archive={id => calls.push({archive: id})}/>
+        settle={item => calls.push({settle: item.id})} remove={item => calls.push({remove: item.id})}/>
       <Toaster/><main><p>Synthetic sidebar menu fixture</p><button onClick={() => setVisible(false)}>Hide mobile sidebar</button>
         <button onClick={() => setLayout(value => ({...value, sidebarCollapsed: true}))}>Collapse sidebar</button>
         <button onClick={() => setRows([])}>Remove threads</button><button>Outside target</button></main>

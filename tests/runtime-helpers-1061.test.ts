@@ -79,18 +79,18 @@ describe('createHostTools',()=>{
   expect(legacy.map(tool=>tool.name)).toContain('agent_progress');
   expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
   expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
-  expect(bytes(legacy)).toBe(31238);
+  expect(bytes(legacy)).toBe(31405);
   expect(bytes(legacy)-bytes(full)).toBe(625);
-  expect(bytes(full)).toBe(30613);
+  expect(bytes(full)).toBe(30780);
   expect(bytes(child)).toBe(5063);
-  expect(bytes(full)-bytes(child)).toBe(25550);
+  expect(bytes(full)-bytes(child)).toBe(25717);
  });
  it('uses an authority-matching side profile with only the completion tool',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
   const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,{profile:'full'}),side=createHostTools(domain,async()=>null,{profile:'side'});
   expect(side.map(tool=>tool.name)).toEqual(['task_finish']);
   expect(bytes(side)).toBe(368);
-  expect(bytes(full)-bytes(side)).toBe(30245);
+  expect(bytes(full)-bytes(side)).toBe(30412);
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
@@ -157,7 +157,7 @@ describe('hostSystemPrompt',()=>{
  });
  it('deduplicates host tool mechanics without losing authority routing',()=>{
   const policy=hostSystemPrompt().split('\n\n')[0];
-  expect(Buffer.byteLength(policy)).toBe(747);
+  expect(Buffer.byteLength(policy)).toBe(818);
   expect(policy).toContain('first line identifies durable delivery');
   expect(policy).toContain('Resource IDs grant access through domain tools only');
   expect(policy).toContain('ui_discover before composing');
@@ -174,7 +174,7 @@ describe('hostSystemPrompt',()=>{
   expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
   expect(profileSystemPrompt('planning_child','remember this')).toContain('remember this');
   expect(profileSystemPrompt('side','remember this')).toContain('Saved thread notes');
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(9307);
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(9390);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(9390);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(9473);
  });
 });

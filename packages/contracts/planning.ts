@@ -77,7 +77,7 @@ export const DelegateSchema = z.object({
   commandId: id,
   tasks: z.array(z.object({
     id, name: label, task: z.string().trim().min(1).max(1000), prompt: z.string().trim().min(1).max(8000), stepId: id.optional(),
-    requirements: z.array(requirement).max(16).refine(uniqueIds, 'Requirement IDs must be unique'),
+    requirements: z.array(requirement).max(16).refine(uniqueIds, 'Requirement IDs must be unique').default([]),
   }).strict()).min(1).max(3).refine(uniqueIds, 'Task IDs must be unique within the batch'),
 }).strict();
 export const AgentProgressSchema = z.object({

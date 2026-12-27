@@ -67,7 +67,7 @@ export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=fa
  const visible=collapsed?matching.slice(0,FIRST_MODELS):matching,active=visible.find(model=>model.id===activeId)??visible[0];
  const optionId=(model:ModelInfo)=>id+'-option-'+models.indexOf(model);
  const account=chosen.accountId?accountName(chosen.accountId):'',provider=chosen.modelId.split('/')[0]!;
- const label=source==='project-unavailable'?'Choose a model':selected?shortName(selected):chosen.modelId||(models.length?'Select model':'No model'),caption=combined&&selectedEffort?effortLabel(selectedEffort):'';
+ const label=source==='project-unavailable'?'Choose a model':selected?shortName(selected):chosen.modelId.split('/').at(-1)||(models.length?'Select model':'No model'),caption=combined&&selectedEffort?effortLabel(selectedEffort):'';
  function close(restoreFocus=false){setOpen(false);if(restoreFocus)trigger.current?.focus();}
  function show(){if(locked)return;setQuery('');setActiveId(modelId);setSection(selected?sectionOf(selected):'');setExpanded(false);setKeyboard(false);setPresent(true);setOpen(true);}
  useImperativeHandle(ref,()=>({open:show}));

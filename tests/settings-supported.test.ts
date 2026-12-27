@@ -17,10 +17,23 @@ const snapshot = {
   settings: { theme: 'dark', modelId: null },
 } as unknown as Snapshot;
 
-describe('five-section settings contract', () => {
-  it('exposes exactly the five sections with supported registered rows', () => {
-    expect(SETTINGS_SECTIONS.map(([, label]) => label)).toEqual(['General', 'Appearance', 'Accounts', 'Agent', 'About']);
+describe('grouped settings contract', () => {
+  it('exposes the 11 grouped pages with unique registered rows and no Archive confirmation row', () => {
+    expect(SETTINGS_SECTIONS.map(([, label]) => label)).toEqual([
+      'General',
+      'Appearance',
+      'Chat',
+      'Keyboard shortcuts',
+      'Providers',
+      'Tools',
+      'Instructions and hooks',
+      'Projects and files',
+      'Protected files',
+      'Environment variables',
+      'About',
+    ]);
     expect(SETTINGS_ROWS.every(row => settingAvailability(row) !== 'Unavailable')).toBe(true);
+    expect(SETTINGS_ROWS.some(row => row.id === 'archive-confirmation')).toBe(false);
     expect(new Set(SETTINGS_ROWS.map(row => row.id)).size).toBe(SETTINGS_ROWS.length);
     for (const [section] of SETTINGS_SECTIONS) expect(SETTINGS_ROWS.some(row => row.section === section)).toBe(true);
   });
@@ -38,12 +51,21 @@ describe('five-section settings contract', () => {
     expect(html).not.toContain('host doc');
     expect(html).not.toContain('Hermes');
     expect(html).not.toContain('curator');
+    expect(html).not.toContain('settings-advanced');
     expect(html).toContain('Settings sections');
   });
   it('keeps Learn from finished tasks as one switch that is off limits when unsupported', () => {
     const render = (supported: boolean) => renderToStaticMarkup(createElement(Settings, { snapshot: { ...snapshot, learning: { supported, status: 'idle', lastReview: null } } as unknown as Snapshot, modelError: '', refresh: async () => {}, loadModels: async () => {}, close: () => {}, addResource: () => {}, initialSection: 'skills' })).match(/<button[^>]*aria-label="Learn from finished tasks"[^>]*>/)![0];
     expect(render(true)).not.toContain('disabled=""');
     expect(render(false)).toContain('disabled=""');
+  });
+  it('maps legacy section ids to the right new pages', () => {
+    const html = (initialSection: string) => renderToStaticMarkup(createElement(Settings, { snapshot, initialSection, modelError: '', refresh: async () => {}, loadModels: async () => {}, close: () => {}, addResource: () => {} }));
+    expect(html('accounts')).toContain('data-setting-id="harness-accounts"');
+    expect(html('connections')).toContain('data-setting-id="network-proxy"');
+    expect(html('keybindings')).toContain('data-setting-id="harness-keybinding-search"');
+    expect(html('hooks')).toContain('data-setting-id="hooks-enabled"');
+    expect(html('diffs')).toContain('data-setting-id="diff-color-scheme"');
   });
   it('loads an old profile with every deleted preference key set and leaves saved values untouched', () => {
     const oldProfile = {

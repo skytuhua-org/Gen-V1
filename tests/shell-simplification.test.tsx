@@ -58,17 +58,16 @@ describe('simplified app shell', () => {
     expect(desktopHtml).toContain('Browser');
   });
 
-  it('lists threads newest first and moves week-old ones to a closed Older shelf', () => {
+  it('lists threads newest first and settles week-old ones on a closed shelf', () => {
     const day = 86_400_000, now = Date.now();
     const rows = [30, 0, 20, 1].map((age, index) =>
-      makeNavRow(`t${age}`, { updatedAt: new Date(now - age * day).toISOString(), presentation: { order: index, settled: age === 0 } }),
+      makeNavRow(`t${age}`, { updatedAt: new Date(now - age * day).toISOString(), presentation: { order: index, ...(age === 20 ? { settled: false } : {}) } }),
     );
     const ids = (entries: SidebarEntry[]) => entries.map(entry => entry.group ? entry.group.id : entry.thread.id);
     const listed = sidebarSections(rows, now);
     expect(listed.pinned).toEqual([]);
-    expect(ids(listed.recent)).toEqual(['t0', 't1']);
-    expect(ids(listed.older)).toEqual(['t20', 't30']);
-    expect(ids(sidebarSections(rows, now, 't30').recent)).toEqual(['t0', 't1', 't30']);
+    expect(ids(listed.active)).toEqual(['t0', 't1', 't20']);
+    expect(ids(listed.settled)).toEqual(['t30']);
 
     const html = renderToStaticMarkup(
       createElement(ShellSidebar, {
@@ -91,13 +90,13 @@ describe('simplified app shell', () => {
         settings: () => {},
         presentation: async () => true,
         rename: () => {},
-        archive: () => {},
+        settle: () => {},
+        remove: () => {},
       }),
     );
     expect(html).not.toContain('Pinned');
-    expect(html).not.toContain('Settled');
     expect(html).not.toContain('Working');
-    expect(html).toMatch(/<button type="button" aria-expanded="false"><span>Older<\/span><small>2<\/small>/);
+    expect(html).toMatch(/<button type="button" aria-expanded="false"><span>Settled<\/span><small>1<\/small>/);
   });
 
   it('renders EmptyWorkspace with a project picker trigger and one Connect a model CTA', () => {

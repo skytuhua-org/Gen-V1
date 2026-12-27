@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState ,type ReactNode} from 'react';
 import { createPortal } from 'react-dom';
 import {gapTooltipGroup,openedTooltipGroup,pointerOpening,sameTooltipGroup,
   type TooltipGroup,type TooltipOpening,type TooltipWarmth} from './tooltip-transfer';
@@ -295,4 +295,17 @@ export function TooltipLayer() {
   return createPortal(<div ref={bubble} className="ui-tooltip" role="tooltip" data-state={shown.leaving ? 'closed' : 'open'} data-side={position?.side} data-lines={shown.text.includes('\n') || undefined}
     data-opening={shown.opening} aria-hidden={shown.leaving||undefined}
     style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}>{shown.text}</div>, root);
+}
+
+const HOVER_CARD_GAP=6;
+/** A tooltip with rows, to the right of `anchor`. The owner decides when it shows. */
+export function HoverCard({anchor,className,children}:{anchor:HTMLElement;className?:string;children:ReactNode}){
+  const card=useRef<HTMLDivElement>(null),[place,setPlace]=useState<{left:number;top:number}>();
+  useLayoutEffect(()=>{
+    const update=()=>{const row=anchor.getBoundingClientRect(),height=card.current?.offsetHeight??0;setPlace({left:row.right+HOVER_CARD_GAP,top:Math.max(HOVER_CARD_GAP,Math.min(row.top,window.innerHeight-height-HOVER_CARD_GAP))});};
+    update();
+    const observer=new ResizeObserver(update);if(card.current)observer.observe(card.current);
+    return()=>observer.disconnect();
+  },[anchor]);
+  return createPortal(<div ref={card} role="tooltip" className={`ui-hover-card ${className??''}`} style={place??{visibility:'hidden'}}>{children}</div>,document.body);
 }

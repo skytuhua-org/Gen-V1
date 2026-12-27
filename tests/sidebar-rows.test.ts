@@ -36,22 +36,36 @@ it('shows the words a search found, and the file a chat changed', () => {
   expect(sidebarDetails(data, 'hub').get('Hub')?.note).toContain('The doors of the hub');
 });
 
-it('keeps a group together, in place, and in the section of its newest or pinned chat', () => {
-  const rows = [thread('b', { group: multi }, 9), thread('a', { group: multi }, 1), thread('p', { group: game, presentation: { pinned: true } }, 30), thread('q', { group: game }, 2), thread('alone'), thread('old', {}, 20)];
+it('puts every chat in one section, and gives a group a heading in each section it has chats in', () => {
+  const rows = [thread('b', { group: multi }, 2), thread('a', { group: multi }, 1), thread('c', { group: multi }, 9), thread('p', { group: game, presentation: { pinned: true } }, 30), thread('q', { group: game }, 2),
+    thread('alone'), thread('old', {}, 20), thread('put away', { presentation: { settled: true } }), thread('kept', { presentation: { settled: false } }, 60)];
   const listed = sidebarSections(rows, NOW);
-  expect(names(listed.pinned)).toEqual(['Game play[p,q]']);
-  expect(names(listed.recent)).toEqual(['Multiplayer[b,a]', 'alone']);
-  expect(names(listed.older)).toEqual(['old']);
-  expect(threadGroups(rows)).toEqual([{ group: game, count: 2 }, { group: multi, count: 2 }]);
-  // The newest chat changes; the order inside the group does not.
-  expect(names(sidebarSections([...rows.slice(1), { ...rows[0]!, updatedAt: new Date(NOW + 1).toISOString() }], NOW).recent)).toEqual(['Multiplayer[b,a]', 'alone']);
+  expect(names(listed.pinned)).toEqual(['Game play[p]']);
+  expect(names(listed.active)).toEqual(['Game play[q]', 'Multiplayer[b,a]', 'alone', 'kept']);
+  expect(names(listed.settled)).toEqual(['put away', 'Multiplayer[c]', 'old']);
+  expect(threadGroups(rows)).toEqual([{ group: game, count: 2 }, { group: multi, count: 3 }]);
+  // A new message changes the newest chat, not the order inside the group.
+  expect(names(sidebarSections([...rows.slice(1), { ...rows[0]!, updatedAt: new Date(NOW + 1).toISOString() }], NOW).active)).toEqual(['Game play[q]', 'Multiplayer[b,a]', 'alone', 'kept']);
+});
+
+it('never lists the settled chats because nothing else is there, and never settles a chat that works or waits', () => {
+  const old = [thread('one', {}, 40), thread('two', {}, 50)];
+  expect(names(sidebarSections(old, NOW).active)).toEqual([]);
+  expect(names(sidebarSections([...old, thread('new')], NOW).active)).toEqual(['new']);
+  expect(names(sidebarSections([thread('w', { runId: 'r', status: 'working', presentation: { settled: true } }, 20), thread('i', { status: 'awaiting_input' }, 21)], NOW).active)).toEqual(['w', 'i']);
+  // Archived by an older version: settled. A search shows every match in one list.
+  const archived = new Set(['one']);
+  expect(names(sidebarSections([thread('one')], NOW, { archived }).settled)).toEqual(['one']);
+  const found = sidebarSections(old, NOW, { archived, searching: true });
+  expect([names(found.active), names(found.settled)]).toEqual([['one', 'two'], []]);
 });
 
 it('puts side chats and helpers under their chat, and shows them when they matter', () => {
   const parent = thread('parent', {}, 20), side = thread('side', { kind: 'side', sideParentId: 'parent' }), helper = thread('helper', { kind: 'delegate', parentThreadId: 'parent' });
-  const { recent, older, children } = sidebarSections([parent, side, helper, thread('lost', { sideParentId: 'archived' })], NOW);
-  expect(names(recent)).toEqual(['lost', 'parent']);
-  expect(older).toEqual([]);
+  const { active, settled, children } = sidebarSections([parent, side, helper, thread('lost', { sideParentId: 'archived' })], NOW);
+  expect(names(active)).toEqual(['lost']);
+  expect(names(settled)).toEqual(['parent']);
+  expect(names(sidebarSections([parent, { ...helper, runId: 'r', status: 'working' }], NOW).active)).toEqual(['parent']);
   expect(children.get('parent')?.map(item => item.id)).toEqual(['side', 'helper']);
   expect(visibleChildren(parent, children.get('parent'))).toEqual([]);
   expect(visibleChildren(parent, [side, { ...helper, runId: 'r', status: 'working' }]).map(item => item.id)).toEqual(['helper']);

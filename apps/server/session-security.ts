@@ -1,3 +1,4 @@
+import { hostname } from "node:os";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { RequestRateLimit, type DesktopRequestBudget } from './request-rate-limit.ts';
@@ -99,7 +100,7 @@ export function registerDesktopSessionSecurity(app: FastifyInstance, options: { 
     }
     while (sessionReplacements.size > 1000) sessionReplacements.delete(sessionReplacements.keys().next().value!);
     reply.header("Set-Cookie", "harness_session=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400").header("Cache-Control", "no-store");
-    return { csrfToken: session.csrf, widgetOrigin: "http://localhost:" + options.widgetPort };
+    return { csrfToken: session.csrf, widgetOrigin: "http://localhost:" + options.widgetPort, machineName: hostname() };
   });
 
   return liveSession;

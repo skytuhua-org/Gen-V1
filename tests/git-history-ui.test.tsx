@@ -6,7 +6,7 @@ import { DEFAULT_PREFERENCES } from "../packages/contracts/preferences.ts";
 
 const preferences = DEFAULT_PREFERENCES;
 
-it("renders the loading list, refresh control and caption before data", () => {
+it("renders the loading list, single toolbar and refresh control before data", () => {
 	const html = renderToStaticMarkup(
 		createElement(GitHistory, {
 			base: "/api/projects/p1",
@@ -17,7 +17,7 @@ it("renders the loading list, refresh control and caption before data", () => {
 	expect(html).toContain("Git history");
 	expect(html).toContain("Refresh history");
 	expect(html).toContain("Loading commits");
-	expect(html).toContain("newest first");
+	expect(html).toContain("panel-empty");
 });
 
 it("ages commits with bounded relative buckets", () => {

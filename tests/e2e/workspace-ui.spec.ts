@@ -81,8 +81,8 @@ test('Git history file diff failure alerts and retries the patch read (#2769)',a
   }
   return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
  });
- const shell=await openSurface(page,'Changes');
- await shell.getByRole('tab',{name:'Git history',exact:true}).click();
+ const shell=await openSurface(page,'Diff');
+ await shell.getByRole('button',{name:'Git history',exact:true}).click();
  await shell.getByRole('button',{name:/Open commit Fixture commit/}).click();
  await shell.getByRole('button',{name:/Open diff for src\/fixture\.ts/}).click();
  await expect(shell.getByRole('alert')).toContainText('Synthetic patch failure');
@@ -104,8 +104,8 @@ test('Git history changed-file rows expose a rotating disclosure affordance (#27
   if(path.endsWith('/git/history/file'))return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
   return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
  });
- const shell=await openSurface(page,'Changes');
- await shell.getByRole('tab',{name:'Git history',exact:true}).click();
+ const shell=await openSurface(page,'Diff');
+ await shell.getByRole('button',{name:'Git history',exact:true}).click();
  await shell.getByRole('button',{name:/Open commit Fixture commit/}).click();
  const toggle=shell.locator('.git-history-files .git-history-row').first(),chevron=toggle.locator('.git-history-row-chevron');
  await expect(toggle).toBeVisible();await expect(toggle).toHaveAttribute('aria-label','Open diff for src/fixture.ts');await expect(toggle).not.toHaveAttribute('aria-expanded');
@@ -123,13 +123,14 @@ test('Git history changed-file rows expose a rotating disclosure affordance (#27
 test('side panel tabs close by button, middle-click and Delete, and an empty panel lists its surfaces',async({page})=>{
  await fixture(page);
  const panel=await openSurface(page,'Files'),surfaces=panel.getByRole('region',{name:'Side panel surfaces',exact:true}),tab=(name:string)=>panel.getByRole('tab',{name,exact:true});
- for(const name of ['Changes','Notes','Plan']){await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name,exact:true}).click();await expect(tab(name)).toBeFocused();}
+ for(const name of ['Diff','Notes','Plan']){await panel.getByRole('button',{name:'Add surface',exact:true}).click();await page.getByRole('menuitemcheckbox',{name,exact:true}).click();await expect(tab(name)).toBeFocused();}
+ await tab('Files').hover();
  await panel.getByRole('button',{name:'Close Files tab',exact:true}).click();
  await expect(tab('Files')).toHaveCount(0);await expect(tab('Plan')).toHaveAttribute('aria-selected','true');await expect(tab('Plan')).toBeFocused();
  await page.keyboard.press('Delete');
  await expect(tab('Plan')).toHaveCount(0);await expect(tab('Notes')).toHaveAttribute('aria-selected','true');await expect(tab('Notes')).toBeFocused();
- await tab('Changes').click({button:'middle'});
- await expect(tab('Changes')).toHaveCount(0);await expect(surfaces).toHaveCount(0);
+ await tab('Diff').click({button:'middle'});
+ await expect(tab('Diff')).toHaveCount(0);await expect(surfaces).toHaveCount(0);
  await tab('Notes').focus();await page.keyboard.press('Delete');
  await expect(panel.getByRole('tab')).toHaveCount(0);await expect(surfaces).toBeVisible();await expect(panel).toBeFocused();
 });

@@ -57,7 +57,7 @@ it('renders author, separator and relative age with the ISO title on saved notes
   const page = await browserFixture.newPage();
     await page.goto(`${browserFixture.origin}/`);
     const header = page.locator('.memory-note header small');
-    await expect.poll(() => header.innerText()).toContain('Agent note');
+    await expect.poll(() => header.innerText()).toContain('Agent · ');
     expect(await header.innerText()).toContain('2h ago');
     const stamp = header.locator('span[title]');
     expect(await stamp.count()).toBe(1);

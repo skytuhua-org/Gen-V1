@@ -49,7 +49,7 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.2",
     "@cursor/sdk": "1.0.38",
-    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
     "@fastify/rate-limit": "11.3.0",
     "@fontsource-variable/inter": "5.3.1",
     "@google/gemini-cli": "0.72.0",

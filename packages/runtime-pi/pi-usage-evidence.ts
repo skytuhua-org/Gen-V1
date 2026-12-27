@@ -69,7 +69,7 @@ function responseUsage(value: unknown): Raw {
 }
 
 /** Observe the installed Pi stream hook without changing dispatch, retry, or
- * decoding. In pinned pi-ai@1.8.0 the OpenAI Responses transport disables the
+ * decoding. In pinned pi-ai@1.12.0 the OpenAI Responses transport disables the
  * SDK's hidden retry loop. Pinned retryProviderRequest reports every HTTP error
  * response through onResponse; the measured fetch boundary below observes network-era
  * failures that would otherwise be hidden inside one invocation. */
@@ -88,7 +88,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     const coverage: PiAttemptUsage = {
       ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'unresolved',
       dispatch: 'dispatch_uncertain', outcome: 'unknown', source: 'unavailable', format: 'unknown',
-      raw: { ...absentUsage }, pricing: null, measurementRef: exactCoverage ? 'pi-ai@1.8.0:exact-dispatch-coverage' : 'pi-ai@1.8.0:opaque-dispatch-coverage',
+      raw: { ...absentUsage }, pricing: null, measurementRef: exactCoverage ? 'pi-ai@1.12.0:exact-dispatch-coverage' : 'pi-ai@1.12.0:opaque-dispatch-coverage',
       measurementCoverage: exactCoverage ? 'exact' : 'opaque',
     };
     if (!exactCoverage) publish(coverage);
@@ -114,7 +114,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
         receipt = {
           ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'physical_attempt',
           dispatch: 'dispatched', outcome: 'unknown', source: 'provider_response', format: 'openai-responses',
-          raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-provider-stream',
+          raw: { ...absentUsage }, pricing: null, measurementRef: 'pi-ai@1.12.0:openai@7.59.0:responses-provider-stream',
           measurementCoverage: exactCoverage ? 'exact' : 'opaque',
         };
         physicalObserved = true;
@@ -163,7 +163,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
                   publish({
                     ...coverage, attemptId: randomUUID(), attemptScope: 'physical_attempt', dispatch: 'dispatched', outcome: 'failed',
                     source: 'provider_response', format: 'openai-responses', raw,
-                    pricing: derivedPricing(selected, raw), measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-pre-stream-rejection',
+                    pricing: derivedPricing(selected, raw), measurementRef: 'pi-ai@1.12.0:openai@7.59.0:responses-pre-stream-rejection',
                   });
                 }
                 else {
