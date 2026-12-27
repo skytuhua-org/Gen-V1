@@ -115,7 +115,6 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
       return route.fulfill({json: {commandId: command.id, eventSeq: snapshot.seq, result: splitLayout}});
     }
     if (path === '/api/workspace') return route.fulfill({json: {projects: [], state: {version: 1, revision: 0, activeCanvasId: 'workspace', canvases: [{id: 'workspace', name: 'Workspace', preset: 'workspace', version: 1, panels: [], filter: 'active', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}}});
-    if (path.startsWith('/api/session-branches/')) return route.fulfill({json: {enabled: {branch: false, import: false}, capabilities: {inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: []}, captures: [], branch: null, children: [], imports: []}});
     // The fixture host has no publish capability: tests that exercise the review
     // sheet register their own publish routes afterwards, which take precedence.
     if (/^\/api\/projects\/[^/]+\/publish(\/draft)?$/.test(path)) return route.fulfill({status: 403, json: {error: {code: 'CAPABILITY_DENIED', message: 'Workspace publishing is disabled.'}}});

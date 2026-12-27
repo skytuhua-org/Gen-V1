@@ -7,9 +7,8 @@ import { join } from "node:path";
 import { digest } from "../contracts/digest.ts";
 import { HarnessError, type CommandReceipt, type HostCommand, type Message, type RuntimeUsage, type Snapshot, type Thread, type WorkspaceEvent } from "../contracts/index.ts";
 import { applyMigrations, type Migration } from "./migrations.ts";
-import { dueWakeupRows as scanDueWakeupRows, ensureWakeupIndexes as ensureWakeupIndexDefinitions, expiredWakeupOccurrenceRows as scanExpiredWakeupOccurrenceRows, hasInvalidSchedulerJson as scanInvalidSchedulerJson, sqliteJson, sqliteJsonType, type SchedulerRow } from "./store-wakeup.ts";
+import { ensureWakeupIndexes, sqliteJson, sqliteJsonType } from "./store-wakeup.ts";
 export { sqliteJson } from "./store-wakeup.ts";
-export type { SchedulerRow } from "./store-wakeup.ts";
 import type { CompactionCandidateV1, CompactionMetadataV1, CompactionProjectionV1 } from '../contracts/request-context.ts';
 import type { NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
 
@@ -96,17 +95,12 @@ export class Store {
       throw error;
     }
   }
-  private ensureWakeupIndexes(): void {
-    ensureWakeupIndexDefinitions(this.connection);
-  }
-  dueWakeupRows(stamp: number, limit: number, after: { dueAt: number; rowId: number } | null) {
-    return scanDueWakeupRows(this.db, stamp, limit, after);
-  }
-  expiredWakeupOccurrenceRows(stamp: number, limit: number, cursor: number | null): SchedulerRow[] {
-    return scanExpiredWakeupOccurrenceRows(this.db, stamp, limit, cursor);
-  }
-  hasInvalidSchedulerJson(): boolean {
-    return scanInvalidSchedulerJson(this.db);
+  /** Desktop power preferences still refer to schedules stored by older hosts. */
+  activeScheduleCount(): number {
+    const row = this.db.prepare(`SELECT count(*) AS total FROM entities WHERE kind='backgroundWakeup'
+      AND ${sqliteJson('body', '$.wakeupId')}=id AND ${sqliteJsonType('body', '$.paused')}='false'
+      AND ${sqliteJson('body', '$.state')} IN ('PENDING','CLAIMED')`).get() as { total: number };
+    return row.total;
   }
   private preflightSchemaVersion(): void {
     const table = this.connection.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='migrations'").get();
@@ -137,7 +131,7 @@ export class Store {
       CREATE INDEX IF NOT EXISTS receipts_event_seq ON receipts(${sqliteJson('body', '$.eventSeq')});
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
-    this.ensureWakeupIndexes();
+    ensureWakeupIndexes(this.connection);
     const backupPath = applyMigrations(this.connection, this.dataDir, migrations).backupPath;
     return { backupPath, statements: {
       get: this.connection.prepare("SELECT body FROM entities WHERE kind=? AND id=?"),

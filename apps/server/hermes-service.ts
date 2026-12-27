@@ -1,22 +1,15 @@
 import {z} from 'zod';
 import {Service,type ServiceOptions} from '../../packages/core/service.ts';
-import { networkProxyFetch } from '../../packages/core/network-proxy-transport.ts';
 import {accountResolver} from '../../packages/core/accounts.ts';
 import type {Store} from '../../packages/storage/store.ts';
 import { parseDurableStateJson, checkedDurableState, durableStateRow } from '../../packages/storage/durable-rows.ts';
 import {HarnessError,type Message,type RuntimeAdapter} from '../../packages/contracts/index.ts';
 import {createHermesRuntime} from '../../packages/runtime-hermes/index.ts';
-import {createHermesIdleExecutor} from './hermes-idle-executor.ts';
 import {HermesSourceLibrary} from '../../packages/runtime-hermes/library.ts';
 import {hermesSettings} from '../../packages/runtime-hermes/settings.ts';
 import {createRuntime} from '../../packages/runtime/index.ts';
 import {assertMemoryExtractionModel} from '../../packages/runtime/model-only.ts';
 import {hermesRequestScheduler} from '../../packages/runtime/request-scheduler.ts';
-import {hermesModelCapacity} from '../../packages/runtime/model-capacity.ts';
-import {evaluateExecution} from '../../packages/core/execution-policy.ts';
-import {WindowsTaskSchedulerSupervisor} from '../../packages/core/windows-task-scheduler-supervisor.ts';
-import {executionProfileV1Schema,projectTrustV1Schema,type ProjectTrustV1} from '../../packages/contracts/execution-profile.ts';
-import {GitHubAuth} from '../../packages/workspace/github-auth.ts';
 import {createIntegrationHost} from './integration-host.ts';
 import {ProjectTools} from '../../packages/workspace/tools.ts';
 import {TerminalHost} from '../../packages/workspace/terminal.ts';
@@ -24,7 +17,6 @@ import {GitHubTools} from '../../packages/workspace/github.ts';
 import {DependencyScanService} from '../../packages/workspace/dependency-scan.ts';
 import {registerWorkspaceHost,workspaceHost,githubFor} from './workspace-host.ts';
 import {existsSync} from 'node:fs';
-import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 
@@ -51,22 +43,6 @@ function storedHermesMessages(store: Store, threadId: string): Message[] {
   return message;
  });
 }
-function storedExecutionProfileEvidence(store: Store, profileId: string): unknown | null {
- const row = hermesRow(store, 'executionProfile', profileId);
- if (!row) return null;
- if (row.threadId !== null) invalidHermesEvidence();
- const profile = checkedHermesEvidence(executionProfileV1Schema, row.value);
- if (profile.profileId !== profileId) invalidHermesEvidence();
- return profile;
-}
-const projectTrustEnvelopeSchema = z.looseObject({version: z.literal(1), record: projectTrustV1Schema, revokedAt: z.string().nullable().optional()});
-function scanProjectTrustEvidence(store: Store): {version: number; record: ProjectTrustV1; revokedAt: string | null}[] {
- return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('projectTrust') as {id: string; threadId: string | null; body: string}[]).map(row => {
-  const envelope = checkedHermesEvidence(projectTrustEnvelopeSchema, parseHermesJson(row.body));
-  if (envelope.record.trustId !== row.id || row.threadId !== null) invalidHermesEvidence();
-  return {version: envelope.version, record: envelope.record as ProjectTrustV1, revokedAt: envelope.revokedAt ?? null};
- });
-}
 
 const memoryExtractionTimeout=()=>{
  const raw=process.env.GEN_MEMORY_EXTRACTION_TIMEOUT_MS;if(raw===undefined)return undefined;
@@ -82,7 +58,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  const depScan=new DependencyScanService(store,{dependabotAlerts:async(projectId,threadId,expectedOrigin)=>new GitHubTools(projects,terminals).dependabotAlerts(projectId,threadId,expectedOrigin)});
  let integrations:ReturnType<typeof createIntegrationHost>|undefined;
  const accounts=accountResolver(store),runtime=createHermesRuntime({approvedWriteHooks:true,dataDir:store.dataDir,accounts,nativeCatalog:native,progressiveSchemaCandidate:effectOptions.progressiveSchemaCandidate===true,retryDisabled:effectOptions.retryDisabled===true,
-  settings:input=>input?.threadId.startsWith('fork-')?hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}):integrations?integrations.settingsFor(input):hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}),onSourceEvent:event=>service?.sourceEvent(event),
+  settings:input=>integrations?integrations.settingsFor(input):hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}),onSourceEvent:event=>service?.sourceEvent(event),
   initialHistory:async input=>{
    const current=new Set((input.inputIds??[input.inputId]).map(id=>storedHermesOutboxMessageId(store,id,input.threadId)).filter(Boolean));
    return storedHermesMessages(store,input.threadId).filter(message=>message.role!=='activity'&&message.content&&!current.has(message.id)&&message.runId!==input.runId).map(message=>({role:message.role,content:message.content}));
@@ -91,33 +67,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
  const library=new HermesSourceLibrary({store,source:{request:(method,params)=>runtime.sourceRequest(method,params)}});
  const packagedPython=fileURLToPath(new URL('../../hermes-python/python.exe',import.meta.url));
  integrations=createIntegrationHost({store,workspace:projects.workspace,runtime,nodeExecutable:process.execPath,...(existsSync(packagedPython)?{pythonExecutable:packagedPython}:{}),resolveProjectRoot:async(scope,thread,project)=>(await projects.binding(project.id,thread?.id??scope.threadId)).path,promptModules:effectOptions.promptModules===true});
- const backgroundAuth=new GitHubAuth(store.dataDir,networkProxyFetch);
- const serviceSupervisor=(()=>{
-  if(process.env.HARNESS_SERVICE_SUPERVISOR!=='windows-task-scheduler-v1')return null;
-  const expected=process.env.HARNESS_WINDOWS_TASK_SCHEDULER_SHA256;
-  if(!/^[a-f0-9]{64}$/i.test(expected??''))throw new HarnessError('SUPERVISOR_CONFIG_INVALID','windows-task-scheduler-v1 requires HARNESS_WINDOWS_TASK_SCHEDULER_SHA256 for exact binary approval.');
-  return new WindowsTaskSchedulerSupervisor({jobsRoot:join(store.dataDir,'service-jobs'),expectedSchtasksSha256:expected});
- })();
- service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,background:{gate:hermesModelCapacity,
-  // M03: the policy decides; without an operator-approved profile, trust and
-  // installed backend the command stays HOLD_EXECUTION_PROFILE. No fallback.
-  executionGate:async({profileId,spec})=>{
-   const profile=storedExecutionProfileEvidence(store,profileId);
-   if(!profile)return{allowed:false,reason:'HOLD_EXECUTION_PROFILE'};
-   // Trust is never inferred from a path string. Reuse only a durable trusted,
-   // unrevoked Store record whose canonical root covers the launch cwd, and let
-   // evaluateExecution re-verify physical root identity and approved bytes.
-   const pathKey=(value:string)=>(process.platform==='win32'?value.replaceAll('/','\\').toLowerCase():value).replace(/[\\/]+$/,'');
-   const covers=(root:string,cwd:string)=>{const r=pathKey(root),c=pathKey(cwd);return c===r||c.startsWith(r+(process.platform==='win32'?'\\':'/'));};
-   const trustEntry=scanProjectTrustEvidence(store)
-    .filter(envelope=>envelope.version===1&&!envelope.revokedAt&&envelope.record.decision==='trusted'&&covers(envelope.record.root.canonicalPath,spec.cwd))
-    .sort((a,b)=>b.record.revision-a.record.revision)[0];
-   const decision=await evaluateExecution({profile,request:{kind:'executable',executable:spec.executable,argv:spec.argv,cwd:spec.cwd},trust:trustEntry?.record??null,trustRootPath:trustEntry?.record.root.canonicalPath,approvedBackendId:effectOptions.approvedBackendId??null,backends:effectOptions.backends??[],env:process.env});
-   return decision.status==='ALLOW'&&decision.backend?{allowed:true,launch:decision.launch,backend:decision.backend}:{allowed:false,reason:decision.status==='BLOCKED'?decision.code:'HOLD_EXECUTION_PROFILE'};
-  },
-  forkApi:request=>runtime.fork(request),
-  idleExecutor:createHermesIdleExecutor({store,runtime,service:()=>service!,executeTool:(call,work,signal)=>service!.idleReviewTool(call,work.owner,signal)}),
-  intakeAuth:{token:()=>backgroundAuth.token()},serviceSupervisor},memoryExtractionTimeoutMs:memoryExtractionTimeout(),memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction',projectSemanticInput:true,retryDisabled:true});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary',projectSemanticInput:true,retryDisabled:true});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:{...integrations.operationExecutors,'integration.dependency.scan':depScan.execute},sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction',projectSemanticInput:true,retryDisabled:true}),enhanceRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'composer-enhance',projectSemanticInput:true,retryDisabled:true}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
+ service=new Service(store,runtime,{...effectOptions,approvedWriteHooks:true,memoryExtractionTimeoutMs:memoryExtractionTimeout(),memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction',projectSemanticInput:true,retryDisabled:true});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary',projectSemanticInput:true,retryDisabled:true});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),prepareWorkspace:thread=>projects.prepareWorkspace(thread),additionalTool:(call,ctx,host)=>integrations!.additionalTool(call,ctx,host),hostOperationExecutors:{...integrations.operationExecutors,'integration.dependency.scan':depScan.execute},sideRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts}),predictionRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'prediction',projectSemanticInput:true,retryDisabled:true}),enhanceRuntimeFactory:()=>createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'composer-enhance',projectSemanticInput:true,retryDisabled:true}),ciFailureReport:async(projectId,threadId,reportId)=>githubFor(workspaceHost(service!)).failedReportForSend(projectId,threadId,reportId)});
  registerWorkspaceHost(service,{projects,terminals,dependencyScan:depScan,integrations:integrations.manager,secretReferences:()=>integrations!.secretReferences(),context7Key:async key=>{await integrations!.configurePrivate({context7ApiKey:key});}});
  const dispose=service.dispose.bind(service);let closing:Promise<void>|undefined;
  service.dispose=()=>closing??=(async()=>{const results=await Promise.allSettled([dispose(),integrations!.close(),terminals.dispose(),projects.dispose()]);const failures=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Workspace shutdown could not be confirmed.');})();

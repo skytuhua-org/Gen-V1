@@ -6,15 +6,11 @@ import { Store, compactionOwnerKey, type CompactionAttemptRecord } from '../pack
 import { OperationExecutionAdviceHost } from '../packages/core/operation-execution-advice.ts';
 import { withApprovedProjectContext } from '../packages/core/approved-project-context.ts';
 import { readCompactionModelRequests } from '../packages/core/compaction-model-requests.ts';
-import { ServiceContextResults } from '../packages/core/service-context-results.ts';
 import { scanExecutionOperations, storedExecutionResources, storedExecutionTaskMemories } from '../packages/core/execution-context-state.ts';
-import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import type { Operation, ResourceGrant, StartRun, Thread } from '../packages/contracts/index.ts';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
-  __setCapabilityFlagForTests('context.compilerV1', undefined);
-  __setCapabilityFlagForTests('tools.deferredV1', undefined);
   for (const close of cleanup.splice(0).reverse()) close();
 });
 function state() {
@@ -61,16 +57,6 @@ it('rejects malformed compaction admission rows before usage evidence reads', ()
   expect(readCompactionModelRequests(store, 'thread', 'candidate')).toEqual([]);
   store.internal('corrupt', 'thread', () => store.put('compactionAttempt', 'candidate', 'thread', { ...attempt, ownerKey: 7 }));
   expect(() => readCompactionModelRequests(store, 'thread', 'candidate')).toThrow(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
-});
-
-it('rejects malformed thread custody before background output authority decisions', async () => {
-  const { store } = state();
-  store.internal('fixture', 'thread', () => store.put('thread', 'thread', 'thread', { ...thread, epoch: 'corrupt' }));
-  __setCapabilityFlagForTests('context.compilerV1', true);
-  __setCapabilityFlagForTests('tools.deferredV1', true);
-  const context = new ServiceContextResults({ store, hostToolRegistryDigest: 'tools', isClosed: () => false, binding: () => ({ accountId: null, bound: true }) });
-  await expect(context.publishOutput({ workId: 'work', owner: { threadId: 'thread', runId: 'run', epoch: 1, projectId: null, workspaceId: null, accountBinding: null }, effectId: null, bytes: new Uint8Array(), startByte: 0, omittedBytes: 0 })).rejects.toMatchObject({ code: 'EXECUTION_CONTEXT_STORE_INVALID' });
-  context.dispose();
 });
 
 it('rejects malformed task-memory rows before request source-cut use', () => {

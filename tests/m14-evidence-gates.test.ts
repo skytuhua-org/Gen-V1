@@ -39,7 +39,7 @@ function evidence(overrides: Partial<ImplementationEvidenceV3> = {}): Implementa
     platform: 'synthetic', nodeVersion: 'v24.22.1', packageManagerVersion: '10.30.3',
     phases: [phase()], changedFiles: [],
     dependencyContracts: requiredContracts.map(contract => ({ ...contract, testIds: ['synthetic-contract-case'] })),
-    flags: [{ key: 'sessions.branchV1', enabled: false }, { key: 'sessions.inertImportV1', enabled: false }],
+    flags: [{ key: 'fixture.firstV1', enabled: false }, { key: 'fixture.secondV1', enabled: false }],
     remainingGates: [], reviewerApproval: false, ...overrides,
   };
 }

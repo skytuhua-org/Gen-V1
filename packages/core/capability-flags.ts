@@ -1,5 +1,4 @@
 import { HarnessError } from '../contracts/index.ts';
-import type { M10FlagKey } from '../contracts/background-work.ts';
 
 // Shared host-injected capability registry. The key set is finite and fixed at
 // construction by the owning bundle; unknown keys reject and every flag
@@ -91,11 +90,6 @@ const M11_FLAG_KEYS = [
 ] as const;
 type M11FlagKey = (typeof M11_FLAG_KEYS)[number];
 
-// M14 flag set: branchable sessions and inert history imports. Both stay off
-// until each sub-capability carries its own proof; disabling them removes
-// creation/import while preserving captured and imported provenance.
-const M14_FLAG_KEYS = ["sessions.branchV1", "sessions.inertImportV1"] as const;
-type M14FlagKey = (typeof M14_FLAG_KEYS)[number];
 
 // M16 flag set: consented browser/desktop control. Each risky sub-capability
 // keeps its own key and its own proof; one core test never unlocks both.
@@ -144,7 +138,7 @@ type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
 type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M11FlagKey | M14FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M11FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "control.consentedBrowserV1", owner: "m16", description: "Consented control of an explicitly selected browser tab; requires an approved driver and explicit per-session consent." },
@@ -169,12 +163,6 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "context.autoCompactionV1", owner: "m04", description: "Cost-driven automatic compaction triggering; off until trigger custody and memory-preservation evidence pass." },
   { key: "tools.grantAwareSurfaceV1", owner: "m04", description: "Filter shipped host tool schemas by the resource grants present in the input; grant-bound tools without any matching grant can never execute." },
   { key: "context.precomputeExperimentV1", owner: "m04", description: "Experimental summary precomputation." },
-  { key: "sessions.branchV1", owner: "m14", description: "Immutable Inspect captures and explicitly labeled quoted-context new tasks; native fork stays unsupported by the tested task adapters." },
-  { key: "sessions.inertImportV1", owner: "m14", description: "Strict ArchiveV1 inert history imports: staged validation, owner-bound dedup and atomic publication." },
-  { key: "jobs.backgroundV1", owner: "m10", description: "Durable background work records, one Store scheduler and owned RUN-lifetime commands." },
-  { key: "jobs.serviceLifetimeV1", owner: "m10", description: "APPROVED_SERVICE lifetime; off until an installed supervisor has target-platform PASS evidence." },
-  { key: "jobs.idleReviewV1", owner: "m10", description: "Opt-in idle verification/review work; off until the pinned fork API and auxiliary budget are proven." },
-  { key: "integrations.intakeV1", owner: "m10", description: "Authenticated read-only GitHub polling intake; proposals only until explicit user approval." },
   { key: "plugins.isolatedV1", owner: "m13", description: "Isolated extension worker lane: leased registrations and lifecycle over private authenticated pipes; activation requires a proven M03 backend." },
   { key: "remote.readSyncV1", owner: "m17", description: "Paired-device read-only synchronization of public task/evidence projections over a configured authenticated TLS transport." },
   { key: "remote.submitInputV1", owner: "m17", description: "Paired-device input submission; reserved and denied until the M09 durable-input and M02 authority bindings are proven." },

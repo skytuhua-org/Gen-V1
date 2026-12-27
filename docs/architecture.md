@@ -34,7 +34,7 @@ Two boundaries sit beside that flow. An installed plug-in's frontend runs in its
 | [apps/server](../apps/server) | HTTP/SSE, session/CSRF checks, startup and widget mounts |
 | [packages/contracts](../packages/contracts) | Shared types, zod schemas and small runtime values such as `HarnessError` for threads, tools, operations, planning, preferences and connections; imported by the host, the interface and the tests |
 | [packages/desktop-contract](../packages/desktop-contract) | Typed desktop surface and layout references exchanged between the host and the Electron shell |
-| [packages/core](../packages/core) | Commands, run ownership, tools, actions, approvals and projections, plus capability flags, context compilation, project memory, background work and verification gates |
+| [packages/core](../packages/core) | Commands, run ownership, tools, actions, approvals and projections, plus capability flags, context compilation, project memory and verification gates |
 | [packages/capabilities](../packages/capabilities) | Domain tools over admitted resources (repository read/status/diff/log, file replacement, repository tests, SQLite and PDF) with prepared operations and reconciliation |
 | [packages/workspace](../packages/workspace) | Project working copies: git storage and branch operations, code review, selective commits, checkpoints, edit journals, the terminal and project search |
 | [packages/storage](../packages/storage) | SQLite transactions, command receipts and workspace event sequence |
