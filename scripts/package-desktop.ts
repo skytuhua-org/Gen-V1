@@ -34,10 +34,6 @@ const credentialAddon=await buildWindowsCredentialLease(resolve(host,'packages/c
 const controlAddon=await buildWindowsControlBridge(resolve(host,'packages/core'));
 const controlAddonSha256=sha256Hex(await readFile(controlAddon));
 async function copyTree(source:string,target:string){await mkdir(target,{recursive:true});for(const entry of await readdir(source,{withFileTypes:true})){if(entry.isSymbolicLink())throw Error('Asset links are unsupported');const input=join(source,entry.name),output=join(target,entry.name);if(entry.isDirectory())await copyTree(input,output);else await copyFile(input,output);}}
-await mkdir(resolve(host,'docs/implementation/v3'),{recursive:true});
-await copyFile(resolve('docs/implementation/v3/m03-windows-container-proof.json'),resolve(host,'docs/implementation/v3/m03-windows-container-proof.json'));
-await mkdir(resolve(host,'scripts'),{recursive:true});
-await copyFile(resolve('scripts/prove-windows-container-backend.ts'),resolve(host,'scripts/prove-windows-container-backend.ts'));
 await copyTree(resolve('dist/web'),resolve(host,'dist/web'));await copyTree(resolve('dist/widget-runtime'),resolve(host,'dist/widget-runtime'));
 await copyTree(resolve('dist/desktop-app'),resolve(stage,'desktop-app'));
 await copyTree(resolve('third-party/t3code'),resolve(host,'third-party/t3code'));

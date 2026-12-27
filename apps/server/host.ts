@@ -21,7 +21,6 @@ import {readBoundFile} from '../../packages/core/file-access.ts';
 import {readPackageVersion} from './package-metadata.ts';
 import {loadInstalledPlugins,type PluginRegistry} from '../../packages/plugins/host.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
-import type {ExecutionBackend} from '../../packages/core/execution-policy.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import {configureHostCapabilityFlags,readCapabilityFlagOverrides,type CapabilityFlagKey} from '../../packages/core/capability-flags.ts';
 import {createSidecarControlDriver,type ControlSidecarChannel} from '../../packages/core/control-sidecar-driver.ts';
@@ -29,7 +28,7 @@ import {controlDriverManifestV1Schema,type ControlDriverRegistrationV1} from '..
 import {HarnessError} from '../../packages/contracts/index.ts';
 import {z} from 'zod';
 
-export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];approvedBackendId?:string;isolationBackends?:readonly ExecutionBackend[];controlChannel?:ControlSidecarChannel;captureModelAttemptUsage?:boolean;promptModules?:boolean;progressiveSchemaCandidate?:boolean;retryDisabled?:boolean}
+export interface HostOptions {dataDir:string;port:number;widgetPort:number;dev:boolean;pluginDir?:string;launchToken?:string;capabilityFlags?:Readonly<Partial<Record<CapabilityFlagKey,boolean>>>;toolEffectFlags?:EffectServiceOptions['toolEffectFlags'];controlChannel?:ControlSidecarChannel;captureModelAttemptUsage?:boolean;promptModules?:boolean;progressiveSchemaCandidate?:boolean;retryDisabled?:boolean}
 export interface RunningHost {attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;origin:string;widgetOrigin:string;pid:number;close():Promise<void>;nativeLayout?:DesktopLayout;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?(surface:unknown):Promise<boolean>;pluginCompatibility?(version:string):Promise<{allowed:boolean}>;updateReadiness?():Promise<{idle:boolean}>;prepareUpdateClose?():Promise<{idle:boolean}>;controlAttach?(manifest:unknown):Promise<{registered:boolean}>;projectPath?(request:DesktopProjectPathRequest):Promise<{path:string;kind:'file'|'directory';openable:boolean}>;powerRead?():Promise<{tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean}>}
 export interface HostFactories {
  acquireProfile:typeof acquireProfileLease;
@@ -145,7 +144,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   profile=make.acquireProfile(resolve(options.dataDir));
   releaseCapabilities=configureHostCapabilityFlags(options.capabilityFlags);
   store=make.createStore(profile.dataDir);runtime=make.createRuntime({dataDir:store.dataDir,accounts:accountResolver(store),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{})});
-  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[],...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{})});
+  service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{})});
   const pluginRoot=resolve(options.pluginDir??resolvePluginDir(process.env,homedir()));
   const version=await readPackageVersion();
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}

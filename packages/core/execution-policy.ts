@@ -27,12 +27,10 @@ export interface PlatformProof {
   /** Backend-specific immutable custody binding, when the backend exposes one. */
   backendId?: string;
   backendConfigurationSha256?: string;
-  backendSourceBlobSha?: string;
-  proofScriptBlobSha?: string;
 }
 
 interface ExecutionHandle { id: string; terminate(): Promise<void> }
-export interface ApprovedLaunch {
+interface ApprovedLaunch {
   profileId: string; profileVersion: number;
   /** Canonical executable path whose digest and physical identity were admitted. */
   executable: string; executableSha256: string; executableIdentity: { dev: string; ino: string } | null; argv: string[]; cwd: string;
@@ -60,42 +58,8 @@ export interface ExecutionBackend {
   launch(request: ApprovedLaunch): Promise<ExecutionHandle>;
 }
 
-export interface LaunchedProcess {
-  /** Host-level identity of the launched root process, for ownership checks. */
-  pid: number;
-  /** Backend-owned immutable instance token when the backend can supply one
-   * stronger than a host PID alone (for example a container identity). */
-  identityToken?: string;
-  /** PIDs this launch owns (root + observed children). */
-  tree(): Promise<number[]>;
-  wait(): Promise<{ exitCode: number | null; termination: 'NONE' | 'TIMEOUT' | 'CANCELLED' | 'SPAWN_ERROR' }>;
-  /** Terminate only this process tree; never unrelated processes. */
-  terminate(): Promise<void>;
-  log(): Promise<{ text: string; truncated: boolean }>;
-  /** Resolves when inherited output streams can no longer produce a tail;
-   * absent for backends whose wait/log custody is already atomic. */
-  stdioClosed?: Promise<void>;
-  /** Retained ordered stdout/stderr byte observations when the backend can
-   * preserve stream boundaries; 0 is stdout, 1 is stderr. `start` is the
-   * absolute combined byte offset of the first retained byte, so eviction
-   * cannot be mistaken for a complete log. `streamStart` is the same offset
-   * per stream, allowing the consumer to discard an incomplete UTF-8 sequence
-   * whose continuation was evicted without inventing output. */
-  outputEvents?: () => Promise<{ start: number; streamStart: readonly [number, number]; events: readonly { stream: 0 | 1; bytes: Uint8Array }[] }>;
-}
-
-export interface ObservedExecutionBackend extends ExecutionBackend {
-  /** The approved backend owns atomic confinement, the observed handle and
-   * tree cleanup. It repeats assertCurrent immediately before native spawn. */
-  launchObserved(request: ApprovedLaunch & {
-    environment: Readonly<Record<string, string>>; timeoutMs: number;
-    rootIdentities: readonly RootIdentity[]; executableIdentity: { dev: string; ino: string };
-    signal: AbortSignal; assertCurrent: () => void;
-  }): Promise<LaunchedProcess>;
-}
-
 /** A proof is valid only for the backend and host platform that it tested. */
-export function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
+function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
   if (backend.platform !== process.platform || backend.proof?.status !== 'PASS' || backend.proof.platform !== backend.platform) return false;
   if (backend.configurationDigest && (
     backend.proof.backendId !== backend.backendId ||

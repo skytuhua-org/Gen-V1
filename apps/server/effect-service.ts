@@ -9,7 +9,7 @@ import { effectKeyFailureCategory, initializeEffectKey, openEffectKey, type Effe
 import type { Store } from '../../packages/storage/store.ts';
 import { createHermesService } from './hermes-service.ts';
 
-export type EffectServiceOptions = Pick<ServiceOptions, 'toolEffectFlags' | 'captureModelAttemptUsage'> & { approvedBackendId?: string | null; backends?: readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[]; promptModules?: boolean; progressiveSchemaCandidate?: boolean; retryDisabled?: boolean };
+export type EffectServiceOptions = Pick<ServiceOptions, 'toolEffectFlags' | 'captureModelAttemptUsage'> & { promptModules?: boolean; progressiveSchemaCandidate?: boolean; retryDisabled?: boolean };
 interface EffectServiceFactories {
   initializeKey: typeof initializeEffectKey;
   openKey: typeof openEffectKey;
@@ -62,7 +62,7 @@ export async function createProtectedHermesService(store: Store, native: Runtime
   overrides: Partial<EffectServiceFactories> = {}): Promise<Service> {
   const make = { initializeKey: initializeEffectKey, openKey: openEffectKey, createService: createHermesService, ...overrides };
   const flags = createToolEffectFlags(options.toolEffectFlags), toolEffectFlags = flags.snapshot();
-  if (!flags.enabled('audit.effectsV1') && !flags.enabled('security.authorityV1')) return make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [],...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{}) });
+  if (!flags.enabled('audit.effectsV1') && !flags.enabled('security.authorityV1')) return make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{}) });
 
   let custody: EffectKeyCustody | undefined, authenticator: EffectAuthenticator | undefined, setupCategory: EffectSetupCategory = 'STORE_ERROR';
   const closeCustody = retryAfterFailure(async () => { await custody?.close(); });
@@ -137,7 +137,7 @@ export async function createProtectedHermesService(store: Store, native: Runtime
   }
 
   let service: Service;
-  try { service = make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId: options.approvedBackendId ?? null, backends: options.backends ?? [],...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{}), ...(authenticator ? { toolEffectAuthenticator: authenticator } : {}) }); }
+  try { service = make.createService(store, native, { toolEffectFlags, ...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{}), ...(authenticator ? { toolEffectAuthenticator: authenticator } : {}) }); }
   catch (error) {
     try { await closeCustody(); } catch (cleanup) { throw new AggregateError([error, cleanup], 'Product Service setup and key cleanup failed.'); }
     throw error;
