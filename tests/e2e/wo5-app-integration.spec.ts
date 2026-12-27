@@ -82,7 +82,7 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(h.unexpected).toEqual([]);expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
  const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});await page.screenshot({path:`${out}/notes-${width}.png`,fullPage:true});
 });
-test('Changes waits for checkpoint support and skips unavailable History',async({page})=>{
+test('Changes waits for checkpoint support and shows unavailable state',async({page})=>{
  await host(page);
  let finishProbe!:()=>void;
  const probe=new Promise<void>(resolve=>{finishProbe=resolve;});
@@ -91,34 +91,14 @@ test('Changes waits for checkpoint support and skips unavailable History',async(
   await route.fulfill({json:{available:false,restore:false}});
  });
  await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
- const source=page.getByRole('tablist',{name:'Changes source'});
- const current=source.getByRole('tab',{name:'Current',exact:true});
- const recorded=source.getByRole('tab',{name:'Recorded',exact:true});
- const history=source.getByRole('tab',{name:'History',exact:true});
- const gitHistory=source.getByRole('tab',{name:'Git history',exact:true});
- await expect(history).toBeEnabled();
- await history.click();
- await expect(page.getByRole('tabpanel',{name:'History',exact:true})).toHaveText('Checking checkpoint support…');
- const historyPanelId=await history.getAttribute('aria-controls');
+ const checkpoints=page.getByRole('button',{name:'Restore a checkpoint',exact:true});
+ await expect(checkpoints).toBeVisible();
+ await checkpoints.click();
+ await expect(page.getByRole('status')).toContainText('Checking checkpoint support…');
  finishProbe();
- await expect(history).toBeDisabled();
- await expect(history).toHaveAttribute('title','Checkpoint history is unavailable: no checkpoint service is connected');
- await expect(history).toHaveAttribute('aria-disabled','true');
- await expect(history).toHaveAttribute('aria-controls',historyPanelId!);
- await expect(page.locator(`[id="${historyPanelId}"]`)).toContainText('Checkpoint history unavailable');
- await expect(page.locator(`[id="${historyPanelId}"]`)).toContainText('No checkpoint service is connected');
- await expect(history).toHaveAttribute('aria-selected','true');
- await expect(history).toBeFocused();
- await page.keyboard.press('ArrowRight');
- await expect(gitHistory).toBeFocused();
- await page.keyboard.press('ArrowLeft');
- await expect(history).toBeFocused();
- await page.keyboard.press('ArrowLeft');
- await expect(recorded).toBeFocused();
- await page.keyboard.press('Home');
- await expect(current).toBeFocused();
- await page.keyboard.press('End');
- await expect(gitHistory).toBeFocused();
+ await expect(page.locator('.file-checkpoints-history-empty')).toContainText('Earlier file versions are not available here.');
+ await page.getByRole('button',{name:'Back',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Git history',exact:true})).toBeVisible();
 });
 
 test('actual terminal selection reaches the same unsent composer and is serialized once by normal Send',async({page})=>{

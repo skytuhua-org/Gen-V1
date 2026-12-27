@@ -37,7 +37,7 @@ test('Memory and Executor output use the same names in the narrow panel launcher
  await expect(launcher.getByRole('button',{name:'Executor output',exact:true})).toBeVisible();
  await launcher.getByRole('button',{name:'Memory',exact:true}).click();
  await expect(panel.getByRole('tab',{name:'Memory',exact:true})).toHaveAttribute('aria-selected','true');
- await expect(panel.getByRole('tabpanel')).toContainText('No notes yet');
+ await expect(panel.getByRole('tabpanel')).toContainText('Write down something the agent should remember in this thread.');
  await openSurface(page,panel,'Executor output');
  const executor=panel.getByRole('tab',{name:'Executor output',exact:true});
  await expect(executor).toHaveAttribute('aria-selected','true');

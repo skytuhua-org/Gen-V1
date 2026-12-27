@@ -132,20 +132,15 @@ test("Files row and tree-toggle accessible names include visible metadata exactl
 	const directory = page.getByRole("button", { name: "next folder", exact: true });
 	await expect(directory).toBeVisible();
 	await directory.click();
-	await expect(
-		page.getByRole("navigation", { name: "Folder breadcrumb" }).getByRole("button", { name: "next", exact: true }),
-	).toHaveAttribute("aria-current", "location");
-	await page
-		.getByRole("navigation", { name: "Folder breadcrumb" })
-		.getByRole("button", { name: "Project files", exact: true })
-		.click();
+	await expect(page.locator(".files-toolbar-folder")).toHaveText("next");
+	await page.getByRole("button", { name: "Parent directory", exact: true }).click();
 	await expect(
 		page.getByRole("button", { name: new RegExp(`^${escapeRegExp(longName)} 10 B file$`) }),
 	).toBeVisible();
 	await notes.click();
-	await toggle.click();
 	await expect(notes).toHaveAttribute("aria-current", "true");
 	await expect(notes).toHaveAccessibleName("notes.txt 2 KB file");
+	await page.getByRole("button", { name: "Back to files", exact: true }).click();
 	const geometry = await page.evaluate(() => ({
 		documentWidth: document.documentElement.scrollWidth,
 		viewportWidth: innerWidth,
@@ -315,7 +310,7 @@ test("folder filter is local, breadcrumb navigates, and empty folders are explic
 		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
 	const initialRequests = requests.length;
-	await page.getByRole("searchbox", { name: "Filter this folder" }).fill("OK");
+	await page.getByRole("searchbox", { name: "Search files" }).fill("OK");
 	await expect(
 		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
@@ -324,18 +319,15 @@ test("folder filter is local, breadcrumb navigates, and empty folders are explic
 	).toHaveCount(0);
 	expect(requests).toHaveLength(initialRequests);
 	await page
-		.getByRole("searchbox", { name: "Filter this folder" })
+		.getByRole("searchbox", { name: "Search files" })
 		.fill("no match");
 	await expect(
-		page.getByText("No matches."),
+		page.getByText("No matching files."),
 	).toBeVisible();
-	await page.getByRole("searchbox", { name: "Filter this folder" }).fill("");
+	await page.getByRole("searchbox", { name: "Search files" }).fill("");
 	await page.getByRole("button", { name: /^next(?:\s|$)/ }).click();
-	await expect(page.getByText("Folder is empty.")).toBeVisible();
-	await page
-		.getByRole("navigation", { name: "Folder breadcrumb" })
-		.getByRole("button", { name: "Project files", exact: true })
-		.click();
+	await expect(page.getByText("This folder is empty.")).toBeVisible();
+	await page.getByRole("button", { name: "Parent directory", exact: true }).click();
 	await expect(
 		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
@@ -437,17 +429,14 @@ test("granted preferred selection and keyboard Select retain the exact thread ow
 	);
 });
 
-test("mobile breadcrumb reopens the folder list after reading a file", async ({page}) => {
+test("mobile back button reopens the folder list after reading a file", async ({page}) => {
  await page.setViewportSize({width:390,height:840});
  const go = await fixture(page);
  await project(page);
  await go();
  await page.getByRole("button", {name: /^ok\.txt(?:\s|$)/}).click();
- const toggle = page.getByRole("button", {name:"Files",exact:true});
- await expect(toggle).toHaveAttribute("aria-expanded","false");
  await expect(page.getByRole("region", {name:"File content"})).toContainText("Current file");
- await page.getByRole("navigation", {name:"Folder breadcrumb"}).getByRole("button", {name:"Project files", exact:true}).click();
- await expect(toggle).toHaveAttribute("aria-expanded","true");
+ await page.getByRole("button", {name:"Back to files",exact:true}).click();
  await expect(page.getByRole("button", {name: /^ok\.txt(?:\s|$)/})).toBeVisible();
 });
 
@@ -728,8 +717,8 @@ test("direct image grant returns to root without retaining a preview or crashing
 	await go();
 	await page.getByRole("button", { name: /^photo\.png(?:\s|$)/ }).click();
 	await expect(page.getByRole("img", { name: "photo.png" })).toBeVisible();
-	await page.getByRole("button", { name: "Granted root", exact: true }).click();
-	await expect(page.getByRole("region", { name: "File content" })).toContainText("Choose a file");
+	await page.getByRole("button", { name: "Back to files", exact: true }).click();
+	await expect(page.getByRole("region", { name: "File content" })).toHaveCount(0);
 	await expect(page.getByRole("img", { name: "photo.png" })).toHaveCount(0);
 	await page.getByRole("button", { name: /^photo\.png(?:\s|$)/ }).click();
 	await expect(page.getByRole("img", { name: "photo.png" })).toBeVisible();
@@ -809,7 +798,7 @@ for (const theme of ["dark", "light"])
 					exact: true,
 				}),
 				preview = page.getByRole("region", { name: "File content" }),
-				toggle = page.getByRole("button", { name: "Files", exact: true });
+				back = page.getByRole("button", { name: "Back to files", exact: true });
 			const file = page.getByRole("button", {
 				name: /^source-0\.txt(?:\s|$)/,
 			});
@@ -818,11 +807,10 @@ for (const theme of ["dark", "light"])
 			await expect(preview.locator(".files-text-lines")).toBeVisible();
 			if (width <= 560) {
 				await expect(list).toBeHidden();
-				await toggle.focus();
+				await back.focus();
 				await page.keyboard.press("Enter");
 				await expect(list).toBeVisible();
-				await expect(toggle).toHaveAttribute("aria-expanded", "true");
-			} else await expect(toggle).toBeHidden();
+			} else await expect(list).toBeVisible();
 			const geometry = await page
 				.getByTestId("files-owner")
 				.evaluate((owner) => {
@@ -1175,10 +1163,10 @@ for (const source of ["project", "granted"])
 				),
 			).toBeVisible();
 			await page
-				.getByRole("searchbox", { name: "Filter this folder" })
+				.getByRole("searchbox", { name: "Search files" })
 				.fill("not-returned");
 			await expect(
-				page.getByText("No matches."),
+				page.getByText("No matching files."),
 			).toBeVisible();
 		},
 	);

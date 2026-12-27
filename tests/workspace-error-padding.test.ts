@@ -16,8 +16,8 @@ describe('workspace panel .error-text padding (#1743)',()=>{
  it('direct panel and content errors get the panel inset',async()=>{
   for(const id of ['panel-err','content-err','review-err']){
    const style=await page.locator('#'+id).evaluate(element=>getComputedStyle(element));
-   expect(style.paddingLeft).toBe('12px');
-   expect(style.paddingRight).toBe('12px');
+   expect(style.paddingLeft).toBe('16px');
+   expect(style.paddingRight).toBe('16px');
    expect(style.paddingTop).toBe('8px');
    expect(style.lineHeight).toBe('18px');
    expect(style.marginLeft).toBe('0px');

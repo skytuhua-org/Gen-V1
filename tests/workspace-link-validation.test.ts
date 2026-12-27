@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {validateLinkNumber} from '../apps/web/src/WorkspaceSurfaceBody.tsx';
+import {validateLinkNumber} from '../apps/web/src/pull-request-utils.ts';
 
 it('accepts base-10 integers inside the int4 range',()=>{
  expect(validateLinkNumber('12')).toBe(12);

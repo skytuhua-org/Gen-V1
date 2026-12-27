@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {extractFileDiff,porcelainStatus} from '../apps/web/src/WorkspaceSurfaceBody';
+import {extractFileDiff,porcelainStatus} from '../apps/web/src/diff-panel-utils';
 
 describe('porcelainStatus',()=>{
  const cases:[string,string,string][]=[
