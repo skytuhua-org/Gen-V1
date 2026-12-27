@@ -12,7 +12,7 @@ Each provider can hold several accounts. In **Settings, Accounts**, open a provi
 
 **Sign-in state.** A sign-in blocks its account only while the sign-in process is alive. Closing or crashing that window frees the account at once. An account that is answering in a chat cannot be signed in again until the answer ends. Signing in again replaces the previous sign-in, for Claude too. **Sign out** removes the credentials from this account's folder; it does not revoke them at the provider.
 
-**Failures.** When a provider does not answer, the chat says why in one sentence: usage limit, sign in again, model not available, chat too long, provider overloaded, or no connection. The sentences are in [provider-failure.ts](../packages/runtime/provider-failure.ts). Provider text is only used to choose one and is never shown or stored.
+**Failures.** When a provider does not answer, the chat says why in one sentence: usage limit, sign in again, model not available, chat too long, provider overloaded, or no connection. The sentences are in [provider-failure.ts](../packages/contracts/provider-failure.ts). Provider text is only used to choose one and is never shown or stored.
 
 The account namespace and picker mechanics are copied/adapted from pinned T3 Code commit `8760d063e903406c8e8f695b0852c0a15fc1e00f`. Exact sources, changes and hashes are recorded in the [third-party attribution](../third-party/t3code/README.md), with the complete MIT license retained for distribution. Existing Pi and official runtimes handle authentication; T3's managed ChatGPT broker, arbitrary environment overrides, automatic account rotation and API-key billing fallback are not introduced.
 

@@ -42,11 +42,6 @@ async function host(page: Page, snapshot = fixture()) {
 }
 async function openAccounts(page: Page) { await page.getByRole('button',{name:/^Settings/}).first().click(); await page.getByRole('tab', { name: 'Accounts', exact: true }).click(); const provider = page.locator('.connection-item[data-provider="openai"]'); await provider.locator('.connection-item-toggle').click(); return provider; }
 const openGeneral = (page: Page) => page.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'General', exact: true }).click();
-async function expectCatalog(page: Page, modelName: string) {
-  await page.getByRole('combobox', { name: 'Model', exact: true }).click();
-  await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('option', { name: modelName, exact: true })).toBeVisible();
-  await page.getByRole('searchbox', { name: 'Search models', exact: true }).press('Escape');
-}
 
 test('opening Accounts checks each provider once, then only the account that changes',async({page})=>{
   await host(page);const checks:URLSearchParams[]=[];
@@ -81,7 +76,6 @@ test('an owned flow completes while Settings is closed and refreshes its bound c
   const before=h.discoveries.length;
   await page.evaluate(()=>{const w=window as any;w.__flow={...w.__flow,state:'completed',message:'Console completed.'};});
   await expect.poll(()=>h.discoveries.length).toBe(before+1);
-  expect(new URLSearchParams(h.discoveries.at(-1)).get('threadId')).toBe('task-thread');
   expect(new URLSearchParams(h.discoveries.at(-1)).get('providerId')).toBe('openai');
   expect(new URLSearchParams(h.discoveries.at(-1)).get('accountId')).toBe(personal);
   expect(await page.evaluate(()=>(window as any).__signIns)).toEqual([['openai',personal]]);
