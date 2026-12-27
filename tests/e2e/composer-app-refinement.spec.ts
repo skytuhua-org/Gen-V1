@@ -131,7 +131,7 @@ test('empty workspace entrance honors every motion policy',async({page})=>{
 for(const dismissal of ['Cancel','Add resource'] as const)test(`resource picker ${dismissal} preserves a newly focused composer before its deferred frame`,async({page})=>{
  const host=await fixture(page),settings=page.getByRole('button',{name:'Settings',exact:true});
  await settings.click();
- await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Agent',exact:true}).click();
+ await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Projects and files',exact:true}).click();
  await page.locator('[data-setting-id="project-overview"]').getByRole('button',{name:'Add',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true});await expect(dialog).toBeVisible();
  if(dismissal==='Add resource')await dialog.getByRole('textbox',{name:'Absolute local path',exact:true}).fill('C:/fixture/first');
@@ -153,7 +153,7 @@ for(const dismissal of ['Cancel','Add resource'] as const)test(`resource picker 
 
 test('resource picker keyboard dismissal restores its opener when focus was not moved',async({page})=>{
  await fixture(page);const settings=page.getByRole('button',{name:'Settings',exact:true});await settings.click();
- await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Agent',exact:true}).click();
+ await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('tab',{name:'Projects and files',exact:true}).click();
  await page.locator('[data-setting-id="project-overview"]').getByRole('button',{name:'Add',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true});await expect(dialog).toBeVisible();
  await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(settings).toBeFocused();
@@ -217,10 +217,10 @@ test('started chat opens a new draft in the chosen project and retains its origi
  await page.getByRole('dialog',{name:'Select project',exact:true}).getByRole('option',{name:'Second project',exact:true}).click();await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toHaveCount(0);
  await expect(page.locator('.breadcrumb')).toContainText('New conversation');await expect(page.locator('.breadcrumb-project')).toHaveAttribute('title','Second project');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('');
  expect(host.workspaceCommands.filter(value=>value.type==='workspace.project.connect')).toEqual([]);expect(host.snapshot.threads[0].projectId).toBe('first');
- await page.getByRole('button',{name:'Original chat Ready',exact:true}).click();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Original draft stays here');
+ await page.getByRole('button',{name:/^Settled \d+$/}).click();await page.getByRole('button',{name:'Original chat Ready',exact:true}).click();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Original draft stays here');
 });
 
-test('chat header omits retired controls while sidebar rename and archive remain available and detach stays desktop-only',async({page})=>{
+test('chat header omits retired controls while sidebar rename, settle and delete remain available and detach stays desktop-only',async({page})=>{
  await fixture(page);
  const header=page.locator('.workspace-header');
  await expect(header.locator('.desktop-window-actions,.header-thread-status,.thread-menu-wrap')).toHaveCount(0);
@@ -231,7 +231,7 @@ test('chat header omits retired controls while sidebar rename and archive remain
  await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Original chat',exact:true})}).hover();
  await page.getByRole('button',{name:'Options for Original chat',exact:true}).click();
  await expect(page.getByRole('menuitem',{name:'Rename',exact:true})).toBeVisible();
- await expect(page.getByRole('menuitem',{name:'Archive',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:/^(Settle|Un-settle)$/})).toBeVisible();await expect(page.getByRole('menuitem',{name:'Delete…',exact:true})).toBeVisible();
  await expect(page.getByRole('menuitem',{name:'Detach thread',exact:true})).toHaveCount(0);
 });
 
