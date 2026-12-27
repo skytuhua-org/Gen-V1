@@ -3274,6 +3274,12 @@ class Worker:
                     self.agent.client.close()
                 before = copy.deepcopy(self.history)
                 protection = None
+                # The user asked for a summary. Without one the conversation stays as it is,
+                # while an automatic compaction may still fall back to a shorter list of facts.
+                compressor = getattr(self.agent, "context_compressor", None)
+                fallback_allowed = getattr(compressor, "abort_on_summary_failure", None)
+                if fallback_allowed is not None:
+                    compressor.abort_on_summary_failure = True
                 try:
                     with self.native_compaction(params, before) as protection:
                         messages, _ = self.agent._compress_context(copy.deepcopy(before), self.agent._cached_system_prompt or "", force=True)
@@ -3297,12 +3303,19 @@ class Worker:
                         raise
                     protection.reason = failure.reason
                     messages = before
+                finally:
+                    if fallback_allowed is not None:
+                        compressor.abort_on_summary_failure = fallback_allowed
                 if protection is not None:
                     messages = protection.active_messages if protection.committed else before
                 else:
                     self.history = messages
                     self.save_session()
-                return {"messages": messages, "compacted": messages != before, "usage": list(self.native_usage), **({"protection": protection.receipt()} if protection is not None else {})}
+                unchanged = {}
+                if messages == before:
+                    failed = getattr(compressor, "_last_compress_aborted", False) is True
+                    unchanged = {"unchanged": "summary_failed" if failed else "not_needed", "detail": str(getattr(compressor, "_last_summary_error", None) or "")[:500]}
+                return {"messages": messages, "compacted": messages != before, **unchanged, "usage": list(self.native_usage), **({"protection": protection.receipt()} if protection is not None else {})}
             finally:
                 with self.state_lock:
                     self.active_owner = False

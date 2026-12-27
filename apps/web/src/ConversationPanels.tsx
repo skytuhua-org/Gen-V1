@@ -1,5 +1,5 @@
 import {useLayoutEffect,useEffect,useId,useRef,useState} from 'react';
-import {ArrowUp,Check,ChevronDown,CircleStop,X} from 'lucide-react';
+import {ArrowUp,Check,ChevronDown,CircleHelp,CircleStop,LoaderCircle,X} from 'lucide-react';
 import type {InputRequest,Operation,Snapshot,Thread} from '../../../packages/contracts';
 import {command} from './api';
 import {journalCompareAndSwap,journalGeneration,journalRead,journalWrite} from './journal';
@@ -11,6 +11,7 @@ import {ActionDetails,Dialog,messageOf,OperationExecutionPolicy} from './app-pan
 import {Select} from '../../../packages/ui-shell/Select';
 import {OperationProjectTrust,OperationProjectTrustStatus,type ProjectTrustReadiness} from './OperationProjectTrust';
 import {OperationExecutionReviewPanel} from './OperationExecutionReview';
+import {operationView} from './operation-view';
 import type {SharedAgentComposers} from './agents-workspace/composer';
 
 export const visibleInputRequest = (item: InputRequest, threadId: string | undefined) => item.threadId === threadId && (item.status === 'pending' || (item.status === 'accepted' && Boolean(item.presentation)));
@@ -93,7 +94,7 @@ export function InputDecision({ request, refresh, snapshot }: { request: InputRe
   const picked = choice?.name ? values[choice.name] : text;
   return <section className="decision is-open" aria-label={request.title}>
     <div className="decision-row">
-      <span className="pending-dot" />
+      <span className="decision-icon" aria-hidden="true"><CircleHelp/></span>
       <div className="decision-title"><strong>{request.title}</strong>{request.prompt.trim() && request.prompt.trim() !== request.title.trim() && <Markdown text={request.prompt} />}</div>
       {choice && <div className="decision-actions">{skip}{choice.options.map((option, index) => <button key={index} type="button" className={option === picked ? 'primary' : 'secondary'} disabled={busy || !ready} onClick={() => void respond(false, { value: choice.name ? { [choice.name]: option } : option })}>{display(option)}</button>)}</div>}
     </div>
@@ -110,7 +111,7 @@ export function OperationDecision({ operation, refresh, owner }: { operation: Op
   const [projectTrust, setProjectTrust] = useState<ProjectTrustReadiness>();
   const trustKey = JSON.stringify([operation.threadId, operation.id, operation.revision, observationKey, owner?.mode, owner?.kind, owner?.sideParentId ?? null]);
   const trustReady = operation.kind !== 'repository.test' || projectTrust?.key === trustKey && projectTrust.allowed;
-  const caption = operation.description.replace(/\s+(?:and\s+)?(?:resource\s+)?version\s+[a-f0-9]{64}\b/gi, '').replace(/\bSHA-256\s+[a-f0-9]{64}\b/gi, 'its recorded SHA-256').replace(/\b[a-f0-9]{64}\b/gi, 'its recorded hash').replace(/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi, 'the recorded operation');
+  const view = operationView(operation), caption = operation.status === 'succeeded' ? view.done : view.title;
   const approve = operation.status === 'prepared' && !operation.approved;
   const reconcile = operation.status === 'unknown';
   const execute = async (type: string, resolution?: 'failed' | 'cancelled') => { if (type === 'operation.approve' && !trustReady) return; setBusy(true); setError(''); try { const observed = await command(type, { operationId: operation.id, revision: operation.revision, ...(resolution ? { resolution } : {}) }, operation.threadId) as { status?: string } | undefined; if (type === 'operation.reconcile' && !resolution) setUnresolved(observed?.status === 'unknown'); await refresh(); } catch (error) { setError(messageOf(error)); } finally { setBusy(false); } };
@@ -123,16 +124,18 @@ export function OperationDecision({ operation, refresh, owner }: { operation: Op
   }
   return <section className="decision is-open" data-operation-id={operation.id} aria-label={approve ? 'Operation approval' : 'Operation outcome'}>
     <div className="decision-row">
-      <span className="pending-dot" data-running={operation.status === 'running'} />
+      <span className="decision-icon" aria-hidden="true">{operation.status === 'running' ? <LoaderCircle className="spinning"/> : view.icon}</span>
       <div className="decision-title">
         <button type="button" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}><strong>{caption}</strong><ChevronDown size={14} aria-hidden="true" /></button>
+        {view.detail && <p className="decision-preview">{view.detail}</p>}
+        {view.note && <p className="muted">{view.note}</p>}
         <OperationExecutionPolicy kind={operation.kind}/>
         {reconcile && <p className="muted">{unresolved ? 'The result is still unknown. Inspect again, or mark it failed or cancelled to continue.' : 'It is unclear whether this finished. Inspecting only looks; it never runs it again.'}</p>}
       </div>
       {approve || reconcile ? <div className="decision-actions">
         {approve && <button className="quiet" aria-label="Decline operation" disabled={busy} onClick={() => void execute('operation.reject')}>Decline</button>}
         {reconcile && unresolved && <><button className="quiet" disabled={busy} onClick={() => void execute('operation.reconcile', 'cancelled')}>Mark outcome cancelled</button><button className="quiet" disabled={busy} onClick={() => void execute('operation.reconcile', 'failed')}>Mark outcome failed</button></>}
-        <button className={approve ? 'primary' : 'secondary'} aria-label={approve && !busy ? 'Approve operation' : undefined} disabled={busy || approve && !trustReady} onClick={() => void execute(reconcile ? 'operation.reconcile' : 'operation.approve')}>{busy ? 'Checking…' : reconcile ? 'Inspect outcome' : 'Approve'}</button>
+        <button className={approve ? 'primary' : 'secondary'} aria-label={approve && !busy && view.action === 'Approve' ? 'Approve operation' : undefined} disabled={busy || approve && !trustReady} onClick={() => void execute(reconcile ? 'operation.reconcile' : 'operation.approve')}>{busy ? 'Checking…' : reconcile ? 'Inspect outcome' : view.action}</button>
       </div> : <span className="muted">{operation.status === 'running' ? 'Running' : 'Approved'}</span>}
     </div>
     {approve && operation.kind === 'repository.test' && <OperationProjectTrust key={trustKey} operation={operation} owner={owner} ownerKey={trustKey} onReady={setProjectTrust}/>}

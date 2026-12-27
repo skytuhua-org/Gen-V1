@@ -8,7 +8,7 @@ import {
   type MutableRefObject,
   type RefObject,
 } from 'react';
-import { ArrowUp } from 'lucide-react';
+import { ArrowUp, MessageCircleMore, Sparkles } from 'lucide-react';
 import type {
   ArtifactRecord,
   Message,
@@ -53,6 +53,7 @@ export interface TranscriptProps {
   theme: 'light' | 'dark';
   preferences: UiPreferences;
   draftProjectName?: string;
+  draftGroupName?: string;
   models: ModelInfo[];
   fileRefContext: FileReferenceContextValue | null;
   findScopeRef: RefObject<HTMLDivElement | null>;
@@ -78,6 +79,7 @@ export function Transcript({
   theme,
   preferences,
   draftProjectName,
+  draftGroupName,
   models,
   fileRefContext,
   findScopeRef,
@@ -444,6 +446,7 @@ export function Transcript({
                         key={panelThread?.id ?? 'empty'}
                         needsSetup={!models.length}
                         projectName={panelThread?.projectName ?? (isActivePanel ? draftProjectName : undefined)}
+                        groupName={panelThread?.group?.name ?? (isActivePanel ? draftGroupName : undefined)}
                         onConnect={onConnectModel}
                         onProject={() => onSelectProject(panelThread?.id)}
                       />
@@ -513,7 +516,7 @@ export function Transcript({
                     </button>
                   )}
                   {messageRows.map(({ message, updates }, rowIndex) => {
-                    const roleLabel = messageRoleLabel(message.role);
+                    const roleLabel = message.from ? `Agent in ${message.from.title}` : messageRoleLabel(message.role);
                     const hasTime = Boolean(!updates && formatMessageTime(message.createdAt, preferences.timeFormat));
                     return (
                       <Fragment key={message.id}>
@@ -521,7 +524,7 @@ export function Transcript({
                         <div
                           data-message-id={message.id}
                           data-arrival={liveMessages.current.has(message.id) ? 'true' : undefined}
-                          className={`message message-${message.role}`}
+                          className={message.from ? 'message message-agent' : `message message-${message.role}`}
                         >
                           <span className="sr-only">{roleLabel}</span>
                           <div className="message-content">
@@ -538,8 +541,10 @@ export function Transcript({
                               </FileReferenceProvider>
                             ) : message.role === 'user' ? (
                               <>
-                                <UserPromptDisclosure text={message.content} />
+                                {message.from && <p className="message-from"><MessageCircleMore size={14} aria-hidden="true"/><strong>{message.from.title}</strong> {message.from.reply ? 'answered' : 'asks'}</p>}
+                                {message.from ? <Markdown text={message.content} /> : <UserPromptDisclosure text={message.content} />}
                                 <MessageAttachments attachments={message.attachments} />
+                                {message.skills && <ul className="message-attachments" aria-label="Skills">{message.skills.map(skill => <li key={skill} className="message-attachment-item"><span className="message-attachment-chip"><Sparkles size={12} aria-hidden="true" />{skill}</span></li>)}</ul>}
                               </>
                             ) : (
                               <Markdown text={message.content} />
@@ -547,7 +552,9 @@ export function Transcript({
                             {!updates && message.ciFailure && <CiMessageChip failure={message.ciFailure} />}
                             {!updates && <CopyButton text={message.content} label="Copy message" />}
                           </div>
-                          {hasTime && (
+                          {snapshot.waitingMessages?.includes(message.id) ? (
+                            <div className="message-meta" role="status">Waiting for the agent to read this</div>
+                          ) : hasTime && (
                             <div className="message-meta">
                               <MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat} />
                             </div>

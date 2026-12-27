@@ -19,14 +19,21 @@ export function replaceCommandToken(text: string, token: CommandToken) {
   return {text: head + (collapse ? tail.slice(1) : tail), caret: token.start};
 }
 export type CommandMode = 'plan' | 'build';
-export interface BuiltinCommand {id: 'model' | 'plan' | 'build'; description: string}
+/** Commands that need a chat with messages. */
+export type ChatCommand = 'side' | 'compact' | 'learn';
+export interface BuiltinCommand {id: 'model' | 'plan' | 'build' | ChatCommand; description: string; alias?: string}
+const chatCommands: Record<ChatCommand, Omit<BuiltinCommand, 'id'>> = {
+  side: {description: 'Ask a side question while the main work continues', alias: 'btw'},
+  compact: {description: 'Shorten the context: the model gets a summary of the older messages'},
+  learn: {description: 'Save what worked in this chat as a skill'},
+};
 export function builtinCommands(): BuiltinCommand[] {
   return [{id: 'model', description: 'Choose a model'}, {id: 'plan', description: 'Switch to Plan'}, {id: 'build', description: 'Switch to Build'}];
 }
 /** The already-active mode's command is a no-op: /plan maps to 'plan', /build to Build. */
-export function builtinOptions(query: string, mode?: CommandMode): BuiltinCommand[] {
+export function builtinOptions(query: string, mode?: CommandMode, chat: readonly ChatCommand[] = []): BuiltinCommand[] {
   const activeModeId = mode === 'plan' ? 'plan' : mode === 'build' ? 'build' : null;
-  return builtinCommands().filter(item => item.id.includes(query.toLowerCase()) && item.id !== activeModeId);
+  return [...builtinCommands(), ...chat.map(id => ({id, ...chatCommands[id]}))].filter(item => (item.id.includes(query.toLowerCase()) || item.alias?.startsWith(query.toLowerCase())) && item.id !== activeModeId);
 }
 export const skillBindingSchema = z.strictObject({
   id: z.string().uuid(), name: z.string().min(1).max(240), source: z.string().min(1).max(240),

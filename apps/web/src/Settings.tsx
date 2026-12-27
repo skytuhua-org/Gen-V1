@@ -23,6 +23,7 @@ import { useDesktop } from './desktop-context';
 import { Connections } from './Connections';
 import { SkillLibrary } from './SkillLibrary';
 import { IntegrationSettings } from './IntegrationSettings';
+import { McpServerSettings } from './McpServerSettings';
 import { UpdateControl } from './UpdateControl';
 import { AppearanceSettings } from './AppearanceSettings';
 import { StartupSettings } from './StartupSettings';
@@ -356,6 +357,7 @@ export function SettingsView({data, modelError, refresh, loadModels, addResource
         <PersonalInstructionsCard enabled={preferences.personalInstructionsEnabled} update={patch => void update(patch)} desktop={desktop?.bridge}/>
         <div className="settings-box">{row('project-overview', <div className="settings-inline-controls">{!data.resources.length && <span className="settings-state">None yet</span>}<button type="button" className="secondary" onClick={addResource}>Add</button></div>)}{data.resources.length > 0 && grantRecords}</div>
         <div data-setting-id="harness-skills"><SkillLibrary snapshot={data} refresh={guardedRefresh} busy={busy}/></div>
+        <div data-setting-id="mcp-servers"><McpServerSettings/></div>
         <div data-setting-id="harness-integrations"><IntegrationSettings/></div>
         {advanced(<>
           <SettingsFold id="agent-file-protection" title="Protected files"><AgentFileProtection projects={data.projects.map(project => ({id: `project:${project.id}`, label: project.name}))} busy={busy}/></SettingsFold>

@@ -43,7 +43,7 @@ export function ownedCompactionOutcome(thread: Thread | undefined, outcome: Comp
 }
 export function compactionOutcomeText(outcome: CompactionOutcomeV1): string {
   if (outcome.status === 'cancelled') return 'Context compaction cancelled';
-  if (outcome.status === 'failed') return 'Context compaction failed';
+  if (outcome.status === 'failed') return outcome.message ?? 'Context compaction failed';
   const before = outcome.beforeContextTokens, after = outcome.afterContextTokens;
   return contextTokenCount(before) && contextTokenCount(after) && after < before ? `Context compacted — freed ${contextNumber(before - after)} tokens` : 'Context compacted';
 }
@@ -169,7 +169,7 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     requested ? 'Result not reported' : '');
   const failure = error || (reported?.status === 'failed' ? reported.error || 'Context could not be compacted. Try again.' : '');
   const hasSession = knownPercent(usage?.sessionPercent);
-  const hasWeekly = knownPercent(usage?.weeklyPercent);
+  const hasWeekly = knownPercent(usage?.weeklyPercent), cached = usage?.cacheReadTokens ?? 0;
   const closeInspector = () => { intentionalClose.current = true; close(); };
   return <Popover anchor={anchor} contentRef={panel} initialFocus={panel} focusMode="nonmodal" open width={248} height={240} contentSized preferredSide="above" align="end"
     role="dialog" aria-label="Context usage" id={panelId} tabIndex={-1} className="context-inspector" onDismiss={closeInspector}
@@ -186,7 +186,8 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
       <strong>{measured ? `${Math.round(measured.ratio)}%` : 'Not reported'}</strong>
       {measured && <span className="context-inspector-total">{contextNumber(measured.used)} of {contextNumber(measured.total)} tokens</span>}
     </header>
-    {(hasSession || hasWeekly) && <dl className="context-limits">
+    {(hasSession || hasWeekly || cached > 0) && <dl className="context-limits">
+      {cached > 0 && <div title="Text the provider already knew from the last request. It is faster and costs less."><dt>Read from cache</dt><dd>{contextNumber(cached)} tokens</dd></div>}
       {hasSession && <><div><dt>Session limit</dt><dd>{usagePercent(usage!.sessionPercent)}</dd></div></>}
       {hasWeekly && <><div><dt>Weekly limit</dt><dd>{usagePercent(usage!.weeklyPercent)}</dd></div></>}
     </dl>}

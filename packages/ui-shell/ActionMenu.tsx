@@ -86,7 +86,7 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
           if (open) navigation.focus(navigation.edge(start.current)); else onOpenChange(true);
         }
       }}>{icon}{!iconOnly && <>{label}<ChevronDown size={12} aria-hidden="true" /></>}</button>}
-    <Popover anchor={anchor} getAnchorRect={getAnchorRect} contentRef={content} open={open && !effectivelyDisabled} width={menuWidth} height={menuHeight ?? Math.min(420, items.length * 36 + 26)} contentSized preferredSide="below"
+    <Popover anchor={anchor} getAnchorRect={getAnchorRect} contentRef={content} open={open && !effectivelyDisabled} width={menuWidth} height={menuHeight ?? Math.min(560, items.reduce((height, item) => height + (item.disabled && item.title ? 72 : 36), 26))} contentSized preferredSide="below"
       id={id} role="menu" aria-label={label} tabIndex={-1} className={`ui-control-popup${menuClassName ? ' ' + menuClassName : ''}`} data-popover-motion
       onDismiss={() => onOpenChange(false)} onKeyDown={navigation.onKeyDown}
       onReady={() => { content.current?.focus(); navigation.focus(navigation.edge(start.current)); }}>

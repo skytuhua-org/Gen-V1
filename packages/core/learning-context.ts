@@ -11,6 +11,8 @@ export function skillLearningPolicy(authoring: boolean): string {
  return [SKILL_USE, authoring ? SKILL_AUTHORING : 'Reuse matching skills. Save reusable procedures and verified pitfalls. Exclude task diaries, transient failures, secrets and unverified claims.', SKILL_AUTHORITY].join(' ');
 }
 export const SKILL_LEARNING_POLICY=skillLearningPolicy(true);
+/** The original engine writes this prompt with its own tool names. */
+export const LEARN_TOOL_NOTE='\n\nTool names in this request come from the original engine. Use the tools of this conversation that do the same work. If no tool can read a source, say so instead of guessing.';
 export const LEARN_REQUEST='The user invoked /learn. Distill the current successful workflow or explicitly supplied/granted sources into a reusable skill. Inspect existing skills first and extend a matching procedure. Use references for reusable detail. Preserve provenance and limitations. Do not invent access to URLs/files, silently install anything, or turn unresolved failures into reliable instructions. If nothing reusable is established, say so.';
 
 const sqlJson=(path:string):string=>`CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;

@@ -17,6 +17,8 @@ export interface SkillCatalogCapabilityProvider {
  read(context:SkillCatalogQuery):Promise<CatalogInventory>;
  /** Host-owned revision covering every inventory/custody/authority change. Null or absence requires a live read. */
  cacheRevision?(context:SkillCatalogQuery):string|null;
+ /** The inventory depends on the thread or project of the query. */
+ contextual?:boolean;
 }
 export const personalScope={kind:'personal'} as const;
 export const unavailable=(reason:Extract<SkillAvailability,{status:'unavailable'}>['reason']):SkillAvailability=>({status:'unavailable',reason});
@@ -55,10 +57,14 @@ export function validateCatalogInventory(value:unknown):CatalogInventory{
 type ResolvedInventory=CatalogInventory&{revision:string};
 export class SkillCatalogRepository {
  private readonly secret=randomBytes(32);
+ private readonly listCacheMs:number;
+ private readonly lists=new Map<string,{at:number;promise:Promise<CatalogInventory>;refreshing:boolean}>();
+ /** Which provider a source came from, so using one skill does not read every skill folder again. */
+ private readonly owners=new Map<string,number>();
  private readonly inventoryTtlMs:number;
  private readonly inventoryCacheSize:number;
  private readonly inventories=new Map<string,{at:number;promise:Promise<CatalogInventory>}>();
- constructor(private readonly providers:readonly SkillCatalogCapabilityProvider[],readonly scope:SkillCatalogScope=personalScope,options:{inventoryTtlMs?:number;inventoryCacheSize?:number}={}){this.inventoryTtlMs=options.inventoryTtlMs??2000;this.inventoryCacheSize=options.inventoryCacheSize??8;}
+ constructor(private readonly providers:readonly SkillCatalogCapabilityProvider[],readonly scope:SkillCatalogScope=personalScope,options:{inventoryTtlMs?:number;inventoryCacheSize?:number;listCacheMs?:number}={}){this.listCacheMs=options.listCacheMs??0;this.inventoryTtlMs=options.inventoryTtlMs??2000;this.inventoryCacheSize=options.inventoryCacheSize??8;}
  private async readProvider(provider:SkillCatalogCapabilityProvider,index:number,query:SkillCatalogQuery):Promise<CatalogInventory>{
   const revision=provider.cacheRevision?.(query);
   const read=async()=>validateCatalogInventory(await provider.read(query));
@@ -77,11 +83,26 @@ export class SkillCatalogRepository {
    return structuredClone(inventory);
   }catch(error){if(this.inventories.get(key)===cached)this.inventories.delete(key);throw error;}
  }
- private async inventory(query:SkillCatalogQuery):Promise<ResolvedInventory>{
+ /** A list may be a few minutes old while it refreshes. Using a skill always goes through checkReference, which reads the files again. */
+ private async listed(provider:SkillCatalogCapabilityProvider,index:number,query:SkillCatalogQuery):Promise<CatalogInventory>{
+  if(!this.listCacheMs||provider.cacheRevision)return this.readProvider(provider,index,query);
+  const key=JSON.stringify([index,...(provider.contextual?[query.threadId,query.projectId]:[])]),known=this.lists.get(key),age=known?Date.now()-known.at:Infinity;
+  if(!known||age>this.listCacheMs*20||age>this.listCacheMs&&!known.refreshing){
+   const promise=this.readProvider(provider,index,query),next={at:Date.now(),promise,refreshing:false};
+   if(known&&age<=this.listCacheMs*20){known.refreshing=true;void promise.then(()=>{this.lists.set(key,next);},()=>{known.refreshing=false;});return known.promise;}
+   this.lists.set(key,next);while(this.lists.size>64)this.lists.delete(this.lists.keys().next().value!);
+   promise.catch(()=>{if(this.lists.get(key)===next)this.lists.delete(key);});
+   return promise;
+  }
+  return known.promise;
+ }
+ private async inventory(query:SkillCatalogQuery,list=false,only?:number):Promise<ResolvedInventory>{
   const all:CatalogInventory={sources:[],items:[]};
-  for(const [index,provider]of this.providers.entries()){if(JSON.stringify(provider.scope)!==JSON.stringify(this.scope))continue;const value=await this.readProvider(provider,index,query);all.sources.push(...value.sources);all.items.push(...value.items);}
+  const values=await Promise.all(this.providers.flatMap((provider,index)=>JSON.stringify(provider.scope)!==JSON.stringify(this.scope)||only!==undefined&&only!==index?[]:[(list?this.listed(provider,index,query):this.readProvider(provider,index,query)).then(value=>({...value,index}))]));
+  for(const value of values){all.sources.push(...value.sources);all.items.push(...value.items);}
   if(all.sources.length>512||all.items.length>20000)fail('RESOURCE_LIMIT','The catalog exceeds its inventory limit.');
   if(new Set(all.sources.map(s=>s.id)).size!==all.sources.length||new Set(all.items.map(i=>i.entry.id)).size!==all.items.length)fail('INVALID_SKILL_CATALOG','Catalog identities must be unique.');
+  for(const {sources,index}of values)for(const source of sources)this.owners.set(source.id,index);
   all.sources.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);all.items.sort((a,b)=>a.entry.id<b.entry.id?-1:a.entry.id>b.entry.id?1:0);
   const revision=catalogHash({sources:all.sources,entries:all.items.map(i=>i.entry)});return{...all,revision};
  }
@@ -95,7 +116,7 @@ export class SkillCatalogRepository {
   }
   // A signed cursor binds the current inventory; retained data alone cannot
   // prove that a source is still available or its custody is unchanged.
-  const inventory=await this.inventory(query);
+  const inventory=await this.inventory(query,true);
   if(expected&&expected!==inventory.revision)fail('SKILL_CATALOG_CHANGED','The catalog changed. Start again from its first page.');
   const terms=(query.query??'').toLowerCase().trim().split(/\s+/).filter(Boolean);
   const entries=inventory.items.map(i=>i.entry);
@@ -111,10 +132,10 @@ export class SkillCatalogRepository {
   if(next<matching.length){if(!skills.length)fail('RESOURCE_LIMIT','A catalog entry exceeds the response limit.');const payload=Buffer.from(JSON.stringify({context,offset:next,revision:inventory.revision})).toString('base64url');nextCursor=payload+'.'+createHmac('sha256',this.secret).update(payload).digest('base64url');}
   return skillCatalogPageSchema.parse({scope:this.scope,sources:inventory.sources,skills,inventoryRevision:inventory.revision,nextCursor});
  }
- /** Freshness/custody inspection only. SKSEND must independently admit and materialize on Send. */
+ /** Reads the source of one skill again; sending it reads its files as well. */
  async checkReference(input:SkillReference,context:SkillCatalogQuery={}):Promise<CatalogCustody>{
   const ref=skillReferenceSchema.parse(input);if(JSON.stringify(ref.scope)!==JSON.stringify(this.scope))fail('CAPABILITY_DENIED','This catalog scope is unavailable.');
-  const inventory=await this.inventory(skillCatalogQuerySchema.parse(context)),item=inventory.items.find(i=>i.entry.id===ref.skillId&&i.entry.sourceId===ref.sourceId);
+  const inventory=await this.inventory(skillCatalogQuerySchema.parse(context),false,this.owners.get(ref.sourceId)),item=inventory.items.find(i=>i.entry.id===ref.skillId&&i.entry.sourceId===ref.sourceId);
   if(!item?.entry.ref||!item.custody||JSON.stringify(skillReferenceSchema.parse(item.entry.ref))!==JSON.stringify(ref))fail('SKILL_CATALOG_CHANGED','This skill changed or is unavailable. Select it again.');
   return structuredClone(item!.custody!);
  }

@@ -512,8 +512,12 @@ export class Store {
       return message;
     });
     this.assertValidEntityJson('skillProposal');
+    const waitingMessages = threads.filter(thread => thread.runId).flatMap(thread => {
+      const inputs = this.all<{ runId: string | null; status: string; messageId?: string; enteredRuntime?: boolean }>('outbox', thread.id).filter(input => input.runId === thread.runId || input.status === 'persisted');
+      return inputs.some(input => input.enteredRuntime) ? inputs.flatMap(input => !input.enteredRuntime && input.status !== 'handled' && input.messageId ? [input.messageId] : []) : [];
+    });
     return {
-      seq: this.sequence, threads, archivedThreads: allThreads.filter(thread => archived.has(thread.id)), messages, messagesTruncated, artifacts, userStates: visible("userState"),
+      seq: this.sequence, threads, archivedThreads: allThreads.filter(thread => archived.has(thread.id)), messages, messagesTruncated, waitingMessages, artifacts, userStates: visible("userState"),
 
       data, requests, accounts: this.all('account'), skills:this.all<import('../contracts/skills.ts').SkillSummary>('skill').map(skill=>{const usage=skillUsage.get(skill.name);return usage?{...skill,useCount:usage.count,lastUsedAt:usage.lastUsedAt}:skill;}),skillProposals:(this.db.prepare(`SELECT json_remove(CASE WHEN json_valid(body)=1 THEN body END,'$.operations') AS body FROM entities WHERE kind=? AND ${sqliteJson('body','$.status')}='pending'`).all('skillProposal') as {body:string}[]).map(row=>parseDurableJson(row.body, { table: 'entities', kind: 'skillProposal' }) as import('../contracts/skills.ts').SkillProposalSummary),learning:this.get('learningStatus','global')??{supported:false,status:'idle',lastReview:null},operations: visible("operation"), resources: visible("resource"), memory: visible('taskMemory'), turnTimings: visible('turnTiming'),
       usage: Object.fromEntries((() => {

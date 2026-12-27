@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AppWindow, Columns2, Menu, PanelLeftOpen, PanelRight, WifiOff, X } from 'lucide-react';
-import type { CompactionOutcomeV1, Snapshot, Thread, WorkspaceEvent } from '../../../packages/contracts';
+import type { CompactionOutcomeV1, Snapshot, Thread, ThreadGroup, WorkspaceEvent } from '../../../packages/contracts';
 import { getPreferences } from '../../../packages/contracts/preferences';
 import type { PanelBinding } from '../../../packages/contracts/workspace.ts';
 import { ApiError, bootstrap, command, getSnapshot, searchThreadMessages, subscribe } from './api';
@@ -51,7 +51,10 @@ import { animateTask, reducedMotion } from './task-motion';
 import type { TerminalExcerptComposer } from './TerminalBody';
 import { delegatedThread, hasPinnedAccount, threadParent } from './thread-helpers';
 import { dedupeReplayedFrames } from './thread-messages';
+import type { ThreadNavigationRow } from '../../../packages/contracts/shell-read-models';
 import { matchingThreads, type HistoricalThreadMatches } from './thread-search';
+import { changedFiles, sidebarDetails, threadGroups, threadProjects } from './sidebar-rows';
+import { ThreadGroupDialog } from './ThreadGroupDialog';
 import { displayThreadTitle } from './thread-title';
 import { Transcript } from './Transcript';
 import { useAppearance } from './useAppearance';
@@ -180,6 +183,8 @@ export function App({ chat }: { chat?: ChatOnly }) {
     try { return readString(storageKeys.selectedThread) || null; } catch { return null; }
   });
   const [draftProjectId, setDraftProjectId] = useState<string | undefined>(undefined);
+  const [draftGroup, setDraftGroup] = useState<ThreadGroup | undefined>(undefined);
+  const [groupDialog, setGroupDialog] = useState<{ thread: ThreadNavigationRow; rename?: ThreadGroup } | null>(null);
   const liveMessages = useRef(new Set<string>());
   const liveTurns = useRef(new Set<string>());
   const entryThread = useRef(selectedId);
@@ -398,9 +403,8 @@ export function App({ chat }: { chat?: ChatOnly }) {
     if (!reduction.outcome) return;
     const outcome = reduction.outcome;
     toast(compactionOutcomeText(outcome), {
-      tone: outcome.status === 'failed' ? 'error' : 'info',
+      tone: outcome.status === 'failed' && outcome.reason !== 'not_needed' ? 'error' : 'info',
       key: compactionOutcomeKey(outcome),
-      title: 'Context inspector',
       durationMs: 5000,
       silent: openCompactionInspectors.current.has(outcome.threadId),
     });
@@ -542,6 +546,13 @@ export function App({ chat }: { chat?: ChatOnly }) {
     setSidebarOpen(false);
     setLayout(value => ({ ...value, rightPanelOpen: false, beside: [...besideIds, id].slice(-MAX_BESIDE) }));
   };
+  /** An unused side chat is opened again instead of piling up. */
+  const askSide = async (parentId: string) => {
+    const { threads, messages } = snapshotRef.current, unused = threads.find(item => item.sideParentId === parentId && !messages.some(message => message.threadId === item.id));
+    const id = unused?.id ?? ((await command('thread.create', { sideParentId: parentId })).result as { id: string }).id;
+    await refresh();
+    if (mobile) select(id); else openBeside(id);
+  };
   const popOut = async (id: string) => {
     if (focusOpenChat(id) && !besideIds.includes(id)) return;
     if (besideUnsaved.current.has(id) || Object.values(dirtyWidgets).includes(id)) { toast(UNSAVED_CHAT); return; }
@@ -582,6 +593,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
       const result = receipt.result as { id?: string; threadId?: string; thread?: { id?: string } } | null;
       const id = result?.id ?? result?.threadId ?? result?.thread?.id ?? (await getSnapshot()).threads.find(item => !before.has(item.id))?.id;
       if (!id) throw new Error('The new thread was not returned by the host.');
+      if (draftGroup) await command('thread.group', { group: draftGroup }, id).catch(cause => reportError(messageOf(cause)));
       // Migrate before publishing the thread: its keyed composer must recover the
       // newest draft, and pending actions remain guarded across that remount.
       await prepare?.(id);
@@ -609,15 +621,17 @@ export function App({ chat }: { chat?: ChatOnly }) {
   };
 
   // An omitted project means the current one; null means no project.
-  const startNewThread = async (projectId?: string | null, model?: string) => {
+  const startNewThread = async (projectId?: string | null, model?: string, group?: ThreadGroup) => {
     if (composerPending.current || creationPending.current) return;
     await prepareWorkspace();
     const current = threadRef.current;
     setDraftProjectId((projectId === undefined ? (current ? current.projectId : draftProjectId) : projectId) ?? undefined);
     if (model) await journalWrite(modelChoiceKey('new'), model).catch(() => {});
+    setDraftGroup(group);
     selectNow(null);
     focusComposerSoon();
   };
+  useEffect(() => { if (thread) setDraftGroup(undefined); }, [thread?.id]);
   const newThreadRef = useRef(startNewThread);
   newThreadRef.current = startNewThread;
 
@@ -889,15 +903,22 @@ export function App({ chat }: { chat?: ChatOnly }) {
     }, 250);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [search, snapshot.messagesTruncated]);
-  const matching = useMemo(() => {
+  const sidebarThreads = useMemo(() => {
     // A pending approval waits for the user even while the thread still counts as working.
     const waiting = new Set([
       ...snapshot.requests.filter(item => item.status === 'pending'),
       ...snapshot.operations.filter(item => item.status === 'unknown' || item.status === 'prepared' && !item.approved),
     ].map(item => item.threadId));
-    return matchingThreads(snapshot.threads, snapshot.messages, search, preferences.projectOrder, deepMatches)
-      .map(item => waiting.has(item.id) ? { ...item, status: 'awaiting_input' as const } : item);
-  }, [snapshot.threads, snapshot.messages, snapshot.requests, snapshot.operations, search, preferences.projectOrder, deepMatches]);
+    return {
+      matching: matchingThreads(snapshot.threads, [...snapshot.messages, ...changedFiles(snapshot.operations)], search, preferences.projectOrder, deepMatches)
+        .map(item => waiting.has(item.id) ? { ...item, status: 'awaiting_input' as const } : item),
+      details: sidebarDetails(snapshot, search),
+      projects: threadProjects([...snapshot.archivedThreads ?? [], ...snapshot.threads]),
+      archived: matchingThreads(snapshot.archivedThreads ?? [], [], search, 'recent').filter(item => !threadParent(item)),
+    };
+  }, [snapshot, search, preferences.projectOrder, deepMatches]);
+  const setGroup = (threadId: string, payload: { group: ThreadGroup | null; everyone?: boolean }) =>
+    command('thread.group', payload, threadId).then(() => refresh()).catch(cause => reportError(messageOf(cause)));
 
   const updateModel = async (id: string) => {
     setModelId(id);
@@ -1127,6 +1148,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
           theme={theme}
           preferences={preferences}
           draftProjectName={draftProjectName}
+          draftGroupName={thread ? undefined : draftGroup?.name}
           models={models}
           fileRefContext={fileRefContext}
           findScopeRef={findScope}
@@ -1158,6 +1180,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
           modelResolution={modelResolution}
           compactionOutcome={thread ? compactionFeeds[thread.id]?.outcome : undefined}
           onCompactionInspectorOpenChange={reportCompactionInspectorOpen}
+          askSide={chat ? undefined : askSide}
           onEditProjectDefaults={modelResolution.projectId ? () => { setSettingsSection('general'); setSettingsOpen(true); } : undefined}
           snapshot={snapshot}
           ensureThread={ensureThread}
@@ -1181,7 +1204,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
     <>
       {confirmArchive && (
         <Dialog title="Archive thread?" close={() => setConfirmArchive(null)}>
-          <p>You can restore it under Settings, About.</p>
+          <p>You can open it again under Archived in the sidebar.</p>
           <footer className="dialog-actions">
             <button className="quiet" onClick={() => setConfirmArchive(null)}>Cancel</button>
             <button className="primary" onClick={() => { const id = confirmArchive; setConfirmArchive(null); void archive(id, false, true); }}>Archive thread</button>
@@ -1294,6 +1317,16 @@ export function App({ chat }: { chat?: ChatOnly }) {
           }}
         />
       )}
+      {groupDialog && (
+        <ThreadGroupDialog
+          title={groupDialog.thread.group ? `Move "${displayThreadTitle(groupDialog.thread)}"` : `Add "${displayThreadTitle(groupDialog.thread)}" to a group`}
+          rename={groupDialog.rename}
+          groups={threadGroups(snapshot.threads)}
+          current={groupDialog.thread.group?.id}
+          close={() => setGroupDialog(null)}
+          choose={group => { setGroupDialog(null); void setGroup(groupDialog.thread.id, { group }); }}
+        />
+      )}
       {rename && thread && (
         <Dialog title="Rename thread" initialFocusRef={renameInput} close={() => setRename(false)}>
           <form onSubmit={event => {
@@ -1363,7 +1396,16 @@ export function App({ chat }: { chat?: ChatOnly }) {
             layout={layout}
             preferences={preferencesForPlatform}
             positionalShortcuts
-            matching={matching}
+            {...sidebarThreads}
+            modelName={id => models.find(model => model.id === id)?.name}
+            askSide={id => void askSide(id).catch(cause => reportError(messageOf(cause)))}
+            groups={{
+              pick: item => setGroupDialog({ thread: item }),
+              set: (item, group) => void setGroup(item.id, { group }),
+              rename: (group, member) => setGroupDialog({ thread: member, rename: group }),
+              dissolve: member => void setGroup(member.id, { group: null, everyone: true }),
+              create: (group, projectId) => void startNewThread(projectId, undefined, group).catch(cause => reportError(messageOf(cause))),
+            }}
             onRowOrder={ids => { sidebarRows.current = ids; }}
             selectedId={thread?.id}
             loaded={loaded}
@@ -1377,7 +1419,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
             }}
             setFolded={(key, folded) => setLayout(value => ({ ...value, folded: { ...value.folded, [key]: folded } }))}
             select={select}
-            create={() => void newThreadRef.current(undefined).catch(cause => reportError(messageOf(cause)))}
+            create={projectId => void startNewThread(projectId).catch(cause => reportError(messageOf(cause)))}
             settings={() => { setSettingsSection('general'); setSettingsOpen(true); }}
             rename={item => {
               void saveDrafts().then(() => {
@@ -1388,6 +1430,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
               }).catch(cause => reportError(messageOf(cause)));
             }}
             archive={id => void archive(id)}
+            restore={id => void command('thread.restore', {}, id).then(() => refresh()).then(() => select(id)).catch(cause => reportError(messageOf(cause)))}
             openBeside={mobile ? undefined : openBeside}
             popOut={mobile ? undefined : id => void popOut(id).catch(cause => reportError(messageOf(cause)))}
             presentation={async (item, patch) => {

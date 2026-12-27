@@ -68,7 +68,7 @@ describe('Cursor private SDK worker', () => {
     try {
       await controller!.submit(wire);
       expect(events.filter(event => event.type === 'usage')).toEqual([
-        { type: 'usage', uuid: wire.uuid, inputTokens: 12, outputTokens: 4 },
+        { type: 'usage', uuid: wire.uuid, inputTokens: 12, outputTokens: 4, cacheReadTokens: 5, cacheWriteTokens: 0 },
       ]);
       expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
         type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome: 'completed', source: 'sdk_session_aggregate',

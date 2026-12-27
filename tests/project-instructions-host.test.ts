@@ -90,11 +90,11 @@ it('admits recognized project instructions into native input and an exact metada
   expect(custody.active).toBe(0);
 });
 
-it('does not discover instructions when the host compiler capability is disabled', async () => {
-  const f = fixture({ 'AGENTS.md': 'Do not load while disabled.' });
+it('loads project instructions without the host compiler capability', async () => {
+  const f = fixture({ 'AGENTS.md': 'Always run the tests.' });
   await f.deliver();
   expect(f.starts).toHaveLength(1);
-  expect(f.starts[0]?.approvedProjectContext).toBeUndefined();
+  expect(f.starts[0]?.approvedProjectContext?.instructionText).toContain('Always run the tests.');
 });
 
 it('refuses instructions through a grant revoked while the request is being finalized', async () => {
@@ -256,13 +256,13 @@ it('holds unchanged instruction custody through native compaction admission', as
   expect(f.compactionCustody[0]).toBeGreaterThan(0);
 });
 
-it('does not discover new instructions during compaction when instruction admission is disabled', async () => {
-  const f = fixture({ 'AGENTS.md': 'Not admitted to the native turn.' });
+it('protects the project instructions during compaction without the host compiler capability', async () => {
+  const f = fixture({ 'AGENTS.md': 'Admitted to the native turn.' });
   __setCapabilityFlagForTests('context.lossAwareCompactionV1', true);
   await f.deliver(); f.settle();
   await f.service.command({ id: 'compact-without-instructions', type: 'run.compact', threadId: 'thread', payload: {} });
-  expect(f.starts[0]?.approvedProjectContext).toBeUndefined();
-  expect(f.compactionCustody).toEqual([0]);
+  expect(f.starts[0]?.approvedProjectContext).toBeDefined();
+  expect(f.compactionCustody).toEqual([1]);
 });
 
 it.each([

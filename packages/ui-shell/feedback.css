@@ -66,10 +66,14 @@
   font-weight: 500;
   line-height: 1.4;
   overflow-wrap: anywhere;
+  white-space: pre-line;
   pointer-events: none;
   --ui-tooltip-shift: 3px;
   animation: ui-tooltip-in var(--ui-motion-tooltip-enter) var(--ui-ease-enter) both;
 }
+/* Several facts about one thing: the first line names it. */
+.ui-tooltip[data-lines] { padding: 8px 10px; color: var(--muted, #aaa); font-size: 12px; font-weight: 400; line-height: 1.55; }
+.ui-tooltip[data-lines]::first-line { color: var(--text, #f4f4f4); font-weight: 600; }
 .ui-tooltip[data-side="below"] { --ui-tooltip-shift: -3px; }
 .ui-tooltip[data-state="closed"] { animation: ui-tooltip-out var(--ui-motion-tooltip-exit) var(--ui-ease-move) both; }
 @keyframes ui-tooltip-in { from { opacity: 0; transform: translateY(var(--ui-tooltip-shift)); } }

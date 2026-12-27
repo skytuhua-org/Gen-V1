@@ -150,7 +150,8 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
   const pluginFailures=plugins?.failures?.()??[];if(pluginFailures.length)pluginLoadFailed=true;
   const mounts:MountRegistry=new Map();
-  app=await make.buildServer(service,{port:hostPort,widgetPort,dev:options.dev,mounts,skillCatalog:make.createSkillCatalog(store,{pluginRoot}),launchToken:options.launchToken});
+  const skillCatalog=make.createSkillCatalog(store,{pluginRoot});
+  app=await make.buildServer(service,{port:hostPort,widgetPort,dev:options.dev,mounts,skillCatalog,launchToken:options.launchToken,pluginProblems:pluginLoadFailed&&!pluginFailures.length?['The installed plug-ins could not be read.']:pluginFailures.map(failure=>failure.message)});
   widgets=await make.buildWidgetServer(service,mounts,widgetPort);
   // Own both ports before recovering durable runs. A collision must not alter
   // another live host's task authority, and early clients must wait for recovery.
@@ -162,6 +163,8 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   if(!hostAddress||typeof hostAddress==='string'||!widgetAddress||typeof widgetAddress==='string')throw new Error('The local harness did not establish its loopback listeners.');
   await service.recover();
   accepting=true;
+  // The first "/" in the message box should not wait for every skill folder.
+  void skillCatalog?.list?.({}).catch(()=>{});
   const workspace=()=>new WorkspaceRepository(store!),attention=new AttentionRepository(store!);
   return {origin:`http://127.0.0.1:${hostAddress.port}`,widgetOrigin:`http://localhost:${widgetAddress.port}`,pid:process.pid,close,
    get nativeLayout(){return store&&typeof store.get==='function'?workspace().read().state.nativeLayout:undefined;},

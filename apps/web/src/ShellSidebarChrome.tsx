@@ -1,4 +1,4 @@
-import type { MouseEvent, RefObject } from 'react';
+import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { PanelLeftClose, Search, SquarePen, X } from 'lucide-react';
 import type { ThreadNavigationRow as Thread } from '../../../packages/contracts/shell-read-models';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
@@ -20,6 +20,7 @@ export function ShellSidebarChrome({
   loaded,
   creating,
   create,
+  filter,
   liveStatus,
   navigableThreads,
   focusThreadRow,
@@ -38,6 +39,7 @@ export function ShellSidebarChrome({
   loaded: boolean;
   creating: boolean;
   create: () => void;
+  filter?: ReactNode;
   liveStatus: string;
   navigableThreads: Thread[];
   focusThreadRow: (index: number) => void;
@@ -111,6 +113,7 @@ export function ShellSidebarChrome({
             </button>
           )}
         </div>
+        {filter}
         <button
           type="button"
           className="icon-button sidebar-action-btn new-thread"

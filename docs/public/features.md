@@ -22,11 +22,11 @@ Any thread can be exported to a single Markdown document from the header actions
 
 ## A focused shell
 
-Projects and threads live in the left navigation. The compact composer holds project selection, Build/Plan mode, model/reasoning selection and Send/Stop. A validated plan opens automatically; context and usage minimize when you want the space back. Closed tools leave no empty rail.
+Chats live in the left navigation, with a small icon for their project. Put chats that belong together in a group: choose **Add to group…** in the chat's menu, or drag the chat onto a group. Search looks in titles, messages and changed files. The compact composer holds project selection, Build/Plan mode, model/reasoning selection and Send/Stop. A validated plan opens automatically; context and usage minimize when you want the space back. Closed tools leave no empty rail.
 
 ![A sample task plan and compact project context beside the conversation](media/plan-context.png)
 
-In the Windows desktop app, open a conversation’s sidebar menu and choose **Detach thread** to move it into a pinned window. The main workspace stays available for other conversations. Canvas panels do not detach; context and usage minimize in the workspace. `/btw` and `/side` remain available for side conversations. See [the preview notes](release-notes.md) for current limits.
+In the Windows desktop app, open a conversation’s sidebar menu and choose **Open in new window** to move it into its own window. The main workspace stays available for other conversations. `/side` (or `/btw`) opens a side question beside the chat while the main work continues; it cannot change files. See [the preview notes](release-notes.md) for current limits.
 
 ## Model choice with account continuity
 
@@ -45,6 +45,14 @@ The original Hermes engine supplies conversation execution, skill tools, `/learn
 ![Skills & Integrations settings with an authored sample procedure](media/skills.png)
 
 Learned text does not grant permissions. Review skill changes and consequential actions before accepting them.
+
+## Tools from MCP servers
+
+Under **Settings → Agent → MCP servers**, add a command or a web address. Gen lists its tools and the agent can use them. A tool that the server does not mark as read-only asks for your approval each time, unless you turn that off for the server. Keep keys under **Environment variables** and write `${NAME}` in the server's variables; the agent never sees the value.
+
+## Chats that work together
+
+Ask the agent to look something up in another chat, or to ask it a question. Reading needs no approval. A message to another chat waits for your approval, and its answer returns to the chat that asked.
 
 ## Dark, light and smaller windows
 

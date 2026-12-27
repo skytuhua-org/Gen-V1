@@ -8,7 +8,7 @@ import { HarnessError, type RunContext, type RuntimeAdapter, type StartRun, type
 import { skillIndex } from "./skills.ts";
 import { modelProvider } from "./accounts.ts";
 import { PLAN_RUNTIME_GUIDANCE, PLAN_RUNTIME_GUIDANCE_COMPACT } from "./planning-tools.ts";
-import { LEARN_REQUEST } from "./learning-context.ts";
+import { LEARN_REQUEST, LEARN_TOOL_NOTE } from "./learning-context.ts";
 import { RequestContextCustody, REQUEST_PREPARATION_LIMITS, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions } from './request-custody.ts';
 import { INPUT_BATCH_LIMIT, type InferenceAdmissionV1, type RequestPreparationV1 } from '../contracts/request-context.ts';
 
@@ -165,7 +165,7 @@ export class ServiceRequestContext {
 			if (digest(basis) !== digest(current())) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The request changed while checking its model.');
 			const source = this.host.source(), resolved = source && !thread.sideParentId && /^\/learn(?:\s|$)/i.test(prompt.trim()) ? (await source.runtime.sourceRequest<{ prompt: string }>('learn.prompt', { request: prompt.trim().replace(/^\/learn\s*/i, '') })).prompt : prompt;
 			if (typeof resolved !== 'string') throw new HarnessError('INVALID_REQUEST_CONTEXT', 'The prepared source did not return a text prompt.');
-			return await this.custody.prepare(basis, prompt, resolved, current);
+			return await this.custody.prepare(basis, prompt, resolved === prompt ? prompt : resolved + LEARN_TOOL_NOTE, current);
 		} finally { this.requestPreparationWork--; }
 	}
 

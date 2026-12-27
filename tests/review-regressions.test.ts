@@ -28,7 +28,7 @@ async function setup() {
   return { dir, store, runtime, service, send, thread, starts, follows, run, emit, present };
 }
 
-it("retains an undelivered follow-up when an earlier response settles", async () => {
+it("starts the next turn with a follow-up that no model request read", async () => {
   const x = await setup(), input = await x.run(), pending = deferred();
   x.emit(input, "input.processing", { inputIds: input.inputIds });
   x.emit(input, "assistant.message", { messageId: "first", content: "First response", inputIds: input.inputIds });
@@ -37,8 +37,8 @@ it("retains an undelivered follow-up when an earlier response settles", async ()
   x.emit(input, "settled", { aborted: false }); pending.resolve();
   const outbox = x.store.all<{ id: string; status: string; enteredRuntime?: boolean }>("outbox");
   expect(outbox.find(i => i.id === input.inputId)?.status).toBe("handled");
-  expect(outbox.find(i => i.id === x.follows[0].inputId)).toMatchObject({ status: "processing", enteredRuntime: false });
-  expect(x.store.get<Thread>("thread",x.thread.id)?.status).toBe("interrupted");
+  expect(outbox.find(i => i.id === x.follows[0].inputId)?.status).not.toBe("handled");
+  await vi.waitFor(() => expect(x.starts.at(-1)?.inputIds).toEqual([x.follows[0].inputId]));
 });
 
 it("cancels the original context when runtime failure clears its run identity",async()=>{

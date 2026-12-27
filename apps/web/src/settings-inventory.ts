@@ -50,6 +50,7 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('harness-personal-instructions', 'Personal instructions', 'agent', 'custom instructions rules preferences every project'),
   row('project-overview', 'Folders and files', 'agent', 'granted resources folders files permissions access add resource'),
   row('harness-skills', 'Skills', 'agent', 'skill list enable disable delete proposal approve decline'),
+  row('mcp-servers', 'MCP servers', 'agent', 'mcp server tools add connect command url'),
   row('harness-integrations', 'Integrations', 'agent', 'bundled integrations tools enable disable'),
   row('agent-file-protection', 'Protected files', 'agent', 'deny rules secret .env blocked files privacy', true),
   row('harness-runtime', 'Environment variables', 'agent', 'environment variables secret terminal local runtime', true),

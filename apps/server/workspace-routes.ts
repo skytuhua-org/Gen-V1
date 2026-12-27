@@ -4,13 +4,15 @@ import {scanOutgoingPushCommits,SECRET_SCAN_OUTPUT_LIMIT as SCAN_OUTPUT_LIMIT} f
 // so 20 MiB always covers the scanner's 16 MiB total cap; larger pushes end
 // up scan-incomplete (approvable) instead of hitting the git output limit.
 import {secretScanPreflightRequestSchema,secretApprovalRequestSchema} from '../../packages/contracts/workspace-secret-scan.ts';
-import type {FastifyInstance} from 'fastify';
+import type {FastifyInstance,FastifyRequest} from 'fastify';
+import {integrationFailure} from '../../packages/integrations/index.ts';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type {Service} from '../../packages/core/service.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
 import {MANUAL_EDIT_LIMITS,manualEditCapabilityV1,manualEditSaveRequestV1,manualEditSaveResponseV1} from '../../packages/contracts/manual-edit.ts';
+import {registerMcpServerRoutes} from './mcp-server-routes.ts';
 import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
 import {workspaceHost,githubFor} from './workspace-host.ts';
@@ -263,13 +265,15 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.post('/api/terminals',{bodyLimit:4096},async request=>{const input=z.strictObject({projectId:identifier,threadId:identifier.optional(),terminalId:identifier.optional(),cols:z.number().int().optional(),rows:z.number().int().optional(),directory:terminalDirectorySelectionSchema.optional()}).parse(request.body);if(input.directory&&!input.terminalId)throw new HarnessError('INVALID_INPUT','A directory launch requires a caller terminal ID.');return terminals.open(input);});
  app.get('/api/terminals/:terminalId',async request=>{const{terminalId}=z.object({terminalId:identifier}).parse(request.params),p=z.strictObject({projectId:identifier,threadId:identifier.optional(),cursor:z.coerce.number().int().nonnegative().optional()}).parse(request.query);return terminals.read(terminalId,p.projectId,p.threadId,p.cursor);});
  app.post('/api/terminals/:terminalId/commands',{bodyLimit:128*1024},async request=>{const{terminalId}=z.object({terminalId:identifier}).parse(request.params),p=z.union([z.strictObject({projectId:identifier,threadId:identifier.optional(),type:z.literal('rename'),name:z.string().max(256)}),z.strictObject({projectId:identifier,threadId:identifier.optional(),type:z.enum(['input','resize','stop']),data:z.string().optional(),cols:z.number().optional(),rows:z.number().optional()})]).parse(request.body);return terminals.command(terminalId,p.projectId,p.threadId,p);});
+ if(host.mcpServers)registerMcpServerRoutes(app,host.mcpServers);
  app.get('/api/integrations',async()=>({integrations:host.integrations?await host.integrations.inventory():[]}));
- app.post('/api/integrations/:integrationId/commands',{bodyLimit:1024*1024},async request=>{
+ app.post('/api/integrations/:integrationId/commands',{bodyLimit:1024*1024},async request=>{try{return await integrationCommand(request);}catch(error){throw error instanceof z.ZodError?error:integrationFailure(error);}});
+ const integrationCommand=async(request:FastifyRequest)=>{
   const{integrationId}=z.object({integrationId:integrationIdSchema}).parse(request.params),input=envelope.parse(request.body),p=input.payload,manager=host.integrations;
   if(!manager)throw new HarnessError('INTEGRATION_UNAVAILABLE','This host does not have bundled integrations configured.');
   const scope={authority:{kind:'local' as const},...(input.threadId?{threadId:input.threadId}:{}),...(typeof p.projectId==='string'?{projectId:p.projectId}:{})};
   if(input.type==='enable')return manager.enable(integrationId,scope);if(input.type==='disable')return manager.disable(integrationId,scope);if(input.type==='health')return manager.health(integrationId,scope);
   if(input.type==='configure'){if(integrationId==='context7'&&p.apiKey!==undefined){await host.context7Key?.(z.string().trim().max(4096).parse(p.apiKey));return manager.status(integrationId,scope);}return manager.configure(integrationId,p,scope);}
   return manager.command(integrationId,input.type,p,scope);
- });
+ };
 }

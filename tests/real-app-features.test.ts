@@ -1,0 +1,203 @@
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Operation, RuntimeUsage, Thread } from '../packages/contracts/index.ts';
+import type { SkillCatalogPage } from '../packages/contracts/skill-catalog.ts';
+import { hostTool, sleep, startRealApp, until, type RealApp, type RealAppOptions } from './fixtures/real-app.ts';
+
+// Every feature here worked in its own tests while the finished app did not have it.
+// So these run the real host, engine and database, and replace nothing but the model.
+let app: RealApp | undefined;
+afterEach(async () => { const current = app; app = undefined; await current?.close(); });
+const start = async (options: RealAppOptions) => app = await startRealApp(options);
+const lastTurn = (prompt: string) => prompt.slice(prompt.lastIndexOf('User:'));
+const count = (text: string, word: string) => text.split(word).length - 1;
+const approve = (operation: Operation) => app!.send('operation.approve', { operationId: operation.id, revision: operation.revision }, operation.threadId);
+const model = 'openai/scripted';
+
+// The path guard of the host is the Windows one here; Linux covers it in its own suites.
+describe.skipIf(process.platform !== 'win32')('features in the complete app', () => {
+  it('reads a message that arrives while the agent works', async () => {
+    const x = await start({ model: ({ prompt }) => ({ text: `Saw ${['FIRST', 'SECOND'].filter(word => prompt.includes(word)).join(' ')}. ${'Words to fill the time. '.repeat(8)}`, chunkMs: 60 }) });
+    const thread = await x.newThread('Steering');
+    await x.send('message.send', { content: 'FIRST', modelId: model }, thread.id);
+    await until(() => x.messages(thread.id).some(message => message.role === 'assistant'), 'live text');
+    await x.send('message.send', { content: 'SECOND', modelId: model }, thread.id);
+    expect(x.store.snapshot().waitingMessages).toHaveLength(1);
+    await until(() => !x.thread(thread.id).runId && x.requests.length === 2, 'both messages');
+    expect(count(x.requests[1]!.prompt, 'SECOND')).toBe(1);
+    expect(x.messages(thread.id).at(-1)!.content).toContain('Saw FIRST SECOND');
+    expect(x.store.snapshot().waitingMessages).toEqual([]);
+  }, 120_000);
+
+  it('lets one chat read another and ask it, after an approval', async () => {
+    let other = '';
+    const x = await start({ model: ({ prompt }) => {
+      const last = lastTurn(prompt);
+      if (last.includes('Message from the agent')) return 'The release date is 14 March.';
+      if (last.includes('Reply from the agent')) return 'The other chat says: ' + /release date is [\w ]+/.exec(last)?.[0];
+      if (!last.includes('ASK_OTHER')) return 'Noted.';
+      if (last.includes('thread.message')) return 'I prepared the question.';
+      if (last.includes('REMEMBER_BLUE')) return hostTool('thread_send', { threadId: other, message: 'What is the release date?', reply: true });
+      return last.includes('"threads"') ? hostTool('thread_read', { threadId: other }) : hostTool('thread_list', {});
+    } });
+    const plan = await x.newThread('Release plan'); other = plan.id;
+    await x.ask(plan.id, 'REMEMBER_BLUE is the code word.');
+    const site = await x.newThread('Website');
+    await x.ask(site.id, 'ASK_OTHER when we release.');
+    const operation = x.store.all<Operation>('operation')[0]!;
+    expect(operation).toMatchObject({ kind: 'thread.message', status: 'prepared' });
+    expect(x.messages(plan.id)).toHaveLength(2);
+    await approve(operation);
+    await until(() => x.messages(site.id).some(message => message.content.startsWith('The other chat says: release date is 14 March')), 'the answer to come back');
+  }, 120_000);
+
+  it('uses the tools of an MCP server, asks before it writes, and keeps the key out of the chat', async () => {
+    const x = await start({ model: ({ prompt }) => {
+      const last = lastTurn(prompt);
+      if (last.includes('COUNT')) return last.includes('There are 7 notes') ? 'You have 7 notes.' : hostTool('mcp__notes__count_notes', {});
+      if (last.includes('ADD')) return last.includes('integration.mcp') ? 'Waiting for your approval.' : hostTool('mcp__notes__add_note', { text: 'Buy milk' });
+      return last.includes('Saved note') ? 'The note is saved.' : 'ok';
+    } });
+    const file = join(x.base, 'notes.txt');
+    const saveKey = async (value: string) => {
+      const { revision } = (await x.api<{ revision: string }>('GET', '/api/environment')).body;
+      expect((await x.api('PUT', '/api/environment', { scope: 'device', name: 'NOTES_KEY', value, secret: true, baseRevision: revision })).status).toBe(200);
+    };
+    await saveKey('private-key-123');
+    const servers = (await x.api<{ revision: string }>('GET', '/api/mcp-servers')).body;
+    const saved = await x.api<{ servers: { tools: unknown[]; error?: string }[] }>('PUT', '/api/mcp-servers', { baseRevision: servers.revision, server: {
+      name: 'notes', target: `"${process.execPath}" "${resolve('tests/fixtures/mcp-notes-server.mjs')}"`, variables: { NOTES_KEY: '${NOTES_KEY}', NOTES_FILE: file }, enabled: true, ask: true,
+    } });
+    expect(saved.body.servers?.[0], JSON.stringify(saved.body)).toMatchObject({ tools: ['count_notes', 'add_note'] });
+    const thread = await x.newThread('Notes');
+    await x.ask(thread.id, 'COUNT my notes');
+    expect(x.messages(thread.id).at(-1)!.content).toBe('You have 7 notes.');
+    expect(x.requests.some(request => request.prompt.includes('private-key-123'))).toBe(false);
+    await x.ask(thread.id, 'ADD a note');
+    await expect(readFile(file, 'utf8')).rejects.toThrow();
+    await approve(x.store.all<Operation>('operation').find(operation => operation.kind === 'integration.mcp')!);
+    await until(() => x.messages(thread.id).at(-1)!.content === 'The note is saved.', 'the note');
+    expect(await readFile(file, 'utf8')).toBe('Buy milk\n');
+    // A new key starts the server again, so it never keeps working with the old one.
+    const pid = async (question: string) => { await x.ask(thread.id, question); return /Process: (\d+)/.exec(lastTurn(x.requests.at(-1)!.prompt))![1]; };
+    const first = await pid('COUNT again');
+    expect(await pid('COUNT once more')).toBe(first);
+    await saveKey('private-key-456');
+    expect(await pid('COUNT with the new key')).not.toBe(first);
+    expect(x.requests.some(request => request.prompt.includes('private-key-456'))).toBe(false);
+  }, 120_000);
+
+  it('follows the instructions of the project and may work in a folder without Git', async () => {
+    const x = await start({ git: false, files: { 'server.ts': 'port = 4317\n', 'AGENTS.md': 'Always say RULE_ONE.\n', 'CLAUDE.md': 'Always say RULE_TWO.\n' }, model: ({ prompt }) =>
+      lastTurn(prompt).includes('READ_IT') && !lastTurn(prompt).includes('port = 4317') ? hostTool('repository_read', { resourceId: x.store.all<{ id: string }>('resource')[0]!.id, path: 'server.ts' })
+        : { text: ['RULE_ONE', 'RULE_TWO', 'port = 4317'].filter(word => prompt.includes(word)).join(' '), chunkMs: lastTurn(prompt).includes('SLOW') ? 3000 : 0 } });
+    const thread = await x.newThread('Rules');
+    await x.ask(thread.id, 'hello');
+    expect(x.messages(thread.id).at(-1)!.content).toBe('RULE_ONE RULE_TWO');
+    expect(x.store.all('resource', thread.id)).toMatchObject([{ kind: 'project', writable: true }]);
+    // The start of the prompt stays the same, so the provider can read it from its cache.
+    await x.ask(thread.id, 'again');
+    const [first, second] = x.requests.map(request => request.prompt);
+    let same = 0;
+    while (first![same] === second![same]) same++;
+    expect(same / first!.length).toBeGreaterThan(0.95);
+    // The engine started while the instruction files were guarded; its file tools must outlive that guard.
+    await x.ask(thread.id, 'READ_IT');
+    expect(x.messages(thread.id).at(-1)!.content).toBe('RULE_ONE RULE_TWO port = 4317');
+
+    // A file added while the agent works changes what the chat may read. That must not stop the run.
+    const before = x.requests.length;
+    await x.send('message.send', { content: 'SLOW', modelId: model }, thread.id);
+    await until(() => x.requests.length > before, 'the run');
+    const file = await x.send<{ id: string }>('resource.upload', { name: 'notes.txt', mimeType: 'text/plain', base64: Buffer.from('notes').toString('base64') }, thread.id);
+    await x.send('message.send', { content: 'Read this too', modelId: model, attachmentIds: [file.id] }, thread.id);
+    await until(() => !x.thread(thread.id).runId && !x.store.all<{ status: string }>('outbox', thread.id).some(input => input.status !== 'handled'), 'both messages');
+    expect(x.thread(thread.id).error ?? null).toBeNull();
+    expect(count(x.requests.at(-1)!.prompt, 'Read this too')).toBe(1);
+  }, 120_000);
+
+  it('sends a picked skill once and refuses one that changed', async () => {
+    const x = await start({ model: () => 'ok' });
+    const folder = join(x.project, '.claude', 'skills', 'release-notes');
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'SKILL.md'), '---\nname: release-notes\ndescription: How we write them\n---\nSKILL_RULE one line per change.\n');
+    const thread = await x.newThread('Notes');
+    const page = (await x.api<SkillCatalogPage>('GET', `/api/skill-catalog?query=release-notes&threadId=${thread.id}&projectId=${x.projectId}`)).body;
+    const ref = page.skills.find(skill => skill.name === 'release-notes')!.ref;
+    await x.ask(thread.id, 'Write the notes', { skills: [ref] });
+    expect(count(x.requests[0]!.prompt, 'SKILL_RULE')).toBe(1);
+    expect(x.store.snapshot().messages.find(message => message.role === 'user')).toMatchObject({ content: 'Write the notes', skills: ['release-notes'] });
+    await writeFile(join(folder, 'SKILL.md'), '---\nname: release-notes\ndescription: How we write them\n---\nOther rule.\n');
+    await expect(x.send('message.send', { content: 'Again', modelId: model, skills: [ref] }, thread.id)).rejects.toMatchObject({ code: 'SKILL_CATALOG_CHANGED' });
+    expect(x.requests).toHaveLength(1);
+  }, 120_000);
+
+  it('answers a side question while the main work continues, and keeps groups together', async () => {
+    const x = await start({ model: ({ prompt }) => prompt.includes('side conversation') ? 'It listens on port 3000.' : { text: 'word '.repeat(400), chunkMs: 60 } });
+    const main = await x.newThread('Main'), second = await x.newThread('Second'), group = { id: 'g-1', name: 'Release' };
+    await x.send('message.send', { content: 'Long work', modelId: model }, main.id);
+    await until(() => x.requests.length === 1, 'the main run');
+    const side = await x.send<Thread>('thread.create', { sideParentId: main.id });
+    await x.ask(side.id, 'What does server.ts do?');
+    expect(x.messages(side.id).at(-1)!.content).toBe('It listens on port 3000.');
+    expect(x.thread(side.id).title).toBe('What does server.ts do?');
+    expect(x.thread(main.id).runId).toBeTruthy();
+
+    // A group works during a run, one new name reaches every member, and a side chat has no group of its own.
+    await x.send('thread.group', { group }, main.id);
+    await x.send('thread.group', { group: { ...group, name: ' Release  2 ' } }, second.id);
+    expect([main.id, second.id].map(id => x.thread(id).group)).toEqual([{ id: 'g-1', name: 'Release 2' }, { id: 'g-1', name: 'Release 2' }]);
+    await expect(x.send('thread.group', { group }, side.id)).rejects.toMatchObject({ code: 'SIDE_CHAT_READ_ONLY' });
+    await expect(x.send('thread.group', { group: { id: 'g-1', name: ' ' } }, main.id)).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await x.send('thread.group', { group: null }, main.id);
+    expect(x.thread(second.id).group).toMatchObject({ name: 'Release 2' });
+    await x.send('thread.group', { group }, main.id);
+    await x.send('thread.group', { group: null, everyone: true }, second.id);
+    expect([main.id, second.id].map(id => x.thread(id).group)).toEqual([undefined, undefined]);
+    await x.send('run.stop', {}, main.id);
+  }, 120_000);
+
+  it('shortens a long chat, and changes nothing when there is no summary', async () => {
+    let fail = true;
+    const x = await start({ model: ({ prompt }) => prompt.includes('Tools; emit only <tool_call>') || prompt.includes('repository_read') ? 'word '.repeat(300) : fail ? { text: '', error: 'upstream 500 error' } : 'The code word is ZIRCON.' });
+    const compact = async (id: string) => {
+      const before = x.store.sequence;
+      await x.send('run.compact', {}, id);
+      await until(() => !x.thread(id).runId && x.store.get<{ value: RuntimeUsage }>('usage', id)?.value.activity !== 'compacting', 'the compaction');
+      return x.store.eventsAfter(before).find(event => event.type === 'runtime.compaction.end')?.payload as { result: { compaction: { status: string; reason: string; message?: string } } };
+    };
+    const short = await x.newThread('Short');
+    await x.ask(short.id, 'Hello');
+    expect((await compact(short.id)).result.compaction).toMatchObject({ status: 'failed', reason: 'not_needed', message: 'This chat is still short. There is nothing to shorten.' });
+    expect(x.thread(short.id).error ?? null).toBeNull();
+
+    const long = await x.newThread('Long');
+    await x.ask(long.id, 'The code word is ZIRCON. ' + 'detail '.repeat(1500));
+    for (let turn = 0; turn < 14; turn++) await x.ask(long.id, `Section ${turn} ` + `beta${turn} `.repeat(1500));
+    const size = x.requests.at(-1)!.prompt.length;
+    expect((await compact(long.id)).result.compaction).toMatchObject({ status: 'failed', message: expect.stringContaining('Nothing was changed') });
+    await x.ask(long.id, 'One more');
+    expect(x.requests.at(-1)!.prompt.length).toBeGreaterThan(size);
+    fail = false;
+    expect((await compact(long.id)).result.compaction).toMatchObject({ status: 'completed' });
+    await x.ask(long.id, 'What is the code word?');
+    expect(x.requests.at(-1)!.prompt.length).toBeLessThan(size * 0.8);
+    expect(x.requests.at(-1)!.prompt).toContain('ZIRCON');
+  }, 240_000);
+
+  it('runs the Stop hook when you stop the agent, and closes cleanly', async () => {
+    const x = await start({ model: () => ({ text: 'word '.repeat(600), chunkMs: 60 }) });
+    const log = join(x.base, 'hook.txt'), script = join(x.base, 'hook.mjs');
+    await writeFile(script, `import { appendFileSync } from 'node:fs'; let text = ''; for await (const part of process.stdin) text += part; const value = JSON.parse(text); appendFileSync(${JSON.stringify(log)}, value.final_state + ' ' + value.aborted + ';');`);
+    const hooks = (await x.api<{ revision: string }>('GET', '/api/hooks')).body;
+    await x.api('PUT', '/api/hooks', { baseRevision: hooks.revision, hook: { name: 'stop', event: 'Stop', matcher: '', command: `node "${script}"`, timeoutSeconds: 20, onError: 'continue', enabled: true } });
+    const thread = await x.newThread('Stopped');
+    await x.send('message.send', { content: 'Work', modelId: model }, thread.id);
+    await until(() => x.requests.length === 1, 'the run');
+    await x.send('run.stop', {}, thread.id);
+    await until(() => readFile(log, 'utf8').catch(() => ''), 'the hook');
+    await sleep(500);
+    expect(await readFile(log, 'utf8')).toBe('stopped true;');
+  }, 120_000);
+});

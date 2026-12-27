@@ -4,13 +4,22 @@ Changes are grouped by release. Verification scopes are recorded separately from
 
 ## Unreleased
 
+- The sidebar has groups you name yourself. Each chat shows its project icon, status, what you asked last and its provider, and the search shows the words it found. A filter shows one project.
+- MCP servers: add a command or a web address under Settings, Agent. The agent sees the tools and asks before each one that can change something.
+- Chats can work together: the agent can list and read other chats, and send one a message after you approve it. The answer comes back.
+- Send a message while the agent works, and it reads it before its next step.
+- Skills from the `/` menu are sent with the message. `/side` opens a side question beside the chat, `/compact` shortens a long chat, `/learn` saves what worked as a skill.
+- AGENTS.md, CLAUDE.md and GEMINI.md of the project always reach the agent.
+- A folder without Git can be used as a project.
+- A chat that could not be summarised keeps its full history instead of losing part of it, and says so.
+- The context panel shows how much the provider read from its cache.
 - New front end: a thread list, one conversation and one message box. Terminal, Files, Diff, Browser, Pull request, Plan and Notes open in one side panel.
 - Finished work folds into one line, and a running turn shows one status line and one Stop button.
 - Settings went from twelve sections to five, and changes save at once.
 - A small model menu with favourites first replaces the large picker.
 - Open up to three chats side by side, or any chat in its own window.
 - The thread list shows "Needs you" while an approval or question is waiting. Approval cards are short, with the technical parts under "Details".
-- Removed saved layouts, the All Agents workspace, detached tool windows, quick ask, side chat, prompt snippets, next-message prediction and the plug-in interface. Saved data is kept.
+- Removed saved layouts, the All Agents workspace, detached tool windows, quick ask, prompt snippets, next-message prediction and the plug-in interface. Saved data is kept.
 - Removed 17 generated views that were unreliable or duplicated another view. Saved conversations that use them still open and show the data.
 
 ## 0.6.6 — Unsigned Windows prerelease candidate

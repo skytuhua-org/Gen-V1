@@ -10,6 +10,7 @@ import {thinkingExplicitKey, type ModelSource} from './project-model-defaults';
 import {splitModelKey} from './model-key';
 import {ariaKeyShortcuts, ariaShortcut, shortcutKeys} from './keyboard-bindings';
 import {ContextInspector} from './ContextInspector';
+import {unavailableCompaction} from './runtime-presentation';
 import {contextSegments} from './ContextMeter';
 import {ComposerToolbar, ComposerModelNotice} from './ComposerToolbar';
 import {ComposerView} from './ComposerView';
@@ -24,7 +25,8 @@ import {ComposerCommands, ComposerSkillBindings, type ComposerCommandsHandle} fr
 import type {ModelPickerHandle} from './ModelPicker';
 import {useComposerSkills, skillDraftKey, clearAcceptedSkills} from './composer-skill-drafts';
 import {migrateComposerDraftKeys} from './composer-draft-migration';
-import {delegatedThread} from './thread-helpers';
+import {delegatedThread, threadParent} from './thread-helpers';
+import type {ChatCommand} from './composer-commands';
 import {changeTerminalExcerpts, clearAcceptedExcerpts, editTerminalExcerpt, excerptDraftKey, readTerminalExcerpts, type TerminalExcerpt} from './terminal-excerpts';
 import {changePastedTexts, clearAcceptedPastes, insertDraftText, pasteDraftKey, readPastedTexts, serializeComposerPrompt, shouldCollapse, normalizePaste, countLines, lineLabel, PASTED_TEXT_MAX_COUNT, PASTED_TEXT_MAX_BYTES, type PastedText} from './pasted-text';
 import {messageOf} from '../../../packages/ui-shell/format-utils';
@@ -99,10 +101,12 @@ export interface ComposerProps {
  dockRef?: (el: HTMLElement | null) => void;
  onSendError?: (payload: SendErrorPayload) => void;
  compactionOutcome?: CompactionOutcomeV1;
+ /** Opens a side chat beside this one. */
+ askSide?: (parentId: string) => Promise<void>;
  onCompactionInspectorOpenChange?: (threadId: string, open: boolean) => void;
 }
 
-export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, thread, models, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, reportError, overlayOpen = false, selectProject, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError, compactionOutcome, onCompactionInspectorOpenChange }: ComposerProps) {
+export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, thread, models, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, reportError, overlayOpen = false, selectProject, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError, compactionOutcome, onCompactionInspectorOpenChange, askSide }: ComposerProps) {
   const key = thread?.id ?? 'new';
   const sendReasonId = useId();
   const draftTarget = useRef(key);
@@ -235,10 +239,11 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     void journalRead<string>('thinking:'+thread.id).then(level=>command('run.resume',{...splitModelKey(modelId),thinkingLevel:level===undefined?(thread.thinkingLevel??null):(level||null)},thread.id)).then(()=>refresh()).catch(cause=>{fail(cause);toast("Couldn't resume. Try again",{tone:'error',durationMs:5000,action:{label:'Retry',onClick:resume}});}).finally(()=>setResuming(false));
   };
   const effectiveDraft = promptHistory.browsing ? promptHistory.shown : draft;
+  const hasContent = Boolean(effectiveDraft.trim() || excerpts.length || pastes.length || retry);
   const send = async () => {
-    if (busy || !skillsReady || !shared&&(!excerptsReady||!pastesReady) || !effectiveDraft.trim() && !excerpts.length && !pastes.length && !retry) return;
+    if (busy || !skillsReady || !shared&&(!excerptsReady||!pastesReady) || !hasContent) return;
     if (promptHistory.browsing) promptHistory.onDraftChange();
-    if (working || unavailable) return;
+    if (unavailable) return;
     const composerForm=input.current?.closest('form'),restoreFocus=Boolean(composerForm&&composerForm.contains(document.activeElement)),restoreCaret=input.current?.selectionStart??0,restoreOrigin=document.activeElement;
     const composingAfterSend={composing:false};
     const compositionStarted=()=>{composingAfterSend.composing=true;};
@@ -318,6 +323,12 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     if(!thread){await journalWrite('mode:'+key,mode);setDraftMode(mode);return;}
     await command('thread.mode',{mode},thread.id);await refresh();
   };
+  const chatCommands: ChatCommand[] = !thread || threadParent(thread) || emptyConversation ? [] : [...(askSide ? ['side' as const] : []), ...(working || !thread.sessionPath || unavailableCompaction(thread) ? [] : ['compact' as const]), 'learn'];
+  const runChatCommand=async(id:ChatCommand)=>{
+    if(id==='learn'){updateDraft('/learn '+draftLatest.current);return;}
+    if(id==='side'){await askSide!(thread!.id);return;}
+    await command('run.compact',{},thread!.id);await refresh();
+  };
   const openProject=async()=>{
     try{
       if(!selectProject){await addResource();return;}
@@ -341,7 +352,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const usage = thread ? snapshot.usage[thread.id] : undefined;
   const measured = contextSegments(usage);
   const contextLabel = measured ? `Context usage: ${Math.round(measured.ratio)}%` : 'Context usage: not reported';
-  const planMode = (thread?.mode ?? draftMode) === 'plan';
+  const planMode = (thread?.mode ?? draftMode) === 'plan' && !thread?.sideParentId;
 
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
     {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
@@ -351,7 +362,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     <ComposerView className={dragging ? 'dragging' : ''} onSubmit={event => { event.preventDefault(); void send(); }} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void upload(event.dataTransfer.files); }}>
       <ComposerAttachments resources={resources} excerpts={excerpts} pastes={pastes} disabled={busy||!ready||retry} onEditExcerpt={(id,text)=>updateExcerpt(id,text)} onRemoveExcerpt={id=>updateExcerpt(id)} onEditPaste={(id,text)=>updatePaste(id,text)} onRemovePaste={id=>updatePaste(id)} onInsertPaste={(id,text)=>{insertPasteText(text);void updatePaste(id);}} onRemoveResource={attachNotice.removeResource} onArtifactAttached={attachNotice.showAttached} externalAnnouncement={attachNotice.announcement} announceRemovalExternally removeBlocked={removeBlocked} timeFormat={getPreferences(snapshot.settings).timeFormat}/>
       <ComposerSkillBindings bindings={skills} retry={retry} onRemove={id=>{void (sharedComposers&&sharedTarget?sharedComposers.removeSkill(sharedTarget,id):localSkills.remove(id)).catch(cause=>fail(cause));}}/>
-      <ComposerCommands ref={commands} input={input} draft={draft} threadId={thread?.id} projectId={thread?.projectId} disabled={!ready||!skillsReady||busy||overlayOpen} mode={thread?.mode??draftMode} onDraft={updateDraft} onModel={()=>modelPicker.current?.open()} onMode={chooseMode} skills={skills} onSkill={(_entry,binding)=>sharedComposers&&sharedTarget?sharedComposers.addSkill(sharedTarget,binding):localSkills.add(binding)}/>
+      <ComposerCommands ref={commands} input={input} draft={draft} threadId={thread?.id} projectId={thread?.projectId} disabled={!ready||!skillsReady||busy||overlayOpen} mode={thread?.mode??draftMode} onDraft={updateDraft} onModel={()=>modelPicker.current?.open()} onMode={thread?.sideParentId?undefined:chooseMode} chat={chatCommands} onChat={runChatCommand} skills={skills} onSkill={(_entry,binding)=>sharedComposers&&sharedTarget?sharedComposers.addSkill(sharedTarget,binding):localSkills.add(binding)}/>
       <PromptHistorySearch ref={historySearch} input={input} open={promptHistory.searchOpen} entries={promptHistory.entries} titles={historyTitles} onClose={promptHistory.closeSearch} onChoose={promptHistory.choose}/>
 
       <div className="composer-entry-row">
@@ -433,8 +444,9 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
           <ContextInspector open={contextOpen} anchor={contextAnchor} usage={usage} thread={thread} hasTranscript={Boolean(thread && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.messagesTruncated?.[thread.id]))} close={()=>setContextOpen(false)} refresh={refresh} compactionOutcome={compactionOutcome}/>
         </span>}
         trailing={<>
-          <SendStopButton working={working} busy={busy} label={working?'Stop agent':retry?'Retry send':'Send message'} title={working?undefined:unavailable?'Connect an available model in Settings to send.':`Send message (${preferences.sendShortcut==='enter'?'Enter':shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={working?undefined:preferences.sendShortcut==='enter'?'Enter':ariaShortcut('Ctrl+Enter')} ariaDescribedBy={working||!unavailable?undefined:sendReasonId} disabled={working?Boolean(shared&&sharedState.stopping):Boolean(busy||!skillsReady||unavailable||!effectiveDraft.trim()&&!excerpts.length&&!pastes.length&&!retry||!ready||!shared&&(!excerptsReady||!pastesReady))} onClick={working?()=>{void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop',{},thread!.id)).then(()=>refresh()).catch(error=>fail(error));}:()=>void send()}/>
-          {!working&&unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}
+          {working && <SendStopButton working busy={busy} label="Stop agent" disabled={Boolean(shared && sharedState.stopping)} onClick={() => { void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop', {}, thread!.id)).then(() => refresh()).catch(error => fail(error)); }}/>}
+          {(!working || hasContent) && <SendStopButton working={false} busy={busy} label={retry ? 'Retry send' : 'Send message'} title={unavailable ? 'Connect an available model in Settings to send.' : `Send message (${preferences.sendShortcut === 'enter' ? 'Enter' : shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={preferences.sendShortcut === 'enter' ? 'Enter' : ariaShortcut('Ctrl+Enter')} ariaDescribedBy={unavailable ? sendReasonId : undefined} disabled={Boolean(busy || !skillsReady || unavailable || !hasContent || !ready || !shared && (!excerptsReady || !pastesReady))} onClick={() => void send()}/>}
+          {unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}
         </>}
       />
     </ComposerView>

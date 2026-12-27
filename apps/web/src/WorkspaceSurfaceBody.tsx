@@ -304,7 +304,7 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
     {undoState.loading&&<p role="status">Checking last commit…</p>}
     {!undoState.loading&&undoState.info&&<>
      {undoState.info.eligible?<>
-      <p className="project-undo-subject"><span>{undoState.info.subject}</span>{undoState.info.head&&<code>{undoState.info.head.slice(0,8)}</code>}</p>
+      <p className="project-undo-subject"><span>{undoState.info.subject}</span>{undoState.info.head&&' '}{undoState.info.head&&<code>{undoState.info.head.slice(0,8)}</code>}</p>
       <p>This moves the current branch back one commit. Its changes return to staging and its message is restored as a draft. Your files won't be discarded.{commitMessage.trim()?' This replaces the current commit message draft.':''}</p>
      </>:<p>{undoState.info.reason||'The last commit cannot be undone right now.'}</p>}
     </>}

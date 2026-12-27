@@ -15,6 +15,7 @@ import {integrationPreferenceSchema,type HostComplete,type IntegrationId,type In
 import {dependencyFile,integrationIds,ordinaryFile,payloadPath,readManifest,verifyDefinition,type IntegrationDefinition,type IntegrationManifest} from './manifest.ts';
 import {readBoundFile,replaceOwnedFile,withPathGuard} from '../core/file-access.ts';
 import {createSecretRedactor,type SecretRedactor} from '../core/secret-references.ts';
+export {createSecretRedactor,type SecretRedactor};
 import {boundedIntegrationJson,inlineJson} from './inline-json.ts';
 import type {Context7ExecutionBinding,Context7LaunchDescriptor} from './context7-execution.ts';
 
@@ -58,6 +59,13 @@ function inside(root:string,path:string){const target=resolve(root,path),part=re
 async function scopedTarget(root:string,path:string,mustExist=false){const target=inside(root,path);let cursor=target;while(true){try{const info=await lstat(cursor);if(info.isSymbolicLink()||info.isFile()&&info.nlink!==1)throw Error('Integration project paths cannot traverse links');}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT'||mustExist&&cursor===target)throw error;}if(cursor===resolve(root))break;const parent=dirname(cursor);if(parent===cursor)throw Error('Integration path leaves its project');cursor=parent;}return target;}
 const scopedFile=(root:string,path:string)=>scopedTarget(root,path,true);
 
+/** The agent and the screen can only use a message that says what went wrong. Private values were removed before this point. */
+export function integrationFailure(error:unknown):HarnessError{
+ if(error instanceof HarnessError)return error;
+ const {stdout,stderr}=(error??{}) as {stdout?:unknown;stderr?:unknown},output=[stdout,stderr].flatMap(value=>typeof value==='string'&&value.trim()?[value.trim()]:[]).join('\n');
+ return new HarnessError('INTEGRATION_FAILED',output?'The integration reported a problem:\n'+output.slice(-4000):error instanceof Error&&error.message?error.message.split('\n')[0]!.slice(0,500):'The integration could not complete.');
+}
+
 export class IntegrationManager {
  private readonly root:string;private manifest?:Promise<IntegrationManifest>;private verified=new Map<IntegrationId,Promise<void>>();
  private sessions=new Map<string,Session>();private commands=new Set<OwnedCommand>();private blocked=new Set<IntegrationId>();private failures=new Map<IntegrationId,string>();private installErrors=new Map<IntegrationId,string>();private stopping=new Set<IntegrationId>();private generations=new Map<IntegrationId,number>();private disposed=false;
@@ -75,7 +83,7 @@ export class IntegrationManager {
   }catch(error){this.installErrors.set(item.id,(error as Error).message);return false;}
  }
  async inventory(scope:IntegrationScope={authority:{kind:'local'}}):Promise<IntegrationStatus[]>{await this.resolved(scope,'inventory');const registry=await this.registry();return Promise.all(integrationIds.map(async id=>this.itemStatus(registry.integrations.find(item=>item.id===id)!)));}
- private async itemStatus(item:IntegrationDefinition):Promise<IntegrationStatus>{const pref=await this.preference(item.id),installed=await this.available(item),enabled=pref.enabled&&!this.blocked.has(item.id);const sessions=[...this.sessions.values()].filter(session=>session.id===item.id);const state=this.stopping.has(item.id)?'stopping':!enabled?'disabled':!installed?'missing':this.failures.has(item.id)?'error':sessions.some(session=>session.closing)?'stopping':sessions.some(session=>!session.ready)?'starting':sessions.length||[...this.commands].some(command=>command.id===item.id)?'running':'ready';const error=this.failures.get(item.id)??this.installErrors.get(item.id);return {id:item.id,name:item.name,version:item.version,installed,enabled,state,capabilities:item.capabilities,...(item.id==='ponytail'?{mode:pref.mode??'full'}:{}),...(error?{error}:{}),...(item.id==='context7'?{configured:true}:{})};}
+ private async itemStatus(item:IntegrationDefinition):Promise<IntegrationStatus>{const pref=await this.preference(item.id),installed=await this.available(item),enabled=pref.enabled&&!this.blocked.has(item.id);const sessions=[...this.sessions.values()].filter(session=>session.id===item.id);const state=this.stopping.has(item.id)?'stopping':!enabled?'disabled':!installed?'missing':this.failures.has(item.id)?'error':sessions.some(session=>session.closing)?'stopping':sessions.some(session=>!session.ready)?'starting':sessions.length||[...this.commands].some(command=>command.id===item.id)?'running':'ready';const error=this.failures.get(item.id)??this.installErrors.get(item.id);return {id:item.id,name:item.name,version:item.version,installed,enabled,state,capabilities:item.capabilities,...(item.id==='ponytail'?{mode:pref.mode??'full'}:{}),...(error?{error}:{}),...(item.id==='context7'?{configured:Boolean(await this.options.context7Key?.().catch(()=>'reference'))}:{})};}
  async status(id:IntegrationId,scope:IntegrationScope={authority:{kind:'local'}}){await this.resolved(scope,'status');return this.itemStatus(await this.definition(id));}
  async configure(id:IntegrationId,patch:Partial<IntegrationPreference>,scope:IntegrationScope){await this.resolved(scope,'configure');const parsed=integrationPreferenceSchema.partial().safeParse(patch);if(!parsed.success)throw Error('Invalid integration configuration');if(id!=='ponytail'&&parsed.data.mode!==undefined)throw Error('Only Ponytail has a mode');if(parsed.data.enabled===false)return this.disable(id,scope);const next={...await this.preference(id),...parsed.data};await this.options.setPreference(id,next);if(next.enabled)this.blocked.delete(id);this.failures.delete(id);return this.status(id,scope);}
  async enable(id:IntegrationId,scope:IntegrationScope){return this.configure(id,{enabled:true},scope);}
@@ -101,7 +109,7 @@ export class IntegrationManager {
  private async runNative(id:IntegrationId,file:string,args:string[],cwd:string,env:Record<string,string>,timeout=60000,scope?:IntegrationScope,projectRoot?:string):Promise<{stdout:string;stderr:string}>{
   if(scope){const current=await this.resolved(scope,'command',true);if(projectRoot&&current.projectRoot!==projectRoot)throw Error('Integration project changed before command admission');}
   if(this.disposed||this.blocked.has(id))return Promise.reject(Error('Integration is disabled'));
-  let owned:OwnedCommand;const result=new Promise<{stdout:string;stderr:string}>((accept,reject)=>{const child=execFile(file,args,{cwd,env,windowsHide:true,timeout,maxBuffer:4*1024*1024,encoding:'utf8'},(error,stdout,stderr)=>error?reject(error):accept({stdout,stderr}));owned={id,scope,child,settled:Promise.resolve()};this.commands.add(owned);});
+  let owned:OwnedCommand;const result=new Promise<{stdout:string;stderr:string}>((accept,reject)=>{const child=execFile(file,args,{cwd,env,windowsHide:true,timeout,maxBuffer:4*1024*1024,encoding:'utf8'},(error,stdout,stderr)=>error?reject(Object.assign(error,{stdout,stderr})):accept({stdout,stderr}));owned={id,scope,child,settled:Promise.resolve()};this.commands.add(owned);});
   owned!.settled=result.then(()=>undefined,()=>undefined).finally(()=>this.commands.delete(owned!));return result;
  }
  private stopCommands(id:IntegrationId,scope?:IntegrationScope){return [...this.commands].filter(command=>command.id===id&&(!scope||command.scope&&this.sameOwner(command.scope,scope))).map(async command=>{if(command.child.pid&&command.child.exitCode===null){if(process.platform==='win32')await promisify(execFile)(join(process.env.SystemRoot??'C:/Windows','System32/taskkill.exe'),['/PID',String(command.child.pid),'/T','/F'],{windowsHide:true,timeout:10000,maxBuffer:65536}).catch(error=>{if(![128,255].includes((error as {code:number}).code))throw error;});else command.child.kill('SIGKILL');}await command.settled;});}

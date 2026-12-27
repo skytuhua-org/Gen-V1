@@ -8,7 +8,7 @@ import { profileSystemPrompt, withPersonalInstructions } from '../runtime-pi/too
 import {modelOnlySystemPrompt,MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 import { AcpConnection } from './acp.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
-import { bounded, finite, type DriverContext, type OfficialDriver, type WireInput } from './internal.ts';
+import { bounded, cacheTokens, finite, type DriverContext, type OfficialDriver, type WireInput } from './internal.ts';
 import { saveManifest } from './manifest.ts';
 import { leadingReceipts } from './receipts.ts';
 import { readBoundFile } from '../core/file-access.ts';
@@ -174,7 +174,7 @@ export async function openGeminiAcp(context: GeminiUsageContext, spawnProcess: t
         });
         report = undefined;
         if (content) context.event('assistant.message', { messageId, content, inputIds: result.stopReason === 'cancelled' ? [] : context.inputIds([activeWire.uuid]) });
-        context.event('usage', { usage: { ...contextUsage, inputTokens: finite(result.usage?.inputTokens), outputTokens: finite(result.usage?.outputTokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
+        context.event('usage', { usage: { ...contextUsage, inputTokens: finite(result.usage?.inputTokens), outputTokens: finite(result.usage?.outputTokens), ...cacheTokens(result.usage?.cachedReadTokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
         activeWire = undefined;
         if (!queue.length) context.event('settled', { aborted: result.stopReason === 'cancelled' });
       }
