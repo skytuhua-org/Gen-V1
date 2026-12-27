@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {providerFailure} from '../packages/runtime/provider-failure.ts';
+import {providerFailure} from '../packages/contracts/provider-failure.ts';
 
 it.each([
  ['usage limit is reached',['rate_limit','API Error: 429 Too Many Requests',"You've hit your limit · resets 3pm",'The usage limit has been reached','insufficient_quota','billing_error']],

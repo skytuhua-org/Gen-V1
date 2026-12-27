@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import {afterEach, expect, it, vi} from 'vitest';
 import {spawn} from 'node:child_process';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
-import {claudeAccountStatus} from '../packages/runtime-official/claude-account.ts';
+import {claudeAccountStatus} from '../packages/runtime-official/cli-accounts.ts';
 import {cursorAccountStatus} from '../packages/runtime-official/cursor.ts';
 
 vi.mock('node:child_process', async original => ({...await original<typeof import('node:child_process')>(), spawn:vi.fn()}));

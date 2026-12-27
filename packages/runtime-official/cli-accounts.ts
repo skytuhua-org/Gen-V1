@@ -1,10 +1,13 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { HarnessError } from '../contracts/index.ts';
 import type { AccountIdentity } from '../contracts/authentication.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { asyncQueue, bounded } from './internal.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
+import { discoverLocalOpenAiModels } from './local-openai.ts';
 import { secureDirectory } from './manifest.ts';
 import { assertClaudeSubscription, type ClaudeSdk } from './claude.ts';
 import { bindOfficialIdentity, claudeIdentity, forgetOfficialIdentity } from './account-identity.ts';
@@ -43,3 +46,11 @@ export async function claudeSignOut(dataDir: string): Promise<void> {
   if (code !== 0) throw new HarnessError('ACCOUNT_SIGNOUT_FAILED', 'Claude could not sign out.');
   await forgetOfficialIdentity(dataDir, 'claude-code');
 }
+
+/** Gemini CLI has no sign-out command, so its sign-in files leave this account's private folder. */
+export async function geminiSignOut(dataDir: string): Promise<void> {
+  for (const name of ['oauth_creds.json', 'gemini-credentials.json', 'google_accounts.json']) await rm(join(officialRuntimeHome(dataDir, 'gemini-cli'), '.gemini', name), { force: true });
+}
+
+/** A local server has no sign-in: it is ready when it offers a model. */
+export const localServerReady = async (): Promise<boolean> => (await discoverLocalOpenAiModels()).length > 0;

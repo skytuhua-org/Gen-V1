@@ -1,4 +1,4 @@
-import { providerFailure } from '../runtime/provider-failure.ts';
+import { providerFailure } from '../contracts/provider-failure.ts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { AccountInfo, Options, Query, SDKPartialAssistantMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';

@@ -12,7 +12,7 @@ import {attemptUsageInputV1Schema,type AttemptUsageInputV1} from '../contracts/t
 import {aggregateAttemptUsage,upsertAttemptUsage,type AttemptUsageLedger} from '../runtime/token-usage-normalization.ts';
 import type {NativeContextCompilation} from './context.ts';
 import {INPUT_BATCH_LIMIT,type ContextInferenceBudgetV1} from '../contracts/request-context.ts';
-import {providerFailure} from '../runtime/provider-failure.ts';
+import {providerFailure} from '../contracts/provider-failure.ts';
 import {createInferenceBudgetLedger,type InferenceBudgetAnchor} from './context-budget.ts';
 
 export interface ModelRequest {sequence:number;inputIds:string[];phase:'foreground'|'background_review';nativeContext?:NativeContextCompilation;nativeSourcesUnavailable?:'UNSUPPORTED_ADAPTER'}

@@ -1,4 +1,4 @@
-import {SUBSCRIPTION_CONNECTIONS} from '../contracts/connections.ts';
+import {SUBSCRIPTION_CONNECTIONS} from './connections.ts';
 
 /** Provider text only picks one of these sentences. It can hold prompts or credentials, so it is never shown or stored.
  * Reading one of our own sentences again gives the same sentence. */

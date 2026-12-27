@@ -16,11 +16,11 @@ afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup()});
 async function setup(){
  return serverTestApp("harness-http-",{authenticate:false,removeRoot:true});
 }
-it('routes authenticated model discovery through thread scope and rejects malformed queries',async()=>{
+it('lists the models of every account for a signed-in window and rejects malformed queries',async()=>{
  const {app,service}=await setup(),boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),headers={host:'127.0.0.1:4317',cookie:String(boot.headers['set-cookie']).split(';')[0]},models=vi.spyOn(service,'models').mockResolvedValue([{id:'openai/scoped',provider:'openai',name:'Scoped'}]);
- const result=await app.inject({url:'/api/models?refresh=1&threadId=bound-thread',headers});expect(result.statusCode).toBe(200);expect(result.json().models[0].id).toBe('openai/scoped');expect(models).toHaveBeenCalledWith({refresh:true,threadId:'bound-thread'});
- for(const url of ['/api/models?threadId=','/api/models?threadId=a&threadId=b','/api/models?refresh=no'])expect((await app.inject({url,headers})).statusCode).toBe(400);
- expect((await app.inject({url:'/api/models?threadId=bound-thread',headers:{host:'127.0.0.1:4317'}})).statusCode).toBe(401);
+ const result=await app.inject({url:'/api/models?refresh=1',headers});expect(result.statusCode).toBe(200);expect(result.json().models[0].id).toBe('openai/scoped');expect(models).toHaveBeenCalledWith({refresh:true});
+ for(const url of ['/api/models?providerId=','/api/models?accountId=a','/api/models?refresh=no'])expect((await app.inject({url,headers})).statusCode).toBe(400);
+ expect((await app.inject({url:'/api/models',headers:{host:'127.0.0.1:4317'}})).statusCode).toBe(401);
 });
 it('reuses one serialized snapshot per committed sequence without bypassing authentication or invalidation',async()=>{
  const {app,store}=await setup(),boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),headers={host:'127.0.0.1:4317',cookie:String(boot.headers['set-cookie']).split(';')[0]},snapshot=vi.spyOn(store,'snapshot');

@@ -15,7 +15,7 @@ The Gen V1 mark is a G built from halftone dots, followed by dotted lettering in
 - **Conversation, 760px by default.** User messages are bubbles; the agent writes plain text. Finished work folds into one line, "Worked for 2m". A running turn has one status line and one Stop button.
 - **More than one chat.** Up to three chats sit side by side, and any chat can move to its own window. A chat is open in one place at a time; clicking it in the list goes there. Stop acts on the chat that has focus, and the side panel follows the chat used last.
 - **Questions and approvals.** One row each, joined in one list at the end of the conversation: what will happen on the left, the answer on the right. A question with up to five fixed answers shows them as buttons and one click answers it. Clicking an approval's title shows what it will change; a row only says more when it has full access. Finished actions are one plain line, and more than three fold into one. The thread list shows "Needs you" until it is answered.
-- **Message box.** Text, a `+` menu, the context ring, one model button and one Send or Stop button. The model menu offers every signed-in account, grouped by provider and account, in every chat; the button names the account when it is not the main one.
+- **Message box.** Text, a `+` menu, the context ring, one model button and one Send or Stop button. The model menu follows T3 Code: one icon per signed-in account on the left, its models in the middle, the reasoning levels on the right. The button shows the provider's icon, the model and the level; a letter on an icon tells accounts of one provider apart.
 - **Side panel.** Closed until opened. An empty panel shows "Open a surface": a centred list with one-letter keys that work while the panel has focus. Open surfaces are tabs.
 - **Settings.** General, Appearance, Accounts, Agent and About. Every setting is one row: name on the left, its state and control beside it. Rows that belong together share one box. A long form (keyboard shortcuts, protected files, environment variables) stays one row until it is opened. Rare options sit under "Advanced". Changes save at once.
 - **Generated views.** One outer border and one header per view, as wide as the message box. Never nest scroll areas in the conversation. A removed view still opens, with its data.
@@ -35,7 +35,7 @@ Generated applications are enabled as preview.
 ## Menus and dialogs
 
 - Use the shared Popover, Select, Combobox, ActionMenu and Modal. `scripts/lint-ui.ts` rejects hand-made overlays.
-- Menus are small and stay next to their button: 8px gap, flipped before they shrink. The model menu is 300px wide.
+- Menus are small and stay next to their button: 8px gap, flipped before they shrink. The model menu is 550px wide, and 360px when the model has no reasoning levels.
 - Escape closes the top layer and returns focus. In a text field the hint closes on any key and the field still receives it.
 - Dialogs dim the background and trap focus. Use one only when the person must decide before going on.
 

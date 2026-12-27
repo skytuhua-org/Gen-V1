@@ -10,9 +10,7 @@ import { probeCopilotEntitlement, type EntitlementOutcome } from '../runtime-pi/
 import { taskPaths } from '../runtime-pi/session.ts';
 import { loadSdk } from '../runtime-pi/sdk.ts';
 import { cursorAccountStatus, cursorLocalSignout } from '../runtime-official/cursor.ts';
-import { claudeAccountStatus, claudeSignOut } from '../runtime-official/claude-account.ts';
-import { geminiSignOut } from '../runtime-official/gemini-account.ts';
-import { discoverLocalOpenAiModels } from '../runtime-official/local-openai.ts';
+import { claudeAccountStatus, claudeSignOut, geminiSignOut, localServerReady } from '../runtime-official/cli-accounts.ts';
 
 export function parseAccountAuthTarget(value: unknown): AccountAuthTarget {
   const parsed = accountAuthTargetSchema.safeParse(value);
@@ -38,7 +36,7 @@ const probe: Probe = async (root, { providerId }, signal) => {
     return { state: 'authenticated', identity, message: 'Claude confirmed this sign-in.' };
   }
   if (providerId === 'local-openai') {
-    const found = (await discoverLocalOpenAiModels()).length > 0;
+    const found = await localServerReady();
     return { state: found ? 'authenticated' : 'unavailable', identity: unavailableIdentity(), message: found ? 'The local server answers.' : 'No local model server answered. Start it with GEN_LOCAL_OPENAI_BASE_URL set, then check again.' };
   }
   if (providerId === 'gemini-cli') return { state: 'unknown', identity: unavailableIdentity(), message: 'The pinned Gemini ACP interface does not expose account identity or a reliable sign-in status. Use its native console.' };

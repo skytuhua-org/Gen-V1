@@ -13,7 +13,7 @@ import {officialRuntimeCommand,officialRuntimeEnvironment,officialRuntimeHome} f
 import {isAccountId} from '../contracts/accounts.ts';
 import {withAccountLogin} from './account-login.ts';
 import {forgetOfficialIdentity} from '../runtime-official/account-identity.ts';
-import {claudeAccountStatus} from '../runtime-official/claude-account.ts';
+import {claudeAccountStatus} from '../runtime-official/cli-accounts.ts';
 
 interface LoginRequest {provider:ConnectionProviderId;dataDir:string;noOpen:boolean;accountId?:string}
 export function parseConnectionLogin(args:string[]):LoginRequest{
