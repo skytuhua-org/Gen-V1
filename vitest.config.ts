@@ -24,7 +24,6 @@ const forceRerunTriggers = [
   "**/packages/core/trusted-module-resolution-preload.ts",
   "**/packages/core/windows-appcontainer-launcher.cs",
   "**/packages/core/windows-path-guard.cs",
-  "**/packages/core/windows-service-worker.mjs",
   "**/packages/integrations/promptfoo-provider.mjs",
   "**/packages/runtime-hermes/acp-server.ts",
   "**/packages/runtime-login/index.ts",

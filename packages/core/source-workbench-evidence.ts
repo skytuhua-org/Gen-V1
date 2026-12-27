@@ -69,9 +69,7 @@ export class SourceWorkbenchEvidence {
       module('M06', 'Verification', hostFlagEnabled('verification.workflowV1') ? 'AVAILABLE' : 'DISABLED', hostFlagEnabled('verification.workflowV1') ? null : 'The verification workflow is disabled; saved evidence remains readable.', '/api/threads/' + threadId + '/verification'),
       module('M08', 'Checkpoints and review', capabilityEnabled('workspace.checkpointsV1') ? 'AVAILABLE' : 'DISABLED', capabilityEnabled('workspace.checkpointsV1') ? null : 'Checkpoint capture and restore have separate host gates.', null),
       module('M09', 'Task tree', capabilityEnabled('agents.workV1') ? 'AVAILABLE' : 'DISABLED', capabilityEnabled('agents.workV1') ? null : 'Typed agent work is disabled.', null),
-      module('M10', 'Background work', 'UNSUPPORTED', 'No tested background-work read contract is registered for this panel.', null),
       module('M11', 'Request timings', capabilityEnabled('models.requestMetricsV1') ? 'AVAILABLE' : 'DISABLED', capabilityEnabled('models.requestMetricsV1') ? null : 'Measured request timings are disabled. Unknown timings remain unknown.', '/api/snapshot'),
-      module('M14', 'Conversation branches', 'UNSUPPORTED', 'No tested conversation-branch contract is registered for this panel.', null),
     ];
     memoryRead?.assertCurrent();
     if (this.host.assertOwner(logicalOwner) !== ownerStamp) denied('The evidence owner changed during this read.');

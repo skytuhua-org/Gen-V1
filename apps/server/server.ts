@@ -23,7 +23,6 @@ import {registerWorkspaceRoutes} from './workspace-routes.ts';
 import {registerSourceWorkbenchRoutes} from './source-workbench-routes.ts';
 import {registerCodeIntelligenceRoutes} from './code-intelligence-routes.ts';
 import {registerAttentionRoutes} from './attention-routes.ts';
-import {registerBackgroundRoutes} from './background-routes.ts';
 import {registerPluginRoutes} from './plugin-routes.ts';
 import type {PluginRegistry} from '../../packages/plugins/host.ts';
 import type {IsolatedExtensionHost} from '../../packages/plugins/isolated-host.ts';
@@ -43,8 +42,6 @@ import {registerProjectMemoryRoutes} from './project-memory-routes.ts';
 import {registerOperationProjectTrustRoutes} from './operation-project-trust-routes.ts';
 import {registerOperationExecutionReviewRoutes} from './operation-execution-review-routes.ts';
 import {ConversationReadModels} from '../../packages/core/conversation-read-models.ts';
-import {SessionBranchReadModels} from '../../packages/core/session-branches.ts';
-import {registerSessionBranchReadRoutes} from './session-branch-routes.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
 import {readCompactionModelRequests} from '../../packages/core/compaction-model-requests.ts';
 import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,messageContentIncludes,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
@@ -341,7 +338,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
   registerOperationProjectTrustRoutes(app,service);
   registerOperationExecutionReviewRoutes(app,service);
   registerAttentionRoutes(app,service);
-  registerBackgroundRoutes(app,service);
   const agentInventory=options.agentInventory??new AgentProjection(service.store);
   registerAgentInventoryRoutes(app,agentInventory);
   registerAgentInputRoutes(app,service.planning);
@@ -349,8 +345,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
   registerShellReadRoutes(app,service.store);
   const conversationReads=new ConversationReadModels(service.store);
   registerConversationReadRoutes(app,conversationReads);
-  const sessionBranchReads=new SessionBranchReadModels(service.store);
-  registerSessionBranchReadRoutes(app,sessionBranchReads);
   const toolEffectReads=new ToolEffectReadModels(service.store);
   registerToolEffectReadRoutes(app,toolEffectReads);
   // M17: host-side pairing management on the session/CSRF API. The

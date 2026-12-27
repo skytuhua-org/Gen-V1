@@ -33,10 +33,6 @@ export async function shellRoute(route: Route, snapshot: Snapshot, error: boolea
   if (path === '/api/environment') return reply({ revision: 0, entries: [], secretStorageAvailable: false });
   if (path === '/api/integrations') return reply({ integrations: [] });
   if (path === '/api/commands') { const command = route.request().postDataJSON(); return reply({ commandId: command.id, eventSeq: ++snapshot.seq, result: {} }); }
-  // M14 surface: the App asks for the per-thread branch overview and workbench
-  // catalogue on every conversation. Serve the real contract shapes with the
-  // capability-gated features off — a malformed body crashes SessionBranchMenu.
-  if (path.startsWith('/api/session-branches/')) return reply({ enabled: { branch: false, import: false }, capabilities: { inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: [] }, captures: [], branch: null, children: [], imports: [] });
   if (/^\/api\/projects\/[^/]+\/intelligence\/capability$/.test(path)) return reply({ projectId: decodeURIComponent(path.split('/')[3] ?? ''), intelligence: false, rename: false, debugger: false, languageServers: { typescript: false, javascript: false, python: false }, executionBackend: 'UNSUPPORTED_BACKEND', debuggerBackend: false });
   if (path.startsWith('/api/workbench/threads/')) {
     const logicalOwner = { threadId: decodeURIComponent(path.split('/')[4] ?? ''), projectId: null, workspaceId: null };

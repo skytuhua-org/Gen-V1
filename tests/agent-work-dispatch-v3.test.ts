@@ -231,7 +231,7 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
     const starts: StartRun[] = [];
     vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(() => ({
       configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-      invalidateModels: async () => {}, sourceRequest: async () => {throw Error('unused')}, sourceTool: async () => {throw Error('unused')}, cancelBackground: async () => {}, refreshIntegrations: async () => {}, fork: async () => {throw Error('unused')},
+      invalidateModels: async () => {}, sourceRequest: async () => {throw Error('unused')}, sourceTool: async () => {throw Error('unused')}, cancelBackground: async () => {}, refreshIntegrations: async () => {},
       createTaskRuntime() {
         const adapter: RuntimeAdapter & {callbacks?: RuntimeCallbacks} = {
           configure(value) { this.callbacks = value; },

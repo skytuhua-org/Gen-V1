@@ -53,7 +53,7 @@ type Omission = {
 
 const protectedKeys = ['id', 'revision', 'sourceId', 'sourceRef', 'resourceVersion', 'provenance',
   'status', 'error', 'errors', 'approval', 'approvalRequired', 'approved', 'operationId', 'requestId', 'inputIds'];
-const processKeys = ['status', 'exitCode', 'signal', 'cancelled', 'timedOut', 'truncated', 'transferWorkId', 'counts'];
+const processKeys = ['status', 'exitCode', 'signal', 'cancelled', 'timedOut', 'truncated', 'counts'];
 const uiKeys = ['artifactId', 'surfaceId', 'presentationRevision', 'stateId', 'dataId', 'dataRefs', 'bindings', 'currentRevision', 'textError'];
 const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
 // Match the canonical vault's persisted handle format.

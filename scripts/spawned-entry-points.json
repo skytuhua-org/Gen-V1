@@ -68,16 +68,6 @@
       "notes": "PowerShell fallback path guard is spawned by file-access when the compiled guard is unavailable."
     },
     {
-      "path": "packages/core/windows-service-worker.mjs",
-      "kind": "node-child-process",
-      "coverage": "launcher",
-      "evidence": [
-        "tests/windows-supervisor-evidence-validation.test.ts",
-        "tests/background-work-v3.test.ts"
-      ],
-      "notes": "Windows task-scheduler service worker script is copied into job directories and executed by the scheduled task."
-    },
-    {
       "path": "packages/integrations/promptfoo-provider.mjs",
       "kind": "integration-child-module",
       "coverage": "launcher",

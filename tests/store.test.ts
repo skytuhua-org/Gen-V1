@@ -399,8 +399,11 @@ describe('durable JSON corruption boundaries', () => {
     cleanups.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
     const indexes = store.db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn','wakeup_due','wakeup_invalid_json')").all() as { sql: string }[];
     expect(indexes).toHaveLength(4);
-    expect(store.dueWakeupRows(10, 1, null).map(row => row.id)).toEqual(['legacy-due']);
-    expect(store.hasInvalidSchedulerJson()).toBe(true);
+    expect(store.db.prepare("SELECT id,body FROM entities WHERE kind='backgroundWakeup' ORDER BY id").all()).toEqual([
+      {id:'legacy-due',body:JSON.stringify({state:'PENDING',paused:false,nextDueAtMs:10,trigger:{kind:'AT_UTC'}})},
+      {id:'malformed',body:'{malformed'},
+    ]);
+    expect(store.activeScheduleCount()).toBe(0);
     const version = store.db.prepare('PRAGMA schema_version').get();
     const reopened = new Store(dir);
     try { expect(reopened.db.prepare('PRAGMA schema_version').get()).toEqual(version); }

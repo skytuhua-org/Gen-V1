@@ -122,7 +122,6 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
       return route.fulfill({json: workbench[2] ? {logicalOwner, inputs: []} : {logicalOwner, enabled: false, sources: [], sourceCapabilities: []}});
     }
     if (/^\/api\/threads\/[^/]+\/verification$/.test(path) && route.request().method() === 'GET') return route.fulfill({json: {seq: snapshot.seq, verification: {workflow: null, label: null, staleBanner: false, summary: {verified: 0, failed: 0, unverified: 0, blocked: 0, missing: []}, rows: [], findings: {rows: [], omitted: 0}, securityFindings: {items: [], truncated: false, invalid: 0}}}});
-    if (path.startsWith('/api/session-branches/')) return route.fulfill({json: {enabled: {branch: false, import: false}, capabilities: {inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: []}, captures: [], branch: null, children: [], imports: []}});
     // The fixture host has no publish capability: tests that exercise the review
     // sheet register their own publish routes afterwards, which take precedence.
     if (/^\/api\/projects\/[^/]+\/publish(\/draft)?$/.test(path)) return route.fulfill({status: 403, json: {error: {code: 'CAPABILITY_DENIED', message: 'Workspace publishing is disabled.'}}});

@@ -112,25 +112,16 @@ describe('T07 capability authority, MySQL streaming, and process transfer harden
     expect(streamSection).toContain('values.length ? session.connection.execute.bind(session.connection) : session.connection.query.bind(session.connection)');
   });
 
-  it('prevents foreground timeout transfer when the signal aborts during decision', async () => {
+  it('cancels the owned child when the signal aborts during execution', async () => {
     const controller = new AbortController();
     const result = await runProcess(
       process.execPath,
       ['-e', 'setTimeout(() => {}, 10000)'],
       process.cwd(),
       controller.signal,
-      () => {},
-      50,
-      {},
-      65536,
-      undefined,
-      async offer => {
-        controller.abort();
-        expect(offer.settled()).toBe(true);
-        return { action: 'continue', workId: 'should-not-transfer' };
-      },
+      message => { if (message.startsWith('Started ')) controller.abort(); },
     );
-    expect(result.transferred).toBeUndefined();
+    expect(result.timedOut).toBe(false);
     expect(result.cancelled).toBe(true);
     expect(result.status).toBe('cancelled');
   });
