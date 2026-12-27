@@ -42,12 +42,6 @@ export async function canonical(path: string, allowNew = false): Promise<string>
     return resolve(await realpath(dirname(resolve(path))), basename(path));
   }
 }
-export function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-  if (value && typeof value === 'object') return `{${Object.keys(value as Record<string, unknown>).sort().map((key) => `${JSON.stringify(key)}:${stableJson((value as Record<string, unknown>)[key])}`).join(',')}}`;
-  return JSON.stringify(value);
-}
-
 export const fileSha256 = (path: string): Promise<string> => sha256File(path);
 export async function resolveGrant(grant: ResourceGrant, relativePath: string | undefined, write: boolean, dataDir: string): Promise<string> {
   if (write && !grant.writable) throw new HarnessError("CAPABILITY_DENIED", "This resource was granted read-only");
