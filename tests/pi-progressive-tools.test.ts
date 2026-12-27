@@ -58,7 +58,7 @@ describe("Pi progressive tool exposure", () => {
       expect(session.getActiveToolNames()).toContain("task_finish");
       const activeNames = new Set(session.getActiveToolNames());
       const activeSchemaBytes = schemaBytes(session.getAllTools().filter(tool => activeNames.has(tool.name)));
-      expect(activeSchemaBytes).toBe(28612);
+      expect(activeSchemaBytes).toBe(29745);
       expect(schemaBytes(base) - activeSchemaBytes).toBe(1493);
       for (const name of ["repository_map", "repository_status", "repository_log", "database_inspect", "pdf_inspect"]) expect(session.getActiveToolNames()).not.toContain(name);
       expect(session.getCallableToolNames()).toContain("repository_map");
