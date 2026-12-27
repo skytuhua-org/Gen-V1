@@ -113,7 +113,7 @@ let priorHostFlags: CapabilityFlags<CapabilityFlagKey> | undefined;
 
 /** Same finite environment channel as HostFlags. The caller supplies the
  * environment explicitly; importing this shared module never reads process.env. */
-export function capabilityFlagEnvName(key: CapabilityFlagKey): string {
+function capabilityFlagEnvName(key: CapabilityFlagKey): string {
   // Validate even callers whose JavaScript input bypasses the TypeScript union.
   hostFlags.enabled(key);
   return 'HARNESS_FLAG_' + key.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase();
