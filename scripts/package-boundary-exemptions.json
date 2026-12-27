@@ -48,12 +48,6 @@
     "task": "#3784 T03"
   },
   {
-    "from": "packages/research",
-    "to": "packages/core",
-    "reason": "Legacy upward import of core primitives; to be broken by platform extraction and residual cycle cleanup.",
-    "task": "#3784 T05"
-  },
-  {
     "from": "packages/runtime",
     "to": "packages/core",
     "reason": "Legacy upward import of core execution-backend types and platform primitives.",

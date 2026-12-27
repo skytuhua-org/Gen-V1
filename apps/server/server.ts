@@ -21,12 +21,8 @@ import {registerAccountAuthRoutes} from './account-auth.ts';
 import {parseAccountAuthTarget} from '../../packages/runtime/account-auth.ts';
 import {registerWorkspaceRoutes} from './workspace-routes.ts';
 import {registerSourceWorkbenchRoutes} from './source-workbench-routes.ts';
-import {registerCodeIntelligenceRoutes} from './code-intelligence-routes.ts';
 import {registerAttentionRoutes} from './attention-routes.ts';
 import {registerBackgroundRoutes} from './background-routes.ts';
-import {registerPluginRoutes} from './plugin-routes.ts';
-import type {PluginRegistry} from '../../packages/plugins/host.ts';
-import type {IsolatedExtensionHost} from '../../packages/plugins/isolated-host.ts';
 import {registerSkillCatalogRoutes} from './skill-catalog-routes.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import type {SkillCatalogRepository} from '../../packages/skill-catalog/repository.ts';
@@ -36,7 +32,6 @@ import {registerAgentWorkRoutes} from './agent-work-routes.ts';
 import {registerShellReadRoutes} from './shell-read-routes.ts';
 import {registerConversationReadRoutes} from './conversation-read-routes.ts';
 import {registerToolEffectReadRoutes} from './tool-effect-read-routes.ts';
-import {registerToolProgramRoutes} from './tool-program-routes.ts';
 import {DevicePairingHost, registerDevicePairingRoutes} from './device-pairing.ts';
 import {ReadSyncHost} from '../../packages/core/read-sync.ts';
 import {registerProjectMemoryRoutes} from './project-memory-routes.ts';
@@ -73,7 +68,7 @@ const SEARCH_RATE_LIMIT_PER_MINUTE = 60;
 type Mount = { artifactId: string; revision: number; expiresAt: number };
 const shellPreferencesSchema=z.object({...preferencesSchema.shape,keybindings:z.object(preferencesSchema.shape.keybindings.shape)});
 export type MountRegistry = Map<string, Mount>;
-export interface ServerOptions { port: number; dev: boolean; widgetPort?: number; mounts?: MountRegistry; plugins?:PluginRegistry; pluginError?:string; admitPluginRequest?:()=>boolean; skillCatalog?:SkillCatalogRepository; agentInventory?:PersonalAgentInventory; launchToken?:string; isolatedExtensions?:IsolatedExtensionHost }
+export interface ServerOptions { port: number; dev: boolean; widgetPort?: number; mounts?: MountRegistry; skillCatalog?:SkillCatalogRepository; agentInventory?:PersonalAgentInventory; launchToken?:string; }
 const commandSchema = z.object({ id: z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_-]+$/), type: z.string().min(1).max(100), threadId: z.string().max(200).optional(), payload: z.record(z.string(), z.unknown()) }).strict();
 const mime = (path: string) => ({ ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".woff": "font/woff", ".pdf": "application/pdf", ".json": "application/json", ".txt": "text/plain", ".md": "text/plain", ".csv": "text/csv" })[extname(path).toLowerCase()] ?? "application/octet-stream";
 // Build output resolves beside this module; the launch directory is not trusted input.
@@ -122,14 +117,12 @@ export async function buildServer(service: Service, options: ServerOptions) {
   // Precise workload budgets below remain authoritative; this is a coarse per-socket ceiling.
   await app.register(fastifyRateLimit, { max: 5000, timeWindow: "1 minute" });
   const liveSession = registerDesktopSessionSecurity(app, { port: options.port, dev: options.dev, launchToken: options.launchToken, widgetPort });
-  registerPluginRoutes(app,options.plugins,'http://127.0.0.1:'+options.port,()=>service.store.snapshot().settings.theme,options.pluginError,options.admitPluginRequest,options.isolatedExtensions,request=>liveSession(request)!==undefined);
   app.get('/api/shell-settings',async(_request,reply)=>{
     reply.header('Cache-Control','no-store');
     const settings=service.store.get<Snapshot['settings']>('settings','global')??{theme:'dark',modelId:null};
     let preferences:UiPreferences;try{preferences=shellPreferencesSchema.parse(getPreferences(settings));}catch{preferences=shellPreferencesSchema.parse(getPreferences({}));}
     return{theme:settings.theme==='light'||settings.theme==='system'?settings.theme:'dark',preferences,flags:registeredCapabilityFlags()};
   });
-  registerToolProgramRoutes(app, service);
   app.get("/api/snapshot", async (_request, reply) => {
     const seq = service.store.sequence;
     let json = snapshotCache?.seq === seq ? snapshotCache.json : undefined;
@@ -336,7 +329,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
   registerAccountAuthRoutes(app,service);
   registerWorkspaceRoutes(app,service);
   registerSourceWorkbenchRoutes(app,service);
-  registerCodeIntelligenceRoutes(app,service);
   registerProjectMemoryRoutes(app,()=>service.projectMemory,service);
   registerOperationProjectTrustRoutes(app,service);
   registerOperationExecutionReviewRoutes(app,service);
@@ -457,10 +449,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     try {
       const type=mime(path);
       if(type==='text/html'){
-        // frame-src on the embedding document governs self-navigation of its
-        // opaque children. A plug-in's own frame-src only governs grandchildren.
-        const origin='http://'+String(request.headers.host),frames=(options.plugins?.list()??[]).map(plugin=>`${origin}/plugins/${plugin.id}/frame`);
-        reply.header('Content-Security-Policy',`frame-src ${[...frames,`http://localhost:${widgetPort}/widget/`].join(' ')}; object-src 'none'; base-uri 'self'`);
+        reply.header('Content-Security-Policy',`frame-src http://localhost:${widgetPort}/widget/; object-src 'none'; base-uri 'self'`);
       }
       return reply.type(type).send(await readBoundFile(path, STATIC_WEB_ASSET_MAX_BYTES));
     } catch { return reply.code(503).type("text/plain").send("Build the application with pnpm build, or use pnpm dev."); }

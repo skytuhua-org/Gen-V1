@@ -8,9 +8,9 @@ import {HarnessError,type RunContext,type Thread,type ToolCall} from '../contrac
 import type {Store} from '../storage/store.ts';
 import {digest} from '../storage/store.ts';
 import type {AgentWorkV1} from '../contracts/agent-work.ts';
-import {hasCurrentPlatformProof,selectBackend,type ExecutionBackend,type PlatformProof} from '../core/execution-policy.ts';
+import {hasCurrentPlatformProof,selectBackend,type ExecutionBackend} from '../core/execution-policy.ts';
 import type {ObservedVerificationBackend} from '../core/verification-executor-binding.ts';
-import {probeWindowsDockerBackend,createWindowsContainerBackend,windowsContainerConfigurationSha256,type WindowsContainerApprovedBackendConfiguration} from '../core/windows-container-backend.ts';
+import {probeWindowsDockerBackend,windowsContainerConfigurationSha256,type WindowsContainerApprovedBackendConfiguration} from '../core/windows-container-backend.ts';
 import {readBoundFile} from '../core/file-access.ts';
 import {fileSha256} from '../core/security.ts';
 import type {ManagedChildAllocationInput,ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
@@ -204,41 +204,9 @@ interface ManagedChildProvenBackend{
  assertBackendCurrent:()=>void;
 }
 export type ManagedChildProvenBackendLoader=(options:ManagedChildWorkspaceHooksOptions)=>Promise<ManagedChildProvenBackend|null>;
-export interface ProvenWindowsContainerBackendOptions{
- proofPath?:string;
- backendSourcePath?:string;
- proofScriptPath?:string;
- stagingRoot?:string;
-}
-/** Load the exact source/proof-bound Windows container backend when the
- * committed PASS artifact, current source blobs and live Docker custody all
- * match. Returns null for absent, stale, ambiguous or unproven configuration;
- * callers must fail closed rather than falling back. This synthesis is scoped
- * to the M13 isolated-extension lane; managed-child execution still requires
- * the independently approved backend selected above. */
-export async function loadProvenWindowsContainerBackend(options:ProvenWindowsContainerBackendOptions){
- if(process.platform!=='win32')return null;
- const proofPath=options.proofPath??fileURLToPath(new URL('../../docs/implementation/v3/m03-windows-container-proof.json',import.meta.url));
- const backendSourcePath=options.backendSourcePath??fileURLToPath(new URL('../core/windows-container-backend.ts',import.meta.url));
- const proofScriptPath=options.proofScriptPath??fileURLToPath(new URL('../../scripts/prove-windows-container-backend.ts',import.meta.url));
- const evidence=await loadProofEvidence(proofPath,backendSourcePath,proofScriptPath);
- if(!evidence)return null;
- const {artifact,configuration}=evidence;
- try{
-  const observed=await probeWindowsDockerBackend({dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference});
-  if(!observed.installed||observed.dockerCliSha256!==configuration.dockerCliSha256||observed.serverVersion!==configuration.serverVersion||observed.daemonId!==configuration.daemonId||observed.imageId!==configuration.imageId)return null;
-  const proof:PlatformProof={platformProofRef:configuration.platformProofRef,platform:'win32',status:'PASS',recordedAt:artifact.endedAt,evidenceRef:proofPath,backendId:configuration.backendId,backendConfigurationSha256:artifact.backend.configurationSha256,backendSourceBlobSha:configuration.backendSourceBlobSha,proofScriptBlobSha:configuration.proofScriptBlobSha};
-  const backend=createWindowsContainerBackend({backendId:configuration.backendId,dockerPath:configuration.dockerPath,dockerHost:configuration.dockerHost,imageReference:configuration.imageReference,isolation:configuration.isolation,stagingRoot:options.stagingRoot??join(tmpdir(),'gen-m03-managed-child'),installed:true,approved:true,proof,approvedConfiguration:configuration});
-  return{backend,configuration,backendProofRef:configuration.platformProofRef,proofPath,backendConfigurationSha256:artifact.backend.configurationSha256};
- }catch{return null;}
-}
 type ManagedChildProofBinding = Pick<WindowsContainerApprovedBackendConfiguration,'backendId'|'platformProofRef'|'backendSourceBlobSha'|'proofScriptBlobSha'>&{configurationSha256:string};
 /** Decision-only seam: no probe, allocation, or launch before independent host approval.
- * Managed-child workspaces are supported only on windows-docker-container-v1:
- * the job layout (container paths under C:\m03) and the proof loader are that
- * lane's. windows-appcontainer-v1 is deliberately unsupported here and selects
- * nothing (HOLD) until a managed-child proof exists for it; it is never treated
- * as the Docker lane. */
+ * Managed-child workspaces require the Windows Docker job layout and proof. */
 export function selectManagedChildBackend(options:Pick<ManagedChildWorkspaceHooksOptions,'approvedBackendId'|'backends'>,expected?:ManagedChildProofBinding):ObservedVerificationBackend|null{
  const selection=selectBackend(options.approvedBackendId,options.backends??[]);
  if(selection.status!=='SELECTED')return null;

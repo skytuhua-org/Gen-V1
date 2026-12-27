@@ -198,7 +198,7 @@ describe('structured secret redaction',()=>{
 
 describe('host-owned security flags',()=>{
  it('registers exactly the seven finite keys, all default false',()=>{
-  expect(HOST_FLAG_NAMES.sort()).toEqual(['coding.debuggerV1','coding.intelligenceV1','coding.renameV1','security.executionProfilesV1','security.projectTrustV1','security.secretRefsV1','verification.workflowV1']);
+  expect(HOST_FLAG_NAMES.sort()).toEqual(['security.executionProfilesV1','security.projectTrustV1','security.secretRefsV1','verification.workflowV1']);
   for(const name of HOST_FLAG_NAMES){expect(HOST_FLAG_REGISTRY[name].default).toBe(false);expect(hostFlagEnabled(name,{})).toBe(false);}
   expect(hostFlagEnabled('security.projectTrustV1',{HARNESS_FLAG_SECURITY_PROJECT_TRUST_V1:'1'})).toBe(true);
   expect(hostFlagEnabled('security.projectTrustV1',{HARNESS_FLAG_SECURITY_PROJECT_TRUST_V1:'true'})).toBe(true);
@@ -224,9 +224,6 @@ describe('host-owned security flags',()=>{
    'security.secretRefsV1':'HARNESS_FLAG_SECURITY_SECRET_REFS_V1',
    'security.executionProfilesV1':'HARNESS_FLAG_SECURITY_EXECUTION_PROFILES_V1',
    'verification.workflowV1':'HARNESS_FLAG_VERIFICATION_WORKFLOW_V1',
-   'coding.intelligenceV1':'HARNESS_FLAG_CODING_INTELLIGENCE_V1',
-   'coding.renameV1':'HARNESS_FLAG_CODING_RENAME_V1',
-   'coding.debuggerV1':'HARNESS_FLAG_CODING_DEBUGGER_V1',
   };
   for(const name of HOST_FLAG_NAMES){
    for(const value of [undefined,'1','true','0','false','yes','TRUE',' true ']){

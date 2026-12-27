@@ -8,7 +8,6 @@ import {
   intakeV1Schema,
   backgroundWorkItemResponseSchema,
 } from '../packages/contracts/background-work.ts';
-import { searchMatchSchema, searchResponseSchema } from '../packages/contracts/project-search.ts';
 import { toolOwnerSchema, toolEffectSchema, approvalSchema } from '../packages/contracts/tool-effects.ts';
 
 const MAX = Number.MAX_SAFE_INTEGER;
@@ -119,28 +118,6 @@ describe('background work integer evidence', () => {
     accepts(backgroundWorkItemResponseSchema, response);
     accepts(backgroundWorkItemResponseSchema, { ...response, processIdentity: { pid: MAX, creationToken: null } });
     rejects(backgroundWorkItemResponseSchema, { ...response, processIdentity: { pid: BEYOND, creationToken: null } });
-  });
-});
-
-describe('project search integer evidence', () => {
-  it('bounds match positions and traversal limits exactly', () => {
-    const match = { path: 'src/file.ts', kind: 'text', line: 1, column: 1, preview: 'preview', sha256 };
-    accepts(searchMatchSchema, match);
-    for (const key of ['line', 'column'] as const) {
-      accepts(searchMatchSchema, { ...match, [key]: MAX });
-      rejects(searchMatchSchema, { ...match, [key]: BEYOND });
-    }
-
-    const response = {
-      owner: { projectId: 'project', threadId: null, workingCopyId: null, binding: sha256 },
-      matches: [], nextCursor: null, complete: true, issues: [], issuesTruncated: false, exclusions: [],
-      limits: { files: 1, bytes: 1, matches: 1, timeoutMs: 1, fileBytes: 1 },
-    };
-    accepts(searchResponseSchema, response);
-    for (const key of ['files', 'bytes', 'matches', 'timeoutMs', 'fileBytes'] as const) {
-      accepts(searchResponseSchema, { ...response, limits: { ...response.limits, [key]: MAX } });
-      rejects(searchResponseSchema, { ...response, limits: { ...response.limits, [key]: BEYOND } });
-    }
   });
 });
 

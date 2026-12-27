@@ -62,7 +62,6 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
     if (url.pathname === '/api/models') return route.fulfill({ json: { models: hasModels ? [{ id: 'test/model', provider: 'test', name: 'Test model' }] : [], ...(!hasModels ? { error: 'No authenticated model is available.' } : {}) } });
     if (url.pathname === '/api/snapshot') { state.snapshotReads++; return route.fulfill({ json: state.snapshot }); }
     if (url.pathname === '/api/shell-settings') return route.fulfill({json: state.snapshot.settings});
-    if (url.pathname === '/api/plugins') return route.fulfill({ json: { plugins: [] } });
     if (url.pathname === '/api/workspace') return route.fulfill({json: {projects: [], state: {version: 1, revision: 0, activeCanvasId: 'workspace', canvases: [{id: 'workspace', name: 'Workspace', preset: 'workspace', version: 1, panels: [], filter: 'active', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}}});
     if (url.pathname.endsWith('/mount')) {
       state.mounts++;
@@ -71,14 +70,12 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
     }
     if (url.pathname.endsWith('/source')) return route.fulfill({ body: JSON.stringify(state.snapshot.artifacts[0]?.spec ?? {}) });
     if (url.pathname.startsWith('/api/session-branches/')) return route.fulfill({ json: { enabled: { branch: false, import: false }, capabilities: { inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: [] }, captures: [], branch: null, children: [], imports: [] } });
-    if (/^\/api\/threads\/[^/]+\/tool-programs$/.test(url.pathname)) return route.fulfill({ json: { programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: 'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.' } });
     const workbench = url.pathname.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
     if (workbench) {
       const thread = state.snapshot.threads.find(item => item.id === workbench[1]);
       const logicalOwner = { threadId: workbench[1], projectId: thread?.projectId ?? null, workspaceId: thread?.workspaceId ?? null };
       return route.fulfill({ json: workbench[2] ? { logicalOwner, inputs: [] } : { logicalOwner, enabled: false, sources: [], sourceCapabilities: [] } });
     }
-    if (/^\/api\/threads\/[^/]+\/tool-programs$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: '' } });
     if (/^\/api\/threads\/[^/]+\/verification$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { seq: state.snapshot.seq, verification: { workflow: null, label: null, staleBanner: false, summary: { verified: 0, failed: 0, unverified: 0, blocked: 0, missing: [] }, rows: [], findings: { rows: [], omitted: 0 }, securityFindings: { items: [], truncated: false, invalid: 0 } } } });
     if (url.pathname !== '/api/commands') return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Unknown test API route.' } } });
     const cmd = route.request().postDataJSON() as HostCommand;

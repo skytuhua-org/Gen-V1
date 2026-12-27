@@ -1,7 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { sha256File } from './hash.ts';
 import { canonical, inside } from './security.ts';
-import { HarnessError } from '../contracts/index.ts';
 import { hostFlagEnabled } from './host-flags.ts';
 import { canonicalRootIdentity, verifyProjectTrust, trustScopeCovers, type RootIdentity, type TrustVerification } from './project-trust.ts';
 import {
@@ -32,7 +31,7 @@ export interface PlatformProof {
   proofScriptBlobSha?: string;
 }
 
-export interface ExecutionHandle { id: string; terminate(): Promise<void> }
+interface ExecutionHandle { id: string; terminate(): Promise<void> }
 export interface ApprovedLaunch {
   profileId: string; profileVersion: number;
   /** Canonical executable path whose digest and physical identity were admitted. */
@@ -69,14 +68,6 @@ export function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
     backend.proof.backendConfigurationSha256 !== backend.configurationDigest
   )) return false;
   return true;
-}
-
-/** Every host launch boundary â€” execution, debugger, language server â€” needs
- * the same admission: one installed, approved backend proven for this host. */
-export function assertProvenBackend(backends: readonly ExecutionBackend[], approvedBackendId: string | null | undefined): void {
-  const selection = selectBackend(approvedBackendId, backends);
-  if (selection.status !== 'SELECTED' || !selection.backend || !hasCurrentPlatformProof(selection.backend))
-    throw new HarnessError('UNSUPPORTED', 'A host launch requires an installed, approved backend with a PASS platform proof for this host platform.');
 }
 
 export type BackendSelection =

@@ -30,7 +30,6 @@ async function fixture(page: Page, preferences: Record<string, unknown> = {}, mo
   if (workingAt) Object.assign(snapshot.threads[0], {status: 'working', updatedAt: workingAt});
   await serveTaskFixture(page, snapshot);
   await page.route('**/api/shell/navigation?*', route => route.fulfill({json: shellNavigationPage(snapshot.threads)}));
-  await page.route('**/api/plugins', route => route.fulfill({json: {plugins: []}}));
   if (monitor) {
     await page.route('**/api/workspace', route => route.fulfill({json: {projects: [], state: {
       version: 1, revision: 1, activeCanvasId: 'all-agents',

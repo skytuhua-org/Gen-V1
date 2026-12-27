@@ -1,9 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { lstat, mkdir, realpath } from 'node:fs/promises';
-import { join } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
 import { unavailableIdentity, type AccountAuthStatus } from '../packages/contracts/authentication.ts';
-import { EditPreviewRegistry } from '../packages/core/edit-preview.ts';
 import * as accountAuth from '../packages/runtime/account-auth.ts';
 import { RequestRateLimit } from '../apps/server/request-rate-limit.ts';
 import { serverTestApp } from './fixtures/server-test-app.ts';
@@ -25,7 +21,6 @@ vi.mock('node:fs/promises', async (load) => {
   const fixtureAsset = (path: unknown) => {
     const key = String(path).replaceAll(String.fromCharCode(92), '/');
     if (key.endsWith('/dist/web/index.html')) return { group: 'static', bytes: Buffer.from('<!doctype html><meta charset="utf-8"><title>fixture</title>') };
-    if (key.endsWith('/dist/plugin-runtime/runtime.js')) return { group: 'plugin', bytes: Buffer.from('/* plug-in fixture */') };
     if (key.endsWith('/dist/widget-runtime/worker.js')) return { group: 'widget', bytes: Buffer.from('/* worker fixture */') };
     return undefined;
   };
@@ -43,7 +38,7 @@ vi.mock('node:fs/promises', async (load) => {
   };
 });
 
-afterEach(async()=>{vi.restoreAllMocks();vi.unstubAllEnvs();readFixtureAsset.mockClear();});
+afterEach(async()=>{vi.restoreAllMocks();readFixtureAsset.mockClear();});
 
 async function fixture() {
   const launchToken = 'f'.repeat(64), result = await serverTestApp('request-rate-limit-', { removeRoot: true, serverOptions: { dev: false, launchToken } });
@@ -51,18 +46,7 @@ async function fixture() {
     const response=await result.app.inject({url:'/api/bootstrap',headers:{...result.host,'x-harness-launch':launchToken}});
     return {...result.host,cookie:String(response.headers['set-cookie']).split(';')[0],'x-harness-csrf':String(response.json().csrfToken)};
   };
-  return {...result,dir:result.root,session};
-}
-
-async function seedPreviewProject(dir: string, store: Store) {
-  const projectDir=join(await realpath(dir),'workspace');
-  await mkdir(projectDir);
-  const identity=await lstat(projectDir,{bigint:true});
-  store.internal('fixture.project',null,()=>{
-    const id='fixture-project';
-    store.put('workspaceProject',id,null,{id,name:'Fixture',authority:{kind:'local'}});
-    store.put('workspaceProjectRoot',id,null,{path:projectDir,identity:{dev:String(identity.dev),ino:String(identity.ino)}});
-  });
+  return {...result,session};
 }
 
 async function expectBudget(send: () => PromiseLike<{ statusCode: number; headers: Record<string, unknown>; json(): unknown }>, allowed: number, label: string) {
@@ -137,29 +121,13 @@ it('charges invalid CSRF separately and leaves the valid sign-out handler reacha
   expect((await inject(headers['x-harness-csrf']!)).statusCode).toBe(400);
 });
 
-it('allows normal widget, authenticated plug-in runtime and production navigation requests', async()=>{
-  const {app,headers,session}=await fixture();
-  const publicHeaders={host:headers.host},pluginHeaders=await session();
+it('allows normal widget and production navigation requests', async()=>{
+  const {app,headers}=await fixture();
+  const publicHeaders={host:headers.host};
   for(const url of ['/widget-runtime/worker.js','/fixture-navigation']){
     expect((await app.inject({url,headers:publicHeaders})).statusCode,url).toBe(200);
   }
-  expect((await app.inject({url:'/plugin-runtime/runtime.js',headers:pluginHeaders})).statusCode).toBe(200);
 });
-
-
-it('keeps the protected preview admission independent from a saturated model budget', async()=>{
-  vi.stubEnv('HARNESS_FLAG_CODING_INTELLIGENCE_V1','1');
-  const {app,dir,store,headers,service}=await fixture();
-  vi.spyOn(service,'models').mockResolvedValue([]);
-  await seedPreviewProject(dir,store);
-  for(let index=0;index<30;index++)expect((await app.inject({url:'/api/models',headers})).statusCode).toBe(200);
-  expect((await app.inject({url:'/api/models',headers})).statusCode).toBe(429);
-  const preview=await app.inject({method:'POST',url:'/api/projects/fixture-project/previews',
-    headers,payload:{command:'begin',schemaDigest:'a'.repeat(64)}});
-  expect(preview.statusCode).toBe(200);
-  expect(preview.json().previewId).toEqual(expect.any(String));
-});
-
 
 it('bounds account status and sign-out independently before reaching their operations', async () => {
   vi.spyOn(performance, 'now').mockReturnValue(1_000);
@@ -179,34 +147,16 @@ it('bounds account status and sign-out independently before reaching their opera
   expect(signout).toHaveBeenCalledTimes(12);
 });
 
-it('bounds widget, plug-in runtime, and static reads independently before reading assets', async () => {
+it('bounds widget and static reads independently before reading assets', async () => {
   vi.spyOn(performance, 'now').mockReturnValue(1_000);
-  const { app, headers: { host }, session } = await fixture();
-  const pluginHeaders = await session();
+  const { app, headers: { host } } = await fixture();
   readFixtureAsset.mockClear();
   const routes = [
     { group: 'widget', url: '/widget-runtime/worker.js' },
-    { group: 'plugin', url: '/plugin-runtime/runtime.js' },
     { group: 'static', url: '/fixture-navigation' },
   ];
   for (const { group, url } of routes) {
-    const routeHeaders = group === 'plugin' ? pluginHeaders : { host };
-    await expectBudget(() => app.inject({ url, headers: routeHeaders }), 600, group);
+    await expectBudget(() => app.inject({ url, headers: { host } }), 600, group);
     expect(readFixtureAsset.mock.calls.filter(([read]) => read === group)).toHaveLength(600);
   }
-});
-
-it('bounds admitted preview updates before handing bytes to the registry', async () => {
-  vi.stubEnv('HARNESS_FLAG_CODING_INTELLIGENCE_V1', '1');
-  vi.spyOn(performance, 'now').mockReturnValue(1_000);
-  const { app, dir, store, headers } = await fixture();
-  await seedPreviewProject(dir, store);
-  const append = vi.spyOn(EditPreviewRegistry.prototype, 'append');
-  const url = '/api/projects/fixture-project/previews';
-  const preview = await app.inject({ method: 'POST', url, headers, payload: { command: 'begin', schemaDigest: 'a'.repeat(64) } });
-  expect(preview.statusCode).toBe(200);
-  const previewId = preview.json().previewId as string;
-  await expectBudget(() => app.inject({ method: 'POST', url, headers, payload: { command: 'append', previewId, chunk: ' ' } }),
-    119, 'preview updates');
-  expect(append).toHaveBeenCalledTimes(119);
 });

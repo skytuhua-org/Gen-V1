@@ -12,12 +12,6 @@ export async function shellRoute(route: Route, snapshot: Snapshot, error: boolea
   const url = new URL(route.request().url()), path = url.pathname;
   if (error) return route.fulfill({ status: 503, json: { error: { code: 'CAPTURE_503', message: 'Synthetic host unavailable. Retry workspace.' } } });
   const reply = (json: unknown) => route.fulfill({ json });
-  if (/^\/api\/threads\/[^/]*\/tool-programs(?:\/|$)/.test(path)) {
-    const knownThread = snapshot.threads.some(thread => path === `/api/threads/${encodeURIComponent(thread.id)}/tool-programs`);
-    if (!knownThread || url.search) return route.fulfill({ status: 404, json: { error: { code: 'CAPTURE_PROGRAM_NOT_FOUND', message: 'No program view exists for this fixture owner.' } } });
-    if (route.request().method() !== 'GET') return route.fulfill({ status: 405, headers: { allow: 'GET' }, json: { error: { code: 'CAPTURE_METHOD_NOT_ALLOWED', message: 'Program fixture metadata is read only.' } } });
-    return reply({ programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: 'Reset clears variables. It does not undo files or prior remote effects. Previous cells are never replayed.' });
-  }
   if (path === '/api/bootstrap') return reply({ csrfToken: 'capture-shell' });
   if (path === '/api/snapshot') return reply(snapshot);
   if (path === '/api/shell-settings') return reply(snapshot.settings);
@@ -28,7 +22,6 @@ export async function shellRoute(route: Route, snapshot: Snapshot, error: boolea
   if (path === '/api/shell/settings') return reply({ sequence: snapshot.seq, settings: snapshot.settings, accounts: [], skills: [], skillProposals: [], learning: { supported: true, status: 'idle', lastReview: null }, projects: [], resources: [], resourcePage: { total: 0, nextCursor: null }, counts: { threads: snapshot.threads.length, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0 } });
   if (path === '/api/split-workspace/profiles') return reply({profiles:[]});
   if (path === '/api/shell/archive' || path === '/api/shell/resources') return reply({ sequence: 1, items: [], total: 0, nextCursor: null });
-  if (path === '/api/plugins') return reply({ plugins: [] });
   if (path === '/api/skills/available') return reply({ skills: [], nextCursor: null });
   if (path === '/api/environment') return reply({ revision: 0, entries: [], secretStorageAvailable: false });
   if (path === '/api/integrations') return reply({ integrations: [] });

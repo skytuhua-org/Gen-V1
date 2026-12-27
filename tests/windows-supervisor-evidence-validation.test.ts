@@ -5,7 +5,6 @@ import {join} from 'node:path';
 import {realpathSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {afterEach,expect,it} from 'vitest';
-import {windowsAppContainerLauncherStatusSchema} from '../packages/core/windows-appcontainer-backend.ts';
 import {WINDOWS_TASK_SCHEDULER_SUPERVISOR_ID,WindowsTaskSchedulerSupervisor,windowsTaskSchedulerExitReceiptSchema,windowsTaskSchedulerWorkerStatusSchema,type ServiceJobMetadataV1} from '../packages/core/windows-task-scheduler-supervisor.ts';
 
 const roots:string[]=[];
@@ -18,7 +17,6 @@ const statusIdentity={specDigest,workerPid:1234,childPid:5678,updatedAt:now(),st
 const runningStatus={state:'running' as const,...statusIdentity,startedAt:now()};
 const exitedStatus={state:'exited' as const,...statusIdentity,startedAt:now(),exitCode:0,termination:'NONE' as const};
 const receipt={specDigest,workerPid:1234,childPid:5678,exitCode:0,signal:null,termination:'NONE' as const,observedAt:now(),stopAcknowledged:false};
-const sid='S-1-15-2-1-2-3-4-5-6-7';
 
 function schedulerFixture() {
   const directory=root(), metadata=job('job'), supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:directory});
@@ -27,20 +25,10 @@ function schedulerFixture() {
   return{supervisor,metadata,write};
 }
 
-it('accepts canonical scheduler and AppContainer status evidence',()=>{
+it('accepts canonical scheduler status evidence',()=>{
   expect(windowsTaskSchedulerWorkerStatusSchema.safeParse(runningStatus).success).toBe(true);
   expect(windowsTaskSchedulerWorkerStatusSchema.safeParse(exitedStatus).success).toBe(true);
   expect(windowsTaskSchedulerExitReceiptSchema.safeParse(receipt).success).toBe(true);
-  expect(windowsAppContainerLauncherStatusSchema.safeParse({state:'RUNNING',pid:1234,launcherPid:4321,appContainerSid:sid,lpac:true}).success).toBe(true);
-  expect(windowsAppContainerLauncherStatusSchema.safeParse({state:'EXITED',pid:1234,exitCode:0,timedOut:false,jobProcessesTotal:1,jobProcessesActive:0,appContainerSid:sid,stopRequested:false}).success).toBe(true);
-});
-
-it('rejects foreign or malformed AppContainer launcher status evidence',()=>{
-  const running={state:'RUNNING',pid:1234,launcherPid:4321,appContainerSid:sid,lpac:true};
-  expect(windowsAppContainerLauncherStatusSchema.safeParse({...running,foreign:true}).success).toBe(false);
-  expect(windowsAppContainerLauncherStatusSchema.safeParse({...running,lpac:undefined}).success).toBe(false);
-  expect(windowsAppContainerLauncherStatusSchema.safeParse({state:'EXITED',pid:1234,exitCode:0,timedOut:false,jobProcessesTotal:1,jobProcessesActive:-1,appContainerSid:sid,stopRequested:false}).success).toBe(false);
-  expect(windowsAppContainerLauncherStatusSchema.safeParse({state:'EXITED',pid:1234,exitCode:0,timedOut:false,jobProcessesTotal:1,jobProcessesActive:0,appContainerSid:'S-1-5-32-544',stopRequested:false}).success).toBe(false);
 });
 
 it('accepts exact fresh scheduler status and rejects foreign or stale-shaped rows',async()=>{

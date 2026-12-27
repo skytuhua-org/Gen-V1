@@ -27,15 +27,8 @@
     "exports|packages/contracts/agent-inventory.ts|messageSliceSchema",
     "exports|packages/contracts/background-work.ts|backgroundHumanStepResponseSchema",
     "exports|packages/contracts/background-work.ts|backgroundScheduleResponseSchema",
-    "exports|packages/contracts/code-intelligence.ts|codeIntelligenceCapabilitySchema",
-    "exports|packages/contracts/code-intelligence.ts|codeIntelligenceProblemsResponseSchema",
-    "exports|packages/contracts/code-intelligence.ts|editPreviewsResponseSchema",
-    "exports|packages/contracts/code-intelligence.ts|navigationResultSchema",
-    "exports|packages/contracts/code-intelligence.ts|renamePlanResponseSchema",
     "exports|packages/contracts/paired-device.ts|devicePairingChallengeResponseSchema",
     "exports|packages/contracts/paired-device.ts|deviceSurfaceSchema",
-    "exports|packages/contracts/search-path-filter.ts|SEARCH_PATH_FILTER_LENGTH_MESSAGE",
-    "exports|packages/contracts/search-path-filter.ts|SEARCH_PATH_FILTER_MESSAGE",
     "exports|packages/contracts/session-branch.ts|branchIntentV1Schema",
     "exports|packages/contracts/session-branch.ts|forkCapabilitySchema",
     "exports|packages/contracts/session-branch.ts|importedMessageV1Schema",
@@ -44,7 +37,6 @@
     "exports|packages/core/split-workspace-layout.ts|sameSplitWorkspaceView",
     "exports|packages/core/split-workspace-layout.ts|splitPaneIds",
     "exports|packages/plugins/contracts.ts|pluginWorkspacesSchema",
-    "exports|packages/plugins/frame-protocol.ts|pluginWindowOperation",
     "types|packages/contracts/agent-inventory.ts|AgentStatus",
     "types|packages/contracts/integrations.ts|PonytailMode",
     "types|packages/contracts/paired-device.ts|DeviceSurface",
@@ -55,7 +47,6 @@
     "types|packages/core/verification-qa.ts|VerificationQaRuntimePolicy",
     "types|packages/core/verification-read-models.ts|VerificationFindingRow",
     "types|packages/core/verification-read-models.ts|VerificationPanelRow",
-    "types|packages/plugins/contracts.ts|ConversationAdapter",
-    "types|packages/plugins/contracts.ts|PluginCatalogResponse"
+    "types|packages/plugins/contracts.ts|ConversationAdapter"
   ]
 }

@@ -367,8 +367,8 @@ it('verification_declare is published only with the workflow capability and keep
  const {createHostTools,VERIFICATION_DECLARE}=await import('../packages/runtime-pi/tool-definitions');
  const {ToolAuthority,buildToolRegistry}=await import('../packages/core/tool-authority');
  const {digest}=await import('../packages/storage/store');
- expect(createHostTools([],async()=>({}),[],{verificationWorkflow:false}).map(tool=>tool.name)).not.toContain('verification_declare');
- const tools=createHostTools([],async()=>({}),[],{verificationWorkflow:true});
+ expect(createHostTools([],async()=>({}),{verificationWorkflow:false}).map(tool=>tool.name)).not.toContain('verification_declare');
+ const tools=createHostTools([],async()=>({}),{verificationWorkflow:true});
  expect(tools.map(tool=>tool.name)).toContain('verification_declare');
  const definition=new ToolAuthority(buildToolRegistry()).definition('verification_declare');
  expect(definition).toBeTruthy();
@@ -463,14 +463,17 @@ it('the panel read model re-digests declared inputs so edits never keep a green 
  expect(unavailable.label).not.toBe('VERIFIED');
 });
 
-describe('M07 advisory evidence feed',()=>{
- it('records review-advisory observations that inform review without satisfying requirements',async()=>{
+describe('retained advisory evidence',()=>{
+ it('reads review-advisory observations that inform review without satisfying requirements',async()=>{
   const root=workspace();const store=stateStore();
   const service=new ProjectVerificationService(store,FLAGS_ON);
   const code=await sourceDigest(root,['app.ts']);const dep=await sourceDigest(root,['pnpm-lock.yaml']);
   const envId='win32/24.10.0/pnpm@10.30.3';
   const advisory={version:1 as const,executionId:'intel-test-1',codeDigest:code,dependencyDigest:dep,recipeDigest:'b'.repeat(64),environmentId:envId,argv:['typescript-language-server','--stdio'],cwdIdentity:root,phase:'BUILD' as const,startedAt:new Date().toISOString(),endedAt:new Date().toISOString(),exitCode:null,outcome:'PASS' as const,artifactRefs:[],detail:'diagnostics=0'};
-  const recorded=service.recordAdvisory(owner(),advisory);
+  store.internal('legacy', 't1', () => {
+   store.put('checkObservation','obs-1','t1',{...advisory,checkId:'obs-1',owner:owner(),observationKind:'review-advisory'});
+  });
+  const [recorded]=service.observations('t1');
   expect(recorded.observationKind).toBe('review-advisory');
   expect(recorded.checkId).toMatch(/^obs-/);
   expect(service.observations('t1')).toHaveLength(1);
@@ -478,14 +481,10 @@ describe('M07 advisory evidence feed',()=>{
   const assessed=computeAssessment({threadId:'t1',sourceCut:{headSha:null,codeDigest:code,dependencyDigest:dep,environmentId:envId},requirements:[{id:'diagnostics-clean',checkRefs:['intel-test-1']}],observations:[recorded],unresolvedEffects:[],verifierIdentity:'service/r1',provenance:'test'});
   expect(assessed.requirements[0].assessment).toBe('UNVERIFIED');
   // A failing advisory still counts against completion.
-  const failed=service.recordAdvisory(owner(),{...advisory,executionId:'intel-test-2',outcome:'FAIL',detail:'diagnostics=2 errors=1'});
+  store.internal('legacy','t1',()=>store.put('checkObservation','obs-2','t1',{...recorded,checkId:'obs-2',executionId:'intel-test-2',outcome:'FAIL',detail:'diagnostics=2 errors=1'}));
+  const failed=service.observations('t1').find(item=>item.checkId==='obs-2')!;
   const failing=computeAssessment({threadId:'t1',sourceCut:{headSha:null,codeDigest:code,dependencyDigest:dep,environmentId:envId},requirements:[{id:'diagnostics-clean',checkRefs:['intel-test-2']}],observations:[failed],unresolvedEffects:[],verifierIdentity:'service/r1',provenance:'test'});
   expect(failing.requirements[0].assessment).toBe('FAILED');
- });
- it('advisory recording stays disabled until the verification flag enables it',()=>{
-  const root=workspace();const store=stateStore();
-  const service=new ProjectVerificationService(store,{});
-  expect(code(()=>service.recordAdvisory(owner(),{version:1,executionId:'x',codeDigest:'a'.repeat(64),dependencyDigest:'a'.repeat(64),recipeDigest:'a'.repeat(64),environmentId:'e',argv:['x'],cwdIdentity:root,phase:'BUILD',startedAt:new Date().toISOString(),endedAt:new Date().toISOString(),exitCode:null,outcome:'PASS',artifactRefs:[]}))).toBe('CAPABILITY_DENIED');
  });
 });
 

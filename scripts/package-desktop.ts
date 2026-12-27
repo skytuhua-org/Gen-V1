@@ -11,7 +11,6 @@ import {collectIntegrationPayload,stageIntegrationPayload,verifyIntegrationPaylo
 import {collectGitTools,stageGitTools} from './git-assets.ts';
 import {buildWindowsCredentialLease} from './build-windows-credential-lease.ts';
 import {buildWindowsControlBridge} from './build-windows-control-bridge.ts';
-import {stageWindowsAppContainerPayload,verifyWindowsAppContainerPayload} from './appcontainer-assets.ts';
 import {collectSupplyChainEvidence,hashSupplyChainFiles,type SupplyChainFileDigest} from './supply-chain-assets.ts';
 
 if(process.platform!=='win32'||process.arch!=='x64')throw Error('This package target requires Windows x64');
@@ -35,13 +34,10 @@ const credentialAddon=await buildWindowsCredentialLease(resolve(host,'packages/c
 const controlAddon=await buildWindowsControlBridge(resolve(host,'packages/core'));
 const controlAddonSha256=sha256Hex(await readFile(controlAddon));
 async function copyTree(source:string,target:string){await mkdir(target,{recursive:true});for(const entry of await readdir(source,{withFileTypes:true})){if(entry.isSymbolicLink())throw Error('Asset links are unsupported');const input=join(source,entry.name),output=join(target,entry.name);if(entry.isDirectory())await copyTree(input,output);else await copyFile(input,output);}}
-await copyTree(resolve('dist/plugin-worker'),resolve(host,'dist/plugin-worker'));
 await mkdir(resolve(host,'docs/implementation/v3'),{recursive:true});
 await copyFile(resolve('docs/implementation/v3/m03-windows-container-proof.json'),resolve(host,'docs/implementation/v3/m03-windows-container-proof.json'));
 await mkdir(resolve(host,'scripts'),{recursive:true});
 await copyFile(resolve('scripts/prove-windows-container-backend.ts'),resolve(host,'scripts/prove-windows-container-backend.ts'));
-// Stages windows-appcontainer-v1 inputs only; nothing here configures or approves that backend.
-const appContainer=await stageWindowsAppContainerPayload(root,host);
 await copyTree(resolve('dist/web'),resolve(host,'dist/web'));await copyTree(resolve('dist/widget-runtime'),resolve(host,'dist/widget-runtime'));
 await copyTree(resolve('dist/desktop-app'),resolve(stage,'desktop-app'));
 await copyTree(resolve('third-party/t3code'),resolve(host,'third-party/t3code'));
@@ -68,15 +64,15 @@ const [nodeLockfiles,electronLockfiles,gitLockfiles,hermesLockfiles,integrationL
  hashSupplyChainFiles(root,['third-party/git-tools/manifest.json']),
  hashSupplyChainFiles(root,['third-party/hermes-agent/UPSTREAM_MANIFEST.json','third-party/hermes-agent/RUNTIME_DEPENDENCIES.json','third-party/hermes-agent/runtime-requirements-hashed.txt','third-party/hermes-agent/runtime-requirements.txt']),
  hashSupplyChainFiles(root,['third-party/integrations/manifest.json','third-party/integrations/PYTHON_LOCK.json','third-party/integrations/NODE_LOCK.json']),
- hashSupplyChainFiles(root,['packages/core/windows-credential-lease.cc','packages/core/windows-control-bridge.cc','packages/core/windows-appcontainer-launcher.cs','scripts/build-windows-credential-lease.ts','scripts/build-windows-control-bridge.ts','scripts/build-windows-appcontainer-launcher.ts','scripts/native-build-utils.ts']),
+ hashSupplyChainFiles(root,['packages/core/windows-credential-lease.cc','packages/core/windows-control-bridge.cc','scripts/build-windows-credential-lease.ts','scripts/build-windows-control-bridge.ts','scripts/native-build-utils.ts']),
 ]);
 if(resolve(credentialAddon)!==resolve(host,'packages/core/windows-credential-lease.node'))throw Error('Credential lease build returned an unexpected artifact path.');
-const [nodeExe,nodeLicense,pythonExe,pythonDll,credentialArtifact,controlArtifact,appContainerArtifact]=await Promise.all([
+const [nodeExe,nodeLicense,pythonExe,pythonDll,credentialArtifact,controlArtifact]=await Promise.all([
  nodeArtifact('node.exe'),nodeArtifact('LICENSE'),hostArtifact('hermes-python/python.exe'),hostArtifact('hermes-python/python314.dll'),
  hostArtifact('packages/core/windows-credential-lease.node'),
- hostArtifact('packages/core/windows-control-bridge.node'),hostArtifact('packages/core/gen-appcontainer-launcher.exe'),
+ hostArtifact('packages/core/windows-control-bridge.node'),
 ]);
-const nodeArtifacts=[nodeExe,nodeLicense],hermesArtifacts=[pythonExe,pythonDll],nativeArtifacts=[credentialArtifact,controlArtifact,appContainerArtifact];
+const nodeArtifacts=[nodeExe,nodeLicense],hermesArtifacts=[pythonExe,pythonDll],nativeArtifacts=[credentialArtifact,controlArtifact];
 const supplyChain=collectSupplyChainEvidence([
  {id:'node',kind:'runtime',version:NODE_VERSION,required:true,lockfiles:nodeLockfiles,artifacts:nodeArtifacts,fileCount:nodeArtifacts.length,byteCount:digestBytes(nodeArtifacts)},
  {id:'electron',kind:'runtime',version:electronVersion,required:true,lockfiles:electronLockfiles,artifacts:[],fileCount:0,byteCount:0},
@@ -94,7 +90,7 @@ const options={publish:'never' as const,projectDir:resolve(stage,'desktop-app'),
  await writeControlDriverPackageTrust(resources,controlAddonSha256);
  await assertPackagedNativeArtifacts(resources,supplyChain);
  await assertRequiredRuntimeFiles(resources);
- const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyWindowsAppContainerPayload(packagedHost,appContainer);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
+ const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
 }} as Configuration};
 const result=await build(options);
 await writeFile(resolve(release,'build-manifest.json'),JSON.stringify(desktopBuildManifest({nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion,integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:hermesSourceCommit},supplyChain,files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:sha256Hex(await readFile(file))})))}),null,2),{flag:'wx'});

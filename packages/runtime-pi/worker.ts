@@ -70,7 +70,7 @@ async function initialize(command: Command) {
     taskMemory.observeToolResult(name, args, value);
     return value;
   };
-  const baseTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), executeHostTool, input.programTools, { verificationWorkflow: command.verificationWorkflow === true, profile: toolProfile });
+  const baseTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), executeHostTool, { verificationWorkflow: command.verificationWorkflow === true, profile: toolProfile });
   const customTools = progressive?applyPiToolExposure(baseTools,command.progressiveSchemaCandidate===true):baseTools;
   const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");

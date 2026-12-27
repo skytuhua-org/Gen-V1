@@ -37,7 +37,7 @@ describe('0.6.5 release identity docs (issue #3787 T01)',()=>{
  });
 });
 
-describe('generated-app and M12 documentation drift (issue #3787 T02)',()=>{
+describe('generated-app documentation drift (issue #3787 T02)',()=>{
  it('documents generated apps as preview-enabled, not disabled',()=>{
   expect(read('DESIGN.md')).not.toContain('Generated applications remain disabled');
   expect(read('DESIGN.md')).toContain('enabled as preview');
@@ -47,16 +47,5 @@ describe('generated-app and M12 documentation drift (issue #3787 T02)',()=>{
   const source=read('packages/core/widgets.ts');
   expect(source).not.toContain('Enable only after storage, startup, and browser responsiveness gates pass.');
   expect(source).toContain('export const GENERATED_APPS_ENABLED = true;');
- });
- it('records the M12 implementation, registered flags and receipts in progress.md',()=>{
-  const progress=read('docs/progress.md');
-  expect(progress).not.toContain('No owner implementation found on main');
-  expect(progress).not.toContain('absent from both registries');
-  expect(progress).toContain('packages/core/tool-programs.ts');
-  expect(progress).toContain('packages/runtime/python-program-worker.ts');
-  expect(progress).toContain('implementation/v3/M12-verification.json');
-  expect(progress).toContain('implementation/v3/M12-handoff.md');
-  expect(progress).toContain('implementation/v6/M12/M12-verification.json');
-  expect(progress).toContain('tools.jsReadProgramV1');
  });
 });

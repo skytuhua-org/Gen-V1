@@ -119,7 +119,7 @@ Verify with `pnpm exec vitest run tests/capture-ui`, `pnpm typecheck`, `pnpm lin
 
 ## WO-5 integration
 
-The registry includes project-search, saved-drafts, terminal-excerpts, conversation-find, file-checkpoints and redundant-ui using their item fixtures. Saved-drafts captures all seven states, including real held/failed IndexedDB reads; the actual App tests save, restore, reload, delete and owner isolation. Production Project search and checkpoint restore stay unavailable behind typed adapters. Fixture search/history successes do not enable host operations.
+The registry includes saved-drafts, terminal-excerpts, conversation-find, file-checkpoints and redundant-ui using their item fixtures. Saved-drafts captures all seven states, including real held/failed IndexedDB reads; the actual App tests save, restore, reload, delete and owner isolation. The checkpoint fixture does not enable host operations.
 
 Capture widths are 375/768/1024/1440; WO-5 acceptance uses 1440/1024 and secondary 768. Baseline and after evidence, manifests, normal/reduced motion and supplemental actual-App flows live in ledger WO-5/fe/before-after/D-integration. Config loading uses Vite's runner and isolated writable caches. Dev servers used for browser checks run in bounded background process groups and are killed after each suite.
 

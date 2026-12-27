@@ -1,5 +1,4 @@
 import {expect,it} from 'vitest';
-import {parse} from 'yaml';
 import {existsSync,readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {resolve} from 'node:path';
@@ -102,10 +101,6 @@ it('cancels the same PR run when reviewable work becomes draft and admits no rep
 });
 it('ignores pushes to the retired M05 audit branch',()=>{
   expect(scheduledJobs({name:'push',ref:'refs/heads/agent/m05-v3'})).toBeNull();
-});
-it('keeps the M12 evidence lane available by manual dispatch',()=>{
-  const source=readFileSync(new URL('../.github/workflows/m12-evidence.yml',import.meta.url),'utf8');
-  expect(parse(source).on).toEqual({workflow_dispatch:null});
 });
 it.each([undefined,'false'] as const)('runs every job for a push to main when the proof lookup reports %s',queueProof=>{
   // An absent output is what a failed, timed-out or skipped lookup job leaves behind.

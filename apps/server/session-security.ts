@@ -6,8 +6,8 @@ export interface DesktopSession { csrf: string; expiresAt: number; budgetKey: st
 
 // Public assets need launch and reload bursts. Native/provider work gets a smaller per-session budget.
 const desktopLimits = {
-  models: 30, 'account-status': 30, 'account-signout': 12, preview: 120,
-  'widget-worker': 600, 'plugin-runtime': 600, static: 600,
+  models: 30, 'account-status': 30, 'account-signout': 12,
+  'widget-worker': 600, static: 600,
 } satisfies Record<DesktopRequestBudget, number>;
 
 function tooManyRequests(reply: FastifyReply, retryAfter: number) {

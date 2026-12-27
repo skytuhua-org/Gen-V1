@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { isWorkerEnvironmentAllowlisted, readPackageVersion } from '../scripts/prove-isolated-container-worker.ts';
 
 const repoRoot = resolve(fileURLToPath(new URL('..', import.meta.url)));
 
@@ -20,7 +19,6 @@ function findPython(): string {
 describe('proof and evidence script portability (#3785 T06)', () => {
   it('removes hardcoded Administrator paths and drive-root canary from active proof/evidence scripts', () => {
     const files = [
-      'scripts/prove-isolated-container-worker.ts',
       'scripts/run_m16_bounded.py',
       'scripts/gen_m16_evidence.py',
     ];
@@ -29,20 +27,6 @@ describe('proof and evidence script portability (#3785 T06)', () => {
       expect(content, rel).not.toMatch(/C:[\\/]+Users[\\/]+Administrator/i);
       expect(content, rel).not.toMatch(/C:[\\/]+m13-outside-canary\.txt/i);
     }
-  });
-
-  it('derives genVersion from package.json instead of a hardcoded version string', () => {
-    const pkg = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')) as { version: string };
-    expect(readPackageVersion(repoRoot)).toBe(pkg.version);
-  });
-
-  it('detects synthetic non-Administrator profile leaks and host canary variables', () => {
-    const hostEnv = { USERPROFILE: 'C:\\Users\\AliceDev', HOME: '/home/alicedev' };
-    expect(isWorkerEnvironmentAllowlisted({ PATH: 'C:\\Windows\\System32' }, hostEnv)).toBe(true);
-    expect(isWorkerEnvironmentAllowlisted({ LEAK: 'C:\\Users\\AliceDev\\secret' }, hostEnv)).toBe(false);
-    expect(isWorkerEnvironmentAllowlisted({ LEAK: 'c:/users/alicedev/secret' }, hostEnv)).toBe(false);
-    expect(isWorkerEnvironmentAllowlisted({ LEAK: '/home/alicedev/.ssh' }, hostEnv)).toBe(false);
-    expect(isWorkerEnvironmentAllowlisted({ M13_HOST_CANARY: '1' }, hostEnv)).toBe(false);
   });
 
   it('resolves temp-tree roots in run_m16_bounded.py and fails clearly on nonexistent cwd', async () => {

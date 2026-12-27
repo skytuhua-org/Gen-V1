@@ -89,10 +89,6 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
   linuxBroker("tests/checkpoint-restore-v3.test.ts"),
   linuxBroker("tests/code-review-comparisons.test.ts"),
   linuxBroker("tests/code-review-reader.test.ts"),
-  linuxBroker(
-    "tests/code-intelligence-integration.test.ts",
-    "Direct operation execution uses the platform file-access broker; measured Linux failure occurs outside this integration fixture.",
-  ),
   linuxBroker("tests/context7-launch-errors.test.ts"),
   linuxBroker("tests/git-metadata-guard.test.ts"),
   linuxBroker(
@@ -114,7 +110,6 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
   linuxBroker("tests/manual-edit-host.test.ts"),
   linuxBroker("tests/path-access.test.ts"),
   linuxBroker("tests/private-git-family.test.ts"),
-  linuxBroker("tests/project-search-host.test.ts"),
   linuxBroker("tests/project-tools.test.ts"),
   linuxBroker("tests/project-trust-v3.test.ts"),
   linuxBroker("tests/review-host.test.ts"),
@@ -163,14 +158,6 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
   triageDefect(
     "tests/interactive-control-decisions-v6.test.ts",
     "Measured Linux assertion mismatch in interactive control decisions suite (#1318); requires Linux-portable host assertion audit.",
-  ),
-  triageDefect(
-    "tests/rename-recovery-v3.test.ts",
-    "Measured Linux assertion mismatch in rename recovery suite (#1318); POSIX vs Windows rename/locking semantics diverge.",
-  ),
-  triageDefect(
-    "tests/rename-recovery-crash-v3.test.ts",
-    "Measured Linux assertion mismatch in crash-recovery rename suite (#1318); POSIX vs Windows rename/locking semantics diverge.",
   ),
 ];
 

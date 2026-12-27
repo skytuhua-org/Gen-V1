@@ -14,8 +14,6 @@ import { validateImageSavePath, writeImageFile } from "../core/image-save.ts";
 import { withGitMetadata, type ManagedGitFamily } from "./git-access.ts";
 import { validateCanonicalPng } from './signature-png.ts';
 import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
-import { CodeIntelligence } from '../core/code-intelligence.ts';
-import { renamePlanV1Schema } from '../contracts/code-intelligence.ts';
 import { capabilityEnabled, type CapabilityFlagKey } from "../core/capability-flags.ts";
 export interface DomainContext {
   threadId: string;
@@ -34,7 +32,6 @@ export interface DomainContext {
   foregroundProcessTimeout?(offer: ForegroundProcessTimeoutOffer): Promise<ForegroundProcessTimeoutDecision>;
   completedWrite?(evidence:{path:string;sha256:string;bytes:number}):void;
   preWrite?(evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;
-  harnessDataDir?: string;
   /** M-flagged feature reads scoped to this thread; absent on embedders without the host store. */
   readDependencyScan?(scanId?: string, cursor?: string): unknown;
 }
@@ -552,31 +549,6 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
         ctx.completedWrite?.({ path: filename, sha256: written.sha256, bytes: written.bytes });
         publish(ctx, result, `operation:${operation.id}; saved ${provenance(a.resourceId, undefined, source.sha256)} -> ${provenance(a.projectResourceId, rel, written.sha256)}`); ctx.progress("Image saved", { completed: 1, total: 1 }); return result;
       });
-    }
-    case "code-intelligence.rename.apply": {
-      const args = z.strictObject({
-        plan: renamePlanV1Schema,
-        workspaceIdentity: z.string().min(1).max(512),
-        exactApprovalId: z.string().min(1).max(256),
-        grantedRoots: z.array(z.string().min(1).max(4096)).min(1).max(32),
-      }).parse(operation.args);
-      if (args.plan.exactApprovalId !== args.exactApprovalId || args.plan.workspaceIdentity !== args.workspaceIdentity)
-        throw new HarnessError("PRECONDITION_FAILED", "The approved rename plan does not match its exact approval binding");
-      if (!ctx.harnessDataDir) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Rename recovery storage is unavailable");
-      // The normal operation admission is the authorization. `exactApprovalId`
-      // is the immutable approval-binding token embedded in both the reviewed
-      // plan and these approved operation arguments; it is not caller-supplied
-      // at execution time.
-      const intelligence = new CodeIntelligence(() => { throw new HarnessError("UNSUPPORTED", "Rename apply does not launch a language server"); });
-      try {
-        const result = await intelligence.applyRename({
-          plan: args.plan, approvalId: args.exactApprovalId, journalRoot: ctx.harnessDataDir,
-          grantedRoots: args.grantedRoots, signal: ctx.signal,
-        });
-        if (result.state === 'PARTIAL_RECOVERY_REQUIRED')
-          throw new HarnessError('OPERATION_FAILED', 'The rename stopped with per-file recovery required; inspect the retained journal before retrying.', result);
-        return result;
-      } finally { await intelligence.dispose(); }
     }
     default: throw new HarnessError("UNKNOWN_OPERATION", `Unknown domain operation ${operation.kind}`);
   }
