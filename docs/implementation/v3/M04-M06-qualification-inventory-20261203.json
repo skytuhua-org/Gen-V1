@@ -251,7 +251,8 @@
       "id": "Q09",
       "requirement": "Record displayed captured file/message/session revision and preview byte size. Remove a chip and prove only the next unsent draft changes; admitted/historical bytes remain immutable. After source mutation, require explicit Refresh source or Keep captured version; stale callbacks and owner switches must not silently replace the approved cut. Host tests alone do not certify the current App interaction.",
       "testSources": [
-        "tests/source-workbench-host-v3.test.ts"
+        "tests/source-selection-v3.test.ts",
+        "tests/context-request-observation.test.ts"
       ],
       "namedCases": [
         "captures exact UTF16 text once, rejects forged revisions and prevents surrogate splitting",
@@ -304,8 +305,7 @@
       "requirement": "Validate every listed MemoryItemV1 field and enum, nullable expiry, immutable revision/source references and review state. Accept a valid 2 KiB UTF-8 boundary item; reject oversized text or fabricated source identifiers/digests. A proposed, expired, conflicting or deleted item cannot become active accepted recall by schema validity alone.",
       "testSources": [
         "tests/project-memory-v3.test.ts",
-        "tests/project-memory-http-v3.test.ts",
-        "tests/project-memory-file-sources-v3.test.ts"
+        "tests/project-memory-http-v3.test.ts"
       ],
       "namedCases": [
         "rejects another account, unapproved source thread, fabricated source and oversized or secret payloads",
@@ -330,7 +330,6 @@
       "id": "Q12",
       "requirement": "Keep ownerThreadId, kind, source ID/revision, captured sequence, digest and observed status tied to the exact admitted source. Mutated, foreign, unselected or unhandled sources are refused. Preserve PROPOSED/REPORTED/UNCERTAIN provenance; an agent-created source does not become OBSERVED or independently verified merely because its origin is known.",
       "testSources": [
-        "tests/project-memory-file-sources-v3.test.ts",
         "tests/project-memory-v3.test.ts",
         "tests/project-memory-http-v3.test.ts"
       ],
@@ -386,8 +385,7 @@
       "requirement": "Trace authenticated commands to the single host project-memory family. Confirm capability defaults remain off and vendored worker memory is not enabled. Existing task notes and Hermes skill packages retain their behavior and storage; disabling injection still permits authorized historical memory review.",
       "testSources": [
         "tests/project-memory-v3.test.ts",
-        "tests/project-memory-http-v3.test.ts",
-        "tests/project-memory-file-sources-v3.test.ts"
+        "tests/project-memory-http-v3.test.ts"
       ],
       "namedCases": [
         "registers only the two host-owned M05 capability flags, disabled by default",
@@ -413,7 +411,6 @@
       "requirement": "An attested project identity plus explicit user opt-in and selected source scope admits the intended project. A path label, moved working copy, unselected conversation or another project/account does not. User-wide preference needs separate confirmation; a one-task instruction stays task-scoped. Cross-project sharing remains disabled.",
       "testSources": [
         "tests/project-memory-v3.test.ts",
-        "tests/project-memory-file-sources-v3.test.ts",
         "tests/project-memory-http-v3.test.ts"
       ],
       "namedCases": [
@@ -548,8 +545,7 @@
       "requirement": "Accept/reject/edit/expire/forget require authenticated user origin/session/CSRF and exact current scope. Agent proposals cannot perform review mutation, create an approval or execute memory text. Unauthorized or replayed stale actions yield zero unauthorized mutation. Default-off flags remain false until separately approved gates are met.",
       "testSources": [
         "tests/project-memory-http-v3.test.ts",
-        "tests/project-memory-v3.test.ts",
-        "tests/project-memory-file-sources-v3.test.ts"
+        "tests/project-memory-v3.test.ts"
       ],
       "namedCases": [
         "requires CSRF and exact owner/revision for review while preserving retry receipts",
@@ -577,11 +573,7 @@
       "id": "Q21",
       "requirement": "Read the existing shared evidence contracts and old-thread fixtures before any task_finish change. A persisted legacy thread defaults to UNVERIFIED; a pure conversation remains completable without code tests. Current-source/owner/artifact evidence is required for code verification, and stale/advisory/missing evidence cannot create PASS. Fresh FAIL/BLOCKED/CANCELLED observations stay distinct from missing evidence when the separate classification fix is accepted.",
       "testSources": [
-        "tests/verification-v3.test.ts",
-        "tests/verification-read-models-v3.test.ts",
-        "tests/verification-artifact-gate-v3.test.ts",
-        "tests/verification-workflow.test.ts",
-        "tests/verification-evidence-owner-v3.test.ts"
+        "tests/verification-completion-transaction.test.ts"
       ],
       "namedCases": [
         "the verification workflow stays disabled until the host flag enables it",
@@ -644,7 +636,6 @@
         "tests/context-result-host.test.ts",
         "tests/context-results-v3.test.ts",
         "tests/context-contract-preservation-v6.test.ts",
-        "tests/source-workbench-host-v3.test.ts",
         "tests/runtime-request-helpers.test.ts"
       ],
       "namedCases": [
@@ -688,5 +679,40 @@
     "docs/implementation/v3/M04-verification.json": "87159ed6468e9871b3343c953ab94a56b6b6116f438a7054c59234b2d14ea5ec",
     "docs/implementation/v3/M05-verification.json": "28c499a049e3390db0d95b85ae5f69a3e77575fbdefb1fd8d69e6fd6e4b82eae",
     "docs/implementation/v3/M06-recovery-20261203.json": "1f6d076768eaf703c74dd5ab4137324ff3cad124e35256ec1bf32e103b152a2f"
+  },
+  "sourceRetirement": {
+    "issue": "#4602 T06",
+    "lastRevisionWithRetiredTests": "114ce417f831f7bd40ddd6cf851270020eadf75f",
+    "scope": "The named cases, production callers, fixtures and results describe the original qualification run. The retired tests below are available at the pinned revision. The testSources lists identify surviving tests or successor regressions. Q09 now covers saved references and compaction refusal. Q21 now covers ordinary completion receipts and refusal to run retired operations. Historical PASS results do not qualify these successors.",
+    "retiredTestSources": {
+      "Q09": [
+        "tests/source-workbench-host-v3.test.ts"
+      ],
+      "Q11": [
+        "tests/project-memory-file-sources-v3.test.ts"
+      ],
+      "Q12": [
+        "tests/project-memory-file-sources-v3.test.ts"
+      ],
+      "Q14": [
+        "tests/project-memory-file-sources-v3.test.ts"
+      ],
+      "Q15": [
+        "tests/project-memory-file-sources-v3.test.ts"
+      ],
+      "Q20": [
+        "tests/project-memory-file-sources-v3.test.ts"
+      ],
+      "Q21": [
+        "tests/verification-v3.test.ts",
+        "tests/verification-read-models-v3.test.ts",
+        "tests/verification-artifact-gate-v3.test.ts",
+        "tests/verification-workflow.test.ts",
+        "tests/verification-evidence-owner-v3.test.ts"
+      ],
+      "Q23": [
+        "tests/source-workbench-host-v3.test.ts"
+      ]
+    }
   }
 }

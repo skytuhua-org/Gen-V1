@@ -3,24 +3,24 @@
   "kind": "NATIVE_AUTHORITY_RESIDUAL_EVIDENCE_V1",
   "evidenceClass": "COMMAND_BOUND_CURRENT_SOURCE_TEST_MATRIX",
   "command": "pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md",
-  "generatedAt": "2026-12-14T21:56:04.546Z",
+  "generatedAt": "2026-12-27T05:53:51.111Z",
   "platform": "win32",
-  "nodeVersion": "v24.22.2",
-  "gitHead": "c3a782418a5c81d7831832f7325d3f26edc2d930",
+  "nodeVersion": "v24.14.0",
+  "gitHead": "acf7e9f1411066a3f32213352327a238f3559354",
   "sourceInputs": [
     {
       "path": "apps/server/effect-service.ts",
-      "sha256": "95716de2b4a1ade935eaf6f632de00e006bb03a559d5c2fcae53a002cc415acc",
+      "sha256": "43ea6d8adbee773f75b16356bad07ee311a9b9693b4819ad1c204f9acdd092e8",
       "role": "production-provenance"
     },
     {
       "path": "apps/server/hermes-service.ts",
-      "sha256": "f1d9d7d2010e8cb21bb3cc958938e5c2493404511a96ab278ecabea7d62712de",
+      "sha256": "e5200e4630289e5104d6a4df0051fece380d8b37e2d86106a99a268703a85d30",
       "role": "production-provenance"
     },
     {
       "path": "apps/server/host.ts",
-      "sha256": "e5a4c90efd78ffa290f7a749f38a6ce029b49f0d24007fcfe05edffe26692506",
+      "sha256": "a6d60eeeb30d4897f07fb928199293b8cf08e21f7ccea6fb50e4d5b48b8d1a02",
       "role": "production-provenance"
     },
     {
@@ -29,18 +29,8 @@
       "role": "production-provenance"
     },
     {
-      "path": "packages/core/agent-work-authority.ts",
-      "sha256": "3e48a76d7a704af0f4a277a28d4c00e590cfb0689a94293d59065847307411df",
-      "role": "production-provenance"
-    },
-    {
-      "path": "packages/core/agent-work.ts",
-      "sha256": "e5c76b126429ae0786bae090091dd63e8a60aead0d0bca6107a472aad249a83b",
-      "role": "production-provenance"
-    },
-    {
       "path": "packages/core/capability-flags.ts",
-      "sha256": "34a603b1e3d68cb12555458a72d1a83554f07ab27dab0f1012d5cf02319707ba",
+      "sha256": "821a379a487f8e1007e67df8a1d09992a82925ba118686a6f2fc1a665c844bec",
       "role": "production-provenance"
     },
     {
@@ -55,7 +45,7 @@
     },
     {
       "path": "packages/core/execution-policy.ts",
-      "sha256": "f52e7f572f20f07cddf33d558c638bfe0ad68a30a8251223f70a68cdd284af3a",
+      "sha256": "802a976e764372a56399a42d543952e2e3e2657ff7ac9652fd344ab3228eadd1",
       "role": "production-provenance"
     },
     {
@@ -85,12 +75,12 @@
     },
     {
       "path": "packages/core/service.ts",
-      "sha256": "7fe99233daebcc49fe0581baa5562fcba9742a919276aeceec24e58bb15da6a4",
+      "sha256": "9f97164deb896a173e42c952915a27143bf22a4d762de8c32dfa09d444dd9f54",
       "role": "production-provenance"
     },
     {
       "path": "packages/core/tool-authority.ts",
-      "sha256": "0ff5affd8c6c604eb7bb4d395ef2362eb9133723a7a26ec61136e9365595c4e2",
+      "sha256": "1d93f583f6aadafe28370b1fccfc3759a7aca667c1eeed893ce31f102adada7b",
       "role": "production-provenance"
     },
     {
@@ -115,7 +105,7 @@
     },
     {
       "path": "packages/core/windows-appcontainer-backend.ts",
-      "sha256": "0fe6a72a897f7f7c8a6224dd60e1ace741e88482829e1ff88119e46bc69e7db3",
+      "sha256": "daccbf64975bae4c51eb816f5749e25cefb8f4d38d00bed34fc11d9b11e6b336",
       "role": "production-provenance"
     },
     {
@@ -150,7 +140,7 @@
     },
     {
       "path": "packages/runtime-pi/index.ts",
-      "sha256": "a2ef5539150e2f8475f145b51e5673423c8ab3a14d42d33c1406c01408332594",
+      "sha256": "3109ff36128a1e7f06e369b0210578d49ad8b622b2e61d84c7ee7367e979c7f5",
       "role": "production-provenance"
     },
     {
@@ -165,7 +155,7 @@
     },
     {
       "path": "packages/runtime-pi/worker.ts",
-      "sha256": "686ebf414bec96f618676d8e5af3c1497f9eae82952f920f2e2626481cce7752",
+      "sha256": "1ca47131e892620a891c5b24215207fc6d663b59519f17c357a5cc9cf34959f3",
       "role": "production-provenance"
     },
     {
@@ -175,7 +165,7 @@
     },
     {
       "path": "scripts/native-authority-evidence.ts",
-      "sha256": "8cfb7a7605519ad49f411bd149a6017291dff6ec974994c8b209d4ee3747d4e1",
+      "sha256": "24454f7509b943e15379af67a5c758ff32a340be65887ea8b0ceeea66d19bcaf",
       "role": "evidence-harness"
     },
     {
@@ -187,11 +177,6 @@
       "path": "scripts/windows-appcontainer-approval-tooling.ts",
       "sha256": "5156f27f66a855eaaeab76239332b71c161d28680742d828789feacff0dc39ec",
       "role": "production-provenance"
-    },
-    {
-      "path": "tests/agent-work-v3.test.ts",
-      "sha256": "ea0d274d0ca87772ff3e49a08f6c667380b7db21d6943db40877d02c1a24f14e",
-      "role": "evidence-harness"
     },
     {
       "path": "tests/context-result-host.test.ts",
@@ -289,7 +274,7 @@
       "id": "t02-positive-single-use-restart",
       "purpose": "real Windows DPAPI effect-key custody signs, spends, persists and reopens one approved effect without redispatch",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/native-authority-proof-v3.test.mjs",
@@ -297,15 +282,15 @@
         "signed single-use",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"signed single-use\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:53:03.261Z",
-      "endedAt": "2026-12-14T21:53:19.338Z",
-      "durationMs": 16077,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"signed single-use\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:49:46.150Z",
+      "endedAt": "2026-12-27T05:50:02.306Z",
+      "durationMs": 16156,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:53:03\n   Duration  15.74s (tests 90%, transform 6%, import 4%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  13:49:47\n   Duration  14.35s (tests 58%, transform 26%, import 15%)\n\n",
+      "stderrTail": "(node:43700) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
       ],
@@ -320,7 +305,7 @@
       "id": "t02-stale-forged-zero-dispatch",
       "purpose": "forged and stale authenticated grants are denied before host dispatch",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/native-authority-proof-v3.test.mjs",
@@ -328,15 +313,15 @@
         "forged and stale",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"forged and stale\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:53:19.339Z",
-      "endedAt": "2026-12-14T21:53:32.627Z",
-      "durationMs": 13288,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"forged and stale\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:50:02.309Z",
+      "endedAt": "2026-12-27T05:50:17.926Z",
+      "durationMs": 15617,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:53:19\n   Duration  12.96s (tests 89%, transform 6%, import 4%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  13:50:03\n   Duration  14.02s (tests 49%, import 27%, transform 24%)\n\n",
+      "stderrTail": "(node:816) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
       ],
@@ -351,7 +336,7 @@
       "id": "t02-hard-kill-restart-counts",
       "purpose": "actual hard-kill/restart effect counts at five durability boundaries with real Windows effect-key custody",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/tool-effect-hard-crash-v3.test.mjs",
@@ -359,14 +344,14 @@
         "actual Windows effect-key custody",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t \"actual Windows effect-key custody\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:53:32.627Z",
-      "endedAt": "2026-12-14T21:55:05.709Z",
-      "durationMs": 93082,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t \"actual Windows effect-key custody\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:50:17.926Z",
+      "endedAt": "2026-12-27T05:51:28.048Z",
+      "durationMs": 70122,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  21:53:32\n   Duration  92.75s (tests 100%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  5 passed | 10 skipped (15)\n   Start at  13:50:19\n   Duration  68.26s (tests 100%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/tool-effect-hard-crash-v3.test.mjs"
@@ -382,7 +367,7 @@
       "id": "t02-cancel-late-publication",
       "purpose": "live revocation prevents post-cancel admission and late publication while retaining the known counted effect",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/native-authority-proof-v3.test.mjs",
@@ -390,15 +375,15 @@
         "live revocation prevents new admission and late publication",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"live revocation prevents new admission and late publication\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:05.709Z",
-      "endedAt": "2026-12-14T21:55:19.000Z",
-      "durationMs": 13291,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t \"live revocation prevents new admission and late publication\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:51:28.048Z",
+      "endedAt": "2026-12-27T05:51:41.946Z",
+      "durationMs": 13898,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  21:55:06\n   Duration  12.96s (tests 89%, transform 7%, import 4%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 2 skipped (3)\n   Start at  13:51:29\n   Duration  12.35s (tests 52%, import 26%, transform 21%)\n\n",
+      "stderrTail": "(node:38056) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/native-authority-proof-v3.test.mjs"
       ],
@@ -413,21 +398,21 @@
       "id": "t05-native-settlement-worker",
       "purpose": "native worker settlement authority, replacement fencing and terminal ownership behavior",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/runtime-worker-settlement.test.ts",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:19.000Z",
-      "endedAt": "2026-12-14T21:55:22.481Z",
-      "durationMs": 3481,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:51:41.946Z",
+      "endedAt": "2026-12-27T05:51:51.901Z",
+      "durationMs": 9955,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  21:55:19\n   Duration  3.14s (tests 97%, transform 2%, import 1%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  13:51:42\n   Duration  8.97s (tests 99%, transform 1%, import 1%)\n\n",
+      "stderrTail": "(node:15420) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/runtime-worker-settlement.test.ts"
       ],
@@ -442,21 +427,21 @@
       "id": "t05-concurrent-advisory-denial",
       "purpose": "asynchronous/concurrent advisory lookup failure, denial and source mutation cannot mutate installation authority",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/plugin-advisory-composition-v3.test.ts",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:22.481Z",
-      "endedAt": "2026-12-14T21:55:23.508Z",
-      "durationMs": 1027,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:51:51.902Z",
+      "endedAt": "2026-12-27T05:51:55.386Z",
+      "durationMs": 3484,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  21:55:22\n   Duration  700ms (tests 55%, transform 26%, import 18%, worker 1%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  7 passed (7)\n   Start at  13:51:52\n   Duration  2.40s (tests 53%, import 31%, transform 15%, worker 1%)\n\n",
+      "stderrTail": "(node:38392) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/plugin-advisory-composition-v3.test.ts"
       ],
@@ -471,7 +456,7 @@
       "id": "t05-concurrent-advisory-cache-denial",
       "purpose": "durable advisory cache retains concurrent and stale known-bad denials without granting trust",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/package-screening-cache-v3.test.ts",
@@ -479,14 +464,14 @@
         "concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/package-screening-cache-v3.test.ts -t \"concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:23.508Z",
-      "endedAt": "2026-12-14T21:55:24.195Z",
-      "durationMs": 687,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/package-screening-cache-v3.test.ts -t \"concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:51:55.387Z",
+      "endedAt": "2026-12-27T05:51:57.941Z",
+      "durationMs": 2554,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  21:55:23\n   Duration  359ms (transform 48%, import 45%, tests 5%, worker 2%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  7 passed | 32 skipped (39)\n   Start at  13:51:56\n   Duration  1.64s (import 75%, transform 17%, tests 5%, worker 4%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/package-screening-cache-v3.test.ts"
@@ -502,7 +487,7 @@
       "id": "t05-live-revocation-context-read",
       "purpose": "owner revocation during an awaited host read prevents late bytes and releases only after settlement",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/context-result-host.test.ts",
@@ -510,15 +495,15 @@
         "revokes an owner during an awaited context read",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context-result-host.test.ts -t \"revokes an owner during an awaited context read\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:24.195Z",
-      "endedAt": "2026-12-14T21:55:26.568Z",
-      "durationMs": 2373,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/context-result-host.test.ts -t \"revokes an owner during an awaited context read\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:51:57.942Z",
+      "endedAt": "2026-12-27T05:52:05.286Z",
+      "durationMs": 7344,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  21:55:24\n   Duration  2.01s (transform 53%, import 38%, tests 9%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 43 skipped (44)\n   Start at  13:51:58\n   Duration  6.28s (import 49%, transform 47%, tests 3%)\n\n",
+      "stderrTail": "(node:21432) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/context-result-host.test.ts"
       ],
@@ -530,41 +515,10 @@
       "passedTests": 1
     },
     {
-      "id": "t05-live-revocation-agent-work",
-      "purpose": "live parent revocation fences delegated dispatch and keeps late child results historical",
-      "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
-        "node_modules\\vitest\\vitest.mjs",
-        "run",
-        "tests/agent-work-v3.test.ts",
-        "-t",
-        "revokes dispatch before cancelling children",
-        "--maxWorkers=1"
-      ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/agent-work-v3.test.ts -t \"revokes dispatch before cancelling children\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:26.568Z",
-      "endedAt": "2026-12-14T21:55:27.411Z",
-      "durationMs": 843,
-      "exitCode": 0,
-      "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 79 skipped (80)\n   Start at  21:55:26\n   Duration  511ms (transform 46%, import 37%, tests 16%, worker 1%)\n\n",
-      "stderrTail": "",
-      "testFiles": [
-        "tests/agent-work-v3.test.ts"
-      ],
-      "testNamePattern": "revokes dispatch before cancelling children",
-      "summary": [
-        "Test Files  1 passed (1)",
-        "Tests  1 passed | 79 skipped (80)"
-      ],
-      "passedTests": 1
-    },
-    {
       "id": "t05-loaded-host-identity",
       "purpose": "production protected-host composition loads actual Windows DPAPI effect-key custody across restart and refuses lost custody",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/protected-effect-host-v3.test.mjs",
@@ -572,15 +526,15 @@
         "actual product DPAPI custody",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t \"actual product DPAPI custody\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:27.411Z",
-      "endedAt": "2026-12-14T21:55:41.658Z",
-      "durationMs": 14247,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t \"actual product DPAPI custody\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:52:05.287Z",
+      "endedAt": "2026-12-27T05:52:24.267Z",
+      "durationMs": 18980,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  21:55:27\n   Duration  13.91s (tests 84%, transform 11%, import 5%)\n\n",
-      "stderrTail": "Protected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE\n",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 21 skipped (22)\n   Start at  13:52:07\n   Duration  16.49s (tests 48%, import 30%, transform 22%)\n\n",
+      "stderrTail": "(node:9264) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\nProtected effect authority unavailable: category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE\n",
       "testFiles": [
         "tests/protected-effect-host-v3.test.mjs"
       ],
@@ -595,7 +549,7 @@
       "id": "t05-appcontainer-loaded-host-identity",
       "purpose": "operator host composition binds actual running source, launcher and worker identities and never accepts self-consistent fabricated source blobs",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/windows-appcontainer-host-wiring.test.ts",
@@ -603,15 +557,15 @@
         "self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-host-wiring.test.ts -t \"self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:41.658Z",
-      "endedAt": "2026-12-14T21:55:45.154Z",
-      "durationMs": 3496,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-host-wiring.test.ts -t \"self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:52:24.267Z",
+      "endedAt": "2026-12-27T05:52:45.269Z",
+      "durationMs": 21002,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  4 passed | 22 skipped (26)\n   Start at  21:55:41\n   Duration  3.16s (transform 71%, import 28%, tests 1%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  4 passed | 22 skipped (26)\n   Start at  13:52:25\n   Duration  19.34s (import 57%, transform 42%, tests 1%)\n\n",
+      "stderrTail": "(node:47800) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/windows-appcontainer-host-wiring.test.ts"
       ],
@@ -626,20 +580,20 @@
       "id": "t05-appcontainer-live-approval-fence",
       "purpose": "approval expiry, statement/key revocation, epoch floor and unavailable trust anchor latch closed without revival",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/windows-appcontainer-approval-fence.test.ts",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-approval-fence.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:45.154Z",
-      "endedAt": "2026-12-14T21:55:45.761Z",
-      "durationMs": 607,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/windows-appcontainer-approval-fence.test.ts --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:52:45.270Z",
+      "endedAt": "2026-12-27T05:52:47.887Z",
+      "durationMs": 2617,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  21:55:45\n   Duration  280ms (import 51%, transform 42%, tests 5%, worker 2%)\n\n",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  9 passed (9)\n   Start at  13:52:46\n   Duration  1.58s (import 78%, transform 13%, worker 7%, tests 2%)\n\n",
       "stderrTail": "",
       "testFiles": [
         "tests/windows-appcontainer-approval-fence.test.ts"
@@ -655,7 +609,7 @@
       "id": "t05-secret-positive-approved-delivery",
       "purpose": "positive SecretRef delivery through the real approved operation lifecycle reaches an owned child exactly once after signed approval",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/context7-approved-operation-v3.test.mjs",
@@ -663,15 +617,15 @@
         "delivers the exact configured credential once",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"delivers the exact configured credential once\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:45.761Z",
-      "endedAt": "2026-12-14T21:55:50.745Z",
-      "durationMs": 4984,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"delivers the exact configured credential once\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:52:47.887Z",
+      "endedAt": "2026-12-27T05:53:09.123Z",
+      "durationMs": 21236,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  21:55:46\n   Duration  4.65s (tests 61%, transform 24%, import 15%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  1 passed | 22 skipped (23)\n   Start at  13:52:48\n   Duration  20.16s (tests 39%, import 38%, transform 23%)\n\n",
+      "stderrTail": "(node:39004) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/context7-approved-operation-v3.test.mjs"
       ],
@@ -686,7 +640,7 @@
       "id": "t05-live-revocation-secret-delivery",
       "purpose": "native loss, key revocation and Stop drain a real pending secret-delivery child while preserving uncertainty",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/context7-approved-operation-v3.test.mjs",
@@ -694,15 +648,15 @@
         "drains a real pending child",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"drains a real pending child\" --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:55:50.745Z",
-      "endedAt": "2026-12-14T21:56:00.504Z",
-      "durationMs": 9759,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t \"drains a real pending child\" --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:53:09.123Z",
+      "endedAt": "2026-12-27T05:53:34.594Z",
+      "durationMs": 25471,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  21:55:51\n   Duration  9.42s (tests 83%, transform 10%, import 7%)\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  1 passed (1)\n      Tests  3 passed | 20 skipped (23)\n   Start at  13:53:09\n   Duration  24.49s (tests 60%, import 25%, transform 15%)\n\n",
+      "stderrTail": "(node:35084) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/context7-approved-operation-v3.test.mjs"
       ],
@@ -717,7 +671,7 @@
       "id": "t05-secret-delivery-coverage",
       "purpose": "secret reference resolution, approval lifetime, contract and HTTP redaction/boundary coverage",
       "argv": [
-        "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe",
+        "C:\\Program Files\\nodejs\\node.exe",
         "node_modules\\vitest\\vitest.mjs",
         "run",
         "tests/secret-resolution-races-v3.test.ts",
@@ -726,15 +680,15 @@
         "tests/integration-secret-reference-http-v3.test.ts",
         "--maxWorkers=1"
       ],
-      "display": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\node.exe node_modules\\vitest\\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-http-v3.test.ts --maxWorkers=1",
-      "cwd": "C:\\Users\\Administrator\\repos\\Gen-V1",
-      "startedAt": "2026-12-14T21:56:00.504Z",
-      "endedAt": "2026-12-14T21:56:04.508Z",
-      "durationMs": 4004,
+      "display": "\"C:\\\\Program Files\\\\nodejs\\\\node.exe\" node_modules\\vitest\\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-http-v3.test.ts --maxWorkers=1",
+      "cwd": ".",
+      "startedAt": "2026-12-27T05:53:34.595Z",
+      "endedAt": "2026-12-27T05:53:50.818Z",
+      "durationMs": 16223,
       "exitCode": 0,
       "signal": null,
-      "stdoutTail": "\n RUN  v5.1.2 C:/Users/Administrator/repos/Gen-V1\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  21:56:00\n   Duration  3.68s (transform 45%, import 32%, tests 22%)\n\n    Isolate  4 workers spawned · ~106ms startup each (spawn + environment, per file)\n             at least ~318ms faster with isolate: false — reuses workers across files instead of one per file\n\n",
-      "stderrTail": "",
+      "stdoutTail": "\n RUN  v5.1.2 <repo>\n\n\n Test Files  4 passed (4)\n      Tests  51 passed (51)\n   Start at  13:53:36\n   Duration  14.23s (transform 48%, import 43%, tests 9%, worker 1%)\n\n    Isolate  4 workers spawned · ~500ms startup each (spawn + environment, per file)\n             at least ~1.50s faster with isolate: false — reuses workers across files instead of one per file\n\n",
+      "stderrTail": "(node:30360) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n",
       "testFiles": [
         "tests/secret-resolution-races-v3.test.ts",
         "tests/secret-approval-lifetime-v3.test.ts",
@@ -830,12 +784,11 @@
       "commandIds": [
         "t02-cancel-late-publication",
         "t05-live-revocation-context-read",
-        "t05-live-revocation-agent-work",
         "t05-appcontainer-live-approval-fence",
         "t05-appcontainer-loaded-host-identity",
         "t05-live-revocation-secret-delivery"
       ],
-      "evidenceBoundary": "Live owner revocation is observed across direct tool effects, awaited context reads, delegated agent work, AppContainer approval fencing/operator host composition and real pending secret-delivery child teardown.",
+      "evidenceBoundary": "Live owner revocation is observed across direct tool effects, awaited context reads, AppContainer approval fencing/operator host composition and real pending secret-delivery child teardown.",
       "limitations": [
         "These are service-boundary authority lanes; they do not prove external operating-system process cleanup beyond owned fixture/child behavior. AppContainer verifier/trust-anchor inputs in these tests are synthetic and do not constitute production approval or activation."
       ],
