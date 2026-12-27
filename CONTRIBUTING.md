@@ -85,7 +85,7 @@ pnpm exec playwright install chromium
 pnpm test:e2e
 ```
 
-See [browser prerequisites and scoped commands](docs/getting-started.md#run-the-checks). The GitHub `Browser tests` job checks the split workspace, not every local Playwright suite.
+See [browser prerequisites and scoped commands](docs/getting-started.md#run-the-checks). The GitHub `Browser tests` job runs the suites in the `gate` lane.
 
 Use the matching scoped Playwright configuration for a particular surface. Keep output in an ignored directory and review traces before sharing them. Freeze edits before final browser verification so hot reload does not invalidate observations.
 

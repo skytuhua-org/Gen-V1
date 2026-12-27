@@ -22,30 +22,6 @@ it('opens a no-store ledger context for an owned thread and 404s an unknown one'
   expect(toolEffectContextResponseSchema.safeParse(context.json()).success).toBe(true);
 });
 
-it('validates the invocation page query and rejects forged scope keys and cursors', async () => {
-  const { app, headers, seedThread } = await fixture();
-  seedThread('thread-1');
-  const context = (await app.inject({ url: '/api/tool-effects/thread-1', headers })).json() as { scopeKey: string };
-  for (const url of [
-    '/api/tool-effects/thread-1/invocations',
-    '/api/tool-effects/thread-1/invocations?scopeKey=abc',
-    `/api/tool-effects/thread-1/invocations?scopeKey=${'f'.repeat(64)}`,
-    `/api/tool-effects/thread-1/invocations?scopeKey=${context.scopeKey}&limit=0`,
-    `/api/tool-effects/thread-1/invocations?scopeKey=${context.scopeKey}&limit=51`,
-    `/api/tool-effects/thread-1/invocations?scopeKey=${context.scopeKey}&limit=abc`,
-    `/api/tool-effects/thread-1/invocations?scopeKey=${context.scopeKey}&cursor=forged`,
-  ]) {
-    const response = await app.inject({ url, headers });
-    expect(response.statusCode).toBe(400);
-  }
-  const forged = await app.inject({ url: `/api/tool-effects/thread-1/invocations?scopeKey=${'f'.repeat(64)}`, headers });
-  expect(forged.json().error.code).toBe('RESYNC_REQUIRED');
-  const page = await app.inject({ url: `/api/tool-effects/thread-1/invocations?scopeKey=${context.scopeKey}&limit=50`, headers });
-  expect(page.statusCode).toBe(200);
-  expect(page.headers['cache-control']).toBe('no-store');
-  expect(page.json()).toMatchObject({ effects: [], nextCursor: null });
-});
-
 it('serves observations only for captured invocations of the same scope', async () => {
   const { app, headers, seedThread } = await fixture();
   seedThread('thread-1');

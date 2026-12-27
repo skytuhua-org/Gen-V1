@@ -14,7 +14,6 @@ import { validateImageSavePath, writeImageFile } from "../core/image-save.ts";
 import { withGitMetadata, type ManagedGitFamily } from "./git-access.ts";
 import { validateCanonicalPng } from './signature-png.ts';
 import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
-import { capabilityEnabled, type CapabilityFlagKey } from "../core/capability-flags.ts";
 export interface DomainContext {
   threadId: string;
   signal: AbortSignal;
@@ -31,20 +30,8 @@ export interface DomainContext {
   assertRepositoryTestTrust?(operation: Operation, binding: import('./repository-test-binding.ts').RepositoryTestBinding): void;
   completedWrite?(evidence:{path:string;sha256:string;bytes:number}):void;
   preWrite?(evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;
-  /** M-flagged feature reads scoped to this thread; absent on embedders without the host store. */
-  readDependencyScan?(scanId?: string, cursor?: string): unknown;
 }
 export const DOMAIN_TOOLS = Object.entries(toolSchemas).map(([name, schema]) => ({ name, description: descriptions[name as ToolName], parameters: z.toJSONSchema(schema) as Record<string, unknown> }));
-/** Domain tools hidden from discovery and denied at execution while their flag is off. */
-export const FLAGGED_DOMAIN_TOOLS: Readonly<Partial<Record<ToolName, CapabilityFlagKey>>> = Object.freeze({ dependency_check_read: 'workspace.dependencyCheckV1' });
-
-/** Domain tools currently enabled under the active host capability flags. */
-export function enabledDomainTools() {
-  return DOMAIN_TOOLS.filter(tool => {
-    const flag = FLAGGED_DOMAIN_TOOLS[tool.name as ToolName];
-    return !flag || capabilityEnabled(flag);
-  });
-}
 
 function active(ctx: DomainContext) { if (ctx.signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled"); }
 function parse<N extends ToolName>(name: N, args: unknown): z.infer<(typeof toolSchemas)[N]> {
@@ -252,8 +239,6 @@ export function filterPorcelainStatus(stdout: string, denyFilePath: (grantRelati
   return kept.join(String.fromCharCode(10));
 }
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
-  const flag = FLAGGED_DOMAIN_TOOLS[name as ToolName];
-  if (flag && !capabilityEnabled(flag)) throw new HarnessError("CAPABILITY_DENIED", "This domain tool is disabled");
   active(ctx);
   if (!Object.hasOwn(toolSchemas, name)) throw new HarnessError("UNKNOWN_TOOL", `Unknown domain tool ${name}`);
   // Dispatch parses each schema explicitly, preserving type narrowing and rejecting unknown props.
@@ -406,11 +391,6 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       const a = parse("database_prepare", rawArgs); validateStatements(a);
       const result = await access(ctx, a.resourceId, a.path, false, path => databaseJob({ mode: "prepare", path, statements: a.statements }, ctx));
       return ctx.prepareOperation(`database.${a.mode}`, a, [a.resourceId], { resourceVersion: result.resourceVersion }, `Apply ${a.statements.length} SQLite statements with exact counts, rollback and resource version ${result.resourceVersion}`);
-    }
-    case "dependency_check_read": {
-      const a = parse("dependency_check_read", rawArgs);
-      if (!ctx.readDependencyScan) throw new HarnessError("CAPABILITY_DENIED", "Dependency check evidence is unavailable in this host");
-      return ctx.readDependencyScan(a.scanId, a.cursor);
     }
     case "pdf_inspect": {
       const a = parse("pdf_inspect", rawArgs), source = await readResource(ctx, a.resourceId, a.path, 32 * 1024 * 1024);

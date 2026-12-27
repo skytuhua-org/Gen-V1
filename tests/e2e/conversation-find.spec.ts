@@ -3,11 +3,11 @@ import {mkdir} from 'node:fs/promises';
 import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell-api';
 
 
-import {growingQaSpec,serveTaskFixture,serveTaskSplitLayout,taskFixture} from './task-interface-fixture';
+import {growingQaSpec,serveTaskFixture,taskFixture} from './task-interface-fixture';
 async function setup(page:Page,count=3,prepare?:(snapshot:ReturnType<typeof shellSnapshot>)=>void){
  const snapshot=shellSnapshot();snapshot.messages=Array.from({length:count},(_,i)=>({...snapshot.messages[0],id:'m'+i,content:i===0?'Review the **work**space, sidebar and composer.':i===1?'I reviewed the workspace and found two areas to check.':'The workspace panel starts closed.',role:i===0?'user':'assistant'}));
  prepare?.(snapshot);
- await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();return snapshot;
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await page.goto('/fixture');await page.locator('.composer textarea').waitFor();return snapshot;
 }
 const phrase=(p:Page)=>p.getByRole('textbox',{name:'Find phrase'});
 async function open(p:Page){await p.locator('.composer textarea').focus();await p.keyboard.press('Control+f');await expect(phrase(p)).toBeFocused();}
@@ -333,7 +333,7 @@ test('prompt navigation moves focus between user rows with keyboard and button p
  const snapshot=shellSnapshot();
  const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
  snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
- await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
  const rows=page.locator('[data-prompt-row]');
  await expect(rows).toHaveCount(5);
  await expect(rows.first()).toHaveAttribute('role','group');
@@ -378,7 +378,7 @@ test('prompt navigation keeps row identity when transcript geometry changes',asy
  const snapshot=shellSnapshot();
  const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
  snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
- await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
  await expect(page.locator('[data-prompt-row]')).toHaveCount(5);
  await page.locator('.conversation-scroll').focus();
  for(let step=0;step<6;step++){
@@ -402,7 +402,7 @@ test('prompt navigation ignores composer editing and hidden owners never dispatc
  const snapshot=shellSnapshot();
  const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
  snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
- await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
  // Composer keeps Alt+Arrow for itself: no row focus, no movement.
  await page.locator('.composer textarea').focus();
  await page.keyboard.press('Alt+ArrowUp');
@@ -422,7 +422,7 @@ test('capture prompt navigation visual states',async({page},testInfo)=>{
  for(const theme of ['dark','light'] as const){
   snapshot.settings.theme=theme;
  }
- await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
  // dark: focused target state
  await page.locator('.conversation-scroll').focus();
  await page.keyboard.press('Alt+ArrowDown');
@@ -450,7 +450,6 @@ test('scrollbar keys invalidate the prompt cursor',async({page})=>{
  snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
  await page.addInitScript(shellInit);
  await page.route('**/api/**',r=>shellRoute(r,snapshot,false));
- await serveTaskSplitLayout(page,snapshot);
  await page.goto('/fixture');
  await page.locator('.composer textarea').waitFor();
  await page.emulateMedia({reducedMotion:'reduce'});
@@ -484,7 +483,7 @@ test('collapses long user prompts and Find reveals only the clipped prompt',asyn
   {...snapshot.messages[0],id:'m1',role:'assistant',content:'Short reply'},
   {...snapshot.messages[0],id:'m2',role:'user',content:'Short prompt'},
  ];
- await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
  const disclosure=page.locator('[data-message-id="m0"] .up-disclosure'),clip=disclosure.locator('.up-disclosure-clip');
  await expect(clip).toHaveAttribute('data-collapsed',/.*/);
  const clippedBox=await clip.boundingBox();expect(clippedBox!.height).toBeLessThan(210);

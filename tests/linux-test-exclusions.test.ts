@@ -22,7 +22,7 @@ describe("Linux test exclusion manifest and CI lane contract (#3757)", () => {
     for (const entry of LINUX_TEST_EXCLUSIONS) {
       byCategory.set(entry.category, (byCategory.get(entry.category) ?? 0) + 1);
     }
-    expect(byCategory.get("native-dependency")).toBe(43);
+    expect(byCategory.get("native-dependency")).toBe(38);
     expect(byCategory.get("test-assumption")).toBe(7);
     expect(byCategory.get("compatibility-defect")).toBe(6);
   });

@@ -48,13 +48,6 @@ async function fixture() {
   return { root, store, project, service, owner };
 }
 
-const setPlanState = (store: Store, plan: StoredRestorePlan, state: StoredRestorePlan["state"]) => {
-  store.internal("fixture.state", plan.scope.threadId, () => {
-    const latest = store.get<StoredRestorePlan>("workspaceRestorePlan", plan.id)!;
-    store.put("workspaceRestorePlan", plan.id, plan.scope.threadId, { ...latest, state });
-  });
-};
-
 it("refuses a second concurrent apply instead of double-applying", async () => {
   const { project, service, owner } = await fixture();
   await writeFile(join(project, "a.txt"), "a-old\n");
@@ -85,63 +78,7 @@ it("binds the plan to the previewed root and refuses a different one", async () 
   await writeFile(join(project, "a.txt"), "a-new\n");
   const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-root" });
   await expect(service.applyRestore(owner, { planId: plan.id, approvalId: "approval-root", root: other })).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
-  await expect(service.reconcileRestore(owner, { planId: plan.id, root: other })).rejects.toMatchObject({ code: "REVISION_CHANGED" });
   expect((await service.applyRestore(owner, { planId: plan.id, approvalId: "approval-root", root: project })).state).toBe("APPLIED");
-});
-
-it("reconciles an interrupted apply whose writes landed", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
-  await writeFile(join(project, "a.txt"), "a-new\n");
-  const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-k1" });
-  // The killed apply wrote the target then died before finalizing.
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  setPlanState(store, plan, "APPLYING");
-  const reconciled = await service.reconcileRestore(owner, { planId: plan.id, root: project });
-  expect(reconciled.state).toBe("APPLIED");
-  expect(reconciled.results).toEqual([{ path: "a.txt", status: "applied" }]);
-  expect(store.get<StoredRestorePlan>("workspaceRestorePlan", plan.id)!.state).toBe("APPLIED");
-});
-
-it("reconciles an interrupted apply with mixed and uncertain outcomes", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  await writeFile(join(project, "b.txt"), "b-old\n");
-  await writeFile(join(project, "c.txt"), "c-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt", "b.txt", "c.txt"] });
-  await writeFile(join(project, "a.txt"), "a-new\n");
-  await writeFile(join(project, "b.txt"), "b-new\n");
-  await writeFile(join(project, "c.txt"), "c-new\n");
-  const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt", "b.txt", "c.txt"], approvalId: "approval-k2" });
-  // Killed mid-apply: a.txt restored, b.txt untouched, c.txt rewritten by a third party.
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  await writeFile(join(project, "c.txt"), "c-other\n");
-  setPlanState(store, plan, "APPLYING");
-  const reconciled = await service.reconcileRestore(owner, { planId: plan.id, root: project });
-  expect(reconciled.state).toBe("PARTIAL_RECOVERY_REQUIRED");
-  expect(reconciled.results).toEqual([
-    { path: "a.txt", status: "applied" },
-    { path: "b.txt", status: "not_applied" },
-    { path: "c.txt", status: "uncertain" },
-  ]);
-  expect(reconciled.conflicts).toEqual(["b.txt", "c.txt"]);
-  // Reconcile writes nothing: every byte on disk is preserved.
-  expect(await readFile(join(project, "a.txt"), "utf8")).toBe("a-old\n");
-  expect(await readFile(join(project, "b.txt"), "utf8")).toBe("b-new\n");
-  expect(await readFile(join(project, "c.txt"), "utf8")).toBe("c-other\n");
-});
-
-it("reconciles an interrupted apply that never wrote as CONFLICT", async () => {
-  const { project, service, owner, store } = await fixture();
-  await writeFile(join(project, "a.txt"), "a-old\n");
-  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
-  await writeFile(join(project, "a.txt"), "a-new\n");
-  const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-k3" });
-  setPlanState(store, plan, "APPLYING");
-  const reconciled = await service.reconcileRestore(owner, { planId: plan.id, root: project });
-  expect(reconciled.state).toBe("CONFLICT");
-  expect(reconciled.results).toEqual([{ path: "a.txt", status: "not_applied" }]);
 });
 
 it("sweeps stale restore temp files a killed apply left behind", async () => {

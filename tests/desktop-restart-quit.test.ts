@@ -11,7 +11,7 @@ import { deferred } from './fixtures/deferred.ts';
 const desktop = vi.hoisted(() => ({
   shortcut: vi.fn(), appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
   blockers: new Set<number>(), powerStarts: 0,
-  spawn: vi.fn(), events: vi.fn(), proxy: vi.fn(), attentionStop: vi.fn(), signInLaunch: vi.fn(), signInTeardown: vi.fn(),
+  spawn: vi.fn(), events: vi.fn(), proxy: vi.fn(), attentionStop: vi.fn(), signInLaunch: vi.fn(),
 }));
 vi.mock('node:child_process', async original => ({
   ...await original<typeof import('node:child_process')>(), spawn: desktop.spawn,
@@ -24,7 +24,6 @@ vi.mock('../apps/desktop/attention-popups.ts', () => ({
 vi.mock('../apps/desktop/auth-launcher.ts', async original => ({
   ...await original<typeof import('../apps/desktop/auth-launcher.ts')>(),
   launchDesktopSignIn: desktop.signInLaunch,
-  teardownOrphanedSignIn: desktop.signInTeardown,
 }));
 
 class FixtureWindow extends EventEmitter {
@@ -584,240 +583,36 @@ async function pollUntilIdle(assertion: () => Promise<void>, turns = 200) {
   throw last instanceof Error ? last : Error('The desktop state did not settle');
 }
 
-it('quits in one bounded pass when sign-in teardown stays unconfirmed and preserves a durable hold', async () => {
+it('quits in one bounded pass when sign-in teardown stays unconfirmed without retaining the flow', async () => {
   const fixture = await launch();
   const completion = deferred();
   desktop.signInLaunch.mockResolvedValue({
     completion: completion.promise,
     cancel: async () => { throw Object.assign(Error('Native shutdown could not be confirmed.'), { code: 'RUNTIME_TEARDOWN_FAILED' }); },
   });
-  const flow = await fixture.invoke(channels.signIn, 'openai') as { id: string; state: string };
-  await pollUntilIdle(async () => {
-    expect(((await fixture.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('waiting');
-  });
-  await expect(fixture.invoke(channels.cancelSignIn, flow.id)).rejects.toThrow();
-  const blocked = await fixture.invoke(channels.activeSignIn) as { state: string };
-  expect(blocked.state).toBe('blocked');
-
-  await fixture.beginQuit();
-  fixture.closeRelay();
-  await finishQuit(fixture);
-
-  const hold = JSON.parse(await readFile(join(directory!, 'signin-hold.json'), 'utf8')) as Record<string, unknown>;
-  expect(hold).toMatchObject({ version: 1, flowId: flow.id, providerId: 'openai', state: 'blocked' });
-  expect(typeof hold.recordedAt).toBe('string');
-});
-
-it('re-publishes a preserved sign-in hold after relaunch and recovers through explicit cancellation', async () => {
-  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-'));
-  const completion = deferred();
-  desktop.signInLaunch.mockResolvedValue({
-    completion: completion.promise,
-    cancel: async () => { throw Object.assign(Error('Native shutdown could not be confirmed.'), { code: 'RUNTIME_TEARDOWN_FAILED' }); },
-  });
-  const first = await launch(undefined, reused);
-  const flow = await first.invoke(channels.signIn, 'openai') as { id: string };
-  await pollUntilIdle(async () => {
-    expect(((await first.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('waiting');
-  });
-  await expect(first.invoke(channels.cancelSignIn, flow.id)).rejects.toThrow();
-  await first.beginQuit();
-  first.closeRelay();
-  await finishQuit(first);
-
-  vi.resetModules();
-  vi.clearAllMocks();
-  desktop.signInLaunch.mockResolvedValue({ completion: new Promise(() => {}), cancel: async () => {} });
-  const recovered = await launch(undefined, reused);
-  const held = await recovered.invoke(channels.activeSignIn) as { id: string; state: string } | null;
-  expect(held).toMatchObject({ id: flow.id, state: 'blocked' });
-
-  // The explicit user cancellation is the sanctioned recovery route after the
-  // user verifies connection status; it confirms teardown and clears the guard.
-  const cancelled = await recovered.invoke(channels.cancelSignIn, flow.id) as { state: string };
-  expect(cancelled.state).toBe('cancelled');
-  expect(await recovered.invoke(channels.activeSignIn)).toBeNull();
-  await expect(readFile(join(reused, 'signin-hold.json'), 'utf8')).rejects.toThrow();
-
-  const retry = await recovered.invoke(channels.signIn, 'openai') as { id: string; state: string };
-  expect(retry.id).not.toBe(flow.id);
-  await recovered.beginQuit();
-  recovered.closeRelay();
-  await finishQuit(recovered);
-});
-
-it('retains the durable hold when recovery teardown cannot be confirmed', async () => {
-  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-unconfirmed-'));
-  desktop.signInLaunch.mockResolvedValue({
-    completion: new Promise(() => {}),
-    cancel: async () => { throw Object.assign(Error('unconfirmed'), { code: 'RUNTIME_TEARDOWN_FAILED' }); },
-  });
-  const first = await launch(undefined, reused);
-  const flow = await first.invoke(channels.signIn, 'openai') as { id: string };
-  await pollUntilIdle(async () => {
-    expect(((await first.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('waiting');
-  });
-  await expect(first.invoke(channels.cancelSignIn, flow.id)).rejects.toThrow();
-  await pollUntilIdle(async () => {
-    expect(((await first.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('blocked');
-  });
-  await first.beginQuit();
-  first.closeRelay();
-  await finishQuit(first);
-
-  // Recovery teardown fails: custody must stay blocked and the durable hold
-  // must survive rather than clearing before confirmed safe teardown.
-  vi.resetModules();
-  vi.clearAllMocks();
-  desktop.signInTeardown.mockRejectedValue(Object.assign(Error('unconfirmed'), { code: 'RUNTIME_TEARDOWN_FAILED' }));
-  desktop.signInLaunch.mockResolvedValue({ completion: new Promise(() => {}), cancel: async () => {} });
-  const recovered = await launch(undefined, reused);
-  const held = await recovered.invoke(channels.activeSignIn) as { id: string; state: string } | null;
-  expect(held).toMatchObject({ id: flow.id, state: 'blocked' });
-  await expect(recovered.invoke(channels.cancelSignIn, flow.id)).rejects.toThrow();
-  await pollUntilIdle(async () => {
-    expect(((await recovered.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('blocked');
-  });
-  await recovered.beginQuit();
-  recovered.closeRelay();
-  await finishQuit(recovered);
-  const hold = JSON.parse(await readFile(join(reused, 'signin-hold.json'), 'utf8')) as Record<string, unknown>;
-  expect(hold).toMatchObject({ flowId: flow.id, state: 'blocked' });
-});
-
-it('preserves the durable hold as blocked when quitting during a pending recovery teardown', async () => {
-  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-pending-'));
-  await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({
-    version: 1, flowId: 'e'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', recordedAt: new Date().toISOString(),
-  }), 'utf8');
-  // The recovery teardown never settles within the quit: the durable hold must
-  // survive as blocked rather than being cleared mid-confirmation.
-  desktop.signInTeardown.mockImplementation(() => new Promise(() => {}));
-  desktop.signInLaunch.mockResolvedValue({ completion: new Promise(() => {}), cancel: async () => {} });
-  const fixture = await launch(undefined, reused);
-  const held = await fixture.invoke(channels.activeSignIn) as { id: string; state: string } | null;
-  expect(held?.state).toBe('blocked');
-  const cancelling = fixture.invoke(channels.cancelSignIn, held!.id) as Promise<unknown>;
-  void cancelling.catch(() => {});
-  await pollUntilIdle(async () => {
-    expect(((await fixture.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('cancelling');
-  });
-  await fixture.beginQuit();
-  fixture.closeRelay();
-  await finishQuit(fixture);
-  const hold = JSON.parse(await readFile(join(reused, 'signin-hold.json'), 'utf8')) as Record<string, unknown>;
-  expect(hold).toMatchObject({ flowId: 'e'.repeat(32), state: 'blocked' });
-});
-
-it('restores an account-scoped hold against the same account target', async () => {
-  const accountId = 'a1b2c3d4-e5f6-4a7b-8c9d-e0f1a2b3c4d5';
-  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-account-'));
-  const completion = deferred();
-  desktop.signInLaunch.mockResolvedValue({
-    completion: completion.promise,
-    cancel: async () => { throw Object.assign(Error('Native shutdown could not be confirmed.'), { code: 'RUNTIME_TEARDOWN_FAILED' }); },
-  });
-  const first = await launch(undefined, reused);
-  const flow = await first.invoke(channels.signIn, { provider: 'openai', accountId }) as { id: string };
-  await pollUntilIdle(async () => {
-    expect(((await first.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('waiting');
-  });
-  await expect(first.invoke(channels.cancelSignIn, flow.id)).rejects.toThrow();
-  await first.beginQuit();
-  first.closeRelay();
-  await finishQuit(first);
-
-  const hold = JSON.parse(await readFile(join(reused, 'signin-hold.json'), 'utf8')) as Record<string, unknown>;
-  expect(hold).toMatchObject({ version: 1, flowId: flow.id, providerId: 'openai', accountId, state: 'blocked' });
-
-  vi.resetModules();
-  vi.clearAllMocks();
-  desktop.signInLaunch.mockResolvedValue({ completion: new Promise(() => {}), cancel: async () => {} });
-  const recovered = await launch(undefined, reused);
-  // The recovered guard keeps the original account target: cancelling it
-  // confirms teardown for the account whose native shutdown is unconfirmed,
-  // never the legacy/null target.
-  const held = await recovered.invoke(channels.activeSignIn) as { id: string; state: string; accountId: string | null } | null;
-  expect(held).toMatchObject({ id: flow.id, state: 'blocked', accountId });
-  const cancelled = await recovered.invoke(channels.cancelSignIn, flow.id) as { state: string };
-  expect(cancelled.state).toBe('cancelled');
-  await recovered.beginQuit();
-  recovered.closeRelay();
-  await finishQuit(recovered);
-});
-
-it('ignores a hold record whose account target is malformed', async () => {
-  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-badtarget-'));
-  await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({
-    version: 1, flowId: 'f'.repeat(32), providerId: 'openai', accountId: 42, state: 'blocked', recordedAt: new Date().toISOString(),
-  }), 'utf8');
-  const fixture = await launch(undefined, reused);
-  expect(await fixture.invoke(channels.activeSignIn)).toBeNull();
-  await fixture.beginQuit();
-  fixture.closeRelay();
-  await finishQuit(fixture);
-});
-
-it('ignores a hold record whose accountId key is absent instead of retargeting custody to legacy', async () => {
-  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-nokey-'));
-  // Version-1 writes always include the key, even as explicit null; absence is
-  // malformed evidence and must fail closed rather than retarget an
-  // account-scoped guard onto the legacy/null flow.
-  await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({
-    version: 1, flowId: 'f'.repeat(32), providerId: 'openai', state: 'blocked', recordedAt: new Date().toISOString(),
-  }), 'utf8');
-  const fixture = await launch(undefined, reused);
-  expect(await fixture.invoke(channels.activeSignIn)).toBeNull();
-  await fixture.beginQuit();
-  fixture.closeRelay();
-  await finishQuit(fixture);
-});
-
-it('restores a hold with an explicit null accountId against the legacy target', async () => {
-  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-legacy-'));
-  await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({
-    version: 1, flowId: 'f'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', recordedAt: new Date().toISOString(),
-  }), 'utf8');
-  const fixture = await launch(undefined, reused);
-  const held = await fixture.invoke(channels.activeSignIn) as { state: string; accountId: string | null } | null;
-  expect(held?.state).toBe('blocked');
-  expect(held?.accountId).toBeNull();
-  await fixture.beginQuit();
-  fixture.closeRelay();
-  await finishQuit(fixture);
-});
-
-it('keeps an unattended recovered hold durable across repeated shutdowns', async () => {
-  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-kept-'));
-  await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({
-    version: 1, flowId: 'f'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', recordedAt: new Date().toISOString(),
-  }), 'utf8');
-  const fixture = await launch(undefined, reused);
-  const held = await fixture.invoke(channels.activeSignIn) as { state: string } | null;
-  expect(held?.state).toBe('blocked');
-  // Application close must not silently retire the guard: the hold survives
-  // because native teardown was never confirmed.
-  await fixture.beginQuit();
-  fixture.closeRelay();
-  await finishQuit(fixture);
-  const hold = JSON.parse(await readFile(join(reused, 'signin-hold.json'), 'utf8')) as Record<string, unknown>;
-  expect(hold).toMatchObject({ flowId: 'f'.repeat(32), state: 'blocked' });
-});
-
-it('writes no hold after a normal sign-in completes before quit', async () => {
-  const fixture = await launch();
-  const completion = deferred();
-  desktop.signInLaunch.mockResolvedValue({ completion: completion.promise, cancel: async () => {} });
   await fixture.invoke(channels.signIn, 'openai');
   await pollUntilIdle(async () => {
     expect(((await fixture.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('waiting');
   });
-  completion.resolve();
+  await fixture.beginQuit();
+  fixture.closeRelay();
+  await finishQuit(fixture);
+
+  await expect(readFile(join(directory!, 'signin-hold.json'), 'utf8')).rejects.toThrow();
+});
+
+it('ignores a hold from an older installation and accepts a new sign-in', async () => {
+  const reused = await mkdtemp(join(tmpdir(), 'gen-restart-quit-'));
+  await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({version:1,flowId:'a'.repeat(32),providerId:'openai',accountId:null,state:'blocked'}));
+  const fixture = await launch(undefined, reused);
+  expect(await fixture.invoke(channels.activeSignIn)).toBeNull();
+  desktop.signInLaunch.mockResolvedValue({ completion: Promise.resolve(), cancel: async () => {} });
+  const flow = await fixture.invoke(channels.signIn, 'openai') as { id: string };
   await pollUntilIdle(async () => {
-    expect(await fixture.invoke(channels.activeSignIn)).toBeNull();
+    expect(await fixture.invoke(channels.signInStatus, flow.id)).toMatchObject({state:'completed'});
   });
   await fixture.beginQuit();
   fixture.closeRelay();
   await finishQuit(fixture);
-  await expect(readFile(join(directory!, 'signin-hold.json'), 'utf8')).rejects.toThrow();
+  expect(JSON.parse(await readFile(join(reused, 'signin-hold.json'), 'utf8')).flowId).toBe('a'.repeat(32));
 });

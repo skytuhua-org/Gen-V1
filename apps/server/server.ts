@@ -20,7 +20,7 @@ import { destroyEventStreams, registerEventStream } from './event-stream.ts';
 import {registerAccountAuthRoutes} from './account-auth.ts';
 import {parseAccountAuthTarget} from '../../packages/runtime/account-auth.ts';
 import {registerWorkspaceRoutes} from './workspace-routes.ts';
-import {registerAttentionRoutes} from './attention-routes.ts';
+import {AttentionRepository} from '../../packages/core/attention.ts';
 import {registerSkillCatalogRoutes} from './skill-catalog-routes.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import type {SkillCatalogRepository} from '../../packages/skill-catalog/repository.ts';
@@ -34,7 +34,6 @@ import {registerOperationProjectTrustRoutes} from './operation-project-trust-rou
 import {registerOperationExecutionReviewRoutes} from './operation-execution-review-routes.ts';
 import {ConversationReadModels} from '../../packages/core/conversation-read-models.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
-import {readCompactionModelRequests} from '../../packages/core/compaction-model-requests.ts';
 import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,messageContentIncludes,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
 import {registeredCapabilityFlags} from '../../packages/core/capability-flags.ts';
 import {buildThreadExport} from '../../packages/core/thread-export.ts';
@@ -173,10 +172,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.header('X-Gen-Export-Filename', slugFilename(model.thread.title, model.exportedAt.slice(0, 10), homedir()));
     return reply.type('text/markdown; charset=utf-8').send(document);
   });
-  app.get<{Params: {id: string; candidateId: string}; Querystring: {beforeRequestId?: string}}>('/api/threads/:id/compaction/:candidateId/model-requests', async (request, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    return readCompactionModelRequests(service.store, request.params.id, request.params.candidateId, request.query.beforeRequestId);
-  });
   // Deep message search for threads whose history the snapshot windowed: the
   // client passes the truncated thread ids it knows about.
   // M16 additive read model: mode | target | observe/interact | expiry |
@@ -202,13 +197,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
     const { id } = request.params;
     if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     return { seq: service.store.sequence, ...(await service.controlCapture(id)) };
-  });
-  // M16: fresh observation for pre-dispatch binding (S06).
-  app.post<{ Params: { id: string } }>('/api/threads/:id/control-observe', { bodyLimit: 1024 }, async (request, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    const { id } = request.params;
-    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
-    return { seq: service.store.sequence, ...(await service.controlObserve(id)) };
   });
   // M16: one consent-admitted input action through the serialized queue.
   app.post<{ Params: { id: string } }>('/api/threads/:id/control-action', { bodyLimit: 16384 }, async (request, reply) => {
@@ -258,9 +246,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
     const close=()=>{if(!reply.raw.writableEnded)controller.abort();};reply.raw.once('close',close);
     try{return await service.composerPrediction(input,controller.signal);}finally{reply.raw.removeListener('close',close);}
   });
-  app.post('/api/composer-prediction/cancel',{bodyLimit:1024},async(request,reply)=>{
-    z.strictObject({}).optional().parse(request.body);reply.header('Cache-Control','no-store');await service.cancelComposerPredictions();return{cancelled:true};
-  });
   const enhanceInput=z.strictObject({draft:z.string().min(1).max(8192).refine(value=>value.trim().length>0&&Buffer.byteLength(value)<=8192),target:z.discriminatedUnion('kind',[z.strictObject({kind:z.literal('thread'),threadId:z.string().min(1).max(200),modelId:z.string().min(1).max(300).optional()}),z.strictObject({kind:z.literal('new'),modelId:z.string().min(1).max(300)})])});
   const enhanceStatus=(error:unknown):number=>{const code=error instanceof HarnessError?error.code:'';return code==='ENHANCE_NOT_FOUND'?404:['ENHANCE_BUSY','ENHANCE_STALE','ENHANCE_CANCELLED','ACCOUNT_SELECTION_CHANGED','STALE_REQUEST_CONTEXT','CANCELLED_RUN'].includes(code)?409:['ENHANCE_TIMEOUT'].includes(code)?504:['ENHANCE_PROVIDER','ENHANCE_INVALID_OUTPUT','ENHANCE_OUTPUT_LIMIT','ENHANCE_TOOL_DENIED'].includes(code)?502:['ENHANCE_UNAVAILABLE','ENHANCE_UNSUPPORTED','ENHANCE_CLEANUP_FAILED'].includes(code)||code.startsWith('ACCOUNT_')||code.startsWith('AI_AUTH')||code.startsWith('PI_AUTH')?503:400;};
   app.post('/api/composer-enhance',{bodyLimit:64*1024},async(request,reply)=>{
@@ -275,7 +260,11 @@ export async function buildServer(service: Service, options: ServerOptions) {
   registerProjectMemoryRoutes(app,()=>service.projectMemory,service);
   registerOperationProjectTrustRoutes(app,service);
   registerOperationExecutionReviewRoutes(app,service);
-  registerAttentionRoutes(app,service);
+  // Keep desktop notifications current even between delivery polls.
+  const attention = new AttentionRepository(service.store);
+  attention.read();
+  const stopAttention = attention.watch();
+  app.addHook('onClose', async () => { stopAttention(); });
   registerShellReadRoutes(app,service.store);
   const conversationReads=new ConversationReadModels(service.store);
   registerConversationReadRoutes(app,conversationReads);
@@ -316,11 +305,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
     if (streams.size >= 32) return reply.code(429).send({ error: { code: "STREAM_LIMIT", message: "Too many event readers" } });
     reply.hijack(); reply.raw.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
     registerEventStream(streams, reply.raw, service.store, after);
-  });
-  app.get<{ Params: { id: string } }>("/api/artifacts/:id/source", async (request, reply) => {
-    const artifact = readArtifactAuthority(service.store, request.params.id);
-    if (!artifact) throw new HarnessError("NOT_FOUND", "Artifact not found");
-    return reply.type("text/plain; charset=utf-8").send(artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2));
   });
   app.get<{ Params: { id: string } }>("/api/artifacts/:id/mount", async (request, reply) => {
     if (!GENERATED_APPS_ENABLED) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Generated apps are disabled until execution isolation passes its integrity gates");

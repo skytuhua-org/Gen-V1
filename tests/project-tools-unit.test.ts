@@ -159,15 +159,6 @@ describe('ProjectTools Git boundaries', () => {
     await expect(tools.git(join(root, 'sub'), ['status'])).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
     await expect(tools.gitAction(projectId, undefined, { type: 'stage', revision: 'x', paths: ['a.ts'] })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
   });
-  it('validates comparison requests before binding', async () => {
-    const { tools } = fixture();
-    await expect(tools.gitComparison('missing', undefined, { scope: 'bogus' })).rejects.toThrow();
-    await expect(tools.gitComparisonFile('missing', undefined, { comparisonId: 'not-hex', path: 'a.ts' })).rejects.toThrow();
-    const connected = fixture();
-    await connected.tools.connect(connect('c1', { name: 'L', path: connected.root }));
-    const projectId = connected.store.all<{ id: string }>('workspaceProject')[0].id;
-    await expect(connected.tools.gitComparisonFile(projectId, undefined, { comparisonId: 'a'.repeat(64), path: 'a.ts' })).rejects.toThrow();
-  });
 });
 
 describe('ProjectTools files and context', () => {

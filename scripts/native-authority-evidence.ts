@@ -77,9 +77,9 @@ const specs: CommandSpec[] = [
       'tests/secret-resolution-races-v3.test.ts',
       'tests/secret-approval-lifetime-v3.test.ts',
       'tests/integration-secret-reference-contract-v3.test.ts',
-      'tests/integration-secret-reference-http-v3.test.ts',
+      'tests/integration-secret-reference-status-v3.test.mjs',
     ],
-    purpose: 'secret reference resolution, approval lifetime, contract and HTTP redaction/boundary coverage',
+    purpose: 'secret reference resolution, approval lifetime, contract validation and redaction of host status',
   },
 ];
 
@@ -144,7 +144,7 @@ const lanes: Omit<LaneEvidence, 'status'>[] = [
     id: 'T05-SECRET-DELIVERY-COVERAGE',
     requirement: 'secret-delivery residual service-boundary coverage',
     commandIds: ['t05-secret-positive-approved-delivery', 't05-secret-delivery-coverage'],
-    evidenceBoundary: 'Positive signed-approval SecretRef delivery through the real approved operation lifecycle plus secret resolution races, approval lifetime accounting, integration reference contract and HTTP redaction/boundary tests execute as current-source command-bound evidence.',
+    evidenceBoundary: 'Positive signed-approval SecretRef delivery through the real approved operation lifecycle plus secret resolution races, approval lifetime accounting, integration reference contract tests and host status redaction tests execute as current-source command-bound evidence.',
     limitations: ['Local integration fixtures only; no production provider credentials or live secret-backend network proof is used or claimed. The Context7 fixture substitutes only the ambient native path-guard lease while retaining real Store, signed admission, file hashes, SDK stdio and owned Node child behavior.'],
   },
 ];

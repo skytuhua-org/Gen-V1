@@ -80,7 +80,6 @@ import type { EffectAuthenticator } from "./host-effect-authenticator.ts";
 import { recoverEffects, disableEffects } from "./effect-recovery.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
 import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-journal.ts";
-import { dependencyScopeKey, readFreshScanResult } from "../workspace/dependency-scan.ts";
 import { CheckpointService } from "../workspace/checkpoints.ts";
 import { ServiceRequestContext } from './service-request-context.ts';
 import { type RequestContextCustody, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
@@ -610,10 +609,6 @@ export class Service {
     return this.controlFacade.capture(threadId);
   }
 
-  async controlObserve(threadId: string) {
-    return this.controlFacade.observe(threadId);
-  }
-
   async controlAction(threadId: string, input: { action?: unknown; parameters?: unknown }) {
     return this.controlFacade.action(threadId, input);
   }
@@ -734,16 +729,6 @@ export class Service {
       },
       denyFilePath: (relativePath: string) => this.agentFilePolicy(threadId).denies(relativePath),
       publishData: (value: unknown, provenance: string) => { assertAuthority(); return this.publishData(threadId, value, provenance); },
-      readDependencyScan: async (scanId?: string, cursor?: string) => {
-        assertAuthority();
-        if (!capabilityEnabled('workspace.dependencyCheckV1')) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check is disabled');
-        const thread = this.thread(threadId);
-        if (!thread.projectId || thread.kind === 'delegate' || thread.sideParentId) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check requires a project thread');
-        const binding = thread.workspaceId ? storedWorkspaceBinding(this.store, thread.workspaceId) ?? undefined : undefined;
-        const owner = workspaceOwnerScope(thread.projectId, thread.id, binding);
-        const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
-        return readFreshScanResult(this.store, dependencyScopeKey(owner), thread.id, {scanId, cursor}, (root, options) => inventoryDependencies(root, options));
-      },
       prepareOperation: (kind: string, args: Record<string, unknown>, resourceIds: string[], preconditions: Record<string, string>, description: string) => {
         assertAuthority();
         if (operationId) throw new HarnessError("CAPABILITY_DENIED", "An executor cannot create another operation");

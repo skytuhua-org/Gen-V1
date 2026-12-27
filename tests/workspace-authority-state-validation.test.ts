@@ -4,8 +4,6 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { Store } from '../packages/storage/store.ts';
 import { readAgentFilePolicy, saveAgentFilePolicy } from '../packages/core/agent-file-policy-store.ts';
-import { SplitWorkspaceRepository } from '../packages/core/split-workspace.ts';
-import { createSplitWorkspaceLayout } from '../packages/core/split-workspace-layout.ts';
 import { inspectTask } from '../packages/core/task-inspection.ts';
 
 const cleanup: (() => void)[] = [];
@@ -30,31 +28,6 @@ it('fails closed rather than weakening a malformed or miscustodied deny policy',
   const isolated = fixture();
   isolated.internal('fixture', null, () => isolated.put('agentFilePolicy', 'global', 'thread-one', { revision: 1, rules: ['*.pem'] }));
   expect(() => readAgentFilePolicy(isolated, 'global')).toThrow(invalid);
-});
-
-it('rejects miscustodied personal split layout and history rows before use', () => {
-  const store = fixture(), repository = new SplitWorkspaceRepository(store), layout = createSplitWorkspaceLayout('workspace');
-  store.internal('fixture', null, () => {
-    store.put('splitWorkspaceLayout', 'workspace', 'thread-one', layout);
-    store.put('splitWorkspaceHistory', 'workspace', null, { undo: [], redo: [] });
-  });
-  expect(() => repository.read()).toThrow(invalid);
-
-  const isolated = fixture(), isolatedRepository = new SplitWorkspaceRepository(isolated);
-  isolated.internal('fixture', null, () => {
-    isolated.put('splitWorkspaceLayout', 'workspace', null, layout);
-    isolated.put('splitWorkspaceHistory', 'workspace', null, { undo: 'corrupt', redo: [] });
-  });
-  expect(() => isolatedRepository.read()).toThrow(invalid);
-});
-
-it('rejects forged thread ownership rows used to authorize split views', () => {
-  const store = fixture(), repository = new SplitWorkspaceRepository(store);
-  store.internal('fixture', null, () => store.put('thread', 'one', 'other', { id: 'one', projectId: 'project' }));
-  expect(() => repository.command({
-    id: 'open', type: 'split-workspace.view.open',
-    payload: { workspaceId: 'workspace', baseRevision: 0, view: { id: 'chat', kind: 'thread', binding: { authority: { kind: 'local' }, threadId: 'one', projectId: 'project' } } },
-  })).toThrow(invalid);
 });
 
 it('fails closed on malformed direct inspection rows and omits mismatched positive metadata', () => {

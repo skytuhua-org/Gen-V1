@@ -1,17 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   assertDiffPatchAllowed,
-  enabledDomainTools,
   filterPorcelainStatus,
-  FLAGGED_DOMAIN_TOOLS,
 } from '../packages/capabilities/index.ts';
 import { runProcess } from '../packages/capabilities/process.ts';
-import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
-import { discoverCapabilities } from '../packages/core/discovery.ts';
-
-afterEach(() => {
-  __setCapabilityFlagForTests('workspace.dependencyCheckV1', undefined);
-});
 
 describe('T07 capability authority and process transfer hardening', () => {
   it('blocks denied files across binary, rename, copy, mode-only, and quoted diff headers', () => {
@@ -87,21 +79,6 @@ describe('T07 capability authority and process transfer hardening', () => {
       '?? README.md',
       '',
     ].join('\n'));
-  });
-
-  it('hides disabled flagged domain tools from enabledDomainTools and discoverCapabilities', async () => {
-    expect(FLAGGED_DOMAIN_TOOLS.dependency_check_read).toBe('workspace.dependencyCheckV1');
-
-    // Default off: hidden from both enabledDomainTools and discovery.
-    expect(enabledDomainTools().some(t => t.name === 'dependency_check_read')).toBe(false);
-    const offDiscovery = await discoverCapabilities({ query: 'dependency_check_read' });
-    expect(offDiscovery.domainTools.some(t => t.name === 'dependency_check_read')).toBe(false);
-
-    // Enabled: visible in both.
-    __setCapabilityFlagForTests('workspace.dependencyCheckV1', true);
-    expect(enabledDomainTools().some(t => t.name === 'dependency_check_read')).toBe(true);
-    const onDiscovery = await discoverCapabilities({ query: 'dependency_check_read' });
-    expect(onDiscovery.domainTools.some(t => t.name === 'dependency_check_read')).toBe(true);
   });
 
   it('cancels the owned child when the signal aborts during execution', async () => {

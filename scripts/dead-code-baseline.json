@@ -21,8 +21,6 @@
   "host-contracts-without-a-front-end-reader": [
     "exports|packages/contracts/paired-device.ts|devicePairingChallengeResponseSchema",
     "exports|packages/contracts/paired-device.ts|deviceSurfaceSchema",
-    "exports|packages/core/split-workspace-layout.ts|sameSplitWorkspaceView",
-    "exports|packages/core/split-workspace-layout.ts|splitPaneIds",
     "exports|packages/plugins/contracts.ts|pluginWorkspacesSchema",
     "types|packages/contracts/integrations.ts|PonytailMode",
     "types|packages/contracts/paired-device.ts|DeviceSurface",

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { serveTaskFixture, serveTaskSplitLayout, taskFixture } from './task-interface-fixture';
+import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 
 const models = [
   { id: 'openai/sol', provider: 'openai', name: 'GPT-6.1 Sol', thinkingLevels: ['low', 'high'] },
@@ -90,7 +90,6 @@ test('a first send keeps a usable model when the account pin lands before the bo
   snapshot.threads[0].modelId = 'openai/sol';
   const created: ReturnType<typeof taskFixture>['threads'][number] = { id: 'sent-thread', title: 'First send', projectName: 'Reusable task surfaces', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null, createdAt: '2026-10-29T23:00:00.000Z', updatedAt: '2026-10-29T23:00:00.000Z' };
   const host = await serveTaskFixture(page, snapshot);
-  await serveTaskSplitLayout(page);
   await page.route('**/api/models*', route => route.fulfill({ json: { models } }));
   await page.goto('/');
   const trigger = page.getByRole('combobox', { name: 'Model', exact: true });

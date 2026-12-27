@@ -356,10 +356,6 @@ export class CheckpointService {
     return this.restore.applyRestore(owner, input);
   }
 
-  async reconcileRestore(owner: CheckpointScope, input: { planId: string; root: string; signal?: AbortSignal }): Promise<StoredRestorePlan> {
-    return this.restore.reconcileRestore(owner, input);
-  }
-
   /** Remove blobs no checkpoint or receipt still references; demote broken ones. */
   async collectGarbage(): Promise<{ removed: number }> {
     const referenced = new Set<string>();

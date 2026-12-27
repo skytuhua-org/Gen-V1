@@ -260,10 +260,6 @@ export async function importGitFamily(store:Store,projectId:string,root:string,w
   throw error;
  }
 }
-/** Fresh whitelisted legacy config scalars, read through the same guarded metadata boundary. */
-export async function readLegacyGitConfig(root:string,workspace:ManagedGitFamily|undefined,signal:AbortSignal,expectedRoot:Identity):Promise<GitConfigValues>{
- return capture(root,workspace,signal,async({config})=>config,undefined,expectedRoot);
-}
 /** Legacy reads use a small metadata view and, when needed, an ordinary tracked-source projection. */
 export async function withLegacyGitView<T>(family:PrivateGitFamily,root:string,workspace:ManagedGitFamily|undefined,executable:string,signal:AbortSignal,action:(metadata:string,worktree:string,signal:AbortSignal)=>Promise<T>,expectedRoot:Identity,options?:{worktree?:boolean}):Promise<T>{
  const snapshot=await mkdtemp(join(tmpdir(),'harness-git-view-')),owned:Owned[]=[];await remember(snapshot,true,owned);

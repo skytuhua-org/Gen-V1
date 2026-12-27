@@ -53,7 +53,6 @@ export async function loadDomainTools(): Promise<ToolMetadata[]> {
   // Deliberately deferred: the capabilities module is authored concurrently and never executes tools here.
   const location = new URL("../capabilities/index.ts", import.meta.url).href;
   const module = await import(/* @vite-ignore */ location);
-  if (typeof module.enabledDomainTools === "function") return module.enabledDomainTools();
   if (!Array.isArray(module.DOMAIN_TOOLS)) throw new HarnessError("PI_TOOLS_UNAVAILABLE", "Domain capability metadata is unavailable.");
   return module.DOMAIN_TOOLS;
 }

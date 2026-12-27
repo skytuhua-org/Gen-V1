@@ -7,7 +7,7 @@ test.afterEach(async ({ page }) => { expect(audits.get(page) ?? []).toEqual([]);
 test.beforeEach(async ({ page }) => {
   const unexpected: string[] = [];
   audits.set(page, unexpected);
-  const allowed = new Set(['/api/bootstrap', '/api/models', '/api/snapshot', '/api/shell-settings', '/api/workspace', '/api/commands', '/api/split-workspace', '/api/split-workspace/profiles', '/api/split-workspace/commands']);
+  const allowed = new Set(['/api/bootstrap', '/api/models', '/api/snapshot', '/api/shell-settings', '/api/workspace', '/api/commands']);
   const expectedApi = (pathname: string) => allowed.has(pathname);
   page.on('request', request => { const url = new URL(request.url()); if (url.pathname.startsWith('/api/') && !expectedApi(url.pathname)) unexpected.push(url.href); });
   await page.route('**/*', async route => {

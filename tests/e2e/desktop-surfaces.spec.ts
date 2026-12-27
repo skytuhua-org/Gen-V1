@@ -1,5 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
-import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture';
+import {taskFixture,serveTaskFixture} from './task-interface-fixture';
 import {EMPTY_USAGE} from '../../packages/contracts';
 import {planDataId,PLANNING_PROVENANCE} from '../../packages/contracts/planning';
 import type {DesktopContext} from '../../packages/desktop-contract';
@@ -21,7 +21,7 @@ test('an artifact stays editable in the main window with no new-detachment entry
 test('browser clients expose no native window controls',async({page})=>{await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('button',{name:'Minimize chat window',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Detach artifact',exact:true})).toHaveCount(0);});
 
 for(const entry of ['launcher','add menu'] as const)test(`the workspace ${entry} opens Browser and Side chat`,async({page})=>{
- const snapshot=fixture();await bridge(page);await serveTaskFixture(page,snapshot);await serveTaskSplitLayout(page,snapshot);await page.goto('/');
+ const snapshot=fixture();await bridge(page);await serveTaskFixture(page,snapshot);await page.goto('/');
  await page.getByRole('button',{name:'Open workspace panel',exact:true}).click();
  const launcher=page.getByRole('region',{name:'Workspace launcher'});
  const open=async(name:string)=>{
@@ -62,7 +62,7 @@ test('compatible browser draft import restores the live composer and survives re
 test('imported artifact draft updates the already mounted editor before another edit',async({page})=>{await bridge(page);await serveTaskFixture(page,fixture());await page.goto('/');await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toHaveValue('');await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Data & Recovery',exact:true}).click();const backup={app:'generative-harness-drafts',version:1,entries:[{key:'state:task-state',record:{value:{baseRevision:0,values:{name:'Imported artifact value'}},generation:'browser-state',updatedAt:1}}]};await page.getByLabel('Draft backup file',{exact:true}).setInputFiles({name:'backup.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))});await expect(page.locator('.draft-transfer [role="status"]')).toContainText('1 drafts imported');await page.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(page.getByRole('textbox',{name:'Review name',exact:true})).toHaveValue('Imported artifact value');});
 
 
-test('desktop sign-in uses the fixed native launcher without requiring pnpm',async({page})=>{await bridge(page);await page.addInitScript(()=>{window.harnessDesktop!.signIn=async()=>{(window as any).__desktopCalls.push(['signIn']);};});await serveTaskFixture(page,fixture());await page.route('**/api/composer-prediction/cancel',route=>route.fulfill({json:{cancelled:true}}));await page.goto('/');await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Models & Accounts',exact:true}).click();await page.getByRole('button',{name:'Connect ChatGPT / Codex',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['signIn']);await expect(page.getByText('Connection console opened. Complete setup in that console, then check connection status.',{exact:true})).toBeVisible();await expect(page.locator('.terminal-command')).toHaveCount(0);});
+test('desktop sign-in uses the fixed native launcher without requiring pnpm',async({page})=>{await bridge(page);await page.addInitScript(()=>{window.harnessDesktop!.signIn=async()=>{(window as any).__desktopCalls.push(['signIn']);};});await serveTaskFixture(page,fixture());await page.goto('/');await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Models & Accounts',exact:true}).click();await page.getByRole('button',{name:'Connect ChatGPT / Codex',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).__desktopCalls)).toContainEqual(['signIn']);await expect(page.getByText('Connection console opened. Complete setup in that console, then check connection status.',{exact:true})).toBeVisible();await expect(page.locator('.terminal-command')).toHaveCount(0);});
 
 test('desktop readiness does not wait for slow model discovery',async({page})=>{await bridge(page);await page.addInitScript(()=>{const desktop=window.harnessDesktop!;desktop.ready=async()=>{(window as any).__desktopCalls.push(['ready']);return desktop.getContext();};});await serveTaskFixture(page,fixture());let release!:()=>void;const pending=new Promise<void>(accept=>{release=accept;});await page.route('**/api/models*',async route=>{await pending;await route.fulfill({json:{models:[]}});});try{await page.goto('/');await expect.poll(()=>page.evaluate(()=>(window as any).__desktopCalls.some((call:any)=>call[0]==='ready'))).toBe(true);await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();}finally{release();}});
 
@@ -97,7 +97,7 @@ async function checkSinglePanelOpener(page:Page,draft:string){
 
 test('M15 panel opener: an ordinary new conversation has one reachable workspace control',async({page})=>{
  const snapshot=fixture();snapshot.activeThreadId=null;snapshot.threads=[];snapshot.messages=[];snapshot.artifacts=[];snapshot.userStates=[];snapshot.data=[];snapshot.usage={};
- const host=await serveTaskFixture(page,snapshot);await serveTaskSplitLayout(page,snapshot);await page.goto('/');
+ const host=await serveTaskFixture(page,snapshot);await page.goto('/');
  await checkSinglePanelOpener(page,'Retain the ordinary new-conversation draft');
  expect(host.commands.filter(command=>['message.send','thread.create','run.stop','run.resume'].includes(command.type))).toEqual([]);
 });
@@ -120,7 +120,7 @@ test('native close waits for a source backup to finish parsing and retains a fai
   };
  });
  const snapshot=fixture();snapshot.artifacts=[];snapshot.userStates=[];snapshot.data=[];
- const host=await serveTaskFixture(page,snapshot);await serveTaskSplitLayout(page,snapshot);
+ const host=await serveTaskFixture(page,snapshot);
  const owner={threadId:'task-thread',projectId:null,workspaceId:null};
  const key='source-context:task-thread::';
  const sourceRef={captureId:'backup-capture',keepCaptured:true,source:{kind:'MESSAGE',sourceId:'reply',sourceRevision:'backup-revision',logicalOwner:owner,contentDigest:'a'.repeat(64),capturedAt:'2026-11-15T10:00:00.000Z',range:{encoding:'UTF16',start:0,end:9,selectedTextDigest:'b'.repeat(64)}}};

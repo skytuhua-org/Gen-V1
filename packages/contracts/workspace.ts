@@ -31,7 +31,6 @@ function validateBinding(value:{kind:WorkspacePanelKind;binding:PanelBinding},co
  if(value.kind==='browser'&&!value.binding.browserId)context.addIssue({code:'custom',path:['binding','browserId'],message:'A browser binding is required'});
 }
 export const surfaceRefSchema=z.strictObject(surfaceFields).superRefine(validateBinding);
-export type SurfaceRef=z.infer<typeof surfaceRefSchema>;
 const coordinate=z.number().finite().min(-1_000_000).max(1_000_000);
 export const panelBoundsSchema=z.strictObject({x:coordinate,y:coordinate,width:z.number().finite().min(120).max(8192),height:z.number().finite().min(80).max(8192)});
 export type PanelBounds=z.infer<typeof panelBoundsSchema>;
@@ -90,18 +89,3 @@ export const projectPullRequestListResponseSchema=z.strictObject({
   state:z.enum(['OPEN','CLOSED','MERGED']),
  })).max(1000),
 }).refine(value=>new Set(value.items.map(item=>item.number)).size===value.items.length&&value.items.every(item=>item.url.toLowerCase()===`https://github.com/${value.repo.toLowerCase()}/pull/${item.number}`));
-export type ProjectScriptRunner='pnpm'|'npm'|'yarn';
-const projectScriptRunnerSchema=z.enum(['pnpm','npm','yarn']);
-const projectScriptSuggestionSchema=z.strictObject({name:boundedText(200),body:z.string().max(8192),command:boundedText(2000)});
-export type ProjectScriptSuggestion=z.infer<typeof projectScriptSuggestionSchema>;
-export const projectScriptSuggestionsSchema=z.strictObject({
- status:z.enum(['ok','missing','unreadable']),
- reason:z.enum(['too-large','invalid-json','outside-working-copy','not-a-file']).optional(),
- runner:projectScriptRunnerSchema,
- runnerSource:z.enum(['packageManager','lockfile','default']),
- multipleLockfiles:z.boolean(),
- suggestions:z.array(projectScriptSuggestionSchema).max(500),
- skipped:z.number().int().nonnegative().max(1_000_000),
-});
-export type ProjectScriptSuggestions=z.infer<typeof projectScriptSuggestionsSchema>;
-

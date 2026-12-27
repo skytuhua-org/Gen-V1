@@ -89,7 +89,7 @@ it('settles an OPERATION_OUTCOME_UNKNOWN error as uncertain, not failed', async 
   expect(reconcileEffect(store, 'u2').transitions.at(-1)?.to).toBe('UNKNOWN_EXTERNAL_OUTCOME');
 });
 
-it('pages invocations through a bounded cursor and fences other owners', async () => {
+it('fences effect observations from other owners', async () => {
   const { store, ledger } = await fixture();
   for (const id of ['p1', 'p2', 'p3'])
     await ledger.invoke({ call: call(id), ctx, thread: thread(), role: 'run' }, async () => 1);
@@ -98,16 +98,10 @@ it('pages invocations through a bounded cursor and fences other owners', async (
   const reads = new ToolEffectReadModels(store);
   const context = reads.context({ threadId: 'thread-1' });
   expect(context.coverage.some(note => note.includes('COVERAGE_GAP'))).toBe(true);
-  const page1 = reads.invocations({ threadId: 'thread-1', scopeKey: context.scopeKey, limit: 2 });
-  expect(page1.effects).toHaveLength(2);
-  expect(page1.freshness).toBe('CURRENT');
-  const page2 = reads.invocations({ threadId: 'thread-1', scopeKey: context.scopeKey, limit: 2, cursor: page1.nextCursor! });
-  expect(page1.effects.map(e => e.invocationId)).not.toContain('other-thread');
-  expect([...page1.effects, ...page2.effects].map(e => e.invocationId)).not.toContain('other-thread');
   const observed = reads.observations({ threadId: 'thread-1', scopeKey: context.scopeKey, invocationId: 'p1' });
+  expect(observed.freshness).toBe('CURRENT');
   expect(observed.effect.state).toBe('SUCCEEDED');
   expect(() => reads.observations({ threadId: 'thread-1', scopeKey: context.scopeKey, invocationId: 'other-thread' })).toThrowError(/unavailable/);
-  expect(() => reads.invocations({ threadId: 'thread-1', scopeKey: context.scopeKey, cursor: 'bogus' })).toThrowError(/reopen/);
 });
 
 it('marks outstanding effects uncertain on rollback and preserves approvals', async () => {
@@ -135,24 +129,6 @@ it('reports observation freshness independent of outcome', async () => {
   store.internal('fixture.tick', 'thread-1', () => ({ n: 1 }));
   expect(effectReadFreshness(store, fence)).toBe('STALE');
   expect(effectReadFreshness(store, null)).toBe('INDETERMINATE');
-});
-
-it('does not repeat an effect across an invocation page boundary', async () => {
-  const { store, ledger } = await fixture();
-  for (const id of ['b1', 'b2', 'b3'])
-    await ledger.invoke({ call: call(id), ctx, thread: thread(), role: 'run' }, async () => 1);
-  store.internal('fixture.thread', 'thread-1', () => store.put('thread', 'thread-1', 'thread-1', thread()));
-  const reads = new ToolEffectReadModels(store);
-  const context = reads.context({ threadId: 'thread-1' });
-  const seen: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = reads.invocations({ threadId: 'thread-1', scopeKey: context.scopeKey, limit: 2, cursor });
-    seen.push(...page.effects.map(e => e.invocationId));
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  expect(seen).toHaveLength(3);
-  expect(new Set(seen).size).toBe(3);
 });
 
 const crashedOperation = { id: 'op-crash', threadId: 'thread-1', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'succeeded' as const, approved: true, createdAt: '', result: { done: true } };

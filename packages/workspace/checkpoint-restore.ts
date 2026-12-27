@@ -228,63 +228,6 @@ export class CheckpointRestoreService {
     return { ...plan, state, conflicts, results: pathResults, preRestoreCheckpointId: preRestore.id };
   }
 
-  /**
-   * Reconcile a plan left APPLYING by a killed or crashed apply. No bytes are
-   * written: each selected path is compared against the plan's before/target
-   * digests and reported in the receipt, then the plan moves to a terminal
-   * state — APPLIED when every path holds the target, CONFLICT when nothing
-   * was applied, PARTIAL_RECOVERY_REQUIRED for mixed or uncertain outcomes.
-   */
-  async reconcileRestore(owner: CheckpointScope, input: { planId: string; root: string; signal?: AbortSignal }): Promise<StoredRestorePlan> {
-    const scope = checkpointScopeSchema.parse(owner);
-    const signal = input.signal ?? new AbortController().signal;
-    const plan = restorePlanEvidence(this.options.store, input.planId);
-    if (!plan || plan.scope.projectId !== scope.projectId || plan.scope.threadId !== scope.threadId || plan.scope.workingCopyId !== scope.workingCopyId || plan.scope.binding !== scope.binding)
-      throw new HarnessError("NOT_FOUND", "Restore plan is unavailable for this owner.");
-    if (plan.state !== "APPLYING") throw new HarnessError("REVISION_CHANGED", "Only a plan interrupted during apply can be reconciled.");
-    if (plan.root && resolve(plan.root) !== resolve(input.root)) throw new HarnessError("CAPABILITY_DENIED", "This restore plan is bound to a different workspace root.");
-
-    await this.sweepRestoreTemps(input.root, plan.selectedPaths, signal);
-
-    let anyApplied = false;
-    let anyUncertain = false;
-    const pathResults: RestorePathResult[] = [];
-    for (const target of plan.targetDigests) {
-      const before = plan.beforeDigests.find((entry) => entry.path === target.path)!;
-      const absolute = join(input.root, ...target.path.split("/"));
-      const current = await this.readOptional(absolute, signal);
-      const currentDigest = current ? sha256hex(current) : null;
-      let status: RestorePathResult["status"];
-      if (currentDigest === target.digest) {
-        // The written image is on disk — the interrupted apply landed here.
-        status = "applied";
-        anyApplied = true;
-      } else if (current === null) {
-        // Nothing on disk: with no preimage nothing was written, with a
-        // preimage the bytes are gone either way and cannot be attributed.
-        status = before.digest === null ? "not_applied" : "uncertain";
-      } else if (currentDigest === before.digest) {
-        status = "not_applied";
-      } else {
-        // Neither before nor target: another writer touched the path.
-        status = "uncertain";
-      }
-      if (status === "uncertain") anyUncertain = true;
-      pathResults.push({ path: target.path, status });
-    }
-    const state = anyUncertain || (anyApplied && pathResults.some((entry) => entry.status !== "applied"))
-      ? "PARTIAL_RECOVERY_REQUIRED"
-      : anyApplied
-        ? "APPLIED"
-        : "CONFLICT";
-    const conflicts = pathResults.filter((entry) => entry.status !== "applied").map((entry) => entry.path);
-    this.options.store.internal("workspace.restore.reconciled", scope.threadId, () => {
-      const latest = restorePlanEvidence(this.options.store, plan.id);
-      if (latest && latest.state === "APPLYING") this.options.store.put(RESTORE_PLAN_KIND, plan.id, scope.threadId, { ...latest, state, conflicts, results: pathResults });
-    });
-    return { ...plan, state, conflicts, results: pathResults };
-  }
-
   /** Remove stale `.gen-restore-*.tmp` files a killed apply left behind.
    *  Only files older than a minute are touched — a temp created this second
    *  may belong to a concurrent restore. Best-effort, never throws. */

@@ -23,7 +23,7 @@ flowchart TD
 
 [apps/server/host.ts](../apps/server/host.ts) acquires the profile lease, starts both loopback origins and recovers durable state. [apps/server/hermes-service.ts](../apps/server/hermes-service.ts) selects the production Hermes composition. Tests and embedders can inject a runtime without changing that default.
 
-An installed plug-in's host entry is trusted Node code that runs inside the backend process (see [SECURITY.md](../SECURITY.md) and [the plug-in API](plugin-api.md)). Project work — git storage, code review, selective commits, checkpoints and the terminal — runs through `packages/workspace` under the same host authority and resource grants as every other tool.
+An installed plug-in's host entry is trusted Node code that runs inside the backend process (see [SECURITY.md](../SECURITY.md) and [the plug-in API](plugin-api.md)). Project work — git storage, code review, staged commits, checkpoints and the terminal — runs through `packages/workspace` under the same host authority and resource grants as every other tool.
 
 ## Module map
 
@@ -36,7 +36,7 @@ An installed plug-in's host entry is trusted Node code that runs inside the back
 | [packages/desktop-contract](../packages/desktop-contract) | Typed desktop surface and layout references exchanged between the host and the Electron shell |
 | [packages/core](../packages/core) | Commands, run ownership, tools, actions, approvals and projections, plus capability flags, context compilation, project memory and verification gates |
 | [packages/capabilities](../packages/capabilities) | Domain tools over admitted resources (repository read/status/diff/log, file replacement, repository tests, SQLite and PDF) with prepared operations and reconciliation |
-| [packages/workspace](../packages/workspace) | Project working copies: git storage and branch operations, code review, selective commits, checkpoints, edit journals and the terminal |
+| [packages/workspace](../packages/workspace) | Project working copies: git storage and branch operations, code review, staged commits, checkpoints, edit journals and the terminal |
 | [packages/storage](../packages/storage) | SQLite transactions, command receipts and workspace event sequence |
 | [packages/skill-catalog](../packages/skill-catalog) | Skill catalog repository, filesystem and harness adapters, and per-file custody hashes for saved skills |
 | [packages/skill-invocation](../packages/skill-invocation) | Skill reference binding and admitted materialization; exercised by the skill-invocation and skill-materialize tests and not yet constructed by the host |

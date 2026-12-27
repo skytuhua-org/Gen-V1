@@ -77,14 +77,6 @@ export class ServiceControlFacade {
     return this.deps.controlRuntime.capture(threadId);
   }
 
-  /** Fresh observation straight from the driver for pre-dispatch binding. */
-  async observe(threadId: string) {
-    this.assertOpen();
-    this.deps.thread(threadId);
-    const { observation } = await this.deps.controlRuntime.observe(threadId);
-    return { observation };
-  }
-
   /** One consent-admitted input action through the serialized dispatcher;
    * the durable 'controlAction' record lands after settle (D05/M02). The
    * observation is re-taken from the driver here — client-supplied

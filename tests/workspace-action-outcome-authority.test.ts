@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HostCommand, Thread } from '../packages/contracts/index.ts';
-import type { WorkspaceActionEnvelope, WorkspaceActionOperation } from '../packages/contracts/workspace-action-outcomes.ts';
+import type { WorkspaceActionEnvelope } from '../packages/contracts/workspace-action-outcomes.ts';
 import { Store } from '../packages/storage/store.ts';
 import { ProjectTools, type WorkspaceBinding } from '../packages/workspace/tools.ts';
 import { GitHubTools } from '../packages/workspace/github.ts';
@@ -134,41 +134,6 @@ async function fixture(id = 'action:63', type: 'review-pr' | 'stage' = 'review-p
       ? { number: 12, event: 'COMMENT' as const, body: '\uFEFF private review\r\n', head: 'a'.repeat(40), revision: 'b'.repeat(64) }
       : { paths: ['one.txt'], expectedHead: 'a'.repeat(40), revision: 'b'.repeat(64) };
   const input: WorkspaceActionEnvelope = { id, type, threadId: thread.id, payload };
-  const operation: WorkspaceActionOperation = {
-    operationId: id,
-    operation: type,
-    payload,
-    selection: {
-      owner: { authority: { kind: 'local' }, projectId: 'project', threadId: thread.id },
-      target: type === 'review-pr' ? { kind: 'pull-request', repo: 'example/fixture', number: 12 } : { kind: 'local', scope: 'worktree' },
-    },
-    comparison:
-      type === 'review-pr'
-        ? {
-            kind: 'pull-request',
-            id: 'e'.repeat(64),
-            repo: 'example/fixture',
-            number: 12,
-            pullRequestId: 'PR_fixture',
-            baseOid: 'a'.repeat(40),
-            headOid: 'a'.repeat(40),
-            mergeBaseOid: 'a'.repeat(40),
-            baseRef: 'main',
-            headRef: workspace.branch,
-            semantics: 'merge-base',
-          }
-        : {
-            kind: 'local',
-            id: 'e'.repeat(64),
-            scope: 'worktree',
-            headOid: 'a'.repeat(40),
-            branch: workspace.branch,
-            revision: 'b'.repeat(64),
-            base: { kind: 'index', revision: 'index' },
-            head: { kind: 'worktree', revision: 'worktree' },
-          },
-    action: { head: 'a'.repeat(40), revision: 'b'.repeat(64), branch: workspace.branch },
-  };
   const command: HostCommand = { ...input, type: 'project.' + type, payload: { ...input.payload, projectId: 'project' } };
   function change(kind: 'binding' | 'selection' | 'authority' | 'epoch-aba' | 'unrelated') {
     store.internal('fixture.change', null, () => {
@@ -182,7 +147,7 @@ async function fixture(id = 'action:63', type: 'review-pr' | 'stage' = 'review-p
       if (kind === 'unrelated') store.put('thread', 'other-thread', 'other-thread', { ...thread, id: 'other-thread', epoch: 9 });
     });
   }
-  return { store, projects, github, outcomes, token, review, local, status, input, operation, command, change };
+  return { store, projects, github, outcomes, token, review, local, status, input, command, change };
 }
 
 const uuid = 'e2bea952-716b-42b6-9c03-8c1e9ad00339';
@@ -221,7 +186,7 @@ it('denies admission when selection changes during native family validation', as
   expect(f.review).not.toHaveBeenCalled();
 });
 
-it('does not publish stale inspection after a credential await', async () => {
+it('does not publish stale replay after a credential await', async () => {
   const f = await fixture(uuid);
   expect((await f.outcomes.execute('project', f.input)).state).toBe('confirmed');
   const held = gate();
@@ -229,29 +194,29 @@ it('does not publish stale inspection after a credential await', async () => {
     await held.wait();
     return 'synthetic-token';
   });
-  const pending = f.outcomes.inspect(f.operation);
+  const pending = f.outcomes.execute('project', f.input);
   await held.entered;
   f.change('selection');
   const seq = f.store.sequence;
   held.release();
   expect(await pending).toEqual({ state: 'revoked' });
-  expect(await f.outcomes.inspect(f.operation)).toEqual({ state: 'revoked' });
+  expect(await f.outcomes.execute('project', f.input)).toEqual({ state: 'revoked' });
   expect(f.store.sequence).toBe(seq);
   expect(f.review).toHaveBeenCalledTimes(1);
 });
 
-it.each(['inspect', 'replay'] as const)('rechecks %s at the final public Promise continuation', async (mode) => {
+it('rechecks replay at the final public Promise continuation', async () => {
   const f = await fixture(uuid);
   expect((await f.outcomes.execute('project', f.input)).state).toBe('confirmed');
-  if (mode === 'replay') vi.mocked(withPathGuard).mockImplementationOnce(async (_paths, _signal, action) => action([]));
+  vi.mocked(withPathGuard).mockImplementationOnce(async (_paths, _signal, action) => action([]));
   vi.mocked(withPathGuard).mockImplementationOnce(async (_paths, _signal, action) => {
     const value = await action([]);
     // Synthetic guard teardown schedules an owner change after the internal
-    // fence continuation, but before execute/inspect resumes for publication.
+    // fence continuation, but before execute resumes for publication.
     queueMicrotask(() => queueMicrotask(() => f.change('selection')));
     return value;
   });
-  const result = mode === 'inspect' ? await f.outcomes.inspect(f.operation) : await f.outcomes.execute('project', f.input);
+  const result = await f.outcomes.execute('project', f.input);
   expect(result).toEqual({ state: 'revoked' });
   expect(f.review).toHaveBeenCalledTimes(1);
 });
@@ -311,7 +276,6 @@ it.each(['binding', 'selection', 'epoch-aba'] as const)(
       result: { id: 77, body: 'private-result' },
     });
     expect(f.store.receipt(f.command)).toMatchObject({ commandId: f.input.id, result: { state: 'revoked' } });
-    expect(await f.outcomes.inspect(f.operation)).toEqual({ state: 'revoked' });
     expect(await f.outcomes.execute('project', f.input)).toEqual({ state: 'revoked' });
     expect(f.review).toHaveBeenCalledTimes(1);
     expect(f.review).toHaveBeenCalledWith('project', 'thread', f.input.payload);
@@ -370,7 +334,7 @@ it('does not revoke an owner for unrelated Store changes', async () => {
   f.change('unrelated');
   held.release();
   expect((await pending).state).toBe('confirmed');
-  expect(await f.outcomes.inspect(f.operation)).toEqual({ state: 'confirmed' });
+  expect((await f.outcomes.execute('project', f.input)).state).toBe('confirmed');
 });
 
 it.each(['action:63', 'A_.-9', 'x'.repeat(200), uuid])('recovers the accepted command ID %s without resubmission', async (id) => {
@@ -379,7 +343,6 @@ it.each(['action:63', 'A_.-9', 'x'.repeat(200), uuid])('recovers the accepted co
   const reopened = new Store(f.store.dataDir);
   cleanup.push(async () => reopened.close());
   const recovered = new WorkspaceActionOutcomes(new ProjectTools(reopened), f.github);
-  expect(await recovered.inspect(f.operation)).toEqual({ state: 'confirmed' });
   expect((await recovered.execute('project', f.input)).state).toBe('confirmed');
   expect(reopened.receipt(f.command)?.commandId).toBe(id);
   expect(f.review).toHaveBeenCalledTimes(1);
@@ -389,7 +352,6 @@ it.each(['', 'bad/id', 'x'.repeat(201)])('rejects invalid command ID %s before p
   const f = await fixture(id),
     seq = f.store.sequence;
   await expect(f.outcomes.execute('project', f.input)).rejects.toThrow();
-  await expect(f.outcomes.inspect(f.operation)).rejects.toThrow();
   expect(f.store.sequence).toBe(seq);
   expect(f.review).not.toHaveBeenCalled();
 });

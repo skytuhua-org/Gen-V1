@@ -263,8 +263,6 @@ test('generated app validates mount tickets, source/channel/current nonce/state;
   expect(await frame.evaluate(() => location.origin)).toBe('http://localhost:4338');
   const replay = await page.request.get(firstUrl!); expect(replay.status()).toBe(403);
   const ticketless = await page.request.get(`http://localhost:4338/widget/${artifact.id}/${artifact.revision}`); expect(ticketless.status()).toBe(403);
-  const sourceResponse = await page.request.get(`${HOST_URL}/api/artifacts/${artifact.id}/source`);
-  expect(sourceResponse.ok()).toBe(true); expect(await sourceResponse.text()).toContain('window.harness');
   expect(await frame.evaluate(() => typeof (window as unknown as { harness?: unknown }).harness)).toBe('undefined');
   const frameHandle = await iframe.elementHandle();
   await iframe.evaluate(element => Object.assign(window, { fixtureIframe: element }));
