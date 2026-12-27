@@ -99,6 +99,8 @@ test('an open chat can move to another provider or account, and says which one i
   await page.getByRole('option', { name: 'Opus', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(menu).toContainText('Work');
+  // A reload while the pick is still being saved would cut the save off.
+  await expect.poll(() => host.commands.map(command => command.type)).toContain('settings.update');
   await page.reload();
   await expect(menu).toContainText('Work');
   await message(page).fill('Continue on the other account');
