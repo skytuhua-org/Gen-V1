@@ -430,11 +430,10 @@ export class Service {
       &&!this.store.all<Lease>('lease').some(lease=>lease.expiresAt>Date.now());
   }
   freezeForUpdate():boolean {this.updateClosing=true;return this.isUpdateIdle();}
-  /** Desktop power-keeper evidence: live task runs and saved schedules. Threads awaiting user input and archived threads do not count. */
-  powerActivity():{tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean} {
+  /** Desktop power-keeper evidence: live task runs. Threads awaiting user input and archived threads do not count. */
+  powerActivity():{tasks:number;keepAwakeTasks:boolean} {
     const tasks=this.closed?0:this.store.all<Thread>('thread').filter(thread=>!this.store.get('archivedThread',thread.id)&&(thread.runId||thread.status==='working'||this.planning.hasActiveChildren(thread.id))).length;
-    const schedules=this.store.activeScheduleCount();
-    return{tasks,schedules,keepAwakeTasks:this.preferences.keepAwakeTasks,keepAwakeSchedules:this.preferences.keepAwakeSchedules};
+    return{tasks,keepAwakeTasks:this.preferences.keepAwakeTasks};
   }
   private get reviewing():boolean{return this.source?.runtime.reviewBusy??this.learning.busy;}
   private get preferences() { return getPreferences(this.store.get<Snapshot['settings']>('settings','global') ?? {}); }

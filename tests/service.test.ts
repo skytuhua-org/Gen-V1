@@ -233,7 +233,7 @@ describe("thread and UI integrity",()=>{
   const store=new Store(dir), {runtime,starts,followUps}=recordingRuntime(), service=new Service(store,runtime);
   cleanups.push(async()=>{await service.dispose();store.close();rmSync(dir,{recursive:true,force:true})});
   await service.recover();
-  expect(service.powerActivity().schedules).toBe(0);
+  expect(service.powerActivity().tasks).toBe(0);
   for(const command of commands)await expect(service.command(command)).rejects.toMatchObject({code:"UNKNOWN_COMMAND"});
   expect(store.db.prepare("SELECT kind,body FROM entities WHERE id='legacy-row' AND thread_id='legacy' ORDER BY rowid").all()).toEqual(records);
   expect(starts).toEqual([]);

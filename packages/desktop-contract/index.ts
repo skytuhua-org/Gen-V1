@@ -18,7 +18,7 @@ export interface DesktopWindowInfo {id:string;surface:DesktopSurface;ready:boole
 interface DesktopUpdateStatus {state:'unavailable'|'idle'|'checking'|'current'|'downloading'|'ready'|'deferred'|'failed'|'installing';message:string;version?:string;percent?:number}
 export interface DesktopBrowserBookmark {id:string;url:string;title:string;createdAt:string;updatedAt:string}
 interface DesktopBrowserBookmarks {revision:number;items:DesktopBrowserBookmark[];limit:number;notice?:string}
-export interface DesktopPowerState {state:'off'|'idle'|'holding'|'unavailable';reason?:'tasks'|'schedules'|'both'}
+export interface DesktopPowerState {state:'off'|'idle'|'holding'|'unavailable';reason?:'tasks'}
 export interface DesktopState {windows:DesktopWindowInfo[];dockedBrowser?:{browserId:string;state:DesktopBrowserState};browserBookmarks?:DesktopBrowserBookmarks;backendError?:string;layoutError?:string;closeCancelled?:boolean;update?:DesktopUpdateStatus;nativeTitleBar?:boolean;appZoom?:{factor:number;sequence:number;origin?:string};power?:DesktopPowerState}
 export interface DesktopContext extends DesktopState {windowId:string;surface:DesktopSurface}
 export const DESKTOP_WORKSPACE_EVENT_BYTE_LIMIT=256*1024;

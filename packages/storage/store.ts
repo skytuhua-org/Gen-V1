@@ -7,10 +7,10 @@ import { join } from "node:path";
 import { digest } from "../contracts/digest.ts";
 import { HarnessError, type CommandReceipt, type HostCommand, type Message, type RuntimeUsage, type Snapshot, type Thread, type WorkspaceEvent } from "../contracts/index.ts";
 import { applyMigrations, type Migration } from "./migrations.ts";
-import { ensureWakeupIndexes, sqliteJson, sqliteJsonType } from "./store-wakeup.ts";
-export { sqliteJson } from "./store-wakeup.ts";
 import type { CompactionCandidateV1, CompactionMetadataV1, CompactionProjectionV1 } from '../contracts/request-context.ts';
 import type { NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
+export const sqliteJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
+const sqliteJsonType = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_type(${column},'${path}') END`;
 
 /** Private admission record, never an authorization or a native replay request. */
 export interface CompactionAttemptRecord {
@@ -95,13 +95,6 @@ export class Store {
       throw error;
     }
   }
-  /** Desktop power preferences still refer to schedules stored by older hosts. */
-  activeScheduleCount(): number {
-    const row = this.db.prepare(`SELECT count(*) AS total FROM entities WHERE kind='backgroundWakeup'
-      AND ${sqliteJson('body', '$.wakeupId')}=id AND ${sqliteJsonType('body', '$.paused')}='false'
-      AND ${sqliteJson('body', '$.state')} IN ('PENDING','CLAIMED')`).get() as { total: number };
-    return row.total;
-  }
   private preflightSchemaVersion(): void {
     const table = this.connection.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='migrations'").get();
     if (!table) return;
@@ -131,7 +124,8 @@ export class Store {
       CREATE INDEX IF NOT EXISTS receipts_event_seq ON receipts(${sqliteJson('body', '$.eventSeq')});
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
-    ensureWakeupIndexes(this.connection);
+    // The scheduler is gone. SQLite would still evaluate its indexes on every write.
+    for (const name of ['wakeup_due', 'wakeup_invalid_json', 'wakeup_expired_claims', 'wakeup_backfill_turn']) this.connection.exec(`DROP INDEX IF EXISTS ${name}`);
     const backupPath = applyMigrations(this.connection, this.dataDir, migrations).backupPath;
     return { backupPath, statements: {
       get: this.connection.prepare("SELECT body FROM entities WHERE kind=? AND id=?"),

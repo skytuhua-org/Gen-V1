@@ -9,7 +9,7 @@ function fixture(activity: Partial<PowerActivityRead> = {}) {
     isStarted: vi.fn((id: number) => started.has(id)),
     stop: vi.fn((id: number) => { started.delete(id); }),
   };
-  let value: PowerActivityRead = { tasks: 0, schedules: 0, keepAwakeTasks: false, keepAwakeSchedules: false, ...activity }, failures = 0;
+  let value: PowerActivityRead = { tasks: 0, keepAwakeTasks: false, ...activity }, failures = 0;
   const read = vi.fn(async () => { if (failures-- > 0) throw Error('read failed'); return value; });
   const changes: DesktopPowerState[] = [];
   const keeper = createPowerKeeper({ api, read, onChange: state => changes.push(state), debounceMs: 10, pollMs: 60_000 });
@@ -31,25 +31,12 @@ describe('desktop power keeper', () => {
     expect(f.api.stop).toHaveBeenCalledTimes(1);
     expect(f.keeper.state()).toEqual({ state: 'off' });
   });
-  it('publishes idle when work exists but neither preference is enabled', async () => {
+  it('publishes idle when work exists but the preference is off', async () => {
     vi.useFakeTimers();
-    const f = fixture({ schedules: 1 });
+    const f = fixture({ tasks: 1 });
     await flush();
     expect(f.api.start).not.toHaveBeenCalled();
     expect(f.keeper.state()).toEqual({ state: 'idle' });
-  });
-  it('holds for schedules only when the schedule preference is on, and reports both reasons', async () => {
-    vi.useFakeTimers();
-    const f = fixture({ tasks: 1, schedules: 1, keepAwakeTasks: true, keepAwakeSchedules: true });
-    await flush();
-    expect(f.keeper.state()).toEqual({ state: 'holding', reason: 'both' });
-  });
-  it.each(['tasks', 'schedules'] as const)('reports only the enabled %s holding reason', async reason => {
-    vi.useFakeTimers();
-    const f = fixture({ tasks: 1, schedules: 1, keepAwakeTasks: reason === 'tasks', keepAwakeSchedules: reason === 'schedules' });
-    await flush();
-    expect(f.keeper.state()).toEqual({ state: 'holding', reason });
-    expect(f.started.size).toBe(1);
   });
   it.each(['release', 'dispose'] as const)('ignores an activity read that finishes after %s', async action => {
     vi.useFakeTimers();
@@ -59,7 +46,7 @@ describe('desktop power keeper', () => {
     await flush();
     f.keeper.schedule();
     f.keeper[action]();
-    finish({ tasks: 1, schedules: 0, keepAwakeTasks: true, keepAwakeSchedules: false });
+    finish({ tasks: 1, keepAwakeTasks: true });
     await flush();
     expect(f.started.size).toBe(0);
     expect(f.keeper.state()).toEqual({ state: 'off' });
@@ -102,7 +89,7 @@ describe('desktop power keeper', () => {
     keeper.schedule(); keeper.schedule();
     await vi.advanceTimersByTimeAsync(10);
     expect(read).toHaveBeenCalledTimes(1);
-    resolveRead({ tasks: 1, schedules: 0, keepAwakeTasks: true, keepAwakeSchedules: false });
+    resolveRead({ tasks: 1, keepAwakeTasks: true });
     await flush();
     expect(keeper.state()).toEqual({ state: 'holding', reason: 'tasks' });
   });
@@ -158,7 +145,6 @@ describe('desktop power keeper', () => {
     expect(f.api.stop).toHaveBeenCalledTimes(1);
     expect(f.keeper.state()).toEqual({ state: 'off' });
     f.keeper.dispose();
-    f.set({ schedules: 1, keepAwakeSchedules: true });
     f.keeper.schedule();
     await flush();
     expect(f.api.start).toHaveBeenCalledTimes(1);
