@@ -82,3 +82,29 @@ test('the list says Needs you while an approval waits, also during a run', async
   await host.publish();
   await expect(row(page, 'Main chat')).toContainText('Needs you');
 });
+
+test('an open chat can move to another provider or account, and says which one it uses', async ({ page }) => {
+  const work = '13b23643-8c4d-42ac-a5f5-d14823bc4441';
+  const { host, snapshot } = await fixture(page);
+  Object.assign(snapshot.threads[0], { status: 'ready', runId: null, modelId: 'openai/sol', accountId: null });
+  snapshot.accounts = [{ id: work, providerId: 'claude-code', label: 'Work', enabled: true, createdAt: 'now', updatedAt: 'now' }];
+  const claude = { id: 'claude-code/opus', provider: 'claude-code', name: 'Opus' };
+  await page.route('**/api/models*', route => route.fulfill({ json: { models: [{ id: 'openai/sol', provider: 'openai', name: 'Sol', accountId: null }, { ...claude, accountId: null }, { ...claude, accountId: work }] } }));
+  await page.reload();
+  const menu = page.getByRole('combobox', { name: 'Model', exact: true });
+  await expect(menu).toHaveText('Sol');
+  await menu.click();
+  await expect(page.getByRole('button', { name: 'Claude · Main', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Claude · Work', exact: true }).click();
+  await page.getByRole('option', { name: 'Opus', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(menu).toContainText('Work');
+  // A reload while the pick is still being saved would cut the save off.
+  await expect.poll(() => host.commands.map(command => command.type)).toContain('settings.update');
+  await page.reload();
+  await expect(menu).toContainText('Work');
+  await message(page).fill('Continue on the other account');
+  await message(page).press('Enter');
+  await expect.poll(() => host.commands.find(command => command.type === 'message.send')?.payload).toMatchObject({ modelId: 'claude-code/opus', accountId: work });
+  expect(host.commands.filter(command => ['account.select', 'settings.update'].includes(command.type)).map(command => command.payload)).toEqual([{ providerId: 'claude-code', accountId: work }, { modelId: 'claude-code/opus' }]);
+});

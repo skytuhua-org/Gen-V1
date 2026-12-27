@@ -203,8 +203,8 @@ async function modelServer() {
 describe("model refresh API", () => {
   it('forwards an explicit scoped account without broadening a pinned thread refresh',async()=>{
     const {app,models,headers}=await modelServer(),accountId='13b23643-8c4d-42ac-a5f5-d14823bc4441';
-    expect((await app.inject({url:`/api/models?refresh=1&threadId=saved-thread&providerId=openai&accountId=${accountId}`,headers})).statusCode).toBe(200);
-    expect(models).toHaveBeenCalledExactlyOnceWith({refresh:true,threadId:'saved-thread',target:{providerId:'openai',accountId}});
+    expect((await app.inject({url:`/api/models?refresh=1&providerId=openai&accountId=${accountId}`,headers})).statusCode).toBe(200);
+    expect(models).toHaveBeenCalledExactlyOnceWith({refresh:true,target:{providerId:'openai',accountId}});
   });
   it.each(['providerId=openai','accountId=','providerId=unknown&accountId=','providerId=openai&accountId=not-an-account'])('rejects an incomplete or invalid targeted catalog (%s)',async query=>{
     const {app,models,headers}=await modelServer();expect((await app.inject({url:'/api/models?'+query,headers})).statusCode).toBe(400);expect(models).not.toHaveBeenCalled();
@@ -212,7 +212,7 @@ describe("model refresh API", () => {
   it('includes the exact legacy auth target in the existing abortable browser model request',async()=>{
     const urls:string[]=[],controller=new AbortController();
     vi.stubGlobal('fetch',async(url:string,options:RequestInit)=>{if(url==='/api/bootstrap')return Response.json({csrfToken:'test-session'});urls.push(url);expect(options.signal).toBeInstanceOf(AbortSignal);return Response.json({models:catalog});});
-    await getModels(true,undefined,controller.signal,{providerId:'openai',accountId:null});
+    await getModels(true,controller.signal,{providerId:'openai',accountId:null});
     expect(urls).toEqual(['/api/models?refresh=1&providerId=openai&accountId=']);
   });
   it('rejects an aborted caller without cancelling the shared in-flight catalog read',async()=>{
@@ -222,7 +222,7 @@ describe("model refresh API", () => {
       if(url==='/api/bootstrap')return Promise.resolve(Response.json({csrfToken:'test-session'}));
       return new Promise<Response>(resolve=>{resolveFetch=resolve;});
     });
-    const first=getModels(false,undefined,controller.signal);
+    const first=getModels(false,controller.signal);
     const second=getModels();
     controller.abort();
     await expect(first).rejects.toMatchObject({name:'AbortError'});
@@ -247,11 +247,11 @@ describe("model refresh API", () => {
     expect(models).toHaveBeenCalledExactlyOnceWith({ refresh: false, threadId: undefined });
   });
 
-  it('forwards the owning thread with an explicit catalog refresh', async () => {
+  it('offers one catalog for every chat', async () => {
     const { app, models, headers } = await modelServer();
     const response = await app.inject({url: '/api/models?refresh=1&threadId=saved-thread', headers});
     expect(response.json()).toEqual({models: catalog});
-    expect(models).toHaveBeenCalledExactlyOnceWith({refresh: true, threadId: 'saved-thread'});
+    expect(models).toHaveBeenCalledExactlyOnceWith({refresh: true});
   });
 
   it.each(["", "false", "0", "yes", "1&refresh=true"])("rejects invalid refresh=%s before discovery", async value => {

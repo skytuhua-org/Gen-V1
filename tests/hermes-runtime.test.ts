@@ -565,9 +565,9 @@ it('repairs a torn receipt tail before the next append under the same ownership'
 },30_000);
 
 it('truncates a schema-valid foreign-owner tail instead of reinstating it',async()=>{
- // Wrong-owner tails parse cleanly but belong to another thread/account;
+ // Wrong-owner tails parse cleanly but belong to another thread;
  // terminating them would manufacture fatal interior corruption on next read.
- for(const foreign of [JSON.stringify({threadId:'other',accountId:null,inputIds:['foreign-thread']}),JSON.stringify({threadId:'thread',accountId:'someone-else',inputIds:['foreign-account']})]){
+ for(const foreign of [JSON.stringify({threadId:'other',accountId:null,inputIds:['foreign-thread']})]){
   const f=await fixture();
   try{
    const {receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
@@ -727,6 +727,32 @@ it('signals unconfirmed Hermes broker teardown behind a custody hold without rel
   if(rejected.mock.calls.length)await disposed;
  }
 });
+it('tells the person why the provider did not answer, without its own words',async()=>{
+ const f=await fixture();try{
+  await f.runtime.start(run());f.event('model_request',{sequence:1,inputIds:['input']});
+  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'Flattened request'})});
+  await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());const native=f.natives[0];
+  native.callbacks.onEvent({...native.input,type:'error',message:'429 usage limit for private-user@example.com'});native.callbacks.onEvent({...native.input,type:'settled'});
+  expect((await response).status).toBe(400);await f.settle({error:{code:'RuntimeError',message:'private-user@example.com'}});
+  const errors=f.events.filter(event=>event.type==='error');
+  expect(errors.map(event=>event.message)).toEqual(['ChatGPT / Codex: the usage limit is reached. Wait for it to reset, or pick another model or account.']);
+  expect(JSON.stringify(f.events)).not.toContain('private-user');
+ }finally{await f.runtime.dispose();}
+});
+it('opens a saved thread and its receipts on another account, but never another thread',async()=>{
+ const f=await fixture();const account={id:'work',providerId:'claude-code',label:'Work',enabled:true,createdAt:'now',updatedAt:'now'};
+ Object.assign(f.accounts,{get:(id:string)=>id==='work'?account:null});
+ try{
+  await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();
+  const saved=(threadId:string)=>JSON.stringify({format:'hermes-source-session-v1',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',sessionId:'thread',ownership:{threadId,accountId:null,sessionPath:path,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},messages:[]});
+  await writeFile(path,saved('thread'));await writeFile(path+'.inputs.jsonl',[null,'work'].map((accountId,index)=>JSON.stringify({threadId:'thread',accountId,inputIds:['input-'+index]})+'\n').join(''));
+  const next=run({runId:'next',epoch:2,modelId:'claude-code/opus',accountId:'work',sessionPath:path});
+  await f.runtime.start(next);expect(f.start()).toMatchObject({modelId:'claude-code/opus',accountId:'work',sessionPath:path});await f.settle();
+  expect(await f.runtime.history(path,'work')).toEqual(['input-0','input-1']);
+  await writeFile(path,saved('other-thread'));
+  await expect(f.runtime.start({...next,runId:'stolen',epoch:3})).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+ }finally{await f.runtime.dispose();}
+});
 it('rejects compaction of a different retained task, account or model',async()=>{
  const f=await fixture();try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();for(const value of [run({threadId:'different'}),run({accountId:'different'}),run({modelId:'other/model'})])await expect(f.runtime.compact(value,path,value.modelId,value.accountId)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});expect(f.source().calls.some(call=>call.method==='agent.compact')).toBe(false);
  await f.runtime.compact(run({runId:'compact',epoch:2}),path,'openai/model',null);expect(f.source().calls.filter(call=>call.method==='agent.compact')).toHaveLength(1);
@@ -807,6 +833,13 @@ it.each(['main pool','borrowed task engine'])('production pool routes account ca
 it('requires explicit canonical transcript migration for a legacy native session',async()=>{
  const canonical=[{role:'user',content:'Earlier canonical message'}],migration=vi.fn(async()=>canonical),f=await fixture({initialHistory:migration});try{await f.runtime.start(run({sessionPath:join(f.dataDir,'legacy-native.json')}));expect(migration).toHaveBeenCalledOnce();expect(f.start().history).toEqual(canonical);expect(f.events.find(event=>event.type==='session')?.migrated).toBe(true);await f.settle();}finally{await f.runtime.dispose();}
  const rejected=await fixture();try{await expect(rejected.runtime.start(run({sessionPath:join(rejected.dataDir,'legacy-native.json')}))).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});}finally{await rejected.runtime.dispose();}
+});
+it('starts a chat that stopped before its first save from the messages the host kept',async()=>{
+ const canonical=[{role:'user',content:'Earlier canonical message'}],f=await fixture({initialHistory:async()=>canonical});try{
+  await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();await fs.rm(path,{force:true});
+  expect(await f.runtime.history(path,null)).toEqual([]);
+  await f.runtime.start(run({runId:'second',epoch:2,sessionPath:path}));expect(f.start().history).toEqual(canonical);await f.settle();
+ }finally{await f.runtime.dispose();}
 });
 it('deduplicates the original interim callback when foreground completion repeats its text',async()=>{
  const f=await fixture();try{await f.runtime.start(run());f.event('assistant',{args:['The same final response']});await f.settle({text:'The same final response'});expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);}finally{await f.runtime.dispose();}

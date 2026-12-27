@@ -171,7 +171,7 @@ describe('official Claude SDK runtime', () => {
       await runtime.start(run());
       const diagnostic = 'fabricated-private-assistant-diagnostic';
       fake.events.push({type: 'assistant', session_id: fake.options.sessionId, error: diagnostic, message: {content: [{type: 'text', text: diagnostic}]}});
-      await vi.waitFor(() => expect(events.filter(event => event.type === 'error')).toEqual([expect.objectContaining({message: 'Official Claude Code reported an assistant error.'})]));
+      await vi.waitFor(() => expect(events.filter(event => event.type === 'error')).toEqual([expect.objectContaining({message: 'Claude could not answer. Try again, or pick another model.'})]));
       expect(JSON.stringify(events)).not.toContain(diagnostic);
     } finally { await runtime.dispose(); }
   });

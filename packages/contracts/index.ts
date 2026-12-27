@@ -1,5 +1,6 @@
 type TaskStatus = "ready" | "working" | "awaiting_input" | "stopped" | "interrupted" | "completed" | "failed";
-export interface ModelInfo { id: string; provider: string; name: string; thinkingLevels?: string[] }
+/** `accountId` names the saved account that offers the model; null is the provider's main sign-in. */
+export interface ModelInfo { id: string; provider: string; name: string; thinkingLevels?: string[]; accountId?: string | null }
 export const normalizeThreadTitle = (title: string): string => title.replace(/\s+/g, ' ').trim();
 export interface Thread { id: string; title: string; projectName: string | null; createdAt: string; updatedAt: string; status: TaskStatus; epoch: number; runId: string | null; modelId: string | null; sessionPath: string | null; accountId?: string | null; mode?: 'plan' | 'build'; kind?:'main'|'side'|'delegate'; parentThreadId?:string;jobId?:string;projectId?:string;workspaceId?:string;sideParentId?:string; thinkingLevel?:string|null; error?: string | null; presentation?: { pinned?: boolean; unread?: boolean; settled?: boolean; order?: number; completionAlertsMuted?: boolean } }
 export interface MessageAttachment { id: string; label: string; writable: boolean }

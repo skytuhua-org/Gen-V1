@@ -155,13 +155,6 @@ export function validateLinuxCredentialPath(authPath:string,root:string):string{
  return posix.dirname(authPath);
 }
 
-/** Retain the existing parent mount before native code can open credential storage. */
-export async function prepareLinuxCredentialParent(authPath:string):Promise<void>{
- const {root,request}=await connect();validateLinuxCredentialPath(authPath,root);
- await request({command:'credential-prepare',id:randomUUID(),authPath});
- await kernelBoundary(root,[{path:posix.dirname(authPath),leaf:false}]);
-}
-
 export interface LinuxCredentialReadBarrier{
  readonly expiresAt:number;readonly signal:AbortSignal;readonly settled:Promise<void>;
  assertCurrent():void;release():Promise<void>;

@@ -1,12 +1,13 @@
 import type { ModelInfo } from '../../../packages/contracts/index.ts';
 import type { UiPreferences } from '../../../packages/contracts/preferences.ts';
 import type { WorkspaceAuthority } from '../../../packages/contracts/workspace.ts';
+import { splitModelKey } from './model-key.ts';
 import { projectColorKey } from './project-colors.ts';
 
 export type ModelSource = 'explicit' | 'project' | 'project-unavailable' | 'global' | 'first' | 'bound';
 
 /** Journal keys for the per-owner explicit model choice (R04) and reasoning-edit flag. */
-export const modelChoiceKey = (owner: string) => `modelChoice:${owner}`;
+export const modelChoiceKey = (owner: string) => `modelPick:${owner}`;
 export const thinkingExplicitKey = (owner: string) => `thinkingExplicit:${owner}`;
 
 /** Resolution sources that must not be overridden by a later global default change. */
@@ -31,7 +32,8 @@ export function resolveNewThreadModel(input: {
   catalog: ModelInfo[];
 }): ResolvedModel {
   const { catalog } = input;
-  const entry = (id: string) => catalog.find(model => model.id === id);
+  // A project default names a model, not an account: any signed-in account may serve it.
+  const entry = (id: string) => catalog.find(model => model.id === id) ?? catalog.find(model => splitModelKey(model.id).modelId === id);
   if (input.bound) return { modelId: input.boundModelId ?? '', thinkingLevel: '', source: 'bound', reasoningDropped: false };
   if (input.explicitModelId && entry(input.explicitModelId)) {
     const model = entry(input.explicitModelId)!;
@@ -43,7 +45,7 @@ export function resolveNewThreadModel(input: {
     if (!model) return { modelId: '', thinkingLevel: '', source: 'project-unavailable', reasoningDropped: false };
     const candidate = input.explicitThinking ?? input.project.thinkingLevel;
     const advertised = Boolean(candidate && model.thinkingLevels?.includes(candidate));
-    return { modelId: input.project.modelId, thinkingLevel: advertised ? candidate! : '', source: 'project', reasoningDropped: Boolean(candidate) && !advertised };
+    return { modelId: model.id, thinkingLevel: advertised ? candidate! : '', source: 'project', reasoningDropped: Boolean(candidate) && !advertised };
   }
   if (input.globalModelId && entry(input.globalModelId)) return { modelId: input.globalModelId, thinkingLevel: '', source: 'global', reasoningDropped: false };
   return { modelId: catalog[0]?.id ?? '', thinkingLevel: '', source: 'first', reasoningDropped: false };

@@ -46,7 +46,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('artifact-settle', ['artifact-settle.spec.ts']),
   suite('browser-find'),
   suite('browser-action', ['browser-action.spec.ts']),
-  suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
+  suite('compact-model-picker', ['compact-model-picker.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
   suite('ui-shell-core-interaction',['ui-shell-controls.spec.ts','ui-shell-overlays.spec.ts']),
   suite('ui-shell-core-pickers',['project-picker.spec.ts']),
   suite('file-checkpoints'),

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'rea
 import type { ModelInfo } from '../../../packages/contracts';
 import type { ModelSource } from './project-model-defaults';
 import { ActionMenu, type ActionMenuItem } from '../../../packages/ui-shell/ActionMenu';
-import { ModelPicker, type ModelPickerHandle } from './ModelPicker';
+import { ModelPicker, type ModelPickerHandle, type ModelPickerProps } from './ModelPicker';
 import './composer-toolbar.css';
 
 interface VoiceResult { isFinal: boolean; length: number; [index: number]: { transcript: string } }
@@ -25,6 +25,7 @@ export interface ComposerToolbarProps {
   modelPickerRef?: Ref<ModelPickerHandle>;
   models: ModelInfo[];
   modelId: string;
+  accounts?: ModelPickerProps['accounts'];
   onModelChange: (id: string) => void;
   thinkingLevel: string;
   onThinkingChange: (level: string) => void;
@@ -50,7 +51,7 @@ export function ComposerModelNotice({ source, reasoningDropped, projectName, dro
   return null;
 }
 
-export function ComposerToolbar({ modelPickerRef, models, modelId, onModelChange, thinkingLevel, onThinkingChange, planMode, onPlanModeChange, onAttach, onTranscript, disabled = false, attachDisabled = false, working = false, onModelSettings, modelSource, modelProjectColor, modelProjectName, context, trailing }: ComposerToolbarProps) {
+export function ComposerToolbar({ modelPickerRef, models, modelId, accounts, onModelChange, thinkingLevel, onThinkingChange, planMode, onPlanModeChange, onAttach, onTranscript, disabled = false, attachDisabled = false, working = false, onModelSettings, modelSource, modelProjectColor, modelProjectName, context, trailing }: ComposerToolbarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const [error, setError] = useState('');
@@ -165,6 +166,7 @@ export function ComposerToolbar({ modelPickerRef, models, modelId, onModelChange
           ref={modelPickerRef}
           models={models}
           modelId={modelId}
+          accounts={accounts}
           thinkingLevel={thinkingLevel}
           onThinkingChange={onThinkingChange}
           disabled={locked}

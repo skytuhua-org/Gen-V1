@@ -1,3 +1,4 @@
+import {keyedModels,splitModelKey} from './model-key';
 import { z } from 'zod';
 import { drainBoundedBody } from './bounded-stream';
 import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
@@ -71,7 +72,7 @@ export const mutateJson = <T>(method: 'PUT' | 'DELETE' | 'PATCH', url: string, b
   authenticated(() => fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);
 
 export type ComposerPredictionResult = z.infer<typeof composerPredictionSchema>;
-const modelInfoSchema = z.object({ id: nonEmpty, provider: nonEmpty, name: nonEmpty, thinkingLevels: z.array(z.string()).optional() });
+const modelInfoSchema = z.object({ id: nonEmpty, provider: nonEmpty, name: nonEmpty, thinkingLevels: z.array(z.string()).optional(), accountId: nonEmpty.nullable().optional() });
 const modelsResponseSchema = z.object({ models: z.array(modelInfoSchema), error: z.string().optional() });
 const resourceTreeSchema = z.object({
   path: z.string(),
@@ -171,7 +172,7 @@ export function commandIdentity() {
 export const getSnapshot = () => getSchema(snapshotSchema, '/api/snapshot').then(value => value as unknown as Snapshot);
 export const getShellSettings = () => getSchema(shellSettingsSchema, '/api/shell-settings') as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
 export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal): Promise<ComposerPredictionResult> {
-  return authenticated(() => fetch('/api/composer-prediction', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerPredictionSchema));
+  return authenticated(() => fetch('/api/composer-prediction', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify({ ...input, modelId: splitModelKey(input.modelId).modelId }) })).then(readSchema(composerPredictionSchema));
 }
 const composerEnhanceUsageSchema = z.object({
   inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(), cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
@@ -180,26 +181,25 @@ const composerEnhanceSchema = z.object({ draft: z.string(), usedProjectContext: 
 export type ComposerEnhanceResult = z.infer<typeof composerEnhanceSchema>;
 export interface ComposerEnhanceInput { draft: string; target: { kind: 'thread'; threadId: string; modelId?: string } | { kind: 'new'; modelId: string } }
 export function postComposerEnhance(input: ComposerEnhanceInput, signal: AbortSignal): Promise<ComposerEnhanceResult> {
-  return authenticated(() => fetch('/api/composer-enhance', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerEnhanceSchema));
+  return authenticated(() => fetch('/api/composer-enhance', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify({ ...input, target: { ...input.target, ...(input.target.modelId ? { modelId: splitModelKey(input.target.modelId).modelId } : {}) } }) })).then(readSchema(composerEnhanceSchema));
 }
 export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillDetailResponseSchema)).then(value=>value as SkillDetail);};
 export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillProposalResponseSchema)).then(value=>value as SkillProposal);
 // Catalog reads are deduplicated app-wide while in flight: every composer, Settings and
 // background surface asks for the same binding's catalog, and uncoordinated effect refires
 // once fired 45 requests in a single test — well past the server's per-session budget of 30.
-// The binding state is part of the key because the catalog a conversation is offered narrows
-// to its account/provider once the first send binds it. A caller's abort detaches only its
+// Identical concurrent reads share one request. A caller's abort detaches only its
 // own view of the shared read: siblings still awaiting it are unaffected. Entries evict as
 // soon as the read settles, so retries after a failure always reach the network.
 type ModelsRead={promise:Promise<{models:ModelInfo[];error?:string}>;controller:AbortController;waiting:number};
 const modelsReads = new Map<string, ModelsRead>();
-export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget, binding?: string) => {
-  const query = new URLSearchParams({ ...(refresh ? { refresh: '1' } : {}), ...(threadId ? { threadId } : {}), ...(target?{providerId:target.providerId,accountId:target.accountId??''}:{}) }).toString();
-  const key = `${query}|${binding ?? ''}`;
+export const getModels = (refresh = false, signal?: AbortSignal, target?:AccountAuthTarget) => {
+  const query = new URLSearchParams({ ...(refresh ? { refresh: '1' } : {}), ...(target?{providerId:target.providerId,accountId:target.accountId??''}:{}) }).toString();
+  const key = query;
   let entry = modelsReads.get(key);
   if (!entry) {
     const controller = new AbortController();
-    const promise = getSchema(modelsResponseSchema, `/api/models${query ? `?${query}` : ''}`, controller.signal) as Promise<{ models: ModelInfo[]; error?: string }>;
+    const promise = getSchema(modelsResponseSchema, `/api/models${query ? `?${query}` : ''}`, controller.signal).then(result => ({ ...result, models: keyedModels(result.models as ModelInfo[]) }));
     entry = { promise, controller, waiting: 0 };
     modelsReads.set(key, entry);
     const cleanup = () => { if (modelsReads.get(key) === entry) modelsReads.delete(key); };

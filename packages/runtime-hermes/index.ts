@@ -264,7 +264,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
     owner.foreground=false;
     if(typeof data.text==='string')assistant(owner,data.text);
     const result=data.result as Record<string,unknown>|undefined;
-    if(data.error||result?.error||result?.failed===true)emit(owner,'error',{message:'The original Hermes conversation could not complete.'});
+    if(data.error||result?.error||result?.failed===true)emit(owner,'error',{message:owner.broker.failure()??'The agent could not finish this answer. Try again, or pick another model.'});
     if(!owner.uiSettled){owner.uiSettled=true;emit(owner,'settled',{aborted:result?.interrupted===true||data.cancelled===true,sourceCleanupPending:true});}
    }
    if(event.event==='review_started')owner.review=true;
@@ -377,10 +377,11 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
  }
  return tools;
 }
- const pathFor=(input:Pick<StartRun,'threadId'|'accountId'>)=>join(sessions,sha256Hex(input.threadId)+'.json');
- function parseHermesJson(text:string):unknown{try{return JSON.parse(text);}catch{throw error('HERMES_SESSION_INVALID','The source session belongs to a different task, account or engine.');}}
- function sessionOwner(saved:unknown,path:string,accountId:string|null,threadId?:string){
-  const invalid=()=>error('HERMES_SESSION_INVALID','The source session belongs to a different task, account or engine.'),envelope=hermesSessionSchema.safeParse(saved);
+ const pathFor=(input:Pick<StartRun,'threadId'>)=>join(sessions,sha256Hex(input.threadId)+'.json');
+ function parseHermesJson(text:string):unknown{try{return JSON.parse(text);}catch{throw error('HERMES_SESSION_INVALID','The source session belongs to a different task or engine.');}}
+ // The account is recorded, not compared: the user may continue a thread on another account or provider.
+ function sessionOwner(saved:unknown,path:string,threadId?:string){
+  const invalid=()=>error('HERMES_SESSION_INVALID','The source session belongs to a different task or engine.'),envelope=hermesSessionSchema.safeParse(saved);
   if(!envelope.success)throw invalid();
   let candidate:unknown=envelope.data.ownership;
   if(candidate===undefined){
@@ -390,7 +391,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
    candidate={threadId:record.threadId,accountId:record.accountId??null,sessionPath:record.sessionPath,sourceCommit:envelope.data.sourceCommit};
   }
   const parsed=hermesOwnershipSchema.safeParse(candidate),value=parsed.success?parsed.data:undefined;
-  if(!value||value.accountId!==accountId||value.sessionPath!==path||pathFor(value)!==path||threadId!==undefined&&value.threadId!==threadId)throw invalid();
+  if(!value||value.sessionPath!==path||pathFor(value)!==path||threadId!==undefined&&value.threadId!==threadId)throw invalid();
   return value;
  }
  async function safeFile(path:string){await secureDirectory(root,dirname(path));try{const item=await lstat(path);if(!item.isFile()||item.isSymbolicLink()||item.nlink!==1||await realpath(path)!==join(await realpath(dirname(path)),path.slice(dirname(path).length+1)))throw error('HERMES_SESSION_INVALID','The source session must be an app-owned regular file.');if(item.size>MODEL_ONLY_MAX_WIRE_BYTES)throw error('HERMES_SESSION_LIMIT','The source session or receipts exceed their bounded reader limit.');}catch(failure){if((failure as NodeJS.ErrnoException).code!=='ENOENT')throw failure;}}
@@ -411,7 +412,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
    owner.reviewRelease?.();owner.reviewRelease=undefined;
    if(active===owner)active=undefined;
    if(!owner.maintenance&&!owner.failure&&!owner.sourceClosing)retained=owner;
-   if(!owner.uiSettled){owner.uiSettled=true;if(data.error||owner.failure)emit(owner,'error',{message:'The original Hermes conversation could not complete.'});emit(owner,'settled',{aborted:data.cancelled===true});}
+   if(!owner.uiSettled){owner.uiSettled=true;if(data.error||owner.failure)emit(owner,'error',{message:owner.broker.failure()??'The agent could not finish this answer. Try again, or pick another model.'});emit(owner,'settled',{aborted:data.cancelled===true});}
    else if(owner.curation)emitContext(owner.curation,'hermes.cleanup.confirmed',{aborted:data.cancelled===true});
    else if(!owner.maintenance)emit(owner,'hermes.cleanup.confirmed',{aborted:data.cancelled===true});
    owner.finish();
@@ -454,24 +455,27 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
 // newline-terminated. Before the next append under this owner, a row whose
 // content fully validates is missing only its terminator; anything else is
 // torn and removed so old bytes never concatenate into a false interior row.
-async function repairTornReceiptTail(receiptPath:string,file:string,accountId:string|null):Promise<void>{
+async function repairTornReceiptTail(receiptPath:string,file:string):Promise<void>{
  let bytes:Buffer;
  try{bytes=(await readBoundFile(receiptPath,MODEL_ONLY_MAX_WIRE_BYTES)) as Buffer;}catch(failure){if((failure as NodeJS.ErrnoException).code==='ENOENT')return;throw failure;}
  if(!bytes.length||bytes[bytes.length-1]===10)return;
  const rows=bytes.toString('utf8').split('\n'),tail=rows[rows.length-1];
  // The same ownership validation as history(): a tail is complete content
- // only when schema, account and owning session path all match.
+ // only when its schema and owning session path match.
  let valid=false;
  try{
   const parsed=hermesReceiptSchema.safeParse(JSON.parse(tail)),value=parsed.success?parsed.data:undefined;
-  valid=Boolean(value&&(value.accountId??null)===(accountId??null)&&pathFor({threadId:value.threadId,accountId:value.accountId??null})===file);
+  valid=Boolean(value&&pathFor(value)===file);
  }catch{valid=false;}
  if(valid)await appendFile(receiptPath,'\n');
  else await truncate(receiptPath,bytes.lastIndexOf(10)+1);
 }
 async function history(path:string,accountId?:string|null):Promise<string[]>{
   const file=resolve(path);if(!within(sessions,file)){if(options.nativeCatalog)return options.nativeCatalog.history(path,accountId);throw error('HERMES_SESSION_INVALID','This is not an app-owned Hermes source session.');}
-  await safeFile(file);const text=(await readBoundFile(file,MODEL_ONLY_MAX_WIRE_BYTES)).toString('utf8');sessionOwner(parseHermesJson(text),file,accountId??null);
+  await safeFile(file);let text:string;
+  // Without a saved session nothing was delivered for good, so every open input is sent again.
+  try{text=(await readBoundFile(file,MODEL_ONLY_MAX_WIRE_BYTES)).toString('utf8');}catch(failure){if((failure as NodeJS.ErrnoException).code==='ENOENT')return[];throw failure;}
+  sessionOwner(parseHermesJson(text),file);
   const receiptPath=file+'.inputs.jsonl';await safeFile(receiptPath);let lines:string;try{lines=(await readBoundFile(receiptPath,MODEL_ONLY_MAX_WIRE_BYTES)).toString('utf8');}catch(failure){if((failure as NodeJS.ErrnoException).code==='ENOENT')return[];throw failure;}
   const ids=new Set<string>();const rows=lines.split('\n'),complete=lines.length===0||lines.endsWith('\n');
   for(let index=0;index<rows.length;index++){
@@ -485,7 +489,7 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
    try{raw=JSON.parse(line);}catch{parseFailed=true;}
    if(parseFailed){if(tail)continue;throw error('HERMES_SESSION_INVALID','The source input receipt is invalid.');}
    const parsed=hermesReceiptSchema.safeParse(raw),value=parsed.success?parsed.data:undefined;
-   if(!value||(value.accountId??null)!==(accountId??null)||pathFor({threadId:value.threadId,accountId:value.accountId??null})!==file){if(tail)continue;throw error('HERMES_SESSION_INVALID','The source input receipt is invalid.');}
+   if(!value||pathFor(value)!==file){if(tail)continue;throw error('HERMES_SESSION_INVALID','The source input receipt is invalid.');}
    for(const id of value.inputIds)ids.add(id);
   }
   return[...ids];
@@ -519,11 +523,15 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
   async refreshIntegrations(disabledIds){const revision=++integrationRevision;for(const id of disabledIds)revokedIntegrations.set(id,revision);integrationConfig={...integrationConfig,enabled:integrationConfig.enabled.filter(id=>!disabledIds.includes(id))};if(active?.settings.integrations)active.settings.integrations={...active.settings.integrations,enabled:active.settings.integrations.enabled.filter(id=>!disabledIds.includes(id))};const config=structuredClone(integrationConfig),projectRoot=integrationProject;if(ready){const source=await ready;await source.request('integrations.refresh',{config,projectRoot,disabledIds,integrationRevision:revision});}},
   async sourceRequest<T>(method:string,params:Record<string,unknown>={}){activeSource();if(!method.startsWith('skills.')&&method!=='learn.prompt')throw error('HERMES_SOURCE_METHOD','This source method is not a library operation.');while(admission)await admission.done;activeSource();if(method==='skills.curate'&&params.consolidate===true){if(active?.foreground)throw error('HERMES_SOURCE_BUSY','Wait for the current foreground before LLM curation.');if(active)await waitForOwner(active);if(!retained)throw error('HERMES_CURATOR_OWNER_REQUIRED','Select and run a task model/account before LLM curation.');return maintenance<T>(retained,retained.input,method,params,true);}if(active&&!['learn.prompt','skills.capture','skills.snapshot','skills.list','skills.inspect','skills.view','skills.versions','skills.proposals'].includes(method))throw error('HERMES_SOURCE_BUSY','Wait for the current source review before changing its library.');const captured=active?.settings??await settings();if(admission)return runtime.sourceRequest<T>(method,params);return exclusive(async()=>{const source=await ensureSource(active?.settings??captured);return source.request<T>(method,params);});},
   async start(value){activeSource();if(!callbacks)throw error('HERMES_NOT_CONFIGURED','Configure Hermes callbacks before starting.');if(admission||active?.foreground)throw error('HERMES_SOURCE_BUSY','The original Hermes source worker already owns a foreground conversation.');const input=structuredClone(value);if(input.executionPhase!==undefined&&input.executionPhase!=='foreground'&&(input.executionPhase!=='background_review'||!options.readOnly||options.admittedReviewFork!==true))throw error('HERMES_PHASE_DENIED','Only an admitted read-only review fork may use background review phase.');const ticket=reserve(input);
-   try{const captured=await settings(input);admitted(ticket);assertModelOnlyInput(input);if(active)await waitForOwner(active);admitted(ticket);const source=await ensure(captured);admitted(ticket);assertCheckpoint(source,input.memoryCheckpoint);assertAutomaticCompaction(source,input.automaticCompactionProtection);const path=pathFor(input);let migrated:unknown[]|undefined;if(input.sessionPath&&resolve(input.sessionPath)!==path){if((within(sessions,resolve(input.sessionPath))&&!options.admittedSourceMigration)||!options.initialHistory)throw error('HERMES_SESSION_INVALID','A native session requires explicit canonical transcript migration.');migrated=await options.initialHistory(input);admitted(ticket);if(!Array.isArray(migrated)||!migrated.length)throw error('HERMES_MIGRATION_EMPTY','The legacy conversation could not be migrated from canonical messages.');}await safeFile(path);admitted(ticket);await safeFile(path+'.inputs.jsonl');admitted(ticket);try{const text=(await readBoundFile(path,MODEL_ONLY_MAX_WIRE_BYTES)).toString('utf8');admitted(ticket);sessionOwner(parseHermesJson(text),path,input.accountId??null,input.threadId);}catch(failure){if((failure as NodeJS.ErrnoException).code!=='ENOENT')throw failure;}admitted(ticket);
+   try{const captured=await settings(input);admitted(ticket);assertModelOnlyInput(input);if(active)await waitForOwner(active);admitted(ticket);const source=await ensure(captured);admitted(ticket);assertCheckpoint(source,input.memoryCheckpoint);assertAutomaticCompaction(source,input.automaticCompactionProtection);const path=pathFor(input);let migrated:unknown[]|undefined;if(input.sessionPath&&resolve(input.sessionPath)!==path){if((within(sessions,resolve(input.sessionPath))&&!options.admittedSourceMigration)||!options.initialHistory)throw error('HERMES_SESSION_INVALID','A native session requires explicit canonical transcript migration.');migrated=await options.initialHistory(input);admitted(ticket);if(!Array.isArray(migrated)||!migrated.length)throw error('HERMES_MIGRATION_EMPTY','The legacy conversation could not be migrated from canonical messages.');}await safeFile(path);admitted(ticket);await safeFile(path+'.inputs.jsonl');admitted(ticket);try{const text=(await readBoundFile(path,MODEL_ONLY_MAX_WIRE_BYTES)).toString('utf8');admitted(ticket);sessionOwner(parseHermesJson(text),path,input.threadId);}catch(failure){
+     if((failure as NodeJS.ErrnoException).code!=='ENOENT')throw failure;
+     // The chat stopped before its first save: the host's own messages are its history.
+     if(input.sessionPath&&!migrated&&options.initialHistory){const saved=await options.initialHistory(input);if(Array.isArray(saved)&&saved.length)migrated=saved;}
+    }admitted(ticket);
     const tools=(await toolsFor(captured,input)).filter(tool=>!progressiveEnabled()||hermesContextExposure(tool.name,GENERATED_APPS_ENABLED)!=='HIDDEN');admitted(ticket);const inputIds=input.inputIds??[input.inputId],known=new Set(inputIds);if(!inputIds.length||inputIds.length>INPUT_BATCH_LIMIT||!known.size||!known.has(input.inputId)||[...known].some(id=>typeof id!=='string'||!id))throw error('HERMES_INPUT_INVALID','The source input identifiers are invalid.');
     const admittedTools=new Set(tools.map(tool=>tool.name)),useCandidateSchemas=candidateSchemas&&!admittedTools.has('agent_result');
     const progressiveTools=progressiveEnabled()?createProgressiveToolSession(tools.map(tool=>({name:tool.name,description:tool.description,schema:tool.parameters,exposure:hermesContextExposure(tool.name,GENERATED_APPS_ENABLED,useCandidateSchemas)})),name=>progressiveEnabled()&&admittedTools.has(name)):undefined;
-    const provider=input.modelId.split('/')[0];if(!isConnectionProviderId(provider))throw error('HERMES_MODEL_INVALID','Select a supported native connection model.');if(input.accountId){const account=options.accounts?.get(input.accountId);if(!account||!account.enabled||account.providerId!==provider)throw error('HERMES_ACCOUNT_INVALID','The selected saved account does not match this model.');}if(options.accounts?.isSigningIn?.(provider,input.accountId??null))throw error('ACCOUNT_SIGNING_IN','Wait for account sign-in to finish.');const lease=options.accounts?.claimUse?.(provider,input.accountId??null);
+    const provider=input.modelId.split('/')[0];if(!isConnectionProviderId(provider))throw error('HERMES_MODEL_INVALID','Select a supported native connection model.');if(input.accountId){const account=options.accounts?.get(input.accountId);if(!account||!account.enabled||account.providerId!==provider)throw error('HERMES_ACCOUNT_INVALID','This account is no longer available. Choose another model or account.');}if(options.accounts?.isSigningIn?.(provider,input.accountId??null))throw error('ACCOUNT_SIGNING_IN','Wait for account sign-in to finish.');const lease=options.accounts?.claimUse?.(provider,input.accountId??null);
     const systemPrompt=projectContextSystemPrompt(input,captured.systemPrompt??withPersonalInstructions(hostSystemPrompt(input.memory),input.personalInstructions)),contextRequested=!options.readOnly&&capabilityEnabled('context.compilerV1');
     const contextBinding=contextRequested&&contextCapabilities.get(source)===true?nativeContextBinding(input,systemPrompt,tools):undefined;
     let release!:()=>void;const done=new Promise<void>(resolve=>{release=resolve;});let owner!:Owner;
@@ -535,7 +543,7 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
      await admit({ctx:{threadId:input.threadId,runId:input.runId,epoch:input.epoch},modelId:input.modelId,accountId:input.accountId??null,thinkingLevel:input.thinkingLevel??null,sequence:metadata.sequence,inputIds:[...metadata.inputIds]});
      check();
     };
-    try{const broker=await createHermesBroker({input,createRuntime:()=>nativeFactory(nativeOptions),beforeInference,...(options.requestBudget?{budget:options.requestBudget}:{}),...(contextRequested?{contextBudget:{scope:contextBinding?.bindingDigest??null,previous:lastBudgetAnchor},onContextBudget:budget=>{if(active===owner&&owner.foreground)emit(owner,'context.budget',{provider:'hermes',budget});},onBudgetAnchor:anchor=>{if(active===owner)lastBudgetAnchor=anchor;}}:{}),onInput:async ids=>{if(active!==owner)return;const fresh=ids.filter(id=>!owner.entered.has(id));if(!fresh.length)return;owner.writes=owner.writes.then(async()=>{await safeFile(path+'.inputs.jsonl');await repairTornReceiptTail(path+'.inputs.jsonl',path,input.accountId??null);await appendFile(path+'.inputs.jsonl',JSON.stringify({threadId:input.threadId,accountId:input.accountId??null,inputIds:fresh})+'\n',{mode:0o600});for(const id of fresh)owner.entered.add(id);emit(owner,'input.processing',{inputIds:fresh});});await owner.writes;},onUsage:(value,metadata)=>{if(metadata.phase==='foreground')usage(owner,value);},onContextRequest:observation=>{if(active===owner&&owner.foreground){const view=owner.toolSnapshot;const {nativeContext,...observed}=observation;emit(owner,'context.request',{...observed,provider:'hermes',...(view?.sequence===observation.sequence?{toolSnapshot:view}:{}),...(nativeContext?.projection?{nativeSources:nativeContext.projection}:{}),...(nativeContext?.unavailableReason?{nativeSourcesUnavailable:nativeContext.unavailableReason}:{})});}},onStage:(stage,metadata)=>{if(active!==owner||metadata.phase!=='foreground')return;const activity=stageActivity[stage];if(activity)emit(owner,'usage',{usage:{activity}});},onObservation:value=>{emit(owner,'model.observation',{observation:value});},...(callbacks?.onAttemptUsage&&{onAttemptUsage:receipt=>{if(active===owner)callbacks?.onAttemptUsage?.(receipt);}})});
+    try{const broker=await createHermesBroker({input,createRuntime:()=>nativeFactory(nativeOptions),beforeInference,...(options.requestBudget?{budget:options.requestBudget}:{}),...(contextRequested?{contextBudget:{scope:contextBinding?.bindingDigest??null,previous:lastBudgetAnchor},onContextBudget:budget=>{if(active===owner&&owner.foreground)emit(owner,'context.budget',{provider:'hermes',budget});},onBudgetAnchor:anchor=>{if(active===owner)lastBudgetAnchor=anchor;}}:{}),onInput:async ids=>{if(active!==owner)return;const fresh=ids.filter(id=>!owner.entered.has(id));if(!fresh.length)return;owner.writes=owner.writes.then(async()=>{await safeFile(path+'.inputs.jsonl');await repairTornReceiptTail(path+'.inputs.jsonl',path);await appendFile(path+'.inputs.jsonl',JSON.stringify({threadId:input.threadId,accountId:input.accountId??null,inputIds:fresh})+'\n',{mode:0o600});for(const id of fresh)owner.entered.add(id);emit(owner,'input.processing',{inputIds:fresh});});await owner.writes;},onUsage:(value,metadata)=>{if(metadata.phase==='foreground')usage(owner,value);},onContextRequest:observation=>{if(active===owner&&owner.foreground){const view=owner.toolSnapshot;const {nativeContext,...observed}=observation;emit(owner,'context.request',{...observed,provider:'hermes',...(view?.sequence===observation.sequence?{toolSnapshot:view}:{}),...(nativeContext?.projection?{nativeSources:nativeContext.projection}:{}),...(nativeContext?.unavailableReason?{nativeSourcesUnavailable:nativeContext.unavailableReason}:{})});}},onStage:(stage,metadata)=>{if(active!==owner||metadata.phase!=='foreground')return;const activity=stageActivity[stage];if(activity)emit(owner,'usage',{usage:{activity}});},onObservation:value=>{emit(owner,'model.observation',{observation:value});},...(callbacks?.onAttemptUsage&&{onAttemptUsage:receipt=>{if(active===owner)callbacks?.onAttemptUsage?.(receipt);}})});
      try{admitted(ticket);}catch(failure){await broker.close();throw failure;}
      const receiptContinuation=Boolean(input.completedWrites?.length)||input.inputId.startsWith('operation-result:');
      const continuedWriteCustody=receiptContinuation&&retained?.input.threadId===input.threadId&&retained.path===path?new Map(retained.directProjectReadHashes):new Map<string,string>();

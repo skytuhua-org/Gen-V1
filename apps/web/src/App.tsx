@@ -38,6 +38,8 @@ import { readString, storageKeys, writeString } from './local-store';
 import { resolveMotionDuration } from './motion-policy';
 import { workspacePanelBounds } from './panel-geometry';
 import { modelChoiceKey } from './project-model-defaults';
+import { saveDefaultModel } from './account-api';
+import { threadModelKey } from './model-key';
 import { ProjectPicker } from './ProjectPicker';
 import { announcementRegionText, runEventAnnouncements } from './run-announcements';
 import { reconcileRunProgress } from './run-progress';
@@ -362,7 +364,8 @@ export function App({ chat }: { chat?: ChatOnly }) {
     Object.entries(snapshot.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right)),
   );
   const modelOwner = `${thread?.id ?? 'new'}:${thread?.modelId ?? 'unset'}:${modelBinding === undefined ? 'unbound' : modelBinding ?? 'legacy'}`;
-  const modelContext = modelBinding === undefined ? `${modelOwner}:${selectedAccountsKey}:${activeProjectId ?? ''}` : modelOwner;
+  const enabledAccounts = (snapshot.accounts ?? []).filter(account => account.enabled).map(account => account.id).join();
+  const modelContext = `${modelOwner}:${enabledAccounts}${modelBinding === undefined ? `:${selectedAccountsKey}:${activeProjectId ?? ''}` : ''}`;
   // The project default can only resolve once the workspace envelope has the
   // project; reloading on this flip keeps a just-loaded composer on it.
   const projectModelReady = activeProjectId
@@ -901,7 +904,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
     const ownerKey = thread?.id ?? 'new';
     await journalWrite(modelChoiceKey(ownerKey), id).catch(() => reportError('The model choice could not be saved.'));
     if (!markExplicitModelChoice()) return;
-    void command('settings.update', { modelId: id }).then(() => refresh()).catch(cause => reportError(messageOf(cause)));
+    void saveDefaultModel(id, snapshotRef.current.settings).then(() => refresh()).catch(cause => reportError(messageOf(cause)));
   };
 
   const openTab = (tab: WorkspaceTab) => {
@@ -969,7 +972,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
       kind: 'conversation',
       threadId: owner.id,
       projectId: owner.projectId,
-      modelId: owner.modelId ?? null,
+      modelId: threadModelKey(owner),
       working: Boolean(owner.runId) || owner.status === 'working',
     };
     return {

@@ -1,4 +1,4 @@
-import { lstat, realpath, writeFile } from 'node:fs/promises';
+import { lstat, realpath, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { AccountInfo } from '@anthropic-ai/claude-agent-sdk';
 import type { AccountIdentity } from '../contracts/authentication.ts';
@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 type Provider = 'cursor-sdk' | 'claude-code';
 const field = (value: unknown): string | null => typeof value === 'string' && value.trim() && value.length <= 320 && !/[\x00-\x1f\x7f]/.test(value) ? value.trim() : null;
-const mismatch = () => new HarnessError('ACCOUNT_IDENTITY_MISMATCH', 'The authenticated account differs from this private profile. Keep the existing connection and add another local account for a different sign-in.');
+const mismatch = () => new HarnessError('ACCOUNT_IDENTITY_MISMATCH', 'This folder now holds a different account. Sign in again.');
 const path = (dataDir: string, provider: Provider) => join(officialRuntimeHome(dataDir, provider), 'harness-account-identity.json');
 const storedFieldSchema = z.string().min(1).max(320).regex(/^[^\x00-\x1f\x7f]+$/).refine(value => value.trim() === value);
 const storedIdentitySchema = z.strictObject({
@@ -49,6 +49,8 @@ export async function readOfficialIdentity(dataDir: string, provider: Provider):
     return checkedStoredIdentity(value, provider);
   } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
 }
+/** A new sign-in or a sign-out replaces who this folder belongs to. */
+export const forgetOfficialIdentity = (dataDir: string, provider: Provider) => rm(path(dataDir, provider), { force: true });
 export function assertSameIdentity(previous: AccountIdentity | null, current: AccountIdentity): void {
   if (!previous) return;
   if (previous.availability === 'verified') { if (current.availability !== 'verified' || previous.subject !== current.subject) throw mismatch(); }

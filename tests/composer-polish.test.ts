@@ -10,15 +10,15 @@ describe('ModelPicker disabled states',()=>{
  it('shows No model + connection hint when disabled with an empty catalog and no selection',()=>{
   const html=renderToStaticMarkup(createElement(ModelPicker,{models:[],modelId:'',onChange:()=>{},disabled:true}));
   expect(html).toContain('>No model<');
-  expect(html).toContain('title="No model connected. Open Settings › Models to connect one"');
-  expect(html).toContain('aria-label="No model connected. Open Settings › Models to connect one"');
+  expect(html).toContain('title="No model yet. Sign in under Settings, Accounts"');
+  expect(html).toContain('aria-label="No model yet. Sign in under Settings, Accounts"');
   expect(html).toContain('aria-disabled="true"');
   expect(html).not.toContain('disabled=""');
  });
  it('keeps a retained unavailable model id visible with an empty catalog',()=>{
   const html=renderToStaticMarkup(createElement(ModelPicker,{models:[],modelId:'review/local-fixture',onChange:()=>{}}));
   expect(html).toContain('>review/local-fixture<');
-  expect(html).not.toContain('No model connected. Open Settings › Models to connect one');
+  expect(html).not.toContain('No model yet. Sign in under Settings, Accounts');
  });
  it('keeps the model name with the locked reason when held',()=>{
   for(const [reason,state] of [['read-only','read-only'],['archived','archived'],['waiting for a pending action','waiting for a pending action'],['detached','detached'],['closing','closing']] as const){

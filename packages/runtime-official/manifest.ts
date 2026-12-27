@@ -27,7 +27,8 @@ export async function secureDirectory(dataDir: string, target: string): Promise<
   }
   await mkdir(target, { recursive: true, mode: 0o700 });
   const actual = await realpath(target);
-  if (!within(await realpath(root), actual)) throw mismatch();
+  // A link inside the root is refused too: it could lead into another account.
+  if (relative(await realpath(root), actual) !== relative(root, resolve(target))) throw mismatch();
   return actual;
 }
 

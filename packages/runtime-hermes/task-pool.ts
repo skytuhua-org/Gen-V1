@@ -29,6 +29,19 @@ function validateForkRequest(request:ReviewForkRequestV1,sessionRoot:string):rea
  return freezeSourceCut(request.sourceCut.messages);
 }
 
+const LOCAL_HISTORY_CHARACTERS=24_000;
+/** A local endpoint keeps no conversation, so each request carries the newest messages that fit. */
+function withEarlierMessages(history:unknown[],prompt:string):string {
+ const lines:string[]=[];let size=0;
+ for(const message of [...history].reverse() as {role?:unknown;content?:unknown}[]){
+  if(typeof message.content!=='string')continue;
+  const line=(message.role==='user'?'User: ':'Assistant: ')+message.content;size+=line.length;
+  if(size>LOCAL_HISTORY_CHARACTERS)break;
+  lines.unshift(line);
+ }
+ return lines.length?'Earlier in this conversation:\n\n'+lines.join('\n\n')+'\n\nNow answer this message:\n\n'+prompt:prompt;
+}
+
 /** The canonical worker keeps legacy source sessions and one serialized original skill library. */
 export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:HermesRuntimeDependencies,createEngine:(options:HermesEngineOptions,dependencies:HermesRuntimeDependencies)=>HermesEngine):HermesRuntime{
  const nativeFactory=dependencies.createNativeRuntime??createRuntime;
@@ -37,6 +50,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
  const canonical=createEngine({...options,nativeCatalog:borrowed},dependencies),engines=new Set<HermesEngine>([canonical]),main=new Map<string,HermesEngine>();
  let callbacks:RuntimeCallbacks|undefined,primaryThread:string|undefined,disposed=false,catalogPending=true,disposing:Promise<void>|undefined;
  const localRuns=new Map<string,{runId:string;epoch:number}>(),localDirect=(modelId:string)=>modelId.split('/')[0]==='local-openai';
+ const withHistory=async(input:StartRun)=>({...input,prompt:withEarlierMessages(await options.initialHistory?.(input)??[],input.prompt)});
  const exactLocal=(ctx:RunContext)=>{const owned=localRuns.get(ctx.threadId);return owned?.runId===ctx.runId&&owned.epoch===ctx.epoch;};
  const releaseLocal=(ctx:RunContext)=>{if(exactLocal(ctx))localRuns.delete(ctx.threadId);};
  const catalogCallbacks=(value:RuntimeCallbacks):RuntimeCallbacks=>({...value,onEvent:event=>{if(event.type==='settled')releaseLocal(event);value.onEvent(event);}});
@@ -52,7 +66,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
   models(query){check();return catalog.models(query);},
   async invalidateModels(query){check();await catalog.invalidateModels?.(query);},
   get sourceBusy(){return [...engines].some(engine=>engine.sourceBusy);},get reviewBusy(){return [...engines].some(engine=>engine.reviewBusy);},
-  async start(input){check();if(localDirect(input.modelId)){const result=await catalog.start(input);localRuns.set(input.threadId,{runId:input.runId,epoch:input.epoch});return result;}return task(input.threadId).start(input);},async followUp(input){check();if(exactLocal(input))return catalog.followUp(input);const engine=main.get(input.threadId);if(!engine)throw new HarnessError('HERMES_STALE_RUN','This thread has no source owner.');return engine.followUp(input);},
+  async start(input){check();if(localDirect(input.modelId)){const moved=input.sessionPath!==null&&within(resolve(options.dataDir,'hermes','sessions'),resolve(input.sessionPath)),result=await catalog.start({...await withHistory(input),...(moved?{sessionPath:null}:{})});localRuns.set(input.threadId,{runId:input.runId,epoch:input.epoch});return result;}return task(input.threadId).start(input);},async followUp(input){check();if(exactLocal(input))return catalog.followUp(await withHistory(input));const engine=main.get(input.threadId);if(!engine)throw new HarnessError('HERMES_STALE_RUN','This thread has no source owner.');return engine.followUp(input);},
   async cancel(ctx){if(exactLocal(ctx)){await catalog.cancel(ctx);releaseLocal(ctx);return;}return main.get(ctx.threadId)?.cancel(ctx)??Promise.resolve();},
   async compact(ctx,path,modelId,accountId,memoryCheckpoint,expectedHistorySha256){check();if(localDirect(modelId))return catalog.compact(ctx,path,modelId,accountId,memoryCheckpoint,expectedHistorySha256);const engine=main.get(ctx.threadId);if(!engine)throw new HarnessError('HERMES_SESSION_INVALID','Compaction requires the retained source task.');return engine.compact(ctx,path,modelId,accountId,memoryCheckpoint,expectedHistorySha256);},
   async compactProtected(ctx,path,modelId,accountId,protection,memoryCheckpoint){check();const engine=main.get(ctx.threadId);if(!engine?.compactProtected)throw new HarnessError('HERMES_COMPACTION_UNSUPPORTED','Protected compaction requires a retained capable source task.');return engine.compactProtected(ctx,path,modelId,accountId,protection,memoryCheckpoint);},

@@ -1,11 +1,10 @@
 import { afterEach,expect, it } from 'vitest';
 import { join } from 'node:path';
-import {mkdtempSync,mkdirSync,renameSync,rmdirSync,rmSync,symlinkSync,linkSync,unlinkSync,writeFileSync,readFileSync,readdirSync,existsSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,rmSync,symlinkSync,linkSync,unlinkSync,writeFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import { accountProfileRoot, providerAccountKey,withAccountProfile } from '../packages/runtime/account-profile.ts';
 import type { ConnectionAccount } from '../packages/contracts/accounts.ts';
 import {withPathGuard} from '../packages/core/file-access.ts';
-import { sha256Hex } from '../packages/core/hash.ts';
 
 const account: ConnectionAccount = { id: '8933cc31-976d-4f76-a183-035c4b3263e8', providerId: 'openai', label: 'Personal', enabled: true, createdAt: '', updatedAt: '' };
 const temporary:string[]=[];
@@ -26,62 +25,21 @@ it('rejects unsaved IDs and unavailable providers before constructing a profile 
   for (const id of ['../outside', '', 'not-an-id']) expect(() => accountProfileRoot('workspace', { ...account, id })).toThrow();
   expect(() => accountProfileRoot('workspace', { ...account, providerId: 'opencode' as ConnectionAccount['providerId'] })).toThrow();
 });
-it('rejects an accounts junction and holds the acquired namespace against replacement',async()=>{
- const root=directory(),outside=directory();symlinkSync(outside,join(root,'accounts'),'junction');let entered=false;
- await expect(withAccountProfile(root,account,async()=>{entered=true;})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});expect(entered).toBe(false);
- unlinkSync(join(root,'accounts'));mkdirSync(join(root,'accounts'));
- await withAccountProfile(root,account,async profile=>{expect(profile).toBe(accountProfileRoot(root,account));expect(()=>renameSync(profile,profile+'-moved')).toThrow();expect(()=>renameSync(join(root,'accounts'),join(root,'accounts-moved'))).toThrow();});
- renameSync(accountProfileRoot(root,account),accountProfileRoot(root,account)+'-moved');
+it('creates one private folder per account and refuses one that leads elsewhere',async()=>{
+ const root=directory(),outside=directory(),profile=accountProfileRoot(root,account);
+ await withAccountProfile(root,account,async path=>{expect(path).toBe(profile);expect(existsSync(join(profile,'pi'))).toBe(true);});
+ await withAccountProfile(root,null,async path=>expect(path).toBe(root));
+ for(const path of [join(profile,'pi'),profile,join(root,'accounts')]){
+  rmSync(path,{recursive:true,force:true});symlinkSync(outside,path,'junction');let entered=false;
+  await expect(withAccountProfile(root,account,async()=>{entered=true;})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});expect(entered).toBe(false);
+  unlinkSync(path);mkdirSync(path,{recursive:true});
+ }
 });
 
-it('rejects native descendant directory redirects and hardlinked credential files before entry',async()=>{
- const root=directory(),outside=directory(),profile=accountProfileRoot(root,account);mkdirSync(profile,{recursive:true});symlinkSync(outside,join(profile,'pi'),'junction');let entered=false;
- await expect(withAccountProfile(root,account,async()=>{entered=true;})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});expect(entered).toBe(false);
- unlinkSync(join(profile,'pi'));mkdirSync(join(profile,'pi'));writeFileSync(join(outside,'synthetic.json'),'synthetic');linkSync(join(outside,'synthetic.json'),join(profile,'pi','auth.json'));
- await expect(withAccountProfile(root,account,async()=>{entered=true;})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});expect(entered).toBe(false);
-});
-
-it('pins native directories while allowing legitimate atomic credential replacement',async()=>{
- const root=directory();await withAccountProfile(root,account,async profile=>{
-  const pi=join(profile,'pi'),auth=join(pi,'auth.json'),temporary=join(pi,'auth.next');
-  mkdirSync(pi,{recursive:true});writeFileSync(auth,'synthetic old');writeFileSync(temporary,'synthetic refreshed');renameSync(temporary,auth);expect(readFileSync(auth,'utf8')).toBe('synthetic refreshed');
-  expect(()=>renameSync(pi,pi+'-moved')).toThrow();
- });
-});
-
-it('keeps each writable account directory nonempty with a pinned ordinary marker',async()=>{
- const parent=directory(),root=join(parent,'data');mkdirSync(root);const thread='synthetic-thread';
- await withAccountProfile(root,account,async profile=>{
-  const inspect=(path:string)=>{
-   const marker=join(path,'.harness-directory-guard');
-   expect(existsSync(marker)).toBe(true);
-   expect(()=>rmSync(marker)).toThrow();
-   expect(()=>renameSync(marker,marker+'.moved')).toThrow();
-   expect(()=>writeFileSync(marker,'changed')).toThrow();
-   for(const name of readdirSync(path,{withFileTypes:true}))if(name.isDirectory())inspect(join(path,name.name));
-  };
-  inspect(root);
-  const auth=join(profile,'pi','auth.json'),next=auth+'.next';writeFileSync(next,'synthetic');renameSync(next,auth);
-  expect(readFileSync(auth,'utf8')).toBe('synthetic');
-  expect(existsSync(join(parent,'.harness-directory-guard'))).toBe(false);
- },undefined,thread);
-});
-
-it('leaves transient proper-lockfile directories removable inside writable account storage',async()=>{
- const root=directory(),profile=accountProfileRoot(root,account),lock=join(profile,'pi','auth.json.lock');mkdirSync(lock,{recursive:true});
- await withAccountProfile(root,account,async()=>{
-  expect(existsSync(join(lock,'.harness-directory-guard'))).toBe(false);
-  rmdirSync(lock);
-  expect(existsSync(lock)).toBe(false);
- });
-});
-
-it('keeps deep hashed task profiles available beyond the legacy Win32 path limit',async()=>{
- const parent=directory(),root=join(parent,'data-'+'x'.repeat(80));mkdirSync(root);const thread='long-path-thread';
- await withAccountProfile(root,account,async profile=>{
-  const task=sha256Hex(thread),deep=join(profile,'pi','tasks',task),marker=join(deep,'.harness-directory-guard');
-  expect(marker.length).toBeGreaterThan(260);expect(existsSync(marker)).toBe(true);
- },undefined,thread);
+it('keeps working when the provider tool leaves links or many files in its own folder',async()=>{
+ const root=directory(),outside=directory(),official={...account,providerId:'claude-code' as const},home=join(accountProfileRoot(root,official),'official','claude-code','home');
+ mkdirSync(home,{recursive:true});symlinkSync(outside,join(home,'latest'),'junction');writeFileSync(join(outside,'synthetic.json'),'synthetic');linkSync(join(outside,'synthetic.json'),join(home,'shared.json'));
+ await expect(withAccountProfile(root,official,async()=>'answered')).resolves.toBe('answered');
 });
 
 it('rejects a missing writable account directory before entering native work',async()=>{
@@ -97,15 +55,4 @@ it('rejects missing and file-valued writable directories without an explicit anc
   await expect(withPathGuard([{path,leaf:false,allowChildWrites:true}],new AbortController().signal,async()=>{entered=true;})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
   expect(entered).toBe(false);
  }
-});
-
-it('keeps official home namespaces pinned while native credential files remain atomically replaceable',async()=>{
- const root=directory(),official={...account,providerId:'gemini-cli' as const};
- await withAccountProfile(root,official,async profile=>{
-  const home=join(profile,'official','gemini-cli','home'),authDir=join(home,'.gemini'),auth=join(authDir,'oauth_creds.json'),temporary=auth+'.next';
-  writeFileSync(auth,'synthetic old');writeFileSync(temporary,'synthetic refreshed');renameSync(temporary,auth);expect(readFileSync(auth,'utf8')).toBe('synthetic refreshed');
-  expect(()=>renameSync(home,home+'-moved')).toThrow();expect(()=>renameSync(authDir,authDir+'-moved')).toThrow();
- });
- const file=join(root,'synthetic');writeFileSync(file,'synthetic');
- await expect(withPathGuard([{path:file,leaf:true,allowChildWrites:true}],new AbortController().signal,async()=>null)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
 });

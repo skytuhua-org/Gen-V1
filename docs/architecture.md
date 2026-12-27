@@ -78,7 +78,7 @@ See [the original-source integration notes](archive/2026-11-01-hermes-source-int
 
 ## Accounts and native runtimes
 
-Saved accounts use private hashed namespaces. Existing chats retain the account chosen at their first accepted message; changing defaults applies to new tasks. Native login and credential changes require exclusive account ownership. A timeout, dead console or missing acknowledgment alone cannot establish cleanup.
+Saved accounts use private hashed namespaces. A chat keeps its history whichever provider or account answers; both are chosen per message and can change between runs. Sign-in needs the account to itself, and holds it only while the sign-in process is alive.
 
 The runtime router selects Pi or the official adapter by the captured model and account. There is no automatic account rotation or app-side API-billing fallback. Model discovery can be cached; native startup still validates authentication and the selected model.
 

@@ -8,13 +8,13 @@ import {serviceTestFixture} from './fixtures/server-test-app.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0))await close();});
-function fixture(routed=false){
+function fixture(routed=false,serviceOptions:NonNullable<Parameters<typeof serviceTestFixture>[1]>['serviceOptions']={}){
  let callbacks!:RuntimeCallbacks;
- const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:vi.fn(async()=>[{id:'openai/model',provider:'openai',name:'Model'}]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
- const {store,service}=serviceTestFixture('harness-accounts-',{runtime:({root,store})=>routed?createRuntime({dataDir:root,accounts:accountResolver(store)},{pi:()=>runtime,official:()=>({...runtime,configure:()=>{}})}):runtime,removeRoot:true,cleanup}),send=(type:string,payload:Record<string,unknown>,threadId?:string,id=crypto.randomUUID())=>service.command({id,type,payload,threadId});
+ const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:vi.fn(async()=>[{id:'openai/model',provider:'openai',name:'Model'},{id:'claude-code/opus',provider:'claude-code',name:'Opus'}]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
+ const {store,service}=serviceTestFixture('harness-accounts-',{runtime:({root,store})=>routed?createRuntime({dataDir:root,accounts:accountResolver(store)},{pi:()=>runtime,official:()=>({...runtime,configure:()=>{}})}):runtime,serviceOptions,removeRoot:true,cleanup}),send=(type:string,payload:Record<string,unknown>,threadId?:string,id=crypto.randomUUID())=>service.command({id,type,payload,threadId});
  const account=async(label='Personal',providerId='openai')=>(await send('account.create',{providerId,label})).result as ConnectionAccount;
  const thread=async()=>(await send('thread.create',{})).result as Thread;
- return {store,service,runtime,send,account,thread,event:(type:string)=>callbacks.onEvent({...vi.mocked(runtime.start).mock.calls.at(-1)![0],type})};
+ return {store,service,runtime,send,account,thread,event:(type:string,extra:Record<string,unknown>={})=>callbacks.onEvent({...vi.mocked(runtime.start).mock.calls.at(-1)![0],type,...extra})};
 }
 
 it('persists bounded local account metadata and receipt identity without credential fields',async()=>{
@@ -26,7 +26,7 @@ it('persists bounded local account metadata and receipt identity without credent
  for(const payload of [{providerId:'bogus',label:'A'},{providerId:'openai',label:' '},{providerId:'openai',label:'A',token:'secret'}])await expect(f.send('account.create',payload)).rejects.toMatchObject({code:'INVALID_INPUT'});
 });
 
-it('soft-removes an account, clears its future default and preserves bound thread routing',async()=>{
+it('soft-removes an account, clears its future default and says why its chat cannot go on until another is chosen',async()=>{
  const f=fixture(),account=await f.account(),thread=await f.thread();
  await f.send('account.select',{providerId:'openai',accountId:account.id});
  await f.send('message.send',{content:'First',modelId:'openai/model'},thread.id);
@@ -36,8 +36,9 @@ it('soft-removes an account, clears its future default and preserves bound threa
  await f.send('account.remove',{accountId:account.id});
  expect(f.store.snapshot().settings.selectedAccounts?.openai).toBeNull();
  expect(f.store.get<ConnectionAccount>('account',account.id)?.enabled).toBe(false);
- await f.send('run.resume',{},thread.id);
- expect(vi.mocked(f.runtime.start).mock.calls.at(-1)?.[0].accountId).toBe(account.id);
+ await expect(f.send('run.resume',{},thread.id)).rejects.toMatchObject({code:'ACCOUNT_DISABLED'});
+ await f.send('run.resume',{modelId:'openai/model',accountId:null},thread.id);
+ expect(vi.mocked(f.runtime.start).mock.calls.at(-1)?.[0].accountId).toBeNull();
  await expect(f.send('account.select',{providerId:'gemini-cli',accountId:account.id})).rejects.toMatchObject({code:'ACCOUNT_PROVIDER_MISMATCH'});
  await f.send('account.restore',{accountId:account.id});
  await f.send('account.rename',{accountId:account.id,label:'Work'});
@@ -71,13 +72,11 @@ it('pins account discovery before awaits and rejects a default changed before fi
  expect(f.store.get<Thread>('thread',thread.id)?.accountId).toBeUndefined();
 });
 
-it('keeps a thread account immutable when defaults change and fails closed on account/provider changes',async()=>{
+it('keeps a chat on its account when the default changes, until the person picks another',async()=>{
  const f=fixture(),a=await f.account('A'),b=await f.account('B'),thread=await f.thread();
  await f.send('account.select',{providerId:'openai',accountId:a.id});await f.send('message.send',{content:'First',modelId:'openai/model'},thread.id);await f.send('run.stop',{},thread.id);
  await f.send('account.select',{providerId:'openai',accountId:b.id});await f.send('run.resume',{},thread.id);
  expect(vi.mocked(f.runtime.start).mock.calls.at(-1)?.[0]).toMatchObject({accountId:a.id});
- expect((await f.service.models({threadId:thread.id}))).toHaveLength(1);
- expect(f.runtime.models).toHaveBeenLastCalledWith({accountId:a.id,refresh:undefined});
  let release!:()=>void;const cancellation=new Promise<void>(done=>{release=done;});
  vi.mocked(f.runtime.cancel).mockImplementationOnce(()=>cancellation);
  let stopped=false;const stopping=f.send('run.stop',{},thread.id).then(receipt=>{stopped=true;return receipt;});
@@ -88,9 +87,45 @@ it('keeps a thread account immutable when defaults change and fails closed on ac
   expect(f.runtime.models).toHaveBeenCalledTimes(discoveries);expect(f.runtime.start).toHaveBeenCalledTimes(starts);
  }finally{release();await stopping;}
  expect(stopped).toBe(true);
- await expect(f.send('run.resume',{modelId:'gemini-cli/pro'},thread.id)).rejects.toMatchObject({code:'ACCOUNT_PROVIDER_MISMATCH'});
+ await expect(f.send('run.resume',{modelId:'gemini-cli/pro'},thread.id)).rejects.toMatchObject({code:'MODEL_UNAVAILABLE'});
  expect(f.service.thread(thread.id)).toMatchObject({status:'stopped',runId:null,accountId:a.id,modelId:'openai/model'});
- expect(f.runtime.models).toHaveBeenCalledTimes(discoveries);expect(f.runtime.start).toHaveBeenCalledTimes(starts);
+ expect(f.runtime.start).toHaveBeenCalledTimes(starts);
+});
+
+it.each([false,true])('moves one chat between providers and accounts and keeps its session (prepared requests=%s)',async requestContextEnabled=>{
+ const f=fixture(false,{requestContextEnabled}),work=await f.account('Work'),home=await f.account('Home'),claude=await f.account('Claude','claude-code'),thread=await f.thread();
+ await f.send('account.select',{providerId:'claude-code',accountId:claude.id});
+ const say=async(payload:Record<string,unknown>)=>{
+  await f.send('message.send',{content:'Go on',...payload},thread.id);
+  const run=vi.mocked(f.runtime.start).mock.calls.at(-1)![0];
+  f.event('session',{sessionPath:'saved-session'});f.event('input.processing',{inputIds:run.inputIds});f.event('assistant.message',{messageId:crypto.randomUUID(),content:'Done.'});f.event('settled');await vi.waitFor(()=>expect(f.service.thread(thread.id).runId).toBeNull());
+  return {modelId:run.modelId,accountId:run.accountId,sessionPath:run.sessionPath};
+ };
+ expect(await say({modelId:'openai/model',accountId:work.id})).toEqual({modelId:'openai/model',accountId:work.id,sessionPath:null});
+ // Same model, same chat: it stays on its account without being told.
+ expect(await say({modelId:'openai/model'})).toEqual({modelId:'openai/model',accountId:work.id,sessionPath:'saved-session'});
+ expect(await say({modelId:'openai/model',accountId:home.id})).toEqual({modelId:'openai/model',accountId:home.id,sessionPath:'saved-session'});
+ // Another provider starts on that provider's default account.
+ expect(await say({modelId:'claude-code/opus'})).toEqual({modelId:'claude-code/opus',accountId:claude.id,sessionPath:'saved-session'});
+ expect(await say({modelId:'openai/model',accountId:null})).toEqual({modelId:'openai/model',accountId:null,sessionPath:'saved-session'});
+ await expect(say({modelId:'openai/model',accountId:claude.id})).rejects.toMatchObject({code:'ACCOUNT_PROVIDER_MISMATCH'});
+});
+
+it('refuses a switch while the chat is answering and leaves the run alone',async()=>{
+ const f=fixture(),work=await f.account('Work'),thread=await f.thread();
+ await f.send('message.send',{content:'First',modelId:'openai/model'},thread.id);
+ await vi.waitFor(()=>expect(f.runtime.start).toHaveBeenCalledTimes(1));
+ for(const payload of [{modelId:'claude-code/opus'},{modelId:'openai/model',accountId:work.id}])await expect(f.send('message.send',{content:'Second',...payload},thread.id)).rejects.toMatchObject({code:'RUN_BUSY'});
+ expect(f.service.thread(thread.id)).toMatchObject({modelId:'openai/model',accountId:null});expect(f.runtime.cancel).not.toHaveBeenCalled();
+});
+
+it('keeps a message on its account while the chat is still being prepared',async()=>{
+ let release!:()=>void;const gate=new Promise<void>(done=>{release=done;}),f=fixture(false,{prepareWorkspace:()=>gate}),work=await f.account('Work'),thread=await f.thread();
+ await f.send('message.send',{content:'First',modelId:'openai/model',accountId:work.id},thread.id);
+ expect(f.service.thread(thread.id).runId).toBeNull();
+ await expect(f.send('message.send',{content:'Second',modelId:'openai/model',accountId:null},thread.id)).rejects.toMatchObject({code:'RUN_BUSY'});
+ release();await vi.waitFor(()=>expect(f.runtime.start).toHaveBeenCalledTimes(1));
+ const run=vi.mocked(f.runtime.start).mock.calls[0]![0];expect(run.accountId).toBe(work.id);expect(run.prompt).toContain('First');expect(run.prompt).not.toContain('Second');
 });
 
 it('binds prior-work records without an account field to the legacy profile',async()=>{
@@ -121,21 +156,24 @@ it('rechecks the login reservation after asynchronous model discovery before com
  await expect(pending).rejects.toMatchObject({code:'ACCOUNT_SIGNING_IN'});expect(f.store.all('message',thread.id)).toEqual([]);endAccountLogin(f.store,lease);
 });
 
-it('builds the new-task catalog from one legacy discovery and each saved provider selection',async()=>{
- const f=fixture(),account=await f.account();await f.send('account.select',{providerId:'openai',accountId:account.id});
- vi.mocked(f.runtime.models).mockImplementation(async options=>options?.accountId===account.id?[{id:'openai/named',provider:'openai',name:'Named'},{id:'xai/foreign',provider:'xai',name:'Foreign'}]:[{id:'openai/legacy',provider:'openai',name:'Legacy'},{id:'xai/grok',provider:'xai',name:'Grok'}]);
- expect(await f.service.models()).toEqual([{id:'xai/grok',provider:'xai',name:'Grok'},{id:'openai/named',provider:'openai',name:'Named'}]);expect(f.runtime.models).toHaveBeenCalledTimes(2);
+it('lists every signed-in account and hides only the ones that fail or were removed',async()=>{
+ const f=fixture(),work=await f.account('Work'),broken=await f.account('Broken'),removed=await f.account('Removed');await f.send('account.remove',{accountId:removed.id});
+ vi.mocked(f.runtime.models).mockImplementation(async options=>{
+  if(options?.accountId===broken.id)throw Error('Signed out');
+  return [{id:'openai/model',provider:'openai',name:'Model'}];
+ });
+ expect(await f.service.models()).toEqual([{id:'openai/model',provider:'openai',name:'Model',accountId:null},{id:'openai/model',provider:'openai',name:'Model',accountId:work.id}]);
+ expect(f.runtime.models).toHaveBeenCalledTimes(3);
+ vi.mocked(f.runtime.models).mockRejectedValue(Error('Signed out'));await expect(f.service.models()).rejects.toThrow('Signed out');
 });
 
-it('retains abandoned login reservations until explicit cleanup and rejects stale owner release',async()=>{
- const f=fixture(),account=await f.account(),clock=vi.spyOn(Date,'now').mockReturnValue(1000);
- try{
-  const first=beginAccountLogin(f.store,'openai',account.id);expect(()=>beginAccountLogin(f.store,'openai',account.id)).toThrow(expect.objectContaining({code:'ACCOUNT_SIGNING_IN'}));
-  f.store.internal('fixture.dead-login',null,()=>f.store.put('accountLogin',first.id,null,{...f.store.get<Record<string,unknown>>('accountLogin',first.id),ownerPid:2147483647}));
-  clock.mockReturnValue(1000+15*60*1000+1);expect(accountResolver(f.store).isSigningIn?.('openai',account.id)).toBe(true);
-  expect(()=>beginAccountLogin(f.store,'openai',account.id)).toThrow(expect.objectContaining({code:'ACCOUNT_SIGNING_IN'}));endAccountLogin(f.store,first);
-  const next=beginAccountLogin(f.store,'openai',account.id);expect(next.nonce).not.toBe(first.nonce);endAccountLogin(f.store,first);expect(accountResolver(f.store).isSigningIn?.('openai',account.id)).toBe(true);endAccountLogin(f.store,next);
- }finally{clock.mockRestore();}
+it('frees an abandoned sign-in as soon as its process is gone and ignores its late release',async()=>{
+ const f=fixture(),account=await f.account(),first=beginAccountLogin(f.store,'openai',account.id);
+ expect(()=>beginAccountLogin(f.store,'openai',account.id)).toThrow(expect.objectContaining({code:'ACCOUNT_SIGNING_IN'}));
+ f.store.internal('fixture.dead-login',null,()=>f.store.put('accountLogin',first.id,null,{...f.store.get<Record<string,unknown>>('accountLogin',first.id),ownerPid:2147483647}));
+ expect(accountResolver(f.store).isSigningIn?.('openai',account.id)).toBe(false);
+ const next=beginAccountLogin(f.store,'openai',account.id);endAccountLogin(f.store,first);
+ expect(accountResolver(f.store).isSigningIn?.('openai',account.id)).toBe(true);endAccountLogin(f.store,next);
 });
 
 it('keeps expired sign-in reservations while the owning process is alive',async()=>{

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
-import { assertAccountAvailable, changeAccount, accountResolver, sweepStaleAccountLeases } from '../packages/core/accounts.ts';
+import { beginAccountLogin, changeAccount, accountResolver, sweepStaleAccountLeases } from '../packages/core/accounts.ts';
 import { withAccountLogin } from '../packages/runtime-login/account-login.ts';
 import { accountProfileRoot } from '../packages/runtime/account-profile.ts';
 import type { ConnectionAccount } from '../packages/contracts/accounts.ts';
@@ -44,22 +44,18 @@ it('reserves the exact named profile for sign-in and releases it after a failed 
   })).rejects.toThrow('Synthetic native cancellation');
   expect(calls).toBe(1); expect(accountResolver(store).isSigningIn!('openai', account.id)).toBe(false);
 });
-it('retains a durable account hold when native login shutdown is unconfirmed', async () => {
+it('never locks an account after a failed or crashed sign-in', async () => {
   const { root, store, account } = await fixture();
   const failure = new HarnessError('PI_CANCEL_UNCONFIRMED', 'Synthetic shutdown could not be confirmed');
   await expect(withAccountLogin({ dataDir: root, provider: 'openai', accountId: account.id }, async () => { throw failure; })).rejects.toBe(failure);
-  const lease = store.all<{id: string; ownerPid: number}>('accountLogin')[0];
-  expect(lease).toBeDefined();
-  // A restart and the normal lease deadline must not imply native shutdown.
-  store.internal('fixture.dead-owner', null, () => store.put('accountLogin', lease.id, null, { ...lease, ownerPid: 2147483647 }));
-  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 24 * 60 * 60 * 1000);
-  const reopened = new Store(root);
-  try {
-    expect(accountResolver(reopened).isSigningIn!('openai', account.id)).toBe(true);
-    expect(() => accountResolver(reopened).claimUse!('openai', account.id)).toThrowError(expect.objectContaining({code: 'ACCOUNT_SIGNING_IN'}));
-    await expect(withAccountLogin({ dataDir: root, provider: 'openai', accountId: account.id }, async () => {})).rejects.toMatchObject({code: 'ACCOUNT_SIGNING_IN'});
-    expect(accountResolver(reopened).isSigningIn!('openai', null)).toBe(false);
-  } finally { reopened.close(); }
+  expect(store.all('accountLogin')).toEqual([]);
+  // The window was closed without a goodbye: its process is gone, its row is not. Older versions could mark that row.
+  const id = JSON.stringify(['openai', account.id]);
+  store.internal('fixture.dead-owner', null, () => store.put('accountLogin', id, null, { id, nonce: randomUUID(), ownerPid: 2147483647, expiresAt: Date.now() + 60_000, shutdownUnconfirmed: true }));
+  expect(accountResolver(store).isSigningIn!('openai', account.id)).toBe(false);
+  let signedIn = false;
+  await withAccountLogin({ dataDir: root, provider: 'openai', accountId: account.id }, async () => { signedIn = true; });
+  expect(signedIn).toBe(true); expect(store.all('accountLogin')).toEqual([]);
 });
 it('keeps omitted sign-in on the legacy profile even after a named account is selected', async () => {
   const { root, store, account, command } = await fixture(); command('account.select', { providerId: 'openai', accountId: account.id });
@@ -93,7 +89,7 @@ it('fails closed on malformed durable account custody rows', async () => {
 });
 
 it('fails closed on malformed durable login and use lease rows', async () => {
-  const { root, store, account } = await fixture();
+  const { store, account } = await fixture();
   store.internal('fixture.corrupt-login', null, () => store.put('accountLogin', JSON.stringify(['openai', account.id]), null, {
     id: JSON.stringify(['openai', account.id]), nonce: randomUUID(), expiresAt: Date.now() + 1000, ownerPid: 'bad',
   }));
@@ -119,8 +115,7 @@ it('fails closed on malformed durable login and use lease rows', async () => {
   store.internal('fixture.corrupt-use', null, () => store.put('accountUse', randomUUID(), null, {
     id: randomUUID(), nonce: randomUUID(), providerId: 'openai', accountId: account.id, ownerPid: process.pid, shutdownUnconfirmed: 'yes',
   }));
-  expect(() => assertAccountAvailable(store, 'openai', account.id)).toThrowError(expect.objectContaining({ code: 'ACCOUNT_STORE_INVALID' }));
-  expect(root).toBeTruthy();
+  expect(() => beginAccountLogin(store, 'openai', account.id)).toThrowError(expect.objectContaining({ code: 'ACCOUNT_STORE_INVALID' }));
 });
 
 it('fails closed on null or invalid JSON account rows at direct reads', async () => {

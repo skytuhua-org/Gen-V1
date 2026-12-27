@@ -7,6 +7,7 @@ import {getPreferences} from '../../../packages/contracts/preferences';
 import {usePromptHistory} from './usePromptHistory';
 import {PromptHistorySearch, type PromptHistorySearchHandle} from './PromptHistorySearch';
 import {thinkingExplicitKey, type ModelSource} from './project-model-defaults';
+import {splitModelKey} from './model-key';
 import {ariaKeyShortcuts, ariaShortcut, shortcutKeys} from './keyboard-bindings';
 import {ContextInspector} from './ContextInspector';
 import {contextSegments} from './ContextMeter';
@@ -159,8 +160,8 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   useEffect(()=>{if(modelPickerRequest===undefined||openedModelRequest.current===modelPickerRequest||!models.length||working||busy)return;openedModelRequest.current=modelPickerRequest;modelPicker.current?.open();onModelPickerOpened?.(modelPickerRequest);},[modelPickerRequest,models,working,busy,onModelPickerOpened]);
   const file = useRef<HTMLInputElement>(null);
   const resources = snapshot.resources.filter(item => item.threadId === thread?.id);
-  const catalogEmpty = models.length === 0, selectionMissing = !catalogEmpty && Boolean(modelId) && !models.some(model => model.id === modelId), boundCatalogEmpty = catalogEmpty && Boolean(thread?.modelId), unboundCatalogEmpty = catalogEmpty && !thread?.modelId;
-  const unavailable = boundCatalogEmpty || unboundCatalogEmpty || selectionMissing || !models.some(model => model.id === modelId);
+  const catalogEmpty = models.length === 0, selectionMissing = !catalogEmpty && Boolean(modelId) && !models.some(model => model.id === modelId);
+  const unavailable = !models.some(model => model.id === modelId);
   const project=resources.find(resource=>resource.kind==='project');
   const projectLabel=thread?.projectName??project?.label;
   const historyTitles = useMemo(() => new Map(snapshot.threads.map(item => [item.id, item.title])), [snapshot.threads]);
@@ -231,7 +232,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const resume = () => {
     if (!thread || !modelId || resuming) return;
     dismissError(); setResuming(true);
-    void journalRead<string>('thinking:'+thread.id).then(level=>command('run.resume',{modelId,thinkingLevel:level===undefined?(thread.thinkingLevel??null):(level||null)},thread.id)).then(()=>refresh()).catch(cause=>{fail(cause);toast("Couldn't resume. Try again",{tone:'error',durationMs:5000,action:{label:'Retry',onClick:resume}});}).finally(()=>setResuming(false));
+    void journalRead<string>('thinking:'+thread.id).then(level=>command('run.resume',{...splitModelKey(modelId),thinkingLevel:level===undefined?(thread.thinkingLevel??null):(level||null)},thread.id)).then(()=>refresh()).catch(cause=>{fail(cause);toast("Couldn't resume. Try again",{tone:'error',durationMs:5000,action:{label:'Retry',onClick:resume}});}).finally(()=>setResuming(false));
   };
   const effectiveDraft = promptHistory.browsing ? promptHistory.shown : draft;
   const send = async () => {
@@ -265,7 +266,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
           queueFocusRestore(id,!completion.error&&!completion.retry);
           await refresh(); return;
         }
-        const sendPayload = { content: submittedPrompt, modelId, attachmentIds: submittedAttachmentIds, thinkingLevel:submittedThinking, ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
+        const sendPayload = { content: submittedPrompt, ...splitModelKey(modelId), attachmentIds: submittedAttachmentIds, thinkingLevel:submittedThinking, ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
         failedSend = {content:submittedPrompt,modelId,threadId:id,retry:()=>command('message.send',sendPayload,id,pendingSend.current.issue({type:'message.send',threadId:id,payload:sendPayload})),accepted:async()=>{
           pendingSend.current.settle();
           await clearAcceptedSkills(skillDraftKey(id),submittedSkills);
@@ -341,7 +342,6 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const measured = contextSegments(usage);
   const contextLabel = measured ? `Context usage: ${Math.round(measured.ratio)}%` : 'Context usage: not reported';
   const planMode = (thread?.mode ?? draftMode) === 'plan';
-  const accountLabel = thread?.accountId != null ? (snapshot.accounts?.find(account => account.id === thread.accountId)?.label ?? 'Account unavailable') : undefined;
 
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
     {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
@@ -411,6 +411,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         modelPickerRef={modelPicker}
         models={models}
         modelId={modelId}
+        accounts={snapshot.accounts}
         onModelChange={id=>{chooseThinking('');setModelId(id);}}
         modelSource={modelResolution?.source}
         modelProjectColor={modelResolution?.projectColor}
@@ -443,6 +444,6 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         <span>{projectLabel ?? 'Select project'}</span>
       </button>
     </div>}
-    <div className="composer-caption">{pasteCaption ? <span className="muted">{pasteCaption}</span> : unavailable && !working ? boundCatalogEmpty ? <><span className="composer-caption-copy">The model used by this conversation is unavailable.</span>{' '}<button onClick={setup} aria-label="Connect the original account to reply">Connect the original account to reply.<ChevronRight size={12} /></button></> : selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : accountLabel ? <span className="composer-account" title="Account for this task">{accountLabel}</span> : null}</div>
+    <div className="composer-caption">{pasteCaption ? <span className="muted">{pasteCaption}</span> : unavailable && !working ? selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
   </div>;
 }

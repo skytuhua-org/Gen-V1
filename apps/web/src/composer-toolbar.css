@@ -24,7 +24,7 @@
 .composer-context-ring-arc{stroke:var(--accent);transition:stroke-dashoffset var(--ui-motion-status) var(--ui-ease-move)}
 .composer-context-ring[data-level="warn"] .composer-context-ring-arc{stroke:var(--pending)}
 .composer-context-ring[data-level="high"] .composer-context-ring-arc{stroke:var(--danger)}
-.composer-toolbar .model-picker-trigger{flex:0 1 auto;min-width:0;max-width:240px}
+.composer-toolbar .model-picker-trigger{flex:0 1 auto;min-width:0}
 .composer-toolbar .send-button{flex:0 0 30px;width:30px;height:30px;margin-left:2px;display:grid;place-items:center;transition:opacity var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move)}
 .composer-toolbar .send-button .send-swap-icon{grid-area:1/1;display:grid;place-items:center;animation:ui-send-in var(--ui-motion-press) var(--ui-ease-enter)}
 .composer-toolbar .send-button .send-swap-icon[data-leaving]{pointer-events:none;animation:ui-send-out var(--ui-motion-press) var(--ui-ease-move) both}
@@ -45,9 +45,8 @@
 .composer-toolbar-error{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-basis:100%;color:var(--danger);padding:4px 7px;font-size:12px;white-space:normal}
 .composer-dismiss{font:inherit;color:var(--danger);background:none;border:0;border-radius:5px;cursor:pointer;padding:4px}
 .composer-dismiss>svg{width:14px;height:14px}
-.composer-account{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}
 @media(max-width:420px){
- .composer-toolbar .model-picker-trigger{max-width:170px;font-size:12px;padding-inline:5px;gap:4px}
+ .composer-toolbar .composer-tool.model-picker-trigger{max-width:170px;font-size:12px;padding-inline:5px;gap:4px}
  .composer-toolbar-right{gap:2px}
  .composer-plan-chip{font-size:11px;padding-left:6px}
 }

@@ -58,7 +58,7 @@ describe('draft migration from new to real thread', () => {
       text: 'Long pasted body',
     };
     records.set('draft:new', { value: 'Draft text', generation: 'g-draft' });
-    records.set('modelChoice:new', { value: 'openai/gpt-6.2-sol', generation: 'g-model' });
+    records.set('modelPick:new', { value: 'openai/gpt-6.2-sol', generation: 'g-model' });
     records.set('thinkingExplicit:new', { value: '1', generation: 'g-explicit' });
     records.set('draft-skills:new', { value: [skill], generation: 'g-skills' });
     records.set('draft-pastes:new', { value: [paste], generation: 'g-pastes' });
@@ -79,14 +79,14 @@ describe('draft migration from new to real thread', () => {
     expect(result.source).toEqual({ value: 'Draft text', generation: 'g-draft' });
     expect(records.get('draft:thread-real')?.value).toBe('Draft text');
     expect(records.get('thinking:thread-real')?.value).toBe('high');
-    expect(records.get('modelChoice:thread-real')?.value).toBe('openai/gpt-6.2-sol');
+    expect(records.get('modelPick:thread-real')?.value).toBe('openai/gpt-6.2-sol');
     expect(records.get('thinkingExplicit:thread-real')?.value).toBe('1');
     expect(records.get('draft-skills:thread-real')?.value).toEqual([skill]);
     expect(records.get('draft-pastes:thread-real')?.value).toEqual([paste]);
     expect(commands).toEqual([{ type: 'thread.mode', payload: { mode: 'plan' }, threadId: 'thread-real' }]);
 
     expect(records.get('draft:new')?.value).toBe('');
-    expect(records.get('modelChoice:new')?.value).toBe('');
+    expect(records.get('modelPick:new')?.value).toBe('');
     expect(records.get('thinkingExplicit:new')?.value).toBe('');
     expect(records.get('draft-skills:new')?.value).toEqual([]);
     expect(records.get('draft-pastes:new')?.value).toEqual([]);

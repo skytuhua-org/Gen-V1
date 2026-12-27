@@ -1,8 +1,7 @@
 import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
-import { isConnectionProviderId, isOfficialRuntimeProviderId } from '../contracts/connections.ts';
 import { accountAuthTargetSchema, unavailableIdentity, type AccountAuthStatus, type AccountAuthTarget } from '../contracts/authentication.ts';
-import { accountResolver, beginAccountLogin, endAccountLogin, holdAccountLogin, holdAccountUse, liveAccountLease } from '../core/accounts.ts';
+import { accountLeaseHeld, accountResolver, beginAccountLogin, endAccountLogin } from '../core/accounts.ts';
 import type { Store } from '../storage/store.ts';
 import { withAccountProfile } from './account-profile.ts';
 import { createLiteralCredentialStore, type LiteralCredentialStore } from '../runtime-pi/credentials.ts';
@@ -11,7 +10,7 @@ import { probeCopilotEntitlement, type EntitlementOutcome } from '../runtime-pi/
 import { taskPaths } from '../runtime-pi/session.ts';
 import { loadSdk } from '../runtime-pi/sdk.ts';
 import { cursorAccountStatus, cursorLocalSignout } from '../runtime-official/cursor.ts';
-import { claudeAccountStatus } from '../runtime-official/claude-account.ts';
+import { claudeAccountStatus, claudeSignOut, geminiSignOut, localServerReady } from '../runtime-official/cli-accounts.ts';
 
 export function parseAccountAuthTarget(value: unknown): AccountAuthTarget {
   const parsed = accountAuthTargetSchema.safeParse(value);
@@ -34,7 +33,11 @@ const probe: Probe = async (root, { providerId }, signal) => {
   }
   if (providerId === 'claude-code') {
     const identity = await claudeAccountStatus(root, undefined, signal);
-    return { state: 'authenticated', identity, message: 'Claude supplied authenticated account metadata. Immutable subject identity and safe reconnect staging are unavailable; use a new local account to change users.' };
+    return { state: 'authenticated', identity, message: 'Claude confirmed this sign-in.' };
+  }
+  if (providerId === 'local-openai') {
+    const found = await localServerReady();
+    return { state: found ? 'authenticated' : 'unavailable', identity: unavailableIdentity(), message: found ? 'The local server answers.' : 'No local model server answered. Start it with GEN_LOCAL_OPENAI_BASE_URL set, then check again.' };
   }
   if (providerId === 'gemini-cli') return { state: 'unknown', identity: unavailableIdentity(), message: 'The pinned Gemini ACP interface does not expose account identity or a reliable sign-in status. Use its native console.' };
   const stored = await (await createLiteralCredentialStore(taskPaths(root, 'login').authPath)).read(providerId, { signal });
@@ -64,12 +67,6 @@ const loginLeaseEvidenceSchema = z.strictObject({
   ...leaseEvidenceBase,
   expiresAt: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
-const accountUseEvidenceSchema = z.strictObject({
-  id: accountUuidSchema,
-  ...leaseEvidenceBase,
-  providerId: z.string().refine(isConnectionProviderId),
-  accountId: accountUuidSchema.nullable(),
-});
 function invalidAccountAuthEvidence(): never {
   throw new HarnessError('ACCOUNT_STORE_INVALID', 'Durable account state is invalid.');
 }
@@ -95,48 +92,38 @@ function storedLoginLeaseEvidence(store: Store, targetId: string): z.infer<typeo
   }
   return null;
 }
-function storedAccountUseEvidence(store: Store): z.infer<typeof accountUseEvidenceSchema>[] {
-  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('accountUse') as { id: string; threadId: string | null; body: string }[];
-  return rows.map(row => {
-    const parsed = accountUseEvidenceSchema.safeParse(parseAccountAuthEvidence(row.body));
-    if (row.threadId !== null || !parsed.success || parsed.data.id !== row.id) invalidAccountAuthEvidence();
-    return parsed.data;
-  });
-}
-const localSignout = (providerId: AccountAuthTarget['providerId']) => !isOfficialRuntimeProviderId(providerId) || providerId === 'cursor-sdk';
-const unconfirmed = (error: unknown) => ['PI_CANCEL_UNCONFIRMED', 'RUNTIME_TEARDOWN_FAILED'].includes(String((error as { code?: unknown })?.code));
+const localSignout = (providerId: AccountAuthTarget['providerId']) => providerId !== 'local-openai';
 
 export async function readAccountAuth(store: Store, target: AccountAuthTarget, inspect: Probe = probe, signal?: AbortSignal): Promise<AccountAuthStatus> {
   signal?.throwIfAborted();
   const account = resolveTarget(store, target), identity = unavailableIdentity();
   const base = { ...target, localSignout: localSignout(target.providerId), lastCheckedAt: new Date().toISOString() };
-  if (storedAccountUseEvidence(store).some(use => use.providerId === target.providerId && use.accountId === target.accountId && use.shutdownUnconfirmed)) return { ...base, state: 'blocked', identity, message: 'Native account cleanup is unconfirmed. This account remains blocked.' };
-  const login = storedLoginLeaseEvidence(store, JSON.stringify([target.providerId, target.accountId]));
-  if (login?.shutdownUnconfirmed) return { ...base, state: 'blocked', identity, message: 'Native shutdown is unconfirmed. This account remains blocked.' };
-  if (liveAccountLease(login)) return { ...base, state: 'signing-in', identity, message: 'A sign-in console owns this account. An expired or closed console does not establish native cleanup.' };
-  const resolver = accountResolver(store), lease = resolver.claimUse!(target.providerId, target.accountId); let release = true;
+  if (accountLeaseHeld(storedLoginLeaseEvidence(store, JSON.stringify([target.providerId, target.accountId])))) return { ...base, state: 'signing-in', identity, message: 'A sign-in window is open for this account.' };
+  const resolver = accountResolver(store), lease = resolver.claimUse!(target.providerId, target.accountId);
   try {
     const result = await withAccountProfile(store.dataDir, account, root => {signal?.throwIfAborted();return inspect(root, target, signal);});
     signal?.throwIfAborted();
     return { ...base, ...result, lastCheckedAt: new Date().toISOString() };
   }
   catch (error) {
-    if (unconfirmed(error)) { release = false; holdAccountUse(store, lease); }
-    if (release && signal?.aborted) throw error;
-    return { ...base, state: (error as {code?: unknown})?.code === 'ACCOUNT_IDENTITY_MISMATCH' || !release ? 'blocked' : 'unavailable', identity, message: (error as {code?: unknown})?.code === 'ACCOUNT_IDENTITY_MISMATCH' ? 'The authenticated account differs from this private profile. Add a new local account for another user.' : !release ? 'Native account check cleanup is unconfirmed. This account remains blocked.' : 'The native account check could not confirm readiness. Complete native sign-in or retry the check.' };
-  } finally { if (release) resolver.releaseUse!(lease); }
+    if (signal?.aborted) throw error;
+    const changed = (error as {code?: unknown})?.code === 'ACCOUNT_IDENTITY_MISMATCH';
+    return { ...base, state: changed ? 'rejected' : 'unavailable', identity, message: changed ? 'This folder now holds a different account. Sign in again.' : 'The sign-in could not be checked. Try again, or sign in again.' };
+  } finally { resolver.releaseUse!(lease); }
 }
 export async function signOutAccount(store: Store, target: AccountAuthTarget, remove = async (root: string, selected: AccountAuthTarget) => {
   if (selected.providerId === 'cursor-sdk') { await cursorLocalSignout(root); return; }
+  if (selected.providerId === 'claude-code') { await claudeSignOut(root); return; }
+  if (selected.providerId === 'gemini-cli') { await geminiSignOut(root); return; }
   const sdk = await loadSdk(), authPath = taskPaths(root, 'login').authPath, credentials = await createLiteralCredentialStore(authPath);
   const runtime = await sdk.ModelRuntime.create({ authPath, credentials, modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
   await runtime.logout(selected.providerId);
 }): Promise<AccountAuthStatus> {
   const account = resolveTarget(store, target);
-  if (!localSignout(target.providerId)) throw new HarnessError('ACCOUNT_SIGNOUT_UNSUPPORTED', 'This native provider does not expose a supported local sign-out operation. Use its official account controls.');
+  if (!localSignout(target.providerId)) throw new HarnessError('ACCOUNT_SIGNOUT_UNSUPPORTED', 'A local model server has no sign-in.');
   const lease = beginAccountLogin(store, target.providerId, target.accountId);
   try { await withAccountProfile(store.dataDir, account, root => remove(root, target)); }
-  catch (error) { if (unconfirmed(error)) holdAccountLogin(store, lease); throw new HarnessError(unconfirmed(error) ? 'RUNTIME_TEARDOWN_FAILED' : 'ACCOUNT_SIGNOUT_FAILED', unconfirmed(error) ? 'Local sign-out shutdown could not be confirmed. This account remains blocked.' : 'The provider could not complete local sign-out. Retry after native work has stopped.'); }
+  catch { throw new HarnessError('ACCOUNT_SIGNOUT_FAILED', 'Sign-out did not finish. Stop running chats on this account, then try again.'); }
   finally { endAccountLogin(store, lease); }
   return { ...target, state: 'signed-out', identity: unavailableIdentity(), localSignout: true, lastCheckedAt: new Date().toISOString(), message: 'Local credentials removed. Remote sessions and provider grants were not revoked.' };
 }
