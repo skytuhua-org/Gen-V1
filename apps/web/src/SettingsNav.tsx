@@ -1,6 +1,5 @@
 import type { RefObject } from 'react';
 import {
-  Archive,
   Bot,
   FileText,
   FolderOpen,
@@ -33,7 +32,6 @@ export const SECTION_ICONS: Record<SettingsSectionId, typeof Settings2> = {
   projects: FolderOpen,
   'protected-files': ShieldCheck,
   environment: Terminal,
-  archived: Archive,
   about: Info,
 };
 

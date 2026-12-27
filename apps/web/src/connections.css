@@ -243,6 +243,7 @@
 }
 .connection-account-row[data-chosen="true"] {
   background: color-mix(in srgb, var(--selection-bg) 75%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .connection-account-inactive {
   color: var(--muted);

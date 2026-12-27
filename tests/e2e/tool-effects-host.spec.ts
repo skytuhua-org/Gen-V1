@@ -11,7 +11,7 @@ test('approved file replacement exposes its durable ledger receipt through the a
   await openHost(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true })
-    .getByRole('tab', { name: 'Agent', exact: true }).click();
+    .getByRole('tab', { name: 'Projects and files', exact: true }).click();
   await grantFixtureFile(page, host);
   await sendFixture(page, 'operation', host);
   const artifact = page.getByRole('region', { name: 'Evidence document', exact: true })

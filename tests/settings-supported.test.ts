@@ -18,7 +18,7 @@ const snapshot = {
 } as unknown as Snapshot;
 
 describe('grouped settings contract', () => {
-  it('exposes the 12 grouped pages with unique registered rows and no Archive confirmation row', () => {
+  it('exposes the 11 grouped pages with unique registered rows and no Archive confirmation row', () => {
     expect(SETTINGS_SECTIONS.map(([, label]) => label)).toEqual([
       'General',
       'Appearance',
@@ -30,7 +30,6 @@ describe('grouped settings contract', () => {
       'Projects and files',
       'Protected files',
       'Environment variables',
-      'Archived threads',
       'About',
     ]);
     expect(SETTINGS_ROWS.every(row => settingAvailability(row) !== 'Unavailable')).toBe(true);
@@ -67,7 +66,6 @@ describe('grouped settings contract', () => {
     expect(html('keybindings')).toContain('data-setting-id="harness-keybinding-search"');
     expect(html('hooks')).toContain('data-setting-id="hooks-enabled"');
     expect(html('diffs')).toContain('data-setting-id="diff-color-scheme"');
-    expect(html('archived')).toContain('data-setting-id="archive"');
   });
   it('loads an old profile with every deleted preference key set and leaves saved values untouched', () => {
     const oldProfile = {

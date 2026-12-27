@@ -357,6 +357,12 @@ export class Store {
     const rows = (limit === undefined ? this.statements.eventsAfter.all(seq) : this.statements.eventsAfterLimit.all(seq, limit)) as unknown as { seq: number; id: string; type: string; thread_id: string | null; payload: string; occurred_at: string }[];
     return rows.map(row => ({ seq: row.seq, id: row.id, type: row.type, threadId: row.thread_id, payload: parseDurableJson(row.payload, { table: 'events', id: row.id, seq: row.seq }), occurredAt: row.occurred_at }));
   }
+  /** Everything that belongs to one conversation. Only a command that deletes it for good may call this. */
+  removeThread(threadId: string): void {
+    if (!this.transactionOpen) throw new Error('Projection writes require a command transaction');
+    this.db.prepare('DELETE FROM entities WHERE thread_id=?').run(threadId);
+    this.db.prepare('DELETE FROM events WHERE thread_id=?').run(threadId);
+  }
   /** Every streamed part stored the whole text so far. The finished message
    * replaces them, and a reader that missed them refetches the snapshot. */
   dropStreamedParts(threadId: string): void {

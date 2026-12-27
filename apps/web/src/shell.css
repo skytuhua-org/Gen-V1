@@ -283,10 +283,10 @@
 .message-user>.message-meta { max-width:min(86%,var(--narrative-width)); margin-right:0; }
 @media(prefers-reduced-motion:reduce) { .sidebar-settings-button { transition:none; } }
 
-/* Simple shell: one 48px bar on each side of one hairline. */
-.app-shell .workspace-header.chat-view-header { height:48px; flex:0 0 48px; padding-inline:18px 10px; border-bottom:1px solid var(--border); }
+/* Simple shell: one 48px bar on each side, without a line under it. */
+.app-shell .workspace-header.chat-view-header { height:48px; flex:0 0 48px; padding-inline:18px 10px; }
 .app-shell .workspace-header .breadcrumb { font-size:13px; }
-.workspace-right-header { height:48px; flex-basis:48px; border-bottom:1px solid var(--border); }
+.workspace-right-header { height:48px; flex-basis:48px; border-bottom:0; }
 .app-shell .conversation-scroll { padding-top:4px; }
 .app-shell .composer-toolbar .attach-button.attach-button,:is(.workspace-right-header,.chat-view-header) .ui-action-trigger.ui-action-trigger { border-color:transparent; width:28px; height:28px; min-height:28px; padding:0; background:transparent; }
 .app-shell .composer-toolbar .attach-button.attach-button:hover:not(:disabled) { background:var(--hover); }

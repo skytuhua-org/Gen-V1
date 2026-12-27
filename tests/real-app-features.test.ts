@@ -200,4 +200,66 @@ describe.skipIf(process.platform !== 'win32')('features in the complete app', ()
     await sleep(500);
     expect(await readFile(log, 'utf8')).toBe('stopped true;');
   }, 120_000);
+
+  it('starts subagents that work at the same time and give their answers back', async () => {
+    const x = await start({ model: ({ prompt, turn }) => {
+      if (!prompt.includes('Use subagents')) return { text: prompt.includes('READER_A') ? 'The port is 3000.' : 'There are no tests.', chunkMs: 50 };
+      if (prompt.includes('There are no tests.')) return 'Port 3000, no tests.';
+      return hostTool('task_delegate', { commandId: `team-${turn}`, tasks: [
+        { id: 'a', name: 'Read the server', task: 'Find the port', prompt: 'READER_A' },
+        { id: 'b', name: 'Look for tests', task: 'Find the tests', prompt: 'READER_B' },
+      ] });
+    } });
+    const thread = await x.newThread('Team');
+    await x.ask(thread.id, 'Use subagents');
+    const helpers = x.store.all<Thread>('thread').filter(item => item.parentThreadId === thread.id);
+    expect(helpers.map(item => [item.title, item.status]).sort()).toEqual([['Look for tests', 'completed'], ['Read the server', 'completed']]);
+    expect(x.messages(thread.id).at(-1)!.content).toBe('Port 3000, no tests.');
+
+    // Deleting the chat takes its subagents along and leaves the project alone.
+    const other = await x.newThread('Other');
+    await x.ask(other.id, 'Use subagents');
+    await x.send('thread.delete', {}, thread.id);
+    const left = new Set(x.store.all<Thread>('thread').map(item => item.id));
+    expect([thread, ...helpers].some(item => left.has(item.id))).toBe(false);
+    expect(x.messages(thread.id)).toEqual([]);
+    expect(x.messages(other.id).length).toBeGreaterThan(1);
+    expect(await readFile(join(x.project, 'server.ts'), 'utf8')).toContain('3000');
+  }, 180_000);
+
+  it('does not delete a chat that works, and a message brings a settled chat back', async () => {
+    const x = await start({ model: () => ({ text: 'word '.repeat(200), chunkMs: 60 }) });
+    const thread = await x.newThread('Busy');
+    await x.send('thread.presentation', { settled: true }, thread.id);
+    await x.send('message.send', { content: 'Work', modelId: model }, thread.id);
+    expect(x.thread(thread.id).presentation?.settled).toBeUndefined();
+    await until(() => x.requests.length === 1, 'the run');
+    await expect(x.send('thread.delete', {}, thread.id)).rejects.toThrow('Stop the agent before you delete this chat.');
+    await x.send('run.stop', {}, thread.id);
+    await until(() => !x.thread(thread.id).runId, 'the stop');
+    const folder = (id: string) => x.store.all<{ threadId: string; path: string }>('workspaceBinding').find(item => item.threadId === id)!.path;
+    const copy = folder(thread.id);
+    await x.send('thread.delete', {}, thread.id);
+    expect(x.store.get('thread', thread.id)).toBeNull();
+    await expect(readFile(join(copy, 'server.ts'))).rejects.toThrow();
+
+    // Unsaved work outlives its chat.
+    const draft = await x.newThread('Draft');
+    await x.send('message.send', { content: 'Work', modelId: model }, draft.id);
+    await until(() => x.requests.length === 2, 'the second run');
+    await x.send('run.stop', {}, draft.id);
+    await until(() => !x.thread(draft.id).runId, 'the second stop');
+    const kept = folder(draft.id);
+    await writeFile(join(kept, 'idea.txt'), 'keep me');
+    expect(await x.send('thread.delete', {}, draft.id)).toMatchObject({ keptFolders: [kept] });
+    expect(await readFile(join(kept, 'idea.txt'), 'utf8')).toBe('keep me');
+  }, 120_000);
+
+  it('calls itself Gen V1 in what the model reads', async () => {
+    const x = await start({ model: () => 'Hello.' });
+    const thread = await x.newThread('Who');
+    await x.ask(thread.id, 'Who are you?');
+    expect(x.requests[0]!.prompt).toContain('You are the assistant in Gen V1');
+    expect(x.requests[0]!.prompt).not.toMatch(/You are Hermes|backend for Hermes/);
+  }, 120_000);
 });

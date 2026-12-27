@@ -129,7 +129,7 @@
 }
 .file-checkpoints .live-review .panel-empty > button.secondary {
   background: var(--subtle);
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   color: var(--text);
   min-height: 30px;
   padding: 4px 12px;
@@ -282,7 +282,7 @@
   font-size: 13px;
   padding: 8px 10px;
   border-radius: 7px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--control-border);
   background: var(--subtle);
   color: var(--text);
 }

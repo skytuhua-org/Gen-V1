@@ -13,13 +13,13 @@ it('keeps the native page error visible independently of toolbar action state',(
 
 it('renders the native reading title and loading controls without creating a browser',()=>{
  const html=renderToStaticMarkup(createElement(DesktopBrowserToolbar,{state:{...state,loading:true}}));
- expect(html).toContain('<strong>Synthetic reading page</strong>');expect(html).toContain('aria-label="Stop browser loading"');expect(html).not.toContain('role="alert"');expect(html).not.toMatch(/<iframe|<webview/);
+ expect(html).toContain('aria-label="Synthetic reading page"');expect(html).toContain('aria-label="Stop browser loading"');expect(html).not.toContain('role="alert"');expect(html).not.toMatch(/<iframe|<webview/);
 });
 
 it('leaves the dock absent and toolbar address empty without a native provider',()=>{
  expect(renderToStaticMarkup(createElement(DesktopBrowserDock))).toBe('');
  const html=renderToStaticMarkup(createElement(DesktopBrowserToolbar));
- expect(html).toContain('<strong>Browser</strong>');expect(html).toContain('value=""');expect(html).not.toContain('role="alert"');
+ expect(html).toContain('aria-label="Browser"');expect(html).toContain('value=""');expect(html).not.toContain('role="alert"');
 });
 
 it('renders the find bar with a live match count and no address submission',()=>{

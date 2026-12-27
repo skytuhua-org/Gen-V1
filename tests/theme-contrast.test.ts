@@ -220,7 +220,7 @@ describe('appearance theme contrast audit', () => {
   it('still rejects reviewer boundaries when the divider token is reintroduced', () => {
     const classes = controlClasses();
     for (const [path, selector] of [
-      ['files/files.css', '.files-filter input'],
+      ['files/files.css', '.live-files .files-mode button[aria-pressed="true"]'],
       ['files/files.css', '.files-error button'],
       ['model-picker.css', '.model-picker-search'],
     ]) {
@@ -255,8 +255,8 @@ describe('appearance theme contrast audit', () => {
 
   it('paints the surfaces this audit covers with the tokens it measures', () => {
     expect(styles).toMatch(/\.send-button \{[^}]*color:var\(--accent-ink,#fff\)/);
-    expect(settings).toMatch(/:root\[data-theme="dark"\] \.settings-switch\[aria-checked=true\] \{\s*background:var\(--accent\);\s*border-color:var\(--accent\);?\s*\}/);
-    expect(settings).toMatch(/:root\[data-theme="dark"\] \.settings-switch\[aria-checked=true\]>span \{\s*background:var\(--canvas\);?\s*\}/);
+    expect(settings).toMatch(/:root\[data-theme="dark"\] \.settings-switch\[aria-checked="?true"?\]\s*\{\s*background:\s*var\(--accent\);\s*border-color:\s*var\(--accent\);?\s*\}/);
+    expect(settings).toMatch(/:root\[data-theme="dark"\] \.settings-switch\[aria-checked="?true"?\]\s*>\s*span\s*\{\s*background:\s*var\(--canvas\);?\s*\}/);
   });
 
   it('keeps search, textarea, button and radio boundaries on the control token', () => {
@@ -274,7 +274,7 @@ describe('appearance theme contrast audit', () => {
       'packages/ui-shell/feedback.css': ['.ui-error .ui-error-retry'],
       'apps/web/src/appearance-settings.css': ['.appearance-settings .color-swatch'],
       'apps/web/src/terminal-excerpts.css': ['.terminal-excerpt-chip'],
-      'apps/web/src/files/files.css': ['.files-filter input', '.files-error button'],
+      'apps/web/src/files/files.css': ['.live-files .files-mode button[aria-pressed="true"]', '.files-error button'],
       'apps/web/src/styles.css': ['.jump-latest'],
     };
     for (const [path, selectors] of Object.entries(boundaries)) {

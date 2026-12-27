@@ -23,3 +23,8 @@ html:not([data-native-titlebar="true"]) .chat-view-header[aria-label]{padding-in
  .chat-view-header[aria-label]>.breadcrumb{flex-basis:0}
  .chat-view-header[aria-label]>.breadcrumb>strong{min-width:0}
 }
+/* The status card stands in the free corner of the conversation. */
+.chat-status { position:absolute; top:52px; right:12px; z-index:6; width:272px; max-width:calc(100% - 24px); max-height:calc(100% - 180px); overflow-y:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); box-shadow:var(--elevation); user-select:none; scrollbar-width:thin; animation:ui-pop-in var(--ui-motion-hover) var(--ui-ease-enter); }
+@keyframes ui-pop-in { from { opacity:0; transform:translateY(-4px); } }
+@media(prefers-reduced-motion:reduce){.chat-status{animation:none}}
+:root:is([data-motion="reduced"],[data-motion="off"]) .chat-status{animation:none}

@@ -3,7 +3,7 @@ import type { ThreadNavigationRow as Thread } from '../../../packages/contracts/
 import { operationView } from './operation-view';
 import { foldSearch, searchTokens, threadHeading } from './thread-search';
 
-const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
+const SETTLE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface SidebarDetail {
   /** What the chat waits for, what you asked last, or the words a search found. */
@@ -112,9 +112,9 @@ export const threadGroups = (threads: readonly Thread[]) => {
   return [...groups.values()].toSorted((a, b) => a.group.name.localeCompare(b.group.name));
 };
 
-/** Pinned first, then this week's chats, then the older ones. A group stays whole and keeps its place
- * while its chats run. Side chats and helpers go under the chat they belong to. */
-export function sidebarSections(matching: readonly Thread[], now: number, selectedId?: string) {
+/** Pinned, then active, then settled: put away by hand, or quiet for a week. Opening a chat never moves one.
+ * A group with chats in two sections has a heading in both. Side chats and helpers go under the chat they belong to. */
+export function sidebarSections(matching: readonly Thread[], now: number, { archived, searching = false }: { archived?: ReadonlySet<string>; searching?: boolean } = {}) {
   const newest = matching.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt)), ids = new Set(newest.map(item => item.id));
   const children = new Map<string, Thread[]>(), top: Thread[] = [];
   for (const item of newest) {
@@ -122,18 +122,27 @@ export function sidebarSections(matching: readonly Thread[], now: number, select
     if (parent && ids.has(parent)) children.set(parent, [...(children.get(parent) ?? []), item]);
     else top.push(item);
   }
-  const current = (item: Thread): boolean => item.id === selectedId || isWorking(item) || item.status === 'awaiting_input'
-    || now - Date.parse(item.updatedAt) < RECENT_MS || Boolean(children.get(item.id)?.some(current));
-  const members = new Map<string, Thread[]>();
-  for (const item of top) if (item.group) members.set(item.group.id, [...(members.get(item.group.id) ?? []), item]);
-  const groups = [...members.values()]
-    .map(rows => ({ group: rows[0]!.group!, members: rows.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt)) }))
-    .toSorted((a, b) => a.group.name.localeCompare(b.group.name, undefined, { numeric: true, sensitivity: 'base' }));
-  const entries: SidebarEntry[] = [...groups, ...top.filter(item => !item.group).map(thread => ({ thread }))];
-  const some = (entry: SidebarEntry, test: (item: Thread) => boolean) => entry.group ? entry.members.some(test) : test(entry.thread);
-  const pinned = entries.filter(entry => some(entry, item => Boolean(item.presentation?.pinned))), rest = entries.filter(entry => !pinned.includes(entry));
-  const recent = rest.filter(entry => some(entry, current));
-  return { pinned, recent: recent.length ? recent : rest, older: recent.length ? rest.filter(entry => !recent.includes(entry)) : [], children };
+  const busy = (item: Thread): boolean => isWorking(item) || item.status === 'awaiting_input' || Boolean(children.get(item.id)?.some(busy));
+  const section = (item: Thread) => archived?.has(item.id) ? (searching ? 'active' : 'settled')
+    : item.presentation?.pinned ? 'pinned'
+      : searching || busy(item) || !(item.presentation?.settled ?? now - Date.parse(item.updatedAt) >= SETTLE_MS) ? 'active' : 'settled';
+  const listed = (name: ReturnType<typeof section>): SidebarEntry[] => {
+    const members = new Map<string, Thread[]>(), entries: SidebarEntry[] = [];
+    for (const item of top) {
+      if (section(item) !== name) continue;
+      const rows = item.group && members.get(item.group.id);
+      if (rows) rows.push(item);
+      else if (item.group) { const rows = [item]; members.set(item.group.id, rows); entries.push({ group: item.group, members: rows }); }
+      else entries.push({ thread: item });
+    }
+    for (const rows of members.values()) rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    // Settled entries stay newest first; elsewhere a group keeps its place while its chats run.
+    return name === 'settled' ? entries : [
+      ...entries.filter(entry => entry.group).toSorted((a, b) => a.group!.name.localeCompare(b.group!.name, undefined, { numeric: true, sensitivity: 'base' })),
+      ...entries.filter(entry => !entry.group),
+    ];
+  };
+  return { pinned: listed('pinned'), active: listed('active'), settled: listed('settled'), children };
 }
 
 /** Helpers and side chats show under the open chat, and while they work or wait. */

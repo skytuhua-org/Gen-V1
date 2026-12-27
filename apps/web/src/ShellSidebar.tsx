@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import {
   AppWindow,
-  Archive,
+  Check,
   ChevronRight,
   Circle,
   Columns2,
@@ -15,6 +15,8 @@ import {
   Pin,
   Settings,
   SquarePen,
+  Trash2,
+  Undo2,
   Ungroup,
 } from 'lucide-react';
 import { displayThreadTitle } from './thread-title';
@@ -31,8 +33,11 @@ import { downloadThreadMarkdown } from './thread-export-api';
 import { useUpdateControl } from './UpdateControl';
 import { ShellSidebarChrome } from './ShellSidebarChrome';
 import { SidebarThreadRow, StatusIcon, ProjectIcon } from './SidebarThreadRow';
-import { groupStatus, sidebarSections, visibleChildren, type SidebarDetail, type SidebarEntry } from './sidebar-rows';
+import { SidebarThreadCard } from './SidebarThreadCard';
+import { groupStatus, isWorking, sidebarSections, visibleChildren, type SidebarDetail, type SidebarEntry } from './sidebar-rows';
 import './sidebar-context.css';
+
+const isChild = (thread: Thread) => Boolean(thread.sideParentId || thread.parentThreadId);
 
 const announcementTitle = (thread: Thread) => {
   const title = displayThreadTitle(thread);
@@ -49,9 +54,10 @@ export interface SidebarGroupActions {
 }
 
 type GroupEntry = Extract<SidebarEntry, { group: ThreadGroup }>;
-type ShelfKey = 'pinned' | 'older' | 'archived';
+type ShelfKey = 'pinned' | 'settled';
+const SETTLED_PAGE = 25, CARD_DELAY_MS = 350;
 const NO_DETAILS: ReadonlyMap<string, SidebarDetail> = new Map();
-const groupKey = (group: ThreadGroup) => `group:${group.id}`;
+const groupKey = (group: ThreadGroup, shelf?: ShelfKey) => `${shelf === 'settled' ? 'settled' : 'group'}:${group.id}`;
 
 export function ShellSidebar({
   elementRef,
@@ -80,8 +86,8 @@ export function ShellSidebar({
   settings,
   presentation,
   rename,
-  archive,
-  restore,
+  settle,
+  remove,
   askSide,
   openBeside,
   popOut,
@@ -95,7 +101,7 @@ export function ShellSidebar({
   preferences: UiPreferences;
   matching: Thread[];
   details?: ReadonlyMap<string, SidebarDetail>;
-  /** Archived chats that match the search. */
+  /** Chats put away before settling existed; they show as settled. */
   archived?: Thread[];
   /** One chat of each project. */
   projects?: Thread[];
@@ -116,8 +122,8 @@ export function ShellSidebar({
   settings: () => void;
   presentation: (thread: Thread, value: NonNullable<Thread['presentation']>) => Promise<boolean>;
   rename: (thread: Thread) => void;
-  archive: (id: string) => void;
-  restore?: (id: string) => void;
+  settle: (thread: Thread, settled: boolean) => void;
+  remove: (thread: Thread) => void;
   askSide?: (id: string) => void;
   openBeside?: (id: string) => void;
   popOut?: (id: string) => void;
@@ -169,23 +175,25 @@ export function ShellSidebar({
   const inProject = (item: Thread) => projectFilter === undefined || (item.projectId ?? null) === projectFilter;
   const filtered = matching.filter(inProject), filteredArchive = archived.filter(inProject);
 
-  const searching = search.trim().length > 0;
-  const { pinned, recent, older, children } = sidebarSections(filtered, searching ? -Infinity : now, selectedId);
+  const searching = search.trim().length > 0, archivedIds = new Set(filteredArchive.map(item => item.id));
+  const { pinned, active, settled, children } = sidebarSections([...filtered, ...filteredArchive], now, { archived: archivedIds, searching });
+  const [settledShown, setSettledShown] = useState(SETTLED_PAGE);
   // A search shows every match; the saved folds come back when it ends.
   const isOpen = (key: string, start: boolean) => searching || !(layout.folded[key] ?? !start);
-  const pinnedOpen = isOpen('pinned', true), olderOpen = isOpen('older', false), archivedOpen = isOpen('archived', false);
-  const groupOpen = (entry: GroupEntry, shelf?: ShelfKey) => isOpen(groupKey(entry.group), shelf !== 'older');
+  const pinnedOpen = isOpen('pinned', true), settledOpen = isOpen('settled', false);
+  const groupOpen = (entry: GroupEntry, shelf?: ShelfKey) => isOpen(groupKey(entry.group, shelf), shelf !== 'settled');
   const holdsOpenChat = (item: Thread) => item.id === selectedId || Boolean(children.get(item.id)?.some(child => child.id === selectedId));
   const withChildren = (item: Thread) => [item, ...visibleChildren(item, children.get(item.id), selectedId)];
   const shownRows = (entry: SidebarEntry, shelf?: ShelfKey) =>
     (entry.group ? entry.members.filter(item => groupOpen(entry, shelf) || holdsOpenChat(item)) : [entry.thread]).flatMap(withChildren);
+  // A closed or long shelf still shows the open chat.
+  const settledEntries = settled.filter((entry, index) => settledOpen && index < settledShown || (entry.group ? entry.members.some(holdsOpenChat) : holdsOpenChat(entry.thread)));
+  const settledRows = (entry: SidebarEntry) => settledOpen || !entry.group ? shownRows(entry, 'settled') : entry.members.filter(holdsOpenChat).flatMap(withChildren);
   const navigableThreads = [
     ...(pinnedOpen ? pinned.flatMap(entry => shownRows(entry, 'pinned')) : []),
-    ...recent.flatMap(entry => shownRows(entry)),
-    ...(olderOpen ? older.flatMap(entry => shownRows(entry, 'older')) : []),
-    ...(archivedOpen ? filteredArchive : []),
+    ...active.flatMap(entry => shownRows(entry)),
+    ...settledEntries.flatMap(settledRows),
   ];
-  const openRow = (id: string) => filteredArchive.some(item => item.id === id) ? restore?.(id) : select(id);
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
 
   const fallbackThreadIndex = selectedId ? navigableIndexes.get(selectedId) ?? 0 : 0;
@@ -203,7 +211,7 @@ export function ShellSidebar({
   const onRowOrderRef = useRef(onRowOrder);
   onRowOrderRef.current = onRowOrder;
   useLayoutEffect(() => {
-    onRowOrderRef.current?.(navigableThreads.flatMap(item => filteredArchive.includes(item) ? [] : [item.id]));
+    onRowOrderRef.current?.(navigableThreads.flatMap(item => archivedIds.has(item.id) ? [] : [item.id]));
   }, [rowOrderKey]);
 
   const found = filtered.length + filteredArchive.length;
@@ -231,36 +239,48 @@ export function ShellSidebar({
       .finally(() => { exportBusy.current = false; });
   };
 
-  // Pinning moves the row to another group, which remounts it and drops its focus.
+  // Pinning and settling move the row to another section, which remounts it and drops its focus.
   const movedRow = useRef<string | null>(null);
-  const pinnedKey = pinned.map(entry => entry.group ? entry.group.id : entry.thread.id).join(',');
+  const sectionKey = [pinned, settled].map(list => list.map(entry => entry.group ? entry.members.map(item => item.id).join('+') : entry.thread.id).join(',')).join('|');
   useLayoutEffect(() => {
     const id = movedRow.current;
     movedRow.current = null;
     if (!id || (document.activeElement && document.activeElement !== document.body)) return;
     const row = navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"] .thread-item`);
     (row ?? navRef.current?.querySelector<HTMLElement>('h2 button'))?.focus({ preventScroll: true });
-  }, [pinnedKey]);
+  }, [sectionKey]);
+  const settleRow = (item: Thread, next: boolean) => { movedRow.current = item.id; settle(item, next); announceTransition(`"${announcementTitle(item)}" ${next ? 'settled' : 'active again'}`); };
 
-  const renderMenu = (item: Thread) => (
+  const [card, setCard] = useState<{ item: Thread; anchor: HTMLElement } | null>(null);
+  const cardTimer = useRef<number>(0);
+  const point = (item: Thread, anchor: HTMLElement | null) => {
+    window.clearTimeout(cardTimer.current);
+    if (!anchor || menuId || dragged || mobile) setCard(null);
+    else if (card) { if (card.item.id !== item.id) setCard({ item, anchor }); }
+    else cardTimer.current = window.setTimeout(() => setCard({ item, anchor }), CARD_DELAY_MS);
+  };
+  useEffect(() => () => window.clearTimeout(cardTimer.current), []);
+
+  const renderMenu = (item: Thread, put?: ShelfKey) => { const away = archivedIds.has(item.id); return (
     <span className="sidebar-thread-menu-button">
       <ActionMenu
         label={`Options for ${displayThreadTitle(item)}`}
         icon={<MoreHorizontal size={14} aria-hidden="true" />}
         iconOnly
         open={menuId === item.id}
-        onOpenChange={open => setMenuId(open ? item.id : null)}
+        onOpenChange={open => { point(item, null); setMenuId(open ? item.id : null); }}
         menuClassName="sidebar-thread-options"
+        menuWidth={190}
         triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
-          ...(openBeside && item.id !== selectedId ? [{ id: 'beside', label: 'Open beside', icon: <Columns2 size={13} aria-hidden="true" />, onSelect: () => openBeside(item.id) }] : []),
-          ...(askSide && !item.sideParentId && !item.parentThreadId ? [{ id: 'side', label: 'Ask a side question', icon: <MessageCircle size={13} aria-hidden="true" />, onSelect: () => askSide(item.id) }] : []),
-          ...(popOut ? [{ id: 'window', label: 'Open in new window', icon: <AppWindow size={13} aria-hidden="true" />, onSelect: () => popOut(item.id) }] : []),
-          ...(groups && !item.sideParentId && !item.parentThreadId ? [
+          ...(openBeside && !away && item.id !== selectedId ? [{ id: 'beside', label: 'Open beside', icon: <Columns2 size={13} aria-hidden="true" />, onSelect: () => openBeside(item.id) }] : []),
+          ...(askSide && !away && !isChild(item) ? [{ id: 'side', label: 'Ask a side question', icon: <MessageCircle size={13} aria-hidden="true" />, onSelect: () => askSide(item.id) }] : []),
+          ...(popOut && !away ? [{ id: 'window', label: 'Open in new window', icon: <AppWindow size={13} aria-hidden="true" />, onSelect: () => popOut(item.id) }] : []),
+          ...(groups && !away && !isChild(item) ? [
             { id: 'group', label: item.group ? 'Move to group…' : 'Add to group…', icon: <FolderPlus size={13} aria-hidden="true" />, onSelect: () => groups.pick(item) },
             ...(item.group ? [{ id: 'ungroup', label: `Remove from ${item.group.name}`, icon: <FolderMinus size={13} aria-hidden="true" />, onSelect: () => groups.set(item, null) }] : []),
           ] : []),
-          { id: 'rename', label: 'Rename', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item) },
+          ...(away ? [] : [{ id: 'rename', label: 'Rename', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item) },
           {
             id: 'pin',
             label: item.presentation?.pinned ? 'Unpin' : 'Pin',
@@ -281,19 +301,28 @@ export function ShellSidebar({
               if (await presentation(item, { unread: next })) announceTransition(`"${announcementTitle(item)}" ${next ? 'marked unread' : 'marked read'}`);
             },
           },
-          { id: 'export', label: 'Export as Markdown', icon: <FileDown size={13} aria-hidden="true" />, onSelect: () => exportThread(item) },
-          {
-            id: 'archive',
-            label: 'Archive',
-            icon: <Archive size={13} aria-hidden="true" />,
-            disabled: Boolean(item.runId),
-            title: item.runId ? 'Stop the task before archiving.' : undefined,
-            onSelect: () => archive(item.id),
-          },
+          { id: 'export', label: 'Export as Markdown', icon: <FileDown size={13} aria-hidden="true" />, onSelect: () => exportThread(item) }]),
+          ...(isChild(item) ? [] : [{
+            id: 'settle',
+            label: put === 'settled' ? 'Un-settle' : 'Settle',
+            icon: put === 'settled' ? <Undo2 size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />,
+            disabled: put !== 'settled' && isWorking(item),
+            title: put !== 'settled' && isWorking(item) ? 'Stop the agent before you settle this thread' : undefined,
+            onSelect: () => settleRow(item, put !== 'settled'),
+          }]),
+          // A subagent goes with the chat that started it.
+          ...(item.kind === 'delegate' ? [] : [{
+            id: 'delete',
+            label: 'Delete…',
+            icon: <Trash2 size={13} aria-hidden="true" />,
+            disabled: isWorking(item),
+            title: isWorking(item) ? 'Stop the agent before you delete this thread' : undefined,
+            onSelect: () => remove(item),
+          }]),
         ]}
       />
     </span>
-  );
+  ); };
 
   const onRowKeyDown = (item: Thread) => (event: KeyboardEvent) => {
     if (document.querySelector('dialog[open]')) return;
@@ -312,34 +341,34 @@ export function ShellSidebar({
     focusThreadRow(next);
   };
 
-  const row = (item: Thread, kind?: 'child' | 'archived') => {
-    const index = navigableIndexes.get(item.id);
+  const row = (item: Thread, shelf?: ShelfKey, child = false) => {
+    const index = navigableIndexes.get(item.id), away = archivedIds.has(item.id), put = shelf === 'settled';
     return <SidebarThreadRow
       key={item.id}
       item={item}
       detail={details.get(item.id)}
       helpers={children.get(item.id)?.length}
-      child={kind === 'child'}
-      archived={kind === 'archived'}
+      child={child}
+      settled={put && !child}
       selected={item.id === selectedId}
-      modelName={item.modelId ? modelName?.(item.modelId) : undefined}
       search={search}
       now={now}
       preferences={preferences}
-      shortcut={positionalShortcuts && kind !== 'archived' && index !== undefined && index < 9 ? ariaKeyShortcuts([`thread-sidebar-${index + 1}`], preferences.keybindings) : ''}
+      shortcut={positionalShortcuts && !away && index !== undefined && index < 9 ? ariaKeyShortcuts([`thread-sidebar-${index + 1}`], preferences.keybindings) : ''}
       tabIndex={index === rovingThreadIndex ? 0 : -1}
       focused={focusedThreadId === item.id}
       onFocus={() => { setFocusedThreadId(item.id); if (index !== undefined) setActiveThreadIndex(index); }}
       onBlur={() => setFocusedThreadId(null)}
       onKeyDown={onRowKeyDown(item)}
-      onOpen={() => { openRow(item.id); setMenuId(null); }}
-      onMenu={() => { if (kind !== 'archived') setMenuId(item.id); }}
-      archive={() => kind === 'archived' ? restore?.(item.id) : archive(item.id)}
-      menu={kind === 'archived' ? undefined : renderMenu(item)}
-      drag={groups && !kind && !mobile ? { start: () => setDragged(item), end: () => { setDragged(null); setDropTarget(null); } } : undefined}
+      onOpen={() => { select(item.id); setMenuId(null); point(item, null); }}
+      onMenu={() => { point(item, null); setMenuId(item.id); }}
+      onPoint={anchor => point(item, anchor)}
+      settle={child ? undefined : () => { point(item, null); settleRow(item, !put); }}
+      menu={renderMenu(item, shelf)}
+      drag={groups && !child && !away && !mobile ? { start: () => setDragged(item), end: () => { setDragged(null); setDropTarget(null); } } : undefined}
     />;
   };
-  const rows = (item: Thread) => [row(item), ...visibleChildren(item, children.get(item.id), selectedId).map(child => row(child, 'child'))];
+  const rows = (item: Thread, shelf?: ShelfKey) => [row(item, shelf), ...visibleChildren(item, children.get(item.id), selectedId).map(child => row(child, shelf, true))];
 
   // A chat dropped on a group joins it; dropped anywhere else in the list it leaves its group.
   const dropOn = (group: ThreadGroup | null) => ({
@@ -362,12 +391,12 @@ export function ShellSidebar({
 
   const animateFold = preferences.panelAnimations && preferences.motionDuration > 0;
   const groupBlock = (entry: GroupEntry, shelfKey?: ShelfKey) => {
-    const { group, members } = entry, open = groupOpen(entry, shelfKey), key = groupKey(group), status = open ? undefined : groupStatus(members);
+    const { group, members } = entry, open = groupOpen(entry, shelfKey), key = groupKey(group, shelfKey), status = open ? undefined : groupStatus(members);
     const newest = members.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
     const homes = [...new Map(members.map(item => [item.projectId ?? null, item])).values()];
     const createIn = (item: Thread) => groups?.create(group, item.projectId ?? null);
     return (
-      <section key={key} className="thread-group" data-group={group.id} data-drop={dropTarget === group.id || undefined} aria-label={`Group ${group.name}`} {...dropOn(group)}>
+      <section key={key} className="thread-group" data-group={group.id} data-settled={shelfKey === 'settled' || undefined} data-drop={dropTarget === group.id || undefined} aria-label={`Group ${group.name}`} {...dropOn(group)}>
         <div className="thread-group-heading" onContextMenu={event => { if (!groups) return; event.preventDefault(); setMenuId(key); }}>
           <button type="button" aria-expanded={open} onClick={() => { setMenuId(null); setFolded(key, open); }}>
             <ChevronRight size={12} aria-hidden="true" />
@@ -385,6 +414,7 @@ export function ShellSidebar({
               open={menuId === key}
               onOpenChange={next => setMenuId(next ? key : null)}
               menuClassName="sidebar-thread-options"
+              menuWidth={190}
               items={[
                 ...homes.map(item => ({
                   id: `new:${item.projectId ?? ''}`,
@@ -392,19 +422,23 @@ export function ShellSidebar({
                   icon: homes.length > 1 ? <ProjectIcon project={item} preferences={preferences} /> : <SquarePen size={13} aria-hidden="true" />,
                   onSelect: () => createIn(item),
                 })),
+                shelfKey === 'settled'
+                  ? { id: 'settle', label: 'Un-settle all', icon: <Undo2 size={13} aria-hidden="true" />, onSelect: () => members.forEach(item => settle(item, false)) }
+                  : { id: 'settle', label: 'Settle all', icon: <Check size={13} aria-hidden="true" />, disabled: members.some(isWorking), title: members.some(isWorking) ? 'Stop the agents in this group first' : undefined, onSelect: () => members.forEach(item => settle(item, true)) },
                 { id: 'rename', label: 'Rename group', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => groups.rename(group, newest) },
                 { id: 'dissolve', label: 'Ungroup chats', icon: <Ungroup size={13} aria-hidden="true" />, onSelect: () => groups.dissolve(newest) },
               ]}
             /></span>
           </span>}
         </div>
-        {!open && members.filter(holdsOpenChat).flatMap(rows)}
-        <MotionRegion open={open} animate={animateFold} className="thread-group-content">{open && members.flatMap(rows)}</MotionRegion>
+        {!open && members.filter(holdsOpenChat).flatMap(item => rows(item, shelfKey))}
+        <MotionRegion open={open} animate={animateFold} className="thread-group-content">{open && members.flatMap(item => rows(item, shelfKey))}</MotionRegion>
       </section>
     );
   };
-  const entries = (list: SidebarEntry[], shelfKey?: ShelfKey) => list.flatMap(entry => entry.group ? [groupBlock(entry, shelfKey)] : rows(entry.thread));
+  const entries = (list: SidebarEntry[], shelfKey?: ShelfKey) => list.flatMap(entry => entry.group ? [groupBlock(entry, shelfKey)] : rows(entry.thread, shelfKey));
   const size = (list: SidebarEntry[]) => list.reduce((total, entry) => total + (entry.group ? entry.members.length : 1), 0);
+  const settledTop = (entry: SidebarEntry) => (entry.group ? entry.members.filter(holdsOpenChat) : [entry.thread]).flatMap(item => rows(item, 'settled'));
   const shelf = (key: ShelfKey, label: string, count: number, open: boolean, content: () => ReactNode) => (
     <section className="thread-shelf" data-shelf={key}>
       <h2>
@@ -414,7 +448,8 @@ export function ShellSidebar({
           <ChevronRight size={12} aria-hidden="true" />
         </button>
       </h2>
-      <MotionRegion open={open} animate={animateFold} className="thread-shelf-content">{(open || key !== 'archived') && content()}</MotionRegion>
+      <MotionRegion open={open} animate={animateFold} className="thread-shelf-content">{(open || key !== 'settled') && content()}</MotionRegion>
+      {!open && key === 'settled' && settledEntries.flatMap(settledTop)}
     </section>
   );
   const filterName = projectFilter === undefined ? undefined : projects.find(item => (item.projectId ?? null) === projectFilter)?.projectName ?? 'No project';
@@ -462,17 +497,19 @@ export function ShellSidebar({
         liveStatus={liveStatus}
         navigableThreads={navigableThreads}
         focusThreadRow={focusThreadRow}
-        select={openRow}
+        select={select}
         closeThreadMenus={() => setMenuId(null)}
       />
       {filterName && <div className="sidebar-filter-note"><span>Only {filterName}</span><button type="button" onClick={() => setProjectFilter(undefined)}>Show all</button></div>}
-      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef} data-drop={dropTarget === '' || undefined} {...dropOn(null)}>
+      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef} onScroll={() => setCard(null)} data-drop={dropTarget === '' || undefined} {...dropOn(null)}>
         {pinned.length > 0 && shelf('pinned', 'Pinned', size(pinned), pinnedOpen, () => entries(pinned, 'pinned'))}
-        {entries(recent)}
-        {(older.length > 0 || filteredArchive.length > 0) && <div className="thread-shelves-end">
-          {older.length > 0 && shelf('older', 'Older', size(older), olderOpen, () => entries(older, 'older'))}
-          {filteredArchive.length > 0 && shelf('archived', 'Archived', filteredArchive.length, archivedOpen, () => filteredArchive.map(item => row(item, 'archived')))}
-        </div>}
+        {entries(active)}
+        {settled.length > 0 && shelf('settled', 'Settled', size(settled), settledOpen, () => <>
+          {entries(settledEntries, 'settled')}
+          {settled.length > settledShown && <button type="button" className="thread-shelf-more" onClick={() => setSettledShown(count => count + SETTLED_PAGE)}>
+            <ChevronRight size={12} aria-hidden="true" />Show {Math.min(SETTLED_PAGE, settled.length - settledShown)} more
+          </button>}
+        </>)}
         {loaded && !found && (
           <div className="sidebar-empty">
             <span>{searching ? 'No matching threads.' : 'Your threads will appear here.'}</span>
@@ -484,6 +521,7 @@ export function ShellSidebar({
           </div>
         )}
       </nav>
+      {card && <SidebarThreadCard item={card.item} anchor={card.anchor} detail={details.get(card.item.id)} modelName={card.item.modelId ? modelName?.(card.item.modelId) : undefined} now={now} preferences={preferences} />}
       <div className="sidebar-footer">
         <button
           type="button"

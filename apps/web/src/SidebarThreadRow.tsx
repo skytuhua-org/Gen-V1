@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react';
-import { Archive, ArchiveRestore, Bot, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerDownRight, MessageCircle, MessagesSquare } from 'lucide-react';
+import { Bot, Check, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerDownRight, MessageCircle, MessagesSquare, Undo2 } from 'lucide-react';
 import type { ThreadNavigationRow as Thread } from '../../../packages/contracts/shell-read-models';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
 import { displayThreadTitle } from './thread-title';
@@ -8,7 +8,7 @@ import { projectColor } from './project-colors';
 import { ProviderIcon } from './provider-icons';
 import { isWorking, sidebarStatus, type SidebarDetail, type SidebarStatus } from './sidebar-rows';
 
-const threadAge = (value: string, now: number) => {
+export const threadAge = (value: string, now: number) => {
   const date = Date.parse(value);
   if (!Number.isFinite(date)) return 'Unknown';
   const minutes = Math.max(0, Math.floor((now - date) / 60000));
@@ -53,31 +53,14 @@ const marked = (text: string, search: string) => {
     part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text);
 };
 
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
-const day = (value: string) => new Date(value).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-
-/** Everything that helps to recognise a chat, one fact per line. */
-function rowHelp(item: Thread, detail: SidebarDetail | undefined, modelName: string | undefined, now: number): string {
-  const age = threadAge(item.updatedAt, now), files = detail?.files ?? [], title = displayThreadTitle(item);
-  return [
-    title,
-    [item.projectName || 'No project', item.group && `Group: ${item.group.name}`].filter(Boolean).join(' · '),
-    [modelName ?? item.modelId?.split('/').at(-1), detail && plural(detail.messages, 'message')].filter(Boolean).join(' · '),
-    `Started ${day(item.createdAt)} · Used ${age === 'now' ? 'just now' : `${age} ago`}`,
-    files.length > 0 && `Changed ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`,
-    detail?.first && detail.first !== title && `First message: ${detail.first.length > 160 ? detail.first.slice(0, 160) + '…' : detail.first}`,
-  ].filter(Boolean).join('\n');
-}
-
-export function SidebarThreadRow({ item, detail, helpers = 0, child, archived, selected, modelName, search, now, preferences, shortcut, tabIndex, focused, onFocus, onBlur, onKeyDown, onOpen, onMenu, archive, menu, drag }: {
+export function SidebarThreadRow({ item, detail, helpers = 0, child, settled, selected, search, now, preferences, shortcut, tabIndex, focused, onFocus, onBlur, onKeyDown, onOpen, onMenu, onPoint, settle, menu, drag }: {
   item: Thread;
   detail?: SidebarDetail;
   /** Side chats and helpers that belong to this chat. */
   helpers?: number;
   child?: boolean;
-  archived?: boolean;
+  settled?: boolean;
   selected: boolean;
-  modelName?: string;
   search: string;
   now: number;
   preferences: UiPreferences;
@@ -89,19 +72,21 @@ export function SidebarThreadRow({ item, detail, helpers = 0, child, archived, s
   onKeyDown: (event: React.KeyboardEvent) => void;
   onOpen: () => void;
   onMenu: () => void;
-  archive: () => void;
+  /** The pointer rests on the row, or leaves it or moves to its buttons. */
+  onPoint?: (row: HTMLElement | null) => void;
+  settle?: () => void;
   menu?: ReactNode;
   drag?: { start: () => void; end: () => void };
 }) {
-  const status = archived ? undefined : sidebarStatus(item), title = displayThreadTitle(item);
-  const age = threadAge(status === 'working' ? detail?.startedAt ?? item.updatedAt : item.updatedAt, now);
+  const status = sidebarStatus(item), title = displayThreadTitle(item), oneLine = child || settled;
   const provider = item.modelId?.split('/')[0];
   return (
     <div
       data-thread-id={item.id}
       className={`sidebar-thread-row ${selected ? 'active' : ''}`}
       data-child={child || undefined}
-      data-archived={archived || undefined}
+      data-settled={settled || undefined}
+      data-status={status}
       draggable={Boolean(drag)}
       onDragStart={event => {
         event.dataTransfer.effectAllowed = 'move';
@@ -109,6 +94,8 @@ export function SidebarThreadRow({ item, detail, helpers = 0, child, archived, s
         drag?.start();
       }}
       onDragEnd={drag?.end}
+      onPointerOver={event => onPoint?.((event.target as Element).closest('.sidebar-thread-actions') ? null : event.currentTarget)}
+      onPointerLeave={() => onPoint?.(null)}
       onFocus={onFocus}
       onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onBlur(); }}
       onContextMenu={event => { event.preventDefault(); onMenu(); }}
@@ -117,10 +104,8 @@ export function SidebarThreadRow({ item, detail, helpers = 0, child, archived, s
         type="button"
         className="thread-item"
         data-escape-scope="true"
-        data-tooltip={archived ? `Restore and open\n${rowHelp(item, detail, modelName, now)}` : rowHelp(item, detail, modelName, now)}
-        data-tooltip-side="right"
         aria-keyshortcuts={shortcut || undefined}
-        aria-label={archived ? `Restore and open ${title}` : threadRowLabel(item)}
+        aria-label={threadRowLabel(item)}
         aria-description={[item.projectName || 'No project', detail?.note].filter(Boolean).join('. ')}
         aria-current={selected ? 'page' : undefined}
         tabIndex={tabIndex}
@@ -129,8 +114,8 @@ export function SidebarThreadRow({ item, detail, helpers = 0, child, archived, s
       >
         {child ? <span className="thread-child-icon" aria-hidden="true">{item.sideParentId ? <MessageCircle size={12} /> : <Bot size={12} />}</span> : <ProjectIcon project={item} preferences={preferences} />}
         <span className="thread-item-title">{marked(title, search)}</span>
-        {status ? <StatusIcon status={status}>{age}</StatusIcon> : <time className="thread-item-status" dateTime={item.updatedAt}>{age}</time>}
-        {!child && !archived && <span className="thread-item-more">
+        {status ? <StatusIcon status={status} /> : <time className="thread-item-status" dateTime={item.updatedAt}>{threadAge(item.updatedAt, now)}</time>}
+        {!oneLine && <span className="thread-item-more">
           <span className="thread-item-note" data-tone={detail?.tone}>{detail?.note ? marked(detail.note, search) : 'No messages yet'}</span>
           {helpers > 0 && <span className="thread-item-helpers" aria-hidden="true"><CornerDownRight size={11} />{helpers}</span>}
           {provider && <ProviderIcon provider={provider} size={13} />}
@@ -138,18 +123,18 @@ export function SidebarThreadRow({ item, detail, helpers = 0, child, archived, s
         <span className="sr-only thread-item-state">{threadStatus(item)}</span>
       </button>
       <span className="sidebar-thread-actions">
-        <button
+        {menu}
+        {settle && <button
           type="button"
           className="sidebar-row-action"
-          aria-label={`${archived ? 'Restore' : 'Archive'} ${title}`}
-          title={archived ? 'Restore' : item.runId ? 'Stop the task before archiving.' : 'Archive'}
-          disabled={!archived && Boolean(item.runId)}
+          aria-label={`${settled ? 'Un-settle' : 'Settle'} ${title}`}
+          title={settled ? 'Un-settle thread' : item.runId ? 'Stop the agent before you settle this thread' : 'Settle thread'}
+          disabled={!settled && Boolean(item.runId)}
           tabIndex={focused ? 0 : -1}
-          onClick={archive}
+          onClick={settle}
         >
-          {archived ? <ArchiveRestore size={13} aria-hidden="true" /> : <Archive size={13} aria-hidden="true" />}
-        </button>
-        {menu}
+          {settled ? <Undo2 size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+        </button>}
       </span>
     </div>
   );

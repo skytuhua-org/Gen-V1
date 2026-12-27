@@ -146,3 +146,6 @@
 }
 
 .ui-tooltip[data-opening="pointer-warm"] { animation:none!important; }
+
+/* A tooltip with rows, beside what it describes. */
+.ui-hover-card { position: fixed; z-index: var(--ui-popup-layer); border: 1px solid var(--border, #333); border-radius: 10px; background: var(--surface, #1a1a1a); color: var(--text, #f4f4f4); box-shadow: var(--elevation, 0 8px 28px rgb(0 0 0 / .35)); pointer-events: none; }

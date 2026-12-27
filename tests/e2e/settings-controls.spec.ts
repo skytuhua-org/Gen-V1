@@ -533,7 +533,7 @@ for(const theme of ['dark','light'] as const) test(`${theme} short narrow settin
 for (const [theme, width] of [['dark', 1440], ['light', 1440], ['dark', 390], ['light', 390]] as const) test(`all Settings sections remain clear and reachable ${theme} ${width}`, async ({page}, info) => {
   await page.setViewportSize({width, height: 900}); await page.emulateMedia({reducedMotion: 'reduce'});
   const host = await openSettings(page, theme), picker = host.dialog.getByRole('combobox', {name: 'Settings section', exact: true});
-  const sections = ['General', 'Appearance', 'Chat', 'Keyboard shortcuts', 'Providers', 'Tools', 'Instructions and hooks', 'Projects and files', 'Protected files', 'Environment variables', 'Archived threads', 'About'];
+  const sections = ['General', 'Appearance', 'Chat', 'Keyboard shortcuts', 'Providers', 'Tools', 'Instructions and hooks', 'Projects and files', 'Protected files', 'Environment variables', 'About'];
   if (width < 700) await expect(picker).toBeVisible(); else await expect(host.nav).toBeVisible();
   for (const [index, label] of sections.entries()) {
     if (width < 700) { await picker.click(); await host.dialog.getByRole('option', {name: label, exact: true}).click(); }

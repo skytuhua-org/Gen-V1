@@ -19,7 +19,7 @@ const STATUS_WORDS: Readonly<Record<number, string>> = {
 
 /** Converts errors (including raw HTTP status strings) into plain words. */
 export function plainErrorText(cause: unknown, fallback: string): string {
-  const raw = errorMessage(cause, fallback).trim();
+  const raw = (typeof cause === 'string' ? cause : errorMessage(cause, fallback)).trim();
   if (!raw) return fallback;
   const statusMatch =
     /^Request failed\s*\((\d{3})\)\.?$/i.exec(raw) ??

@@ -29,7 +29,8 @@ export interface PlanningHooks {
    * 'planning_child' actor role; the host supplies a no-op when disabled. */
   observeTool?: (call: ToolCall, parent: RunContext, execute: () => Promise<unknown>) => Promise<unknown>;
 }
-export interface DelegationResult { commandId: string; jobs: AgentJob[] }
+export interface DelegationResult { commandId: string; jobs: AgentJob[]; /** What each subagent answered, for the parent model. */ reports?: { name: string; report: string }[] }
+const REPORT_LIMIT = 16_384;
 type Batch = PlanningBatch;
 interface ActiveJob {
   id: string; parent: RunContext; child: RunContext; signal: AbortSignal; runtime?: RuntimeAdapter;
@@ -191,8 +192,8 @@ export class PlanningCoordinator {
     const existing = storedPlanningBatch(this.hooks.store, args.commandId);
     if (existing) {
       if (existing.threadId !== ctx.threadId || existing.hash !== digest(args)) throw new HarnessError('DUPLICATE_COMMAND', 'Delegation ID reused with different content');
-      if (existing.status === 'completed' && existing.result) return existing.result;
-      if (existing.status === 'pending' && this.batches.has(args.commandId)) return this.batches.get(args.commandId)!;
+      if (existing.status === 'completed' && existing.result) return this.withReports(existing.result);
+      if (existing.status === 'pending' && this.batches.has(args.commandId)) return this.batches.get(args.commandId)!.then(result => this.withReports(result));
       throw new HarnessError('DELEGATION_INTERRUPTED', 'The earlier delegation was interrupted. Use a new explicit command ID to authorize new work.');
     }
     if (this.active.size + args.tasks.length > 3) throw new HarnessError('AGENT_LIMIT', 'At most three auxiliary readers may work at once');
@@ -226,7 +227,15 @@ export class PlanningCoordinator {
     const resources = storedPlanningResources(this.hooks.store, ctx.threadId).map(grant => ({ ...grant, writable: false }));
     const promise = this.runBatch(ctx, args, jobs, thread.modelId,accountId, resources, signal, batch);
     this.batches.set(args.commandId, promise);
-    try { return await promise; } finally { if (this.batches.get(args.commandId) === promise) this.batches.delete(args.commandId); }
+    try { return this.withReports(await promise); } finally { if (this.batches.get(args.commandId) === promise) this.batches.delete(args.commandId); }
+  }
+  /** The answers live in the subagents' own chats; the stored batch keeps only their state. */
+  private withReports(result: DelegationResult): DelegationResult {
+    return { ...result, reports: result.jobs.map(job => {
+      const answer = job.childThreadId ? this.hooks.store.messagesFor(job.childThreadId).messages.findLast(message => message.role === 'assistant' && message.content.trim())?.content ?? '' : '';
+      const text = [['failed', 'cancelled', 'interrupted'].includes(job.status) && `This subagent did not finish (${job.status}).`, job.error, job.summary && !answer.includes(job.summary) && job.summary, answer].filter(Boolean).join('\n\n') || 'No answer.';
+      return { name: job.name, report: text.length > REPORT_LIMIT ? `${text.slice(0, REPORT_LIMIT)}\n[Shortened]` : text };
+    }) };
   }
   private async runBatch(ctx: RunContext, args: DelegateArgs, jobs: AgentJob[], modelId: string,accountId:string|null, resources: ResourceGrant[], signal: AbortSignal, batch: Batch): Promise<DelegationResult> {
     await Promise.all(jobs.map((job, index) => this.runJob(ctx, args.tasks[index], job, modelId,accountId, resources, signal)));

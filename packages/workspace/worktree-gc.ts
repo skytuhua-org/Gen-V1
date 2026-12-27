@@ -86,6 +86,51 @@ async function worktreeClean(executable: string, gitDirectory: string, worktree:
   }
 }
 
+async function removeWorktree(executable: string, binding: WorkspaceBinding): Promise<void> {
+  // The host pin marker is host metadata, not user content; plain
+  // worktree removal refuses untracked files, so the marker is retired
+  // first. Everything else untracked or ignored already failed the probe.
+  // The marker bytes are captured first so any removal failure restores
+  // the exact production guard state: a preserved worktree must never
+  // lose its path-guard protection because collection was attempted.
+  const markerPath = join(binding.path, ".harness-directory-guard");
+  const markerBytes = await readFile(markerPath).catch(() => null);
+  let markerRetired = false;
+  try {
+    await rm(markerPath, { force: true });
+    markerRetired = markerBytes !== null;
+    // Plain removal — never forced: Git re-checks cleanliness itself, so a
+    // worktree that gained changes after the status probe is still refused.
+    // The branch is deliberately never deleted; refs are recovery paths.
+    await nativeGit(executable, binding.commonDirectory, undefined, ["worktree", "remove", binding.path], new AbortController().signal);
+    const gone = await lstat(binding.path).catch(() => null);
+    if (gone) throw new HarnessError("WORKTREE_GC_INCOMPLETE", "Managed worktree directory survived removal.");
+  } catch (removalFailure) {
+    if (markerRetired && markerBytes !== null) await writeFile(markerPath, markerBytes).catch(() => null);
+    throw removalFailure;
+  }
+}
+
+/** The managed working copies of these conversations. */
+export function workingCopiesOf(store: Store, threadIds: ReadonlySet<string>): WorkspaceBinding[] {
+  const root = join(store.dataDir, "worktrees");
+  return scanWorkspaceBindings(store).map(item => item.binding as WorkspaceBinding).filter(binding => threadIds.has(binding.threadId) && inside(root, binding.path));
+}
+
+/** Removes working copies of deleted conversations. One with unsaved work, or commits that no branch keeps, stays on disk; its path is returned. */
+export async function removeWorkingCopies(store: Store, copies: readonly WorkspaceBinding[], executable = "git"): Promise<string[]> {
+  const kept: string[] = [], used = new Set(scanWorkspaceBindings(store).map(item => (item.binding as WorkspaceBinding).path));
+  for (const binding of copies) {
+    if (used.has(binding.path) || !await lstat(binding.path).catch(() => null)) continue;
+    try {
+      if (!sameIdentity(await directoryIdentity(binding.path), binding.identity) || !await worktreeClean(executable, binding.gitDirectory, binding.path)) throw new HarnessError("WORKTREE_KEPT", "This working copy has unsaved work.");
+      await nativeGit(executable, binding.gitDirectory, binding.path, ["symbolic-ref", "HEAD"], new AbortController().signal);
+      await removeWorktree(executable, binding);
+    } catch { kept.push(binding.path); }
+  }
+  return kept;
+}
+
 /** Collect finished managed working copies whose owning thread is terminal and
  * inactive. Eligibility is restricted to the exact managed-child terminal
  * lifecycle: only delegate child threads, whose transcripts are read-only once
@@ -129,28 +174,7 @@ export async function collectWorktreeGarbage(store: Store, options: WorktreeGcOp
       if (report.removed + report.deferred >= batchLimit) { report.deferred++; entry.outcome = "unverified"; entry.reason = "batch limit reached"; continue; }
       if (dryRun) { entry.outcome = "would-remove"; report.removed++; continue; }
 
-      // The host pin marker is host metadata, not user content; plain
-      // worktree removal refuses untracked files, so the marker is retired
-      // first. Everything else untracked or ignored already failed the probe.
-      // The marker bytes are captured first so any removal failure restores
-      // the exact production guard state: a preserved worktree must never
-      // lose its path-guard protection because collection was attempted.
-      const markerPath = join(binding.path, ".harness-directory-guard");
-      const markerBytes = await readFile(markerPath).catch(() => null);
-      let markerRetired = false;
-      try {
-        await rm(markerPath, { force: true });
-        markerRetired = markerBytes !== null;
-        // Plain removal — never forced: Git re-checks cleanliness itself, so a
-        // worktree that gained changes after the status probe is still refused.
-        // The branch is deliberately never deleted; refs are recovery paths.
-        await nativeGit(executable, binding.commonDirectory, undefined, ["worktree", "remove", binding.path], new AbortController().signal);
-        const gone = await lstat(binding.path).catch(() => null);
-        if (gone) throw new HarnessError("WORKTREE_GC_INCOMPLETE", "Managed worktree directory survived removal.");
-      } catch (removalFailure) {
-        if (markerRetired && markerBytes !== null) await writeFile(markerPath, markerBytes).catch(() => null);
-        throw removalFailure;
-      }
+      await removeWorktree(executable, binding);
       entry.outcome = "removed";
       report.removed++;
     } catch (error) {

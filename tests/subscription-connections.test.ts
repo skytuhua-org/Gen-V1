@@ -133,7 +133,7 @@ describe('subscription connection boundaries', () => {
   it.each(['github-copilot', 'xai'])('passes %s through only the OAuth login method', async provider => {
     const { runtime } = fakeSdk();
     await loginSubscription({ dataDir: 'fake-data', provider, interaction: interaction() });
-    expect(runtime.login).toHaveBeenCalledWith(provider, 'oauth', expect.anything(), expect.objectContaining({ agentName: 'Generative Harness' }));
+    expect(runtime.login).toHaveBeenCalledWith(provider, 'oauth', expect.anything(), expect.objectContaining({ agentName: 'Gen V1' }));
   });
 
   it('validates device URLs before exposing them to the caller', async () => {

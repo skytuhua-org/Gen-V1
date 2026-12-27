@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { version } from '../../../../package.json';
 import type { UiPreferences } from '../../../../packages/contracts/preferences';
-import { command } from '../api';
 import { useDesktop } from '../desktop-context';
 import { HookSettings } from '../HookSettings';
 import { IntegrationSettings } from '../IntegrationSettings';
@@ -11,7 +10,6 @@ import { SettingsTransfer } from '../SettingsTransfer';
 import { SkillLibrary } from '../SkillLibrary';
 import { UpdateControl } from '../UpdateControl';
 import type { SettingsData } from '../settings-data';
-import { settingsOperation } from '../settings-operations';
 import { GrantResources } from '../GrantResources';
 import {
   PREFERENCE_ROWS,
@@ -123,73 +121,6 @@ export function ProjectsPage({
           setError={setError}
           refresh={guardedRefresh}
         />
-      )}
-    </SettingsSection>
-  );
-}
-
-export function ArchivedPage({
-  data,
-  busy,
-  setBusy,
-  setError,
-  guardedRefresh,
-}: {
-  data: SettingsData;
-  busy: boolean;
-  setBusy: (value: boolean) => void;
-  setError: (message: string) => void;
-  guardedRefresh: () => Promise<void>;
-}) {
-  const total = data.counts.archivedThreads;
-  return (
-    <SettingsSection
-      title="Archived threads"
-      id="archive"
-      description="Restore a thread to bring it back to the sidebar."
-      action={<span className="settings-state">{total > 0 ? `${total} archived` : 'None'}</span>}
-    >
-      {total === 0 ? (
-        <div className="settings-row">
-          <div className="settings-row-copy">
-            <p>No archived threads yet.</p>
-          </div>
-        </div>
-      ) : (
-        <div className="settings-records">
-          {total !== data.archivedThreads.length ? (
-            <p className="settings-empty">Showing {data.archivedThreads.length} of {total} archived threads.</p>
-          ) : null}
-          {data.archivedThreads.length ? (
-            data.archivedThreads.map(thread => (
-              <div className="settings-row" key={thread.id}>
-                <div className="settings-row-copy">
-                  <h3>{thread.title}</h3>
-                  {thread.projectName ? <p>{thread.projectName}</p> : null}
-                </div>
-                <div className="settings-row-control">
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setBusy(true);
-                      void settingsOperation(() => command('thread.restore', {}, thread.id).then(guardedRefresh))
-                        .catch(cause => setError(String(cause)))
-                        .finally(() => setBusy(false));
-                    }}
-                  >
-                    Restore
-                  </button>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="settings-empty-card">
-              <p>No archived threads are available here.</p>
-            </div>
-          )}
-        </div>
       )}
     </SettingsSection>
   );

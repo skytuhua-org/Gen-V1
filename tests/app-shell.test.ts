@@ -102,10 +102,11 @@ it('keeps a thread with unsaved widget edits mounted while another thread is ope
   await pw(widget).toBeVisible();
   await pw(widget).toHaveValue('unsaved');
   expect(await element!.evaluate(node => node.isConnected)).toBe(true);
-  // Archiving must ask before it can discard them.
-  await page.getByRole('button', {name: 'Archive First', exact: true}).click({force: true});
-  await pw(page.getByRole('dialog', {name: 'Unsaved edits'})).toBeVisible();
-  expect(host.commands.some(command => command.type === 'thread.archive')).toBe(false);
+  // Settling only moves the row; deleting asks first and names the unsaved edits.
+  await page.locator('[data-thread-id="a"] .thread-item').click({button: 'right'});
+  await page.getByRole('menuitem', {name: 'Delete…'}).click();
+  await pw(page.getByRole('dialog', {name: 'Delete this thread?'})).toContainText('unsaved edits are lost');
+  expect(host.commands.some(command => command.type === 'thread.delete')).toBe(false);
 });
 
 it('moves focus into the side panel when the shortcut opens it, and back when it closes', async () => {

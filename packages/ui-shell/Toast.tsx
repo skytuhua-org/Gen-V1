@@ -138,12 +138,15 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
     if (!portal) return;
     // The clearance only applies to the owner-registered dock while the stack is
     // not dialog-hosted; hidden, inert or detached owners measure as absent.
-    if (!dock || modal) { portal.style.paddingBottom = ''; return; }
+    if (!dock || modal) { portal.style.paddingBottom = portal.style.paddingLeft = portal.style.paddingRight = ''; return; }
     const update = () => {
       const rect = dock.isConnected ? dock.getBoundingClientRect() : null;
-      if (!rect || rect.height < 1 || dock.closest('[inert]') || dock.closest('[hidden]')) { portal.style.paddingBottom = ''; return; }
+      if (!rect || rect.height < 1 || dock.closest('[inert]') || dock.closest('[hidden]')) { portal.style.paddingBottom = portal.style.paddingLeft = portal.style.paddingRight = ''; return; }
       const clearance = Math.max(24, Math.ceil(window.innerHeight - rect.top + 12));
       portal.style.paddingBottom = `max(${clearance}px, env(safe-area-inset-bottom))`;
+      // Centered on the chat, not on the window: the sidebar and the side panel take space on one side.
+      portal.style.paddingLeft = `${Math.max(0, rect.left)}px`;
+      portal.style.paddingRight = `${Math.max(0, window.innerWidth - rect.right)}px`;
     };
     update();
     const observer = new ResizeObserver(update);
@@ -152,7 +155,7 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
       if (getComputedStyle(owner).display !== 'contents') observer.observe(owner);
     }
     window.addEventListener('resize', update);
-    return () => { observer.disconnect(); window.removeEventListener('resize', update); portal.style.paddingBottom = ''; };
+    return () => { observer.disconnect(); window.removeEventListener('resize', update); portal.style.paddingBottom = portal.style.paddingLeft = portal.style.paddingRight = ''; };
   }, [dock, modal, portal]);
   useEffect(() => { if (!list.length) setHovered(false); }, [list.length]);
   useLayoutEffect(() => {

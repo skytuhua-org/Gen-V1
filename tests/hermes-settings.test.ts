@@ -16,8 +16,8 @@ it('uses original cadence config and original skill schemas while retaining only
  const names=settings.hostTools!.map(tool=>tool.name);expect(names).toContain('task_finish');expect(names).toContain('agent_progress');expect(names).toContain('harness_session_search');expect(names).not.toContain('session_search');expect(names).not.toContain('skill_manage');expect(names).not.toContain('bash');
 });
 it.each([
- ['planning_child',PLANNING_CHILD_SYSTEM_PROMPT,['agent_progress','task_finish','repository_files','repository_search','repository_read','repository_status','repository_diff','repository_log','text_import','knowledge_publish'],4136,637],
- ['side',SIDE_SYSTEM_PROMPT,['task_finish'],368,554],
+ ['planning_child',PLANNING_CHILD_SYSTEM_PROMPT,['agent_progress','task_finish','repository_files','repository_search','repository_read','repository_status','repository_diff','repository_log','text_import','knowledge_publish'],4136,625],
+ ['side',SIDE_SYSTEM_PROMPT,['task_finish'],368,542],
 ] as const)('propagates the %s profile through Hermes settings',async(toolProfile,systemPrompt,names,toolBytes,promptBytes)=>{
  const store=await fixture(),input={threadId:'profiled',runId:'run',epoch:1,modelId:'openai/test',inputId:'input',prompt:'hello',resources:[],sessionPath:null,toolProfile} as StartRun;
  const settings=await hermesSettings(store,input),measure=(tools:NonNullable<typeof settings.hostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);

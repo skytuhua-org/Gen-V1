@@ -58,7 +58,7 @@ describe('structure-matched first-load feedback', () => {
       const skeleton = page.locator('.loading-state-skeleton');
       const before = await skeleton.boundingBox();
       const beforeStructure = await Promise.all(structure.map(selector => skeleton.locator(selector).first().boundingBox()));
-      expect(before?.width).toBe(Math.min(720,width-32));
+      expect(before?.width).toBe(Math.min(1010,width-32)-2);
       expect(before?.height).toBeGreaterThan(500);
       expect(await skeleton.isVisible()).toBe(false);
       expect(await page.getByRole('status').count()).toBe(0);

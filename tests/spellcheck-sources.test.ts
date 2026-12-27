@@ -15,14 +15,16 @@ test('the non-prose inputs keep spellCheck={false}', () => {
     expect(read(path), path).toContain('spellCheck={false}');
 });
 
-test('settings registers Check spelling + Spelling language in General', () => {
+test('settings registers Check spelling + Spelling language in Chat', () => {
   const source = read('apps/web/src/Settings.tsx');
+  const pages = read('apps/web/src/settings-pages/GeneralPages.tsx');
+  const controls = read('apps/web/src/settings-controls.tsx');
   const inventory = read('apps/web/src/settings-inventory.ts');
-  expect(inventory).toContain("row('composer-spellcheck', 'Check spelling', 'general', 'spelling spellcheck typo dictionary language')");
-  expect(inventory).toContain("row('spellcheck-language', 'Spelling language', 'general'");
-  expect(source).toContain('settings-row-reveal');
-  expect(source).toContain('inert={!preferences.composerSpellcheck}');
+  expect(inventory).toContain("row('composer-spellcheck', 'Check spelling', 'chat', 'spelling spellcheck typo dictionary language')");
+  expect(inventory).toContain("row('spellcheck-language', 'Spelling language', 'chat'");
+  expect(pages).toContain('settings-row-reveal');
+  expect(pages).toContain('inert={!preferences.composerSpellcheck}');
   expect(source).toContain("item.id !== 'spellcheck-language' || preferences.composerSpellcheck");
-  expect(source).toContain('spellcheckLanguages');
-  expect(read('apps/web/src/settings.css')).toContain('grid-template-rows:0fr');
+  expect(controls).toContain('spellcheckLanguages');
+  expect(read('apps/web/src/settings.css')).toMatch(/grid-template-rows:\s*0fr/);
 });

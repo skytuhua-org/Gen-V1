@@ -43,9 +43,8 @@ button.plan-step-summary:hover .plan-step-node { color:var(--text); border-color
 /* Flat layout: no nested boxes inside plan steps or agent lanes. */
 .plan-blockers { padding:0 0 0 10px; border-left:2px solid var(--pending); background:transparent; }
 .plan-branches { margin:8px 0; position:relative; }
-.plan-branches>.plan-agents { display:flex; flex-direction:column; gap:8px; padding:4px 0 0; border:0; }
+.plan-branches>.plan-agents { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:4px 16px; padding:4px 0 0; border:0; align-items:start; }
 .plan-agent { min-width:0; padding:6px 0 2px; background:transparent; border:0; border-radius:0; }
-.plan-agent+.plan-agent { border-top:1px solid var(--border); padding-top:10px; }
 .plan-agent-top { display:flex; gap:8px; align-items:start; flex-wrap:wrap; }
 .plan-agent-summary { display:grid; grid-template-columns:16px minmax(0,1fr) 14px; gap:8px; min-height:28px; flex:1 1 120px; min-width:0; text-align:left; padding:2px 4px 2px 0; align-items:start; }
 .plan-agent-summary>svg:first-child { margin-top:2px; color:var(--muted); }
@@ -71,7 +70,9 @@ button.plan-step-summary:hover .plan-step-node { color:var(--text); border-color
 @container (max-width:520px) {
   .plan-fact { margin:0 0 8px; }
   .plan-requirements li { flex-direction:column; gap:2px; }
-  .plan-agent-children { padding-left:8px; }
+  .plan-branches>.plan-agents { grid-template-columns:minmax(0,1fr); }
+  .plan-agent-details>.task-motion-inner { padding-left:0; }
+  .plan-agent-children { padding-left:6px; }
 }
 :root[data-density=touch] .plan-status button { min-height:44px; }
 :root[data-density=compact] .plan-status button { min-height:28px; }

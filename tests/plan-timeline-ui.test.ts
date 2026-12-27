@@ -109,19 +109,19 @@ describe("plan timeline presentation", () => {
     expect(html).not.toContain("checks verified");
   });
   it("distinguishes absent, invalid and empty plans", () => {
-    expect(render({ ...timelineSnapshot(), data: [] })).toContain("No plan yet");
+    expect(render({ ...timelineSnapshot(), data: [] })).toContain("Steps appear here when the agent creates a plan.");
     const invalid = timelineSnapshot();
     invalid.data[0].value = { version: 1 };
-    expect(render(invalid)).toContain("Plan unavailable");
+    expect(render(invalid)).toContain("This plan is unavailable. Ask the agent to refresh it.");
     const empty = timelineSnapshot();
     (empty.data[0].value as { steps: unknown[]; agents: unknown[] }).steps = [];
     (empty.data[0].value as { agents: unknown[] }).agents = [];
-    expect(render(empty)).toContain("No steps yet");
+    expect(render(empty)).toContain("No steps in this plan yet.");
   });
   it("does not render another thread’s plan", () => {
     expect(
       renderToStaticMarkup(createElement(PlanStatus, { snapshot: timelineSnapshot(), threadId: "other" })),
-    ).toContain("No plan yet");
+    ).toContain("Steps appear here when the agent creates a plan.");
   });
   it.each([
     "proposed",
@@ -179,7 +179,7 @@ describe("explicit disclosure choices", () => {
     // Switching away renders the other thread and back restores the exact choices.
     expect(
       renderToStaticMarkup(createElement(PlanStatus, { snapshot: timelineSnapshot(), threadId: "thread-b" })),
-    ).toContain("No plan yet");
+    ).toContain("Steps appear here when the agent creates a plan.");
     const back = withStorage(stored, () => render()).result;
     expect(summaryState(back, 'data-step-id="scope"')).toBe("true");
     expect(summaryState(back, 'data-agent-id="child"')).toBe("true");

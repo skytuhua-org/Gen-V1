@@ -12,7 +12,6 @@ export type SettingsSectionId =
   | 'projects'
   | 'protected-files'
   | 'environment'
-  | 'archived'
   | 'about';
 
 export interface SettingsInventoryRow {
@@ -60,7 +59,6 @@ export const SETTINGS_SECTIONS = [
   ['projects', 'Projects and files'],
   ['protected-files', 'Protected files'],
   ['environment', 'Environment variables'],
-  ['archived', 'Archived threads'],
   ['about', 'About'],
 ] as const satisfies readonly (readonly [SettingsSectionId, string])[];
 
@@ -68,7 +66,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
   { id: 'main', heading: 'Settings', headingHidden: true, sections: ['general', 'appearance', 'chat', 'keyboard-shortcuts'] },
   { id: 'agents', heading: 'Agents', sections: ['providers', 'tools', 'instructions'] },
   { id: 'code', heading: 'Code', sections: ['projects', 'protected-files', 'environment'] },
-  { id: 'more', heading: 'More', headingHidden: true, sections: ['archived', 'about'] },
+  { id: 'more', heading: 'More', headingHidden: true, sections: ['about'] },
 ];
 
 /** Old section ids still arrive from links and commands elsewhere in the app. */
@@ -151,8 +149,6 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('project-overview', 'Folders and files', 'projects', 'granted resources folders files permissions access add resource projects'),
   row('agent-file-protection', 'Protected files', 'protected-files', 'deny rules secret .env blocked files privacy'),
   row('harness-runtime', 'Environment variables', 'environment', 'environment variables secret terminal local runtime'),
-
-  row('archive', 'Archived threads', 'archived', 'archived restore recovery threads'),
 
   row('app-version', 'Version and updates', 'about', 'version update check restart'),
   row('settings-transfer', 'Export and import settings', 'about', 'export import backup restore json file transfer'),

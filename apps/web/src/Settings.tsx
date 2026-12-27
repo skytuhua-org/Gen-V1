@@ -24,7 +24,7 @@ import {
 import { SECTION_ICONS, SECTION_LABELS, SettingsNav } from './SettingsNav';
 import { persistSettingsChange, SettingsRefreshError, settleSettingsOperations } from './settings-operations';
 import { ChatPage, GeneralPage, ShortcutsPage } from './settings-pages/GeneralPages';
-import { AboutPage, ArchivedPage, InstructionsPage, ProjectsPage, ToolsPage } from './settings-pages/WorkspacePages';
+import { AboutPage, InstructionsPage, ProjectsPage, ToolsPage } from './settings-pages/WorkspacePages';
 import { buildSupportedSettings, searchSettings, type SupportedSettingRow } from './settings-registry';
 import { matchesShortcut } from './shell-layout';
 import './settings.css';
@@ -106,7 +106,7 @@ export function SettingsView({
   // Press `/` anywhere in Settings (outside text fields) to jump to search.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.defaultPrevented || event.isComposing || !matchesShortcut(event, chordFor('settings-focus-search'))) return;
       const target = event.target;
       if (target instanceof HTMLElement && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return;
       if (!settingsLayout.current?.closest('dialog[open]')) return;
@@ -347,7 +347,6 @@ export function SettingsView({
                 </div>
               </SettingsSection>
             ) : null}
-            {section === 'archived' ? <ArchivedPage data={data} busy={busy} setBusy={setBusy} setError={setError} guardedRefresh={guardedRefresh} /> : null}
             {section === 'about' ? <AboutPage data={data} preferences={preferences} persist={persist} /> : null}
           </div>
 

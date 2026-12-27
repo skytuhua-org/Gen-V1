@@ -17,7 +17,8 @@ import { getPreferences } from '../../../packages/contracts/preferences';
 import type { PanelBinding } from '../../../packages/contracts/workspace.ts';
 import { ApiError, bootstrap, command, getSnapshot, searchThreadMessages, subscribe } from './api';
 import { createPersonalAgentComposers, type ConversationComposerTarget } from './agents-workspace/composer';
-import { notifyThreadArchived } from './archive-notification';
+import { ChatStatus } from './ChatStatus';
+import type { ThreadNavigationRow } from '../../../packages/contracts/shell-read-models';
 import { Dialog, messageOf, SettingsWindow } from './app-panels';
 import { Composer, type PrepareThread, type ProjectSelection } from './Composer';
 import { canConnectFolder } from './ConnectFolderNotice';
@@ -51,7 +52,6 @@ import { animateTask, reducedMotion } from './task-motion';
 import type { TerminalExcerptComposer } from './TerminalBody';
 import { delegatedThread, hasPinnedAccount, threadParent } from './thread-helpers';
 import { dedupeReplayedFrames } from './thread-messages';
-import type { ThreadNavigationRow } from '../../../packages/contracts/shell-read-models';
 import { matchingThreads, type HistoricalThreadMatches } from './thread-search';
 import { changedFiles, sidebarDetails, threadGroups, threadProjects } from './sidebar-rows';
 import { ThreadGroupDialog } from './ThreadGroupDialog';
@@ -272,7 +272,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
     panelWasOpen.current = layout.rightPanelOpen;
   }, [layout.rightPanelOpen, preferences.panelAnimations, panelLeaving]);
 
-  const [confirmArchive, setConfirmArchive] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<ThreadNavigationRow | null>(null), [deletePending, setDeletePending] = useState(false), [deleteError, setDeleteError] = useState('');
   const [resourcePicker, setResourcePicker] = useState<{ threadId: string; opener: HTMLElement | null; session: number } | null>(null);
   const resourcePickerSession = useRef(0);
   const openResourcePicker = (threadId: string, opener: HTMLElement | null = document.activeElement as HTMLElement | null) =>
@@ -284,7 +284,6 @@ export function App({ chat }: { chat?: ChatOnly }) {
 
   const [dirtyWidgets, setDirtyWidgets] = useState<Record<string, string>>({});
   const widgetDiscards = useRef(new Map<string, () => Promise<void>>());
-  const [archiveThread, setArchiveThread] = useState<string | null>(null);
   const onDirtyWidget = useCallback((id: string, threadId: string, dirty: boolean, discard?: () => Promise<void>) => {
     if (dirty && discard) widgetDiscards.current.set(id, discard);
     else widgetDiscards.current.delete(id);
@@ -866,28 +865,28 @@ export function App({ chat }: { chat?: ChatOnly }) {
   const windowTitle = chat && !chat.beside && thread ? displayThreadTitle(thread) : '';
   useEffect(() => { if (windowTitle) document.title = windowTitle; }, [windowTitle]);
 
-  const archive = async (id: string, discard = false, confirmed = false) => {
-    if (besideUnsaved.current.has(id)) { toast(UNSAVED_CHAT); return; }
-    if (!discard && Object.values(dirtyWidgets).includes(id)) { setArchiveThread(id); return; }
-    if (!discard && !confirmed && preferences.archiveConfirmation) { setConfirmArchive(id); return; }
-    const threadTitle = snapshotRef.current.threads.find(item => item.id === id)?.title ?? 'thread';
+  const archivedIds = useMemo(() => new Set((snapshot.archivedThreads ?? []).map(item => item.id)), [snapshot.archivedThreads]);
+  /** Chats archived by an older version open and move like any other. */
+  const bringBack = async (id: string) => { if (archivedIds.has(id)) { await command('thread.restore', {}, id); await refresh(); } };
+  const settle = async (item: ThreadNavigationRow, settled: boolean) => {
     try {
-      if (discard) {
-        for (const artifactId of Object.keys(dirtyWidgets).filter(key => dirtyWidgets[key] === id)) {
-          const release = widgetDiscards.current.get(artifactId);
-          if (!release) throw Error('Reopen the owning conversation before discarding its widget edits.');
-          await release();
-        }
-      }
-      await command('thread.archive', {}, id);
-      setDirtyWidgets(previous => Object.fromEntries(Object.entries(previous).filter(([, threadId]) => threadId !== id)));
-      setArchiveThread(null);
-      if (id === thread?.id) select(null);
-      notifyThreadArchived(id, threadTitle, refresh);
+      await bringBack(item.id);
+      await command('thread.presentation', { settled, ...(settled ? { pinned: false, unread: false } : {}) }, item.id);
       await refresh();
-    } catch (cause) {
-      reportError(messageOf(cause));
-    }
+    } catch (cause) { reportError(messageOf(cause)); }
+  };
+  const deleteThread = async (item: ThreadNavigationRow) => {
+    const gone = new Set([item.id, ...snapshotRef.current.threads.filter(row => threadParent(row) === item.id).map(row => row.id)]);
+    if ([...gone].some(id => besideUnsaved.current.has(id))) { setDeleteError('A side chat of this thread has unsaved edits. Save or close it first.'); return; }
+    setDeletePending(true);
+    try {
+      const { keptFolders = [] } = (await command('thread.delete', {}, item.id)).result as { keptFolders?: string[] };
+      setDirtyWidgets(previous => Object.fromEntries(Object.entries(previous).filter(([, threadId]) => !gone.has(threadId))));
+      setDeleting(null);
+      if (item.id === thread?.id || thread && threadParent(thread) === item.id) select(null);
+      if (keptFolders.length) toast(`Its working copy has unsaved work, so the folder stays: ${keptFolders.join(', ')}`);
+      await refresh();
+    } catch (cause) { setDeleteError(messageOf(cause)); } finally { setDeletePending(false); }
   };
 
   const [deepMatches, setDeepMatches] = useState<HistoricalThreadMatches>();
@@ -1109,7 +1108,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
   const chatView = chat && loaded && !thread ? (
     <div className="panel-empty">
       <strong>This chat is no longer open</strong>
-      <p>It was archived. Find it under Settings, About.</p>
+      <p>It was deleted, or put away under Settled in the sidebar.</p>
     </div>
   ) : (
     <ChatView
@@ -1133,6 +1132,14 @@ export function App({ chat }: { chat?: ChatOnly }) {
               Reconnecting
             </span>
           )}
+          {thread && <ChatStatus
+            thread={thread}
+            related={snapshot.threads.filter(item => threadParent(item) === thread.id)}
+            open={layout.statusOpen}
+            setOpen={statusOpen => setLayout(value => ({ ...value, statusOpen }))}
+            openThread={select}
+            openPanel={panel => revealWorkspaceTool(panel)}
+          />}
           {chatActions}
         </>
       }
@@ -1202,22 +1209,14 @@ export function App({ chat }: { chat?: ChatOnly }) {
 
   const dialogs = (
     <>
-      {confirmArchive && (
-        <Dialog title="Archive thread?" close={() => setConfirmArchive(null)}>
-          <p>You can open it again under Archived in the sidebar.</p>
+      {deleting && (
+        <Dialog title="Delete this thread?" close={() => setDeleting(null)} closeDisabled={deletePending}>
+          <p>“{displayThreadTitle(deleting)}” is deleted for good{snapshot.threads.some(item => threadParent(item) === deleting.id) ? ', with its side chats and subagents' : ''}. Files in your project stay.</p>
+          {Object.values(dirtyWidgets).some(id => id === deleting.id || snapshot.threads.some(item => item.id === id && threadParent(item) === deleting.id)) && <p>Its unsaved edits are lost too.</p>}
+          {deleteError && <p role="status" className="error-text">{deleteError}</p>}
           <footer className="dialog-actions">
-            <button className="quiet" onClick={() => setConfirmArchive(null)}>Cancel</button>
-            <button className="primary" onClick={() => { const id = confirmArchive; setConfirmArchive(null); void archive(id, false, true); }}>Archive thread</button>
-          </footer>
-        </Dialog>
-      )}
-      {archiveThread && (
-        <Dialog title="Unsaved edits" close={() => setArchiveThread(null)}>
-          <p>This thread has unsaved edits. Save them first, or discard them.</p>
-          {error && <p role="status" className="error-text">{error}</p>}
-          <footer className="dialog-actions">
-            <button className="secondary" onClick={() => { select(archiveThread); setArchiveThread(null); }}>Open the thread</button>
-            <button className="quiet" onClick={() => void archive(archiveThread, true)}>Discard edits and archive</button>
+            <button className="quiet" disabled={deletePending} onClick={() => setDeleting(null)}>Cancel</button>
+            <button className="danger" disabled={deletePending} onClick={() => void deleteThread(deleting)}>Delete thread</button>
           </footer>
         </Dialog>
       )}
@@ -1418,7 +1417,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
               setLayout(value => ({ ...value, sidebarCollapsed: !value.sidebarCollapsed }));
             }}
             setFolded={(key, folded) => setLayout(value => ({ ...value, folded: { ...value.folded, [key]: folded } }))}
-            select={select}
+            select={id => archivedIds.has(id) ? void bringBack(id).then(() => select(id)).catch(cause => reportError(messageOf(cause))) : select(id)}
             create={projectId => void startNewThread(projectId).catch(cause => reportError(messageOf(cause)))}
             settings={() => { setSettingsSection('general'); setSettingsOpen(true); }}
             rename={item => {
@@ -1429,8 +1428,8 @@ export function App({ chat }: { chat?: ChatOnly }) {
                 setRename(true);
               }).catch(cause => reportError(messageOf(cause)));
             }}
-            archive={id => void archive(id)}
-            restore={id => void command('thread.restore', {}, id).then(() => refresh()).then(() => select(id)).catch(cause => reportError(messageOf(cause)))}
+            settle={(item, settled) => void settle(item, settled)}
+            remove={item => { setDeleteError(''); setDeleting(item); }}
             openBeside={mobile ? undefined : openBeside}
             popOut={mobile ? undefined : id => void popOut(id).catch(cause => reportError(messageOf(cause)))}
             presentation={async (item, patch) => {

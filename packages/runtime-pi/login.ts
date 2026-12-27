@@ -69,7 +69,7 @@ export async function loginSubscription({ dataDir, interaction, provider = "open
   }
   const deviceId = await getOrCreateDeviceId(dataDir);
   if (!runtime.getProvider(selected)?.auth.oauth?.isSubscription) throw new Error("The installed Pi SDK does not support subscription login for this provider.");
-  await runtime.login(selected, "oauth", subscriptionInteraction(selected, interaction), { agentName: "Generative Harness", getDeviceId: () => deviceId });
+  await runtime.login(selected, "oauth", subscriptionInteraction(selected, interaction), { agentName: "Gen V1", getDeviceId: () => deviceId });
   await chmod(authPath, 0o600);
 }
 

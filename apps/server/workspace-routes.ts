@@ -35,7 +35,7 @@ import {storedExecutionArchiveMarker,storedExecutionThread} from '../../packages
 const identifier=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),record=z.record(z.string(),z.unknown());
 const envelope=z.strictObject({id:identifier,type:z.string().min(1).max(100),payload:record,threadId:identifier.optional()});
 const querySchema=z.strictObject({threadId:identifier.optional(),path:z.string().max(1024).optional()});
-const pullQuerySchema=querySchema.extend({linked:z.literal('1').optional()});
+const pullQuerySchema=querySchema.extend({linked:z.enum(['1','branch']).optional()});
 interface LinkedPullRequest{projectId:string;threadId?:string;repo:string;item:{number:number;[key:string]:unknown};linkedAt?:string}
 /** Registered beneath the existing host/origin/cookie/CSRF hooks. */
 export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
@@ -122,7 +122,9 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   if(!linked){const result=await github.list(projectId,threadId);return projectPullRequestListResponseSchema.parse({repo:result.repo,items:result.items.map(projectItem)});}
   await projects.binding(projectId,threadId);const{repo}=await github.repo(projectId,threadId);
   const saved=service.store.all<LinkedPullRequest>('linkedPullRequest').filter(value=>value.projectId===projectId&&(value.threadId??null)===(threadId??null)&&value.repo===repo).sort((a,b)=>(a.linkedAt??'').localeCompare(b.linkedAt??''));
-  return projectPullRequestListResponseSchema.parse({repo,items:[...new Map(saved.map(value=>[value.item.number,projectItem(value.item)])).values()]});
+  // Without a GitHub sign-in the linked ones still show.
+  const branch=linked==='branch'?await github.forBranch(projectId,threadId).catch(()=>[]):[];
+  return projectPullRequestListResponseSchema.parse({repo,items:[...new Map([...saved.map(value=>value.item),...branch].map(item=>[item.number,projectItem(item)])).values()]});
  });
  app.get('/api/projects/:projectId/pull-requests/:number',async request=>{const{projectId,number}=z.object({projectId:identifier,number:z.coerce.number().int().positive()}).parse(request.params),{threadId,refresh}=z.strictObject({threadId:identifier.optional(),path:z.string().max(1024).optional(),refresh:z.literal('1').optional()}).parse(request.query);return github.details(projectId,threadId,number,refresh==='1');});
  // M18 CI failure evidence. The capability flag is enforced inside failedChecks.

@@ -16,7 +16,7 @@ beforeAll(async()=>{
   ];
  `,`
   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
- `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`));
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} settle={()=>{}} remove={()=>{}}`));
  server=createServer((request,response)=>{if(request.url==='/bundle.js'){response.setHeader('Content-Type','text/javascript');response.end(fixture.outputFiles[0]!.text);}else{response.setHeader('Content-Type','text/html');response.end('<!doctype html><meta charset="utf-8"><div id="root"></div><script src="/bundle.js"></script>');}});
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
  browser=await chromium.launch({headless:true});
@@ -44,7 +44,7 @@ it('clears the search with Escape or the clear button and announces match counts
   const [search,setSearch]=useState('');
   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
   const matching=threads.filter(t=>t.title.toLowerCase().includes(search.trim().toLowerCase()));
- `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`));
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} settle={()=>{}} remove={()=>{}}`));
  const page=await browser.newPage();try{
   await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
@@ -83,10 +83,10 @@ it('keeps invisible row actions out of hit-testing while revealed actions stay c
    {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:new Date(Date.now()+60_000).toISOString()},
    {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:new Date(Date.now()+0).toISOString()},
   ];
-  window.selected=undefined;window.archived=undefined;
+  window.selected=undefined;window.settled=undefined;
  `,`
   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
- `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={id=>{window.selected=id;}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={id=>{window.archived=id;}}`));
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={id=>{window.selected=id;}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} settle={item=>{window.settled=item.id;}} remove={()=>{}}`));
  const page=await browser.newPage();try{
   await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
@@ -104,33 +104,33 @@ it('keeps invisible row actions out of hit-testing while revealed actions stay c
   expect(Math.round(box!.width)).toBe(44);expect(Math.round(box!.height)).toBe(22);
   const center={x:box!.x+box!.width/2,y:box!.y+box!.height/2};
   // The invisible strip cannot be hit: the underlying thread row receives the click instead.
-  await expect.poll(()=>page.evaluate(point=>document.elementFromPoint(point.x,point.y)?.className??'',center)).toContain('thread-item');
+  await expect.poll(()=>page.evaluate(point=>document.elementFromPoint(point.x,point.y)?.closest('.thread-item')?.className??'',center)).toContain('thread-item');
   // Hit-testing is pointer-position physics, so a resting click-through cannot be
   // observed with a real mouse: arrival over the strip is itself row hover, which
   // reveals the actions before any button press lands. The elementFromPoint probe
   // above is the exact resting hit-test assertion; the click assertions below cover
   // the revealed path. In every state the invisible control never intercepts input.
-  expect(await page.evaluate(()=>(window as unknown as {archived?:string}).archived)).toBeUndefined();
+  expect(await page.evaluate(()=>(window as unknown as {settled?:string}).settled)).toBeUndefined();
   // Hover reveals clickable actions.
   await firstRow.hover();
   await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).pointerEvents)).toBe('auto');
   await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).opacity)).toBe('1');
-  const archiveButton=firstRow.locator('button[aria-label="Archive Working item"]');
-  const hoverBox=(await archiveButton.boundingBox())!;
+  const settleButton=firstRow.locator('button[aria-label="Settle Working item"]');
+  const hoverBox=(await settleButton.boundingBox())!;
   const hoverCenter={x:hoverBox.x+hoverBox.width/2,y:hoverBox.y+hoverBox.height/2};
   await expect.poll(()=>page.evaluate(point=>{
    const element=document.elementFromPoint(point.x,point.y);
    return element?.closest('button')?.getAttribute('aria-label')??'';
-  },hoverCenter)).toContain('Archive Working item');
-  // Positive control: the revealed archive action still receives its click.
+  },hoverCenter)).toContain('Settle Working item');
+  // Positive control: the revealed settle action still receives its click.
   const secondRow=rows.nth(1);
   const secondActions=secondRow.locator('.sidebar-thread-actions');
   await secondRow.hover();
   await expect.poll(()=>secondActions.evaluate(element=>getComputedStyle(element).pointerEvents)).toBe('auto');
-  const secondArchive=secondRow.locator('button[aria-label="Archive Ready item"]');
-  const secondBox=(await secondArchive.boundingBox())!;
+  const secondSettle=secondRow.locator('button[aria-label="Settle Ready item"]');
+  const secondBox=(await secondSettle.boundingBox())!;
   await page.mouse.click(secondBox.x+secondBox.width/2,secondBox.y+secondBox.height/2);
-  await expect.poll(()=>page.evaluate(()=>(window as unknown as {archived?:string}).archived)).toBe('t2');
+  await expect.poll(()=>page.evaluate(()=>(window as unknown as {settled?:string}).settled)).toBe('t2');
   // Keyboard focus inside the row also reveals them.
   await page.mouse.move(1,1);
   await expect.poll(()=>actions.evaluate(element=>getComputedStyle(element).opacity)).toBe('0');
@@ -180,17 +180,17 @@ it('keeps row actions hit-testable under coarse-pointer media without hover',asy
 it('moves a row between Pinned and the main list and keeps focus on it',async()=>{
  const fixture=await bundle(sidebarFixtureSource(`
   const base={projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:new Date(Date.now()+0).toISOString()};
-  const initial=[{...base,id:'settled',title:'Old settled row',presentation:{settled:true}},{...base,id:'move',title:'Move me'},{...base,id:'fail',title:'Failure row'}];
+  const initial=[{...base,id:'kept',title:'Kept row',presentation:{settled:false}},{...base,id:'move',title:'Move me'},{...base,id:'fail',title:'Failure row'}];
  `,`
   const [items,setItems]=useState(initial);
   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:[],activeArtifactId:null,folded:{}};
   const presentation=async(item,patch)=>{if(item.id==='fail')return false;setItems(rows=>rows.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row));return true;};
- `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={items} selectedId="" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}`));
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={items} selectedId="" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} settle={()=>{}} remove={()=>{}}`));
  const page=await browser.newPage();try{
   await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
   const inPinned=(id:string)=>page.locator(`.thread-shelf[data-shelf=pinned] [data-thread-id="${id}"]`).count(),inList=(id:string)=>page.locator(`#threads-nav>[data-thread-id="${id}"]`).count();
-  await expect.poll(()=>inList('settled')).toBe(1);
+  await expect.poll(()=>inList('kept')).toBe(1);
   expect(await page.locator('.thread-shelf[data-shelf=pinned]').count()).toBe(0);
   const choose=async(title:string,action:string)=>{
    await page.getByRole('button',{name:`Options for ${title}`}).focus();await page.keyboard.press('Enter');
@@ -218,7 +218,7 @@ it('highlights folded multi-token title matches and clears them with the query',
  `,`
   const [search,setSearch]=useState('café quiet');
   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
- `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={threads} selectedId="" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`));
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={threads} selectedId="" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} settle={()=>{}} remove={()=>{}}`));
  const page=await browser.newPage();try{
   await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
@@ -237,17 +237,17 @@ it('completes the roving thread-list keyboard contract on the selected row',asyn
   const nav=page.locator('nav#threads-nav');
   const pinnedRow=page.locator('[data-thread-id="t2"] .thread-item');
   const workingRow=page.locator('[data-thread-id="t1"] .thread-item');
-  const pinnedArchive=page.locator('[data-thread-id="t2"] button[aria-label="Archive Ready item"]');
+  const pinnedSettle=page.locator('[data-thread-id="t2"] button[aria-label="Settle Ready item"]');
   const pinnedOptions=page.locator('[data-thread-id="t2"] button[aria-label="Options for Ready item"]');
   const focusedRow=()=>page.evaluate(()=>document.activeElement?.closest('[data-thread-id]')?.getAttribute('data-thread-id')??null);
   const focusedLabel=()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label')??null);
   await expect.poll(()=>workingRow.getAttribute('tabindex')).toBe('0');
   expect(await pinnedRow.getAttribute('tabindex')).toBe('-1');
   expect(await nav.getAttribute('tabindex')).toBeNull();
-  expect(await pinnedArchive.getAttribute('tabindex')).toBe('-1');
+  expect(await pinnedSettle.getAttribute('tabindex')).toBe('-1');
   expect(await pinnedOptions.getAttribute('tabindex')).toBe('-1');
   await pinnedRow.focus();
-  await expect.poll(()=>pinnedArchive.getAttribute('tabindex')).toBe('0');
+  await expect.poll(()=>pinnedSettle.getAttribute('tabindex')).toBe('0');
   expect(await pinnedOptions.getAttribute('tabindex')).toBe('0');
   await page.keyboard.press('End');
   await expect.poll(focusedRow).toBe('t1');
@@ -259,11 +259,11 @@ it('completes the roving thread-list keyboard contract on the selected row',asyn
   await expect.poll(focusedRow).toBe('t1');
   await page.keyboard.press('ArrowUp');
   await expect.poll(focusedRow).toBe('t2');
-  await expect.poll(()=>pinnedArchive.getAttribute('tabindex')).toBe('0');
-  await page.keyboard.press('Tab');
-  await expect.poll(focusedLabel).toBe('Archive Ready item');
+  await expect.poll(()=>pinnedSettle.getAttribute('tabindex')).toBe('0');
   await page.keyboard.press('Tab');
   await expect.poll(focusedLabel).toBe('Options for Ready item');
+  await page.keyboard.press('Tab');
+  await expect.poll(focusedLabel).toBe('Settle Ready item');
   await page.keyboard.press('Escape');
  }finally{await page.close();}
 });
