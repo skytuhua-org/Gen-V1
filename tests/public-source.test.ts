@@ -68,9 +68,8 @@ describe('reviewed public source allowlist',()=>{
   });
   it('admits the reviewed program runtime and its non-static worker assets by exact name',()=>{
     for(const path of [
-      'apps/server/tool-program-routes.ts',
       'packages/contracts/tool-program.ts','packages/contracts/tool-results.ts',
-      'packages/core/linux-file-read.ts','packages/core/python-kernels.ts','packages/core/python-program-provider.ts',
+      'packages/core/linux-file-read.ts','packages/core/python-kernels.ts',
       'packages/core/tool-disclosure.ts','packages/core/tool-program-host.ts','packages/core/tool-program-tools.ts',
       'packages/core/tool-programs.ts','packages/core/tool-results.ts',
       'packages/runtime/python-confinement.py','packages/runtime/python-program-supervisor.py',
@@ -89,7 +88,7 @@ describe('reviewed public source allowlist',()=>{
     for(const path of [
       'docs/implementation/v3/m12-artifacts/tokenizer-dependency-review.json',
       'tests/fixtures/tool-program-benchmark-v3.ts','tests/fixtures/tool-program-crash-death-v3.ts','tests/fixtures/tool-program-crash-v3.mts','tests/fixtures/tool-program-replay-harness-v3.ts',
-      'tests/linux-bound-read-v3.test.ts','tests/python-kernel-v3.test.ts','tests/python-program-backend-v3.test.ts','tests/python-program-integration-v3.test.ts',
+      'tests/linux-bound-read-v3.test.ts','tests/python-kernel-v3.test.ts','tests/python-program-backend-v3.test.ts',
       'tests/tool-program-authority-v3.test.ts','tests/tool-program-backend-v3.test.ts','tests/tool-program-benchmark-v3.test.ts',
       'tests/tool-program-diagnostics-v3.test.ts','tests/tool-program-input-budget-v3.test.ts','tests/tool-program-integration-v3.test.ts',
       'tests/tool-program-prerequisites-v3.test.ts','tests/tool-program-recovery-v3.test.ts','tests/tool-program-replay-v3.test.ts',

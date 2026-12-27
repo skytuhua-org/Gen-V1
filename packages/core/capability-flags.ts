@@ -78,9 +78,6 @@ export function createToolProgramFlags(overrides?: Partial<Record<M12FlagKey, bo
 const M04_CORE_FLAG_KEYS = ["context.compilerV1"] as const;
 type M04CoreFlagKey = (typeof M04_CORE_FLAG_KEYS)[number];
 
-const M05_FLAG_KEYS = ["memory.projectV1", "memory.externalRecallExperimentV1"] as const;
-type M05FlagKey = (typeof M05_FLAG_KEYS)[number];
-
 // M09 flag set: typed multi-agent work. The single key admits the
 // AgentWorkV1 coordinator surface; role availability stays separately gated
 // by each role's own registered host capability proof.
@@ -118,11 +115,6 @@ type M16FlagKey = (typeof M16_FLAG_KEYS)[number];
 const M13_FLAG_KEYS = ["plugins.isolatedV1"] as const;
 type M13FlagKey = (typeof M13_FLAG_KEYS)[number];
 
-// M17 flag set: paired-client remote access. Read synchronization and remote
-// input submission are separate release gates; each keeps its own key and
-// proof — one passing core test never unlocks the other.
-const M17_FLAG_KEYS = ["remote.readSyncV1", "remote.submitInputV1"] as const;
-type M17FlagKey = (typeof M17_FLAG_KEYS)[number];
 
 // M18 flag set: CI failure log excerpts and one-click fix-with-agent sends.
 // Off until the host excerpt/redaction proof and the quoted-data send path
@@ -154,15 +146,13 @@ type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
 type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "ui.sourceWorkbenchV1", owner: "m15", description: "Owner-validated source selections and read-only operator workbench contributions." },
   { key: "control.consentedBrowserV1", owner: "m16", description: "Consented control of an explicitly selected browser tab; requires an approved driver and explicit per-session consent." },
   { key: "control.selectedDesktopV1", owner: "m16", description: "Consented control of an explicitly selected desktop application; requires an approved driver and explicit per-session consent." },
   { key: "context.compilerV1", owner: "m04-core", description: "Host-issued immutable request preparation and measured context receipts." },
-  { key: "memory.projectV1", owner: "m05", description: "Opt-in source-linked project memory; reviewed request integration required." },
-  { key: "memory.externalRecallExperimentV1", owner: "m05", description: "Separate bounded external recall experiment; provider and egress consent required." },
   ...M12_FLAG_DEFINITIONS,
   { key: "audit.effectsV1", owner: "m02", description: "Append-only tool-effect ledger and owner-fenced read models." },
   { key: "security.authorityV1", owner: "m02", description: "Single-use approvals and the pre-dispatch authority gate." },
@@ -189,8 +179,6 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "jobs.idleReviewV1", owner: "m10", description: "Opt-in idle verification/review work; off until the pinned fork API and auxiliary budget are proven." },
   { key: "integrations.intakeV1", owner: "m10", description: "Authenticated read-only GitHub polling intake; proposals only until explicit user approval." },
   { key: "plugins.isolatedV1", owner: "m13", description: "Isolated extension worker lane: leased registrations and lifecycle over private authenticated pipes; activation requires a proven M03 backend." },
-  { key: "remote.readSyncV1", owner: "m17", description: "Paired-device read-only synchronization of public task/evidence projections over a configured authenticated TLS transport." },
-  { key: "remote.submitInputV1", owner: "m17", description: "Paired-device input submission; reserved and denied until the M09 durable-input and M02 authority bindings are proven." },
   { key: "workspace.ciFixV1", owner: "m18", description: "Pull-request failure log excerpts and one-click fix-with-agent sends; off until host excerpt/redaction proof exists." },
   { key: "workspace.publishV1", owner: "publish", description: "Reviewed publish operation: commit, push and draft-PR steps with receipts and recovery behind one approval." },
   { key: "data.databaseBrowserV1", owner: "data", description: "Database connections, schema browser, read-only queries and approved writes." },

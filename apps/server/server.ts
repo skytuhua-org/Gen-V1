@@ -33,16 +33,10 @@ import type {SkillCatalogRepository} from '../../packages/skill-catalog/reposito
 import {registerAgentInventoryRoutes} from './agent-inventory-routes.ts';
 import {registerAgentInputRoutes} from './agent-input-routes.ts';
 import {registerAgentWorkRoutes} from './agent-work-routes.ts';
-import {registerShellReadRoutes} from './shell-read-routes.ts';
-import {registerConversationReadRoutes} from './conversation-read-routes.ts';
+import {readPersonalInstructions} from '../../packages/core/personal-instructions.ts';
 import {registerToolEffectReadRoutes} from './tool-effect-read-routes.ts';
-import {registerToolProgramRoutes} from './tool-program-routes.ts';
-import {DevicePairingHost, registerDevicePairingRoutes} from './device-pairing.ts';
-import {ReadSyncHost} from '../../packages/core/read-sync.ts';
-import {registerProjectMemoryRoutes} from './project-memory-routes.ts';
 import {registerOperationProjectTrustRoutes} from './operation-project-trust-routes.ts';
 import {registerOperationExecutionReviewRoutes} from './operation-execution-review-routes.ts';
-import {ConversationReadModels} from '../../packages/core/conversation-read-models.ts';
 import {SessionBranchReadModels} from '../../packages/core/session-branches.ts';
 import {registerSessionBranchReadRoutes} from './session-branch-routes.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
@@ -129,7 +123,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
     let preferences:UiPreferences;try{preferences=shellPreferencesSchema.parse(getPreferences(settings));}catch{preferences=shellPreferencesSchema.parse(getPreferences({}));}
     return{theme:settings.theme==='light'||settings.theme==='system'?settings.theme:'dark',preferences,flags:registeredCapabilityFlags()};
   });
-  registerToolProgramRoutes(app, service);
   app.get("/api/snapshot", async (_request, reply) => {
     const seq = service.store.sequence;
     let json = snapshotCache?.seq === seq ? snapshotCache.json : undefined;
@@ -337,7 +330,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
   registerWorkspaceRoutes(app,service);
   registerSourceWorkbenchRoutes(app,service);
   registerCodeIntelligenceRoutes(app,service);
-  registerProjectMemoryRoutes(app,()=>service.projectMemory,service);
   registerOperationProjectTrustRoutes(app,service);
   registerOperationExecutionReviewRoutes(app,service);
   registerAttentionRoutes(app,service);
@@ -346,20 +338,16 @@ export async function buildServer(service: Service, options: ServerOptions) {
   registerAgentInventoryRoutes(app,agentInventory);
   registerAgentInputRoutes(app,service.planning);
   registerAgentWorkRoutes(app,service);
-  registerShellReadRoutes(app,service.store);
-  const conversationReads=new ConversationReadModels(service.store);
-  registerConversationReadRoutes(app,conversationReads);
+  app.get('/api/personal-instructions', async request => {
+    const query = z.strictObject({desktop: z.enum(['true','false']).optional()}).parse(request.query);
+    const view = await readPersonalInstructions(service.store.dataDir);
+    return query.desktop === 'true' ? view : {...view, path: undefined};
+  });
   const sessionBranchReads=new SessionBranchReadModels(service.store);
   registerSessionBranchReadRoutes(app,sessionBranchReads);
   const toolEffectReads=new ToolEffectReadModels(service.store);
   registerToolEffectReadRoutes(app,toolEffectReads);
-  // M17: host-side pairing management on the session/CSRF API. The
-  // device-facing remote surface is never mounted here — it exists only under
-  // an explicit configured authenticated TLS transport (S01/D07).
-  const remoteCommands={command:(command:import('../../packages/contracts/index.ts').HostCommand)=>service.command(command),durableInputAvailable:()=>service.remoteDurableInputAvailable(),exactOperationApprovalAvailable:()=>service.remoteExactOperationApprovalAvailable()};
-  const pairingHost=new DevicePairingHost(service.store,{submitInputAvailable:()=>service.remoteDurableInputAvailable()&&service.remoteExactOperationApprovalAvailable()});
-  registerDevicePairingRoutes(app,pairingHost,new ReadSyncHost(service.store,{},remoteCommands));
-  app.addHook('onClose',async()=>{conversationReads.dispose();toolEffectReads.dispose();});
+  app.addHook('onClose',async()=>{toolEffectReads.dispose();});
   if(!options.agentInventory)app.addHook('onClose',async()=>{agentInventory.dispose();});
   registerSkillCatalogRoutes(app,options.skillCatalog??createPersonalSkillCatalog(service.store));
   const skillRead=z.strictObject({path:z.string().min(1).max(1024).optional(),revision:z.coerce.number().int().positive().optional(),versionOffset:z.coerce.number().int().nonnegative().optional(),includeInactive:z.enum(['true','false']).optional()});

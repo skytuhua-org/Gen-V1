@@ -31,9 +31,6 @@ sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "third-party/hermes-agent/upstream"
 COMMIT = "c627ec84664d43e0b18b95d9d86d8963747d56c7"
-CHECKPOINT_SPEC = importlib.util.spec_from_file_location("harness_memory_checkpoint", ROOT / "packages/runtime-hermes/memory_checkpoint.py")
-CHECKPOINT = importlib.util.module_from_spec(CHECKPOINT_SPEC)
-CHECKPOINT_SPEC.loader.exec_module(CHECKPOINT)
 CONTEXT_SPEC = importlib.util.spec_from_file_location("harness_context_capture", ROOT / "packages/runtime-hermes/context_capture.py")
 CONTEXT = importlib.util.module_from_spec(CONTEXT_SPEC)
 CONTEXT_SPEC.loader.exec_module(CONTEXT)
@@ -1661,7 +1658,6 @@ class Worker:
         self.integration_config = {"enabled": [], "ponytailMode": "off"}
         self.integration_revocations = {}
         self.integration_revision = 0
-        self.memory_checkpoint_capability = None
         self.compaction_protection_capability = None
         self.automatic_compaction_capability = None
 
@@ -1708,7 +1704,7 @@ class Worker:
 
     def host_call(self, name, args):
         call_id = uuid.uuid4().hex
-        deadline = time.monotonic() + (15 if name in ("$memory.checkpoint", "$context.compaction.commit") else HOST_CALL_TIMEOUT_SECONDS)
+        deadline = time.monotonic() + (15 if name == "$context.compaction.commit" else HOST_CALL_TIMEOUT_SECONDS)
         result = queue.Queue(maxsize=1)
         with self.pending_lock:
             self.pending[call_id] = result
@@ -1724,8 +1720,6 @@ class Worker:
                     if self.cancelled.is_set():
                         raise RuntimeError("Host call cancelled")
                     if time.monotonic() >= deadline:
-                        if name == "$memory.checkpoint":
-                            raise RuntimeError("Required memory checkpoint timed out")
                         if name == "$context.compaction.commit":
                             raise RuntimeError("Required native compaction admission timed out")
                         raise RuntimeError("Host call timed out")
@@ -2212,7 +2206,6 @@ class Worker:
         from run_agent import AIAgent
         from tools.registry import registry
         self.Agent = AIAgent
-        self.memory_checkpoint_capability = CHECKPOINT.native_checkpoint_capability(SOURCE, COMMIT, AIAgent)
         self.compaction_protection_capability = COMPACTION.capability(SOURCE, COMMIT, AIAgent)
         self.automatic_compaction_capability = COMPACTION.automatic_capability(SOURCE, COMMIT, AIAgent)
         self.registry = registry
@@ -2228,7 +2221,7 @@ class Worker:
         self.refresh_integrations(params.get("integrations") or {"enabled": [], "ponytailMode": "off"}, params.get("projectRoot"))
         self.ready = True
         return {"protocolVersion": 1, "sourceCommit": COMMIT, "pythonVersion": sys.version.split()[0],
-                "engineClass": "run_agent.AIAgent", "methods": METHODS, "memoryCheckpoint": self.memory_checkpoint_capability,
+                "engineClass": "run_agent.AIAgent", "methods": METHODS,
                 "contextCapture": {"apiVersion": 1, "source": "original-acp-messages"}, "compactionProtection": self.compaction_protection_capability,
                 "automaticCompactionProtection": self.automatic_compaction_capability}
 
@@ -2471,7 +2464,6 @@ class Worker:
     def start(self, params):
         with self.state_lock:
             self.guard_home()
-            CHECKPOINT.assert_checkpoint_capability(params.get("memoryCheckpoint"), self.memory_checkpoint_capability)
             COMPACTION.assert_automatic_requirement(params.get("automaticCompactionProtection"), self.automatic_compaction_capability)
             if self.active_owner:
                 raise RuntimeError("An agent or its review is still active")
@@ -2585,7 +2577,7 @@ class Worker:
             retained_history = copy.deepcopy(self.history) if fresh_receipt else None
             turn_history = [] if fresh_receipt else self.history
             try:
-                with self.automatic_compaction(params), self.native_checkpoint(params):
+                with self.automatic_compaction(params):
                     result = self.agent.run_conversation(params.get("prompt", ""), conversation_history=turn_history,
                         task_id=str((self.ctx or {}).get("runId") or "harness"))
                     correction = false_prepared_handoff_correction(result) if params.get("answerLane") in ("scoped-coding", "project-coding") else None
@@ -2630,20 +2622,6 @@ class Worker:
                 self.event("library", {"reason": "settled"})
                 self.active_owner = False
                 self.event("settled", data)
-
-    def native_checkpoint(self, params):
-        agent = self.agent
-        context = {key: (self.ctx or {}).get(key) for key in ("threadId", "runId", "epoch")}
-        binding = {"ctx": context, "sessionPath": self.params.get("sessionPath"), "modelId": self.params.get("modelId"), "accountId": self.params.get("accountId")}
-        def current():
-            if self.agent is not agent or not self.active_owner or self.cancelled.is_set() or self.current_ctx().get("phase") != "foreground":
-                raise RuntimeError("Native checkpoint no longer has its foreground owner")
-            actual = {"ctx": {key: (self.ctx or {}).get(key) for key in context}, "sessionPath": self.params.get("sessionPath"), "modelId": self.params.get("modelId"), "accountId": self.params.get("accountId")}
-            if actual != binding:
-                raise RuntimeError("Native checkpoint owner changed during persistence")
-            self.guard_home()
-        return CHECKPOINT.native_memory_checkpoint(agent, params.get("memoryCheckpoint"), binding,
-            lambda request: self.host_call("$memory.checkpoint", request), current, self.memory_checkpoint_capability)
 
     def automatic_compaction(self, params):
         agent = self.agent
@@ -3271,7 +3249,6 @@ class Worker:
             return {"messages": copy.deepcopy(self.history),
                     "historySha256": hashlib.sha256(json.dumps(self.history, sort_keys=True, default=str).encode("utf8")).hexdigest()}
         if method == "agent.compact":
-            CHECKPOINT.assert_checkpoint_capability(params.get("memoryCheckpoint"), self.memory_checkpoint_capability)
             self.bind_maintenance(params)
             try:
                 self.guard_home()
@@ -3285,7 +3262,7 @@ class Worker:
                 before = copy.deepcopy(self.history)
                 protection = None
                 try:
-                    with self.native_checkpoint(params), self.native_compaction(params, before) as protection:
+                    with self.native_compaction(params, before) as protection:
                         messages, _ = self.agent._compress_context(copy.deepcopy(before), self.agent._cached_system_prompt or "", force=True)
                         if protection is not None:
                             protection.ready_for_application(messages)

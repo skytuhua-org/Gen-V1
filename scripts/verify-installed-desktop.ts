@@ -10,7 +10,7 @@ import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 import {SUBSCRIPTION_CONNECTIONS} from '../packages/contracts/connections.ts';
 import {verificationPorts,assertWrapperArguments} from './portable-verification.ts';
 import {verifyPackagedProviders} from './verify-packaged-providers.ts';
-import type {InstalledMemorySeed,InstalledMemoryObservation,InstalledMemoryMode} from './installed-memory-retention.ts';
+import type {InstalledMemorySeed,InstalledMemoryObservation} from './installed-memory-retention.ts';
 import {createStartupOutputCapture,startupErrorDiagnostic} from '../apps/desktop/backend-policy.ts';
 
 const APP_ID='local.generativeharness.desktop';
@@ -20,17 +20,15 @@ export type InstallPreflight={entries:RegistryEntry[];runningAppPids:number[];sh
 type ContentManifest={files:{path:string;bytes:number;sha256:string}[];bytes:number;sha256:string};
 type FileIdentity={dev:string;ino:string;sha256:string};
 type OwnedCache={path:string;dev:string;ino:string;file:FileIdentity}|null;
-type MemoryRetention={seed:InstalledMemorySeed;observations:InstalledMemoryObservation[];mode:InstalledMemoryMode};
+type MemoryRetention={seed:InstalledMemorySeed;observations:InstalledMemoryObservation[]};
 type InstalledVerificationOwner={setup:string;setupSha256:string;installDirectory:string;guid:string};
-export type InstalledVerificationOptions={memoryRetention?:boolean;memoryEnabled?:boolean;singleInstallAcceptance?:boolean;controlBrowserEnabled?:boolean;onVerifiedInstalledPage?:InstalledVerifierIntegrationCallback;installedBuildBinding?:InstalledVerifierBuildBinding;scenarioEnvironment?:NodeJS.ProcessEnv;prepareScenario?:(directory:string)=>Promise<unknown>;integrationDisclosure?:{scope:string;inference:string;auth:string}};
+export type InstalledVerificationOptions={memoryRetention?:boolean;singleInstallAcceptance?:boolean;controlBrowserEnabled?:boolean;onVerifiedInstalledPage?:InstalledVerifierIntegrationCallback;installedBuildBinding?:InstalledVerifierBuildBinding;scenarioEnvironment?:NodeJS.ProcessEnv;prepareScenario?:(directory:string)=>Promise<unknown>;integrationDisclosure?:{scope:string;inference:string;auth:string}};
 
 /** Each additional installed scenario owns a new evidence directory. */
-export async function prepareInstalledMemoryPhaseDirectory(ownedDirectory:string,owner:InstalledVerificationOwner,phase:'enabled-memory'|'flag-free'='enabled-memory'):Promise<string>{
+export async function prepareInstalledMemoryPhaseDirectory(ownedDirectory:string,owner:InstalledVerificationOwner):Promise<string>{
  const parent=await lstat(ownedDirectory,{bigint:true});
  if(!isAbsolute(ownedDirectory)||!parent.isDirectory()||parent.isSymbolicLink()||await realpath(ownedDirectory)!==ownedDirectory)throw Error('Installed memory evidence parent must be ordinary and canonical.');
- const directory=join(ownedDirectory,phase);await mkdir(directory);
- // The native Save helper pins this existing ordinary receipt while it holds
- // the root lease. Each phase must supply its own file, never a hard link.
+ const directory=join(ownedDirectory,'flag-free');await mkdir(directory);
  await writeFile(join(directory,'owner.json'),JSON.stringify(owner,null,2),{flag:'wx',mode:0o600});
  return directory;
 }
@@ -127,9 +125,9 @@ export function installPreflightDeadlineRetriable(error:unknown,observation:Pick
 }
 
 export function readInstalledVerificationArguments(args:string[]){
- const [setup,unpacked,...options]=args,memoryRetention=options.includes('--project-memory-retention'),memoryEnabled=options.includes('--project-memory-enabled'),singleInstallAcceptance=options.includes('--single-install-acceptance');
- if(!setup||!unpacked||new Set(options).size!==options.length||options.some(option=>!['--project-memory-retention','--project-memory-enabled','--single-install-acceptance'].includes(option))||memoryEnabled&&!memoryRetention||singleInstallAcceptance&&!memoryEnabled)throw Error('Usage: verify-installed-desktop <absolute Setup.exe> <absolute win-unpacked> [--project-memory-retention [--project-memory-enabled [--single-install-acceptance]]]');
- return {setup,unpacked,memoryRetention,memoryEnabled,...(singleInstallAcceptance?{singleInstallAcceptance:true}:{})};
+ const [setup,unpacked,...options]=args,memoryRetention=options.includes('--memory-retention'),singleInstallAcceptance=options.includes('--single-install-acceptance');
+ if(!setup||!unpacked||new Set(options).size!==options.length||options.some(option=>!['--memory-retention','--single-install-acceptance'].includes(option))||singleInstallAcceptance&&!memoryRetention)throw Error('Usage: verify-installed-desktop <absolute Setup.exe> <absolute win-unpacked> [--memory-retention [--single-install-acceptance]]');
+ return {setup,unpacked,memoryRetention,...(singleInstallAcceptance?{singleInstallAcceptance:true}:{})};
 }
 
 export function nsisApplicationGuid(appId:string){
@@ -277,9 +275,8 @@ function baseEnvironment():NodeJS.ProcessEnv{
  return env;
 }
 /** Explicit installed phases cannot inherit ambient harness feature activation. */
-export function installedVerificationEnvironment(directory:string,ports:readonly[number,number,number],memoryMode?:InstalledMemoryMode,controlBrowserEnabled=false,extraEnvironment?:NodeJS.ProcessEnv):NodeJS.ProcessEnv{
- const localOpenAi=memoryMode==='enabled'?Object.fromEntries(['GEN_LOCAL_OPENAI_BASE_URL','GEN_LOCAL_OPENAI_DISABLE_THINKING','GEN_LOCAL_OPENAI_MAX_TOKENS'].flatMap(key=>process.env[key]?[[key,process.env[key]!]]:[])):{};
- return {...baseEnvironment(),...extraEnvironment,HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_PORT:String(ports[0]),HARNESS_DESKTOP_WIDGET_PORT:String(ports[1]),...(memoryMode==='enabled'?{HARNESS_FLAG_MEMORY_PROJECT_V1:'true',HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1:'true'}:{}),...(controlBrowserEnabled?{HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1:'true'}:{}),...localOpenAi};
+export function installedVerificationEnvironment(directory:string,ports:readonly[number,number,number],controlBrowserEnabled=false,extraEnvironment?:NodeJS.ProcessEnv):NodeJS.ProcessEnv{
+ return {...baseEnvironment(),...extraEnvironment,HARNESS_DESKTOP_TEST_DATA_DIR:directory,HARNESS_DESKTOP_PORT:String(ports[0]),HARNESS_DESKTOP_WIDGET_PORT:String(ports[1]),...(controlBrowserEnabled?{HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1:'true'}:{})};
 }
 /** The checked-in M16 browser proof keeps launch 1 as the default-off control
  * and activates the feature only for launch 2, where its callback runs. */
@@ -526,19 +523,19 @@ export async function assertInstalledConnections(page:Page){
 async function launchInstalled(executable:string,directory:string,iteration:number,receipt:Record<string,unknown>,ports:readonly[number,number,number],memory?:MemoryRetention,integration?:InstalledVerifierIntegrationOffer,controlBrowserEnabled=false,extraEnvironment?:NodeJS.ProcessEnv){
  if(memory)await (await import('./installed-memory-retention.ts')).assertInstalledMemoryProfile(memory.seed);
  const [hostPort,widgetPort,debugPort]=ports,nonce=randomUUID(),origin='http://127.0.0.1:'+hostPort,debugOrigin='http://127.0.0.1:'+debugPort;
- const child=spawn(executable,['--remote-debugging-port='+debugPort,'--remote-debugging-address=127.0.0.1','--enable-automation','--harness-verification='+nonce],{cwd:win32.dirname(executable),env:installedVerificationEnvironment(directory,ports,memory?.mode,controlBrowserEnabled,extraEnvironment),windowsHide:false,stdio:['ignore','pipe','pipe']});
+ const child=spawn(executable,['--remote-debugging-port='+debugPort,'--remote-debugging-address=127.0.0.1','--enable-automation','--harness-verification='+nonce],{cwd:win32.dirname(executable),env:installedVerificationEnvironment(directory,ports,controlBrowserEnabled,extraEnvironment),windowsHide:false,stdio:['ignore','pipe','pipe']});
 
  let startupCapture:ReturnType<typeof observeInstalledStartup>|undefined;const startupDiagnostic:Record<string,unknown>={};
  const refreshStartup=()=>{try{if(startupCapture)Object.assign(startupDiagnostic,startupCapture.read());}catch{}};
  let browser:Browser|undefined,verifiedOwner=false,launchError:Error|undefined;const started=Date.now();child.once('error',error=>{launchError=error;});
  try{
-  startupCapture=observeInstalledStartup(child,iteration);refreshStartup();startupDiagnostic.memoryMode=memory?.mode??null;child.once('close',refreshStartup);
+  startupCapture=observeInstalledStartup(child,iteration);refreshStartup();startupDiagnostic.memoryMode=memory?'retention':null;child.once('close',refreshStartup);
   ((receipt.launchDiagnostics??=[]) as unknown[]).push(startupDiagnostic);
   await expect.poll(async()=>{if(launchError)throw launchError;if(child.exitCode!==null||child.signalCode!==null)throw Error('Installed application exited before readiness.');try{return (await fetch(debugOrigin+'/json/version',{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}},{timeout:INSTALLED_UI_ACTION_TIMEOUT_MS,intervals:[100,250,500]}).toBe(true);
   browser=await chromium.connectOverCDP(debugOrigin);
   const verifyBrowserOwner=async()=>{verifiedOwner=false;const session=await browser!.newBrowserCDPSession();try{const {arguments:args}=await session.send('Browser.getBrowserCommandLine');assertWrapperArguments(args,nonce);if(!sameWindowsPath(args[0]??'',executable))throw Error('Debug browser is not the exact installed executable.');verifiedOwner=true;}finally{await session.detach();}};
   await verifyBrowserOwner();
-  const readiness:{iteration:number;memoryMode:InstalledMemoryMode|null;pid:number|null;timeoutMs:number;status:'waiting'|'ready'|'failed';observations:InstalledPageReadinessObservation[]}={iteration,memoryMode:memory?.mode??null,pid:child.pid??null,timeoutMs:INSTALLED_MAIN_PAGE_TIMEOUT_MS,status:'waiting',observations:[]};
+  const readiness:{iteration:number;memoryMode:'retention'|null;pid:number|null;timeoutMs:number;status:'waiting'|'ready'|'failed';observations:InstalledPageReadinessObservation[]}={iteration,memoryMode:memory?'retention':null,pid:child.pid??null,timeoutMs:INSTALLED_MAIN_PAGE_TIMEOUT_MS,status:'waiting',observations:[]};
   ((receipt.launchReadiness??=[]) as unknown[]).push(readiness);
   const page=await waitForInstalledMainPage({child,origin,pages:()=>browser!.contexts().flatMap(context=>context.pages()),verifyOwner:verifyBrowserOwner,launchError:()=>launchError,observe:value=>{readiness.observations.push(value);if(value.phase==='ready'||value.phase==='failed')readiness.status=value.phase;}});
   page.setDefaultTimeout(INSTALLED_UI_ACTION_TIMEOUT_MS);
@@ -554,13 +551,13 @@ async function launchInstalled(executable:string,directory:string,iteration:numb
    await page.screenshot({path:join(directory,'installed-settings.png')});await openInstalledConnection(page,'gemini-cli');await page.screenshot({path:join(directory,'installed-official-connections.png')});
    await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:'Close dialog',exact:true}).click();await page.screenshot({path:join(directory,'installed-main.png')});
   }else if(!memory&&!integration)await expect(message).toHaveValue('Keep this installed-app draft.');
-  if(memory)await (await import('./installed-memory-retention.ts')).verifyInstalledMemory(page,memory.seed,iteration,memory.observations,memory.mode);
+  if(memory)await (await import('./installed-memory-retention.ts')).verifyInstalledMemory(page,memory.seed,iteration,memory.observations);
   expect((await fetch(origin+'/health',{signal:AbortSignal.timeout(1000)})).ok).toBe(true);
   if(integration)await invokeInstalledVerifierIntegration({offer:integration,page,directory,origin,iteration,pid:child.pid??null,executable,receipt});
   await closeInstalledApplication(page,child);assertInstalledCleanExit(child);
   await expect.poll(async()=>{try{return (await fetch(origin+'/health',{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}},{timeout:INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(false);
-  if(memory)memory.observations.push(await (await import('./installed-memory-retention.ts')).observeInstalledMemoryStorage(memory.seed,iteration,memory.mode));
-  const result={iteration,mode:'personal',memoryMode:memory?.mode??null,controlBrowserEnabled,pid:child.pid,readyMs,verifiedOwner,ports:{hostPort,widgetPort,debugPort},exitCode:child.exitCode,executable,passed:true};
+  if(memory)memory.observations.push(await (await import('./installed-memory-retention.ts')).observeInstalledMemoryStorage(memory.seed,iteration));
+  const result={iteration,mode:'personal',memoryMode:memory?'retention':null,controlBrowserEnabled,pid:child.pid,readyMs,verifiedOwner,ports:{hostPort,widgetPort,debugPort},exitCode:child.exitCode,executable,passed:true};
   (receipt.launches as unknown[]).push(result);return result;
  }finally{
   if(verifiedOwner)await browser?.close().catch(()=>{});
@@ -605,8 +602,7 @@ export async function runInstalledAcceptanceLaunches({directory,executable,execu
 }
 
 export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPath:string,options:InstalledVerificationOptions={}){
- if(options.memoryEnabled&&!options.memoryRetention)throw Error('Enabled memory verification requires the separate default-off retention phase.');
- if(options.singleInstallAcceptance&&!options.memoryEnabled)throw Error('Single-install acceptance requires both memory phases.');
+ if(options.singleInstallAcceptance&&!options.memoryRetention)throw Error('Single-install acceptance requires the retention phase.');
  if(process.platform!=='win32'||process.arch!=='x64')throw Error('This verification requires Windows x64.');
  if(!isAbsolute(setupPath)||!isAbsolute(expectedUnpackedPath))throw Error('Pass absolute installer and expected unpacked-directory paths.');
  const setup=await realpath(setupPath),expectedUnpacked=await realpath(expectedUnpackedPath),setupIdentity=await identity(setup);
@@ -614,7 +610,7 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
  const ownedDirectory=await realpath(directory),workspace=await realpath(resolve('.')),part=relative(workspace,ownedDirectory);
  if(part==='..'||part.startsWith('..\\')||isAbsolute(part))throw Error('Verification output was redirected outside the workspace.');
  // Keep both the evidence root and exclusive application sibling short because deep
- // local checkouts otherwise exceed conservative native-save and asset path budgets.
+ // local checkouts otherwise exceed conservative asset path budgets.
  // Deep local checkouts may still exceed the Windows budget, so fall back to a
  // fresh root-owned exclusive directory rather than weakening the path limit.
  const version=(JSON.parse(await readFile(join(expectedUnpacked,'resources/host/package.json'),'utf8')) as {version:string}).version,expected=await packageContentManifest(expectedUnpacked),suffix=randomUUID().replaceAll('-','').slice(0,12);
@@ -624,7 +620,7 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
   maxInstalledPathLength=assertWindowsDestinationFits(candidate,expected.files.map(file=>file.path));installDirectory=candidate;break;
  }catch(error){destinationError=error;}
  if(!installDirectory)throw destinationError;
- const receipt:Record<string,unknown>={createdAt:new Date().toISOString(),setup,setupSha256:setupIdentity.sha256,expectedUnpacked,installDirectory,nsisGuid:nsisApplicationGuid(APP_ID),version,scope:'Owned temporary per-user installation, exact payload/provider custody, two personal installed executable launches per requested phase with local recovery, and identity-bound uninstall. No sign-in, credentials, inference or user-profile adoption in the baseline acceptance flow.'+(options.integrationDisclosure?' '+options.integrationDisclosure.scope:''),inference:options.integrationDisclosure?.inference??false,auth:options.integrationDisclosure?.auth??false,...(options.integrationDisclosure?{integrationDisclosure:options.integrationDisclosure}:{}),memoryRetentionRequested:options.memoryRetention===true,memoryEnabledRequested:options.memoryEnabled===true,launches:[],passed:false};
+ const receipt:Record<string,unknown>={createdAt:new Date().toISOString(),setup,setupSha256:setupIdentity.sha256,expectedUnpacked,installDirectory,nsisGuid:nsisApplicationGuid(APP_ID),version,scope:'Owned temporary per-user installation, exact payload/provider custody, two personal installed executable launches per requested phase with local recovery, and identity-bound uninstall. No sign-in, credentials, inference or user-profile adoption in the baseline acceptance flow.'+(options.integrationDisclosure?' '+options.integrationDisclosure.scope:''),inference:options.integrationDisclosure?.inference??false,auth:options.integrationDisclosure?.auth??false,...(options.integrationDisclosure?{integrationDisclosure:options.integrationDisclosure}:{}),memoryRetentionRequested:options.memoryRetention===true,launches:[],passed:false};
  const preflightObservations:PreflightObservation[]=[];receipt.preflightObservations=preflightObservations;
  const preflight=async(stage:PreflightStage)=>{
   try{return await installPreflight(ownedDirectory,stage,preflightObservations);}
@@ -664,8 +660,8 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
   if(options.controlBrowserEnabled===true&&!integrationOffer)throw Error('The checked-in M16 browser-control proof requires a bound installed integration callback.');
   const usedPorts=new Set<number>();
   let legacyPorts:readonly[number,number,number]|undefined;
-  const runScenario=async(scenario:'retention'|'enabled'|'flag-free',directory:string,memory?:MemoryRetention)=>{
-   const scenarioIntegration=(options.singleInstallAcceptance?scenario==='flag-free':scenario!=='enabled')?integrationOffer:undefined;
+  const runScenario=async(scenario:'retention'|'flag-free',directory:string,memory?:MemoryRetention)=>{
+   const scenarioIntegration=(!options.singleInstallAcceptance||scenario==='flag-free')?integrationOffer:undefined;
    const integration=(iteration:number)=>scenarioIntegration&&(options.controlBrowserEnabled!==true||installedControlBrowserLaunch(options.controlBrowserEnabled,iteration))?scenarioIntegration:undefined;
    if(!executableIdentity){
     const ports=legacyPorts??=await verificationPorts();
@@ -690,21 +686,11 @@ export async function verifyInstalledDesktop(setupPath:string,expectedUnpackedPa
   let memory:MemoryRetention|undefined;
   if(options.memoryRetention){
    const seed=await (await import('./installed-memory-retention.ts')).seedInstalledMemoryProfile(ownedDirectory);
-   memory={seed,observations:[],mode:'default-off'};
-   receipt.memoryRetention={version:1,scope:'Seeded disposable retained records reviewed through the exact installed application with production memory flags off. No enabled recall, automatic extraction, native checkpoint or live-provider evaluation.',seed,hostDefaultOff:true,seedEnablement:'Constructor-local fixture creation only; project disabled before installed launch.',providerNetworkCalls:null,observations:memory.observations};
+   memory={seed,observations:[]};
+   receipt.memoryRetention={version:2,scope:'Seeded saved conversation and thread notes opened by the installed app, edited through authenticated commands and checked on restart and after exit.',seed,observations:memory.observations};
   }
   await runScenario(memory?'retention':'flag-free',ownedDirectory,memory);
-  if(options.memoryEnabled){
-   // Keep the default-off receipt and profile intact. The enabled phase owns
-   // a separate, new profile and uses the production host environment path.
-   const enabledDirectory=await prepareInstalledMemoryPhaseDirectory(ownedDirectory,owner);
-   const memoryModule=await import('./installed-memory-retention.ts'),seed=await memoryModule.seedInstalledMemoryProfile(enabledDirectory),enabled:MemoryRetention={seed,observations:[],mode:'enabled'};
-   const boundLiveModel=await memoryModule.bindInstalledMemoryModel(seed);
-   receipt.memoryEnabled={version:1,scope:'Seeded disposable retained records in a separate installed profile with explicit production host activation and explicit source opt-in through the authenticated API of the installed page. Proves review, pinned sources, deterministic consolidation, redacted export, Forget and restart. When GEN_LOCAL_OPENAI_BASE_URL is explicitly supplied, also attempts ordinary foreground recall/exclusion/send, automatic extraction and checkpoint evidence through the loopback local provider; otherwise those remain NOT_RUN. No elapsed-retention purge proof.',seed,activation:{HARNESS_FLAG_MEMORY_PROJECT_V1:'true',HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1:'true'},sourceConsent:'Disabled before launch; enabled only by an explicit project-memory review action.',providerNetworkCalls:null,observations:enabled.observations};
-   if(boundLiveModel)(receipt.memoryEnabled as Record<string,unknown>).establishedModelBinding={provider:'local-openai',modelId:boundLiveModel,scope:'Seeded established thread binding before launch; no account or inference admission is created by this binding.'};
-   await runScenario('enabled',enabledDirectory,enabled);
-  }
-  if(options.singleInstallAcceptance)await runScenario('flag-free',await prepareInstalledMemoryPhaseDirectory(ownedDirectory,owner,'flag-free'));
+  if(options.singleInstallAcceptance)await runScenario('flag-free',await prepareInstalledMemoryPhaseDirectory(ownedDirectory,owner));
  }catch(error){mainError=error;receipt.error=error instanceof Error?error.message:'Installed verification failed.';}
  finally{
   if(installedUninstaller){

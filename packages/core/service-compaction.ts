@@ -20,7 +20,6 @@ import { type RequestContextV1 } from '../contracts/request-context.ts';
 import { SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext } from './source-workbench.ts';
 import { WORKBENCH_LIMITS } from '../contracts/source-selection.ts';
 import type { ContextAuxiliaryCoordinator } from './context-auxiliary.ts';
-import type { MemoryCheckpointRequirementV1 } from '../contracts/memory-checkpoint.ts';
 
 const now = () => new Date().toISOString();
 
@@ -35,7 +34,6 @@ export interface ServiceCompactionCustodyDeps {
   assertNoOtherRun(threadId: string): void;
   requestBasis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined): RequestContextBasis;
   binding(thread: Thread, providerId: string): { accountId: string | null };
-  memoryRequirement(threadId: string): Promise<MemoryCheckpointRequirementV1 | undefined>;
   retainController(control: AbortController): void;
   releaseController(threadId: string, control: AbortController): void;
   runtimeFailure(ctx: RunContext, error: unknown): void;
@@ -176,7 +174,6 @@ export class ServiceCompactionCustody {
         throw new HarnessError('CANCELLED_RUN','The compaction owner or source cut changed during admission.');
       this.deps.assertNoOtherRun(thread.id);
     };
-    const memoryCheckpoint=capabilityEnabled('memory.projectV1')?await this.deps.memoryRequirement(thread.id):undefined;
     beforeAdmission();
     // This reads the retained source without replacing its conversation owner.
     const inspection={threadId:thread.id,runId:'compaction-inspect:'+randomUUID(),epoch:thread.epoch};
@@ -265,7 +262,7 @@ export class ServiceCompactionCustody {
                 if(capabilityEnabled('models.requestMetricsV1'))this.modelOwners.set(ctx.runId,{ctx:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch},
                   candidateId:metadata.candidateId,ownerKey:compactionOwnerKey(thread,binding.modelId,binding.accountId),binding:structuredClone(binding)});
                 try{
-                  const result=await this.deps.runtime.compactProtected!(ctx,thread.sessionPath!,thread.modelId!,binding.accountId,structuredClone(envelope),memoryCheckpoint);
+                  const result=await this.deps.runtime.compactProtected!(ctx,thread.sessionPath!,thread.modelId!,binding.accountId,structuredClone(envelope));
                   if(!gate.accepted){const refusal=(result as {protection?:{reason?:unknown}}|null|undefined)?.protection?.reason;throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.'+(typeof refusal==='string'?' Native refusal: '+refusal:''));}
                   completed.receipt=requireNativeCompactionReceipt(result,envelope,prepared.toolPairs.length);
                 }finally{this.modelOwners.delete(ctx.runId);this.nativeAdmissions.delete(metadata.candidateId);}

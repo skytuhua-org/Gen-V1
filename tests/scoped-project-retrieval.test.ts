@@ -1,8 +1,6 @@
 import { sha256Hex as hash } from '../packages/core/hash.ts';
 import { describe, expect, it } from 'vitest';
-import type { ToolResultHandleV1 } from '../packages/contracts/request-context.ts';
 import { buildInstructionManifest, type HostAdmittedInstruction } from '../packages/core/instruction-manifest.ts';
-import { reuseReadResult, type AdmittedRead } from '../packages/core/read-batch-policy.ts';
 import { buildRepoMap, rankRepoMap, readRepoMapSnippet } from '../packages/workspace/repo-map.ts';
 
 
@@ -133,40 +131,5 @@ describe('exact repository snippets from separately authorized current bytes', (
     const reexport = Buffer.from('export * from "./other.ts";\n');
     const linked = { ...source, sha256: hash(reexport) };
     expect(readRepoMapSnippet(linked, { ...linked, bytes: reexport }, { kind: 'symbol', name: 'chosen' })).toBeNull();
-  });
-
-  it('reuses an immutable selected result only under exact T16 source, grant and configuration custody', () => {
-    const selection = { kind: 'symbol', name: 'wanted' } as const;
-    const snippet = readRepoMapSnippet(source, current, selection)!;
-    expect(bytes.subarray(snippet.startByte, snippet.endByte).toString()).toBe(snippet.text);
-    const owner = { threadId: 'task', runId: 'run', epoch: 4, projectId: 'project', workspaceId: 'workspace', accountBinding: 'account' };
-    const authority = { role: 'run', configDigest: 'selected model and configuration', catalogDigest: 'current catalog', grantFingerprint: 'current file grant' } as const;
-    const definition = { id: 'repository_map', schemaDigest: 'exact scope fixture schema', risk: 'READ',
-      replayClass: 'READ_RETRYABLE', executorBinding: 'read', allowedRoles: ['run'] } as const;
-    const admission = (invocationId: string, state: 'PREPARED' | 'SUCCEEDED'): AdmittedRead => ({
-      authority, definition, deadlineMs: 110,
-      effect: { owner, invocationId, effectId: 'effect-' + invocationId, toolId: definition.id,
-        definitionDigest: definition.schemaDigest, privateArgumentCommitment: hash(JSON.stringify([path, selection])), state },
-    });
-    const locator = { revision: snippet.sourceRevision, sha256: snippet.sha256 };
-    const reference: ToolResultHandleV1 = {
-      handle: '6b1a3539-a649-48b0-a444-3bc0fab3af03', sourceInvocationId: 'canonical-snippet', digest: snippet.digest,
-      bytes: snippet.utf8Bytes, mediaType: 'text/plain', operation: 'read-result-range', expiresAtMs: 120,
-      owner: { threadId: owner.threadId, accountId: owner.accountBinding, workspaceId: JSON.stringify([owner.workspaceId, owner.projectId]) },
-    };
-    const args = {
-      prior: { read: admission('original', 'SUCCEEDED'), source: locator, reference,
-        custodyLink: { effectId: 'effect-original', effectInvocationId: 'original', source: locator,
-          sourceInvocationId: reference.sourceInvocationId, handle: reference.handle, resultDigest: reference.digest } },
-      fresh: admission('repeat', 'PREPARED'),
-      current: { ...authority, owner, grantFingerprints: new Map([['repeat', authority.grantFingerprint]]) },
-      currentSource: locator, authorizedReference: reference, nowMs: 90,
-    };
-    expect(reuseReadResult(args)).toEqual({
-      handle: reference.handle, digest: hash(snippet.text), bytes: Buffer.byteLength(snippet.text), mediaType: 'text/plain',
-    });
-    expect(reuseReadResult({ ...args, currentSource: { ...locator, revision: hash('moved despite equal bytes') } })).toBeNull();
-    expect(reuseReadResult({ ...args, authorizedReference: null })).toBeNull();
-    expect(reuseReadResult({ ...args, current: { ...args.current, configDigest: 'another model' } })).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 # Token-efficiency evaluation suite
 
-This suite freezes a 30-case development set and a separate 150-case screening set. There are five development and 25 screening cases in each of everyday work, multi-turn constraints, repository investigation, coding, UI, and long-running tools or agents. These are synthetic disposable fixtures. The original M01 `heldout-v1`, M01 offline workloads and project-memory study retain their own runners, fixtures, gates, and outcomes.
+This suite freezes a 30-case development set and a separate 150-case screening set. There are five development and 25 screening cases in each of everyday work, multi-turn constraints, repository investigation, coding, UI, and long-running tools or agents. These are synthetic disposable fixtures. The original M01 `heldout-v1` and M01 offline workloads retain their own runners, fixtures, gates, and outcomes.
 
 ## Offline manifest
 

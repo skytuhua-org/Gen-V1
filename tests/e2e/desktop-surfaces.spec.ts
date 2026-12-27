@@ -133,7 +133,6 @@ test('native close waits for a source backup to finish parsing and retains a fai
   if(path.endsWith('/inputs'))return route.fulfill({json:{logicalOwner:owner,inputs:[]}});
   return route.fulfill({status:503,json:{error:{code:'FIXTURE_READ_UNAVAILABLE',message:'Retained host source reads are outside this storage fixture.'}}});
  });
- await page.route('**/api/shell/draft-references',route=>route.fulfill({json:{threads:[{id:'task-thread'}],skills:[],userStates:[],requests:[]}}));
  await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});
  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Data & Recovery',exact:true}).click();
  const input=page.getByLabel('Draft backup file',{exact:true}),retained=await input.elementHandle();

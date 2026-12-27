@@ -87,7 +87,7 @@ async function requireAbsent(path: string) {
 }
 function defaultFlags() {
   const flags = registeredCapabilityFlags();
-  if (flags['ui.sourceWorkbenchV1'] || flags['memory.projectV1']) throw Error('Installed workbench verification requires production default-off flags in this process.');
+  if (flags['ui.sourceWorkbenchV1']) throw Error('Installed workbench verification requires production default-off flags in this process.');
 }
 const sourceContextKey = (threadId: string) => `source-context:${encodeURIComponent(threadId)}::`;
 

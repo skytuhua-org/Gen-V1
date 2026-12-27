@@ -23,7 +23,6 @@ ipcRenderer.on(channels.closeRequest,(_event,requestId:unknown)=>{
  void Promise.all([...closeHandlers].map(handler=>Promise.resolve().then(handler).catch(()=>false))).then(results=>ipcRenderer.invoke(channels.closeAnswer,{requestId,allow:results.every(Boolean)})).catch(()=>{});
 });
 const bridge:DesktopBridge={
- exportProjectMemory:serializedExport=>invoke(channels.memoryExport,serializedExport),
  saveTerminalOutput:payload=>invoke(channels.terminalOutputSave,payload),
  exportSettings:(serialized:string,filename:string)=>invoke(channels.settingsExport,{serialized,filename}),
 

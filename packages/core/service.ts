@@ -4,7 +4,6 @@ import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
 import { randomUUID } from "node:crypto";
 import { sha256Hex } from "./hash.ts";
-import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES, assertEnhanceModel } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
 import { ServiceContextResults, type ModelResultSelection } from './service-context-results.ts';
@@ -90,7 +89,6 @@ import { MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema } from
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { TaskAttemptEvidenceLog, modelAttemptDigest } from '../runtime/request-metrics.ts';
 import { resolveNewTaskProfile } from '../runtime/request-scheduler.ts';
-import type { ToolLoopFact } from './token-efficiency-loop.ts';
 import { buildToolRegistry, ToolAuthority, type ActorRole } from "./tool-authority.ts";
 import { ToolEffectLedger, createToolEffectFlags, ownerFor, type ToolEffectFlag } from "./tool-effects.ts";
 import type { EffectAuthenticator } from "./host-effect-authenticator.ts";
@@ -118,14 +116,10 @@ import {controlTargetIdentityV1Schema, type ControlDriverRegistrationV1} from '.
 import {hostname} from 'node:os';
 import {sourceRefsV1Schema, sendModeV1Schema, type SendModeV1} from '../contracts/source-selection.ts';
 import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
-import {ProjectMemoryHost} from './project-memory-host.ts';
-import {projectMemoryAuxiliaryRecoveryRows} from './project-memory.ts';
-import {ServiceMemory} from './service-memory.ts';
+import {ServiceLearning} from './service-learning.ts';
 import {applySessionBranch} from './session-branches.ts';
 import type {SessionBranchV1} from '../contracts/session-branch.ts';
 import {cancelImport,commitImport,prepareImport,stageImport} from './history-import.ts';
-import type {MemoryExtractionAdmission,MemoryExtractionJob} from './memory-extraction.ts';
-import type {MemoryAccess,MemoryAction,MemoryScope} from '../contracts/project-memory.ts';
 import {BackgroundWorkCoordinator,type BackgroundWorkOptions,type BackgroundWorkRecord} from './background-work.ts';
 import {ExternalIntakeCoordinator,type IntakeAuth,type IntakeRecord} from './external-intake.ts';
 import type {ModelRequestGate} from '../runtime/model-capacity.ts';
@@ -220,14 +214,9 @@ export interface ServiceOptions {
   promptModules?:boolean;
   /** Separate host opt-in for model delivery. Canonical custody stays unchanged. */
   focusedModelResults?: boolean;
-  /** Private diagnostics for original, audited model tool failures with current source custody. */
-  onToolLoopFact?: (fact: ToolLoopFact) => void | PromiseLike<void>;
   /** Private, explicit host qualification only. No preference or command enables it. */
   captureModelAttemptUsage?:boolean;
   requestContextHooks?:RequestContextHooks;
-  memoryExtractionRuntimeFactory?:(job:Readonly<MemoryExtractionJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
-  memoryExtractionAdmission?:MemoryExtractionAdmission;
-  memoryExtractionTimeoutMs?:number;
   /** Trusted host-approved M04 auxiliary route; absent or null means zero auxiliary dispatch. */
   contextAuxiliaryApproval?:(purpose:ContextAuxiliaryPurpose,ownerThreadId:string)=>ContextAuxiliaryApproval|null;
   contextAuxiliaryRuntimeFactory?:(job:Readonly<ContextAuxiliaryJob>)=>RuntimeAdapter|Promise<RuntimeAdapter>;
@@ -419,8 +408,7 @@ export class Service {
   private readonly requestContext:ServiceRequestContext;
   private get inferenceOwners(){return this.requestContext.inferenceOwners;}
   private readonly requestRegistryDigest=digest(buildToolRegistry());
-  private readonly memory:ServiceMemory;
-  private get memoryHostInstance(){return this.memory.memoryHostInstance;}
+  private readonly learningReview:ServiceLearning;
   private readonly hostOperationExecutors:ReadonlyMap<string,HostOperationExecutor>;
   constructor(readonly store: Store, readonly runtime: RuntimeAdapter,private readonly options:ServiceOptions={}) {
     const hostExecutors=Object.entries(options.hostOperationExecutors??{});
@@ -431,11 +419,7 @@ export class Service {
       store,runtime,requestRegistryDigest:()=>this.requestRegistryDigest,isClosing:()=>this.closed||this.updateClosing,
       thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId)=>this.binding(thread,providerId),
       planningInspect:id=>this.planning.inspect(id),source:()=>this.source,
-    },{
-      prepare:async(preparation,prompt)=>{await options.requestContextHooks?.prepare?.(preparation,prompt);if(capabilityEnabled('memory.projectV1'))await this.memoryHost().prepare(preparation,prompt);},
-      finalize:async(preparation,input)=>{const memory=this.memoryHostInstance?await this.memoryHostInstance.finalize(preparation,input):{sources:[]},extra=await options.requestContextHooks?.finalize?.(preparation,input);return{sources:[...memory.sources,...(extra?.sources??[])],assertCurrent:()=>{memory.assertCurrent?.();extra?.assertCurrent?.();}};},
-      released:(preparation,reason)=>{this.memoryHostInstance?.released(preparation,reason);options.requestContextHooks?.released?.(preparation,reason);},
-    },options);
+    },options.requestContextHooks??{},options);
     this.requestCustody=this.requestContext.custody;
     this.controlConsent = new BrowserConsentHost(store, {
       registry: hostControlDriverRegistry,
@@ -456,11 +440,6 @@ export class Service {
     this.sourceWorkbench = new SourceWorkbench(store, requestId => this.requestCustody.release(requestId, 'cancelled'), {
       requestContextEnabled: () => this.requestContextEnabled(),
       readVerificationCurrent: async threadId => this.readVerificationBasis(threadId),
-      readMemoryModule: async owner => {
-        const memory = this.projectMemory, access = await memory.access(owner.projectId, owner.threadId), view = memory.read(access);
-        return {state: !view.available ? 'DISABLED' : view.items.length || view.tombstones.length ? 'AVAILABLE' : 'EMPTY', reason: view.available ? null : view.disabledReason,
-          href: '/api/projects/' + encodeURIComponent(owner.projectId) + '/memory?threadId=' + encodeURIComponent(owner.threadId), assertCurrent: () => memory.assertAccess(access)};
-      },
     });
     this.contextAuxiliary=new ContextAuxiliaryCoordinator(store,{
       approval:(purpose,ownerThreadId)=>this.options.contextAuxiliaryApproval?.(purpose,ownerThreadId)??null,
@@ -530,13 +509,12 @@ export class Service {
       isClosed:()=>this.closed,thread:id=>this.thread(id),assertNoOtherRun:id=>this.assertNoOtherRun(id),
       requestBasis:(thread,modelId,thinkingLevel)=>this.requestBasis(thread,modelId,thinkingLevel),
       binding:(thread,providerId)=>this.binding(thread,providerId),
-      memoryRequirement:async threadId=>this.memoryHost().requirement(threadId),
       retainController:control=>this.retainController(control),releaseController:(threadId,control)=>this.releaseController(threadId,control),
       runtimeFailure:(ctx,error)=>this.runtimeFailure(ctx,error),background:promise=>this.background(promise),deliverOutbox:threadId=>this.deliverOutbox(threadId),
       releaseRequest:requestId=>this.requestCustody.release(requestId,'cancelled'),
       afterMaintenance:(threadId,previous)=>this.afterMaintenance(threadId,previous),
     });
-    runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt),onNativeAttemptUsage:(ctx:RunContext,receipt:NativeAttemptUsageV1)=>this.recordNativeTaskAttemptUsage(ctx,receipt)}), onEvent: event => {this.compactionCustody.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.compactionCustody.commitNativeCompaction(request) });
+    runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt),onNativeAttemptUsage:(ctx:RunContext,receipt:NativeAttemptUsageV1)=>this.recordNativeTaskAttemptUsage(ctx,receipt)}), onEvent: event => {this.compactionCustody.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.compactionCustody.commitNativeCompaction(request) });
     this.sideRuntime=new SideRuntime(options.sideRuntimeFactory??(()=>import('../runtime/index.ts').then(({createRuntime})=>createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)}))),{onEvent:event=>this.onRuntimeEvent(event),onTool:(call,ctx)=>this.tool(call,ctx)});
     this.learningSupported=Boolean(options.source||options.learningRuntimeFactory);
     this.learning=new LearningCoordinator({factory:job=>{if(!options.learningRuntimeFactory)throw new HarnessError('LEARNING_UNAVAILABLE','Automatic reviews are unavailable in this host.');return options.learningRuntimeFactory(job);},tool:(call,job,reads)=>this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:{threadId:job.source.threadId},thread:this.thread(job.source.threadId),role:"learning"},async()=>this.learningTool(call,job,reads)) as Promise<LearningToolResult>:this.learningTool(call,job,reads),result:(job,outcome)=>this.learningResult(job,outcome)});
@@ -572,19 +550,14 @@ export class Service {
         await this.command({id:request.messageCommandId,type:'message.send',threadId:thread.id,payload:{content:request.content,modelId:request.modelId}});
         return {threadId:thread.id};
       }});
-    this.memory=new ServiceMemory({
+    this.learningReview=new ServiceLearning({
       store,learning:this.learning,learningCalls:this.learningCalls,
-      isClosed:()=>this.closed,isClosing:()=>this.closed||this.updateClosing,
-      reviewing:()=>this.reviewing,cancelReview:()=>this.cancelReview(),
+      isClosed:()=>this.closed,reviewing:()=>this.reviewing,
       preferences:()=>this.preferences,lastActivity:()=>this.lastActivity,markActivity:stamp=>{this.lastActivity=stamp;},
-      learningSupported:()=>this.learningSupported,predictionMutations:()=>this.predictionMutations,
+      learningSupported:()=>this.learningSupported,
       hasGate:id=>this.hasGate(id),source:()=>this.source,background:job=>this.background(job),
-      sourceWorkbench:this.sourceWorkbench,
-      prepareRequest:(threadId,prompt,o)=>this.prepareRequestContext(threadId,prompt,o),
-      getPreparation:(threadId,requestId)=>this.getRequestPreparation(threadId,requestId),
-      releaseRequest:requestId=>this.requestCustody.release(requestId,'cancelled'),
-    },{extractionFactory:options.memoryExtractionRuntimeFactory,extractionAdmission:options.memoryExtractionAdmission,extractionTimeoutMs:options.memoryExtractionTimeoutMs});
-    this.curatorTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.curateIdle();},60_000);this.curatorTimer.unref();
+    });
+    this.curatorTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.learningReview.curateIdle();},60_000);this.curatorTimer.unref();
   }
   /** One bounded retention cadence. Errors stay visible as a diagnostic audit
    * event carrying only a bounded category — never raw exception text, which
@@ -598,8 +571,6 @@ export class Service {
       try{this.store.internal('store.retention.error',null,()=>({code}));}catch{/* Never let diagnostics break the cadence. */}
     }
   }
-  /** Retire eligible local copies even if memory injection was disabled after Forget. */
-  private purgeMemoryRetention():void { this.memory.purgeRetention(); }
   private executionAdviceHostInstance?:OperationExecutionAdviceHost;
   get executionAdvice(): OperationExecutionAdviceHost {
     return this.executionAdviceHostInstance ??= new OperationExecutionAdviceHost(this.store, {
@@ -616,16 +587,6 @@ export class Service {
       assertHostActive: () => { if (this.closed || this.updateClosing) throw new HarnessError('HOST_CLOSING', 'Gen is closing'); },
     });
   }
-  private memoryHost():ProjectMemoryHost { return this.memory.memoryHost(); }
-  get projectMemory(){return this.memory.memory;}
-  async prepareProjectMemory(projectId:string,threadId:string,prompt:string,options:RequestPreparationOptions={}){
-    return this.memory.prepare(projectId,threadId,prompt,options);
-  }
-  latestProjectMemory(projectId:string,threadId:string){return this.memory.latest(projectId,threadId);}
-  excludeProjectMemory(requestId:string,input:{scope:MemoryScope;contextGeneration:number;itemId:string;revision:number}){
-    return this.memory.exclude(requestId,input);
-  }
-  projectMemoryReviewed(access:MemoryAccess,operation:MemoryAction):void {this.memory.reviewed(access,operation);}
   private background(promise: Promise<unknown>): void {
     this.pending.add(promise); void promise.catch(() => {}).finally(() => this.pending.delete(promise));
   }
@@ -687,7 +648,7 @@ export class Service {
   /** Host-owned evidence; cancelling work during shutdown never turns a busy
    * close into permission to install an update. */
   isUpdateIdle():boolean {
-    return !this.closed&&!this.aborts.size&&!this.pending.size&&!this.deliveries.size&&!this.mainAdmissions.size&&!this.teardowns.size&&!this.predictionMutations&&!this.predictions.busy&&!this.enhance.busy&&!this.memoryHostInstance?.busy&&!this.reviewing&&!this.learning.busy&&!this.backgroundWork.busy&&!this.intake.busy&&!this.source?.runtime.sourceBusy
+    return !this.closed&&!this.aborts.size&&!this.pending.size&&!this.deliveries.size&&!this.mainAdmissions.size&&!this.teardowns.size&&!this.predictionMutations&&!this.predictions.busy&&!this.enhance.busy&&!this.reviewing&&!this.learning.busy&&!this.backgroundWork.busy&&!this.intake.busy&&!this.source?.runtime.sourceBusy
       &&!this.store.all<Thread>('thread').some(thread=>thread.runId||thread.status==='working'||thread.status==='awaiting_input'||this.planning.hasActiveChildren(thread.id))
       &&!this.store.all<Operation>('operation').some(operation=>['prepared','running','unknown'].includes(operation.status))
       &&!this.store.all<Outbox>('outbox').some(input=>input.status!=='handled')
@@ -716,7 +677,7 @@ export class Service {
   composerPrediction(input:PredictionRequest,signal?:AbortSignal){return this.predictions.request(input,signal);}
   composerEnhance(input:EnhanceRequest,signal?:AbortSignal):Promise<EnhanceResult>{return this.enhance.request(input,signal);}
   /** Credential mutations and real work wait for the independently owned session. */
-  async cancelComposerPredictions():Promise<void>{await Promise.all([this.predictions.cancel(),this.memoryHostInstance?.cancel()]);}
+  cancelComposerPredictions():Promise<void>{return this.predictions.cancel();}
   async cancelComposerEnhancements():Promise<void>{await this.enhance.cancel();}
   /** Idle, read-only admission for composer enhancement. Thread targets reuse
    * the send-time binding; unbound and new drafts validate the submitted
@@ -796,8 +757,6 @@ export class Service {
   private skillTool(call:ToolCall,actor:SkillActor,readVersions?:Map<string,number>):LearningToolResult { return this.skills.tool(call,actor,readVersions); }
   private learningTool(call:ToolCall,job:LearningJob,reads:Map<string,number>):LearningToolResult { return this.skills.learningTool(call,job,reads); }
   private learningResult(job:LearningJob,outcome:LearningOutcome):void { this.skills.learningResult(job,outcome); }
-  private async reviewAfter(ctx:RunContext,force=false):Promise<boolean> { return this.memory.reviewAfter(ctx,force); }
-  private curateIdle():void { this.memory.curateIdle(); }
   private enqueueInput(input: Outbox): void {
     const thread = this.store.get<Thread>("thread", input.threadId);
     const finish = thread?.runId ? this.store.get<FinishRecord>("finish", thread.runId) : null;
@@ -1290,10 +1249,6 @@ export class Service {
       }
     };
   }
-  /** Host-composition facts for the M17 remote-input adapter. These are
-   * read-only capability proofs, not commands a device can invoke directly. */
-  remoteDurableInputAvailable(): boolean { return !this.closed; }
-  remoteExactOperationApprovalAvailable(): boolean { return this.effectFlags.enabled('security.authorityV1') && this.effects.authenticatedAdmissionsAvailable(); }
 
   async command(command: HostCommand): Promise<CommandReceipt> {
     if (command.type === 'verification.prepare' || command.type === 'verification.rerun' || command.type.startsWith('verification.repair.')) return this.commandAdmitted(structuredClone(command));
@@ -1334,7 +1289,7 @@ export class Service {
     // Hold admission through asynchronous model discovery/history/teardown. A
     // previous reply settling in that interval must not start optional work.
     this.predictionMutations++;
-    try{const busy=this.predictions.busy||this.enhance.busy||this.memoryHostInstance?.busy,cancelled=Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);if(busy)await cancelled;return await this.executeCommand(command);}
+    try{const busy=this.predictions.busy||this.enhance.busy,cancelled=Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);if(busy)await cancelled;return await this.executeCommand(command);}
     finally{this.predictionMutations--;}
   }
   private async executeCommand(command:HostCommand){
@@ -1527,11 +1482,9 @@ export class Service {
       if (thread.runId) throw new HarnessError("RUN_BUSY", "Wait for the current run before compacting");
       this.assertNoOtherRun(thread.id);
       const binding=this.binding(thread,modelProvider(thread.modelId));
-      const memoryCheckpoint=capabilityEnabled('memory.projectV1')?await this.memoryHost().requirement(thread.id):undefined;
-      const current=this.thread(thread.id);if(current.epoch!==thread.epoch||current.runId!==thread.runId||current.modelId!==thread.modelId||current.sessionPath!==thread.sessionPath)throw new HarnessError('CANCELLED_RUN','The compaction owner changed while preparing memory.');
       const ctx = { threadId: thread.id, runId: randomUUID(), epoch: thread.epoch + 1 };
       const receipt = this.store.command(command, () => { this.assertBinding(this.thread(thread.id),modelProvider(thread.modelId!),binding);this.store.put("runtimeIntent", ctx.runId, thread.id, { kind: "compaction", previousStatus: thread.status }); this.store.put("thread", thread.id, thread.id, { ...thread, ...ctx, accountId:binding.accountId,id: thread.id, status: "working", updatedAt: now() }); return ctx; });
-      this.background((memoryCheckpoint?this.runtime.compact(ctx,thread.sessionPath,thread.modelId,binding.accountId,memoryCheckpoint):this.runtime.compact(ctx,thread.sessionPath,thread.modelId,binding.accountId)).catch(e => this.runtimeFailure(ctx, e))); return receipt;
+      this.background(this.runtime.compact(ctx,thread.sessionPath,thread.modelId,binding.accountId).catch(e => this.runtimeFailure(ctx, e))); return receipt;
     }
     if (command.type === "resource.grant") {
       const path = await canonical(text(p, "path", 4096)); assertNotStorage(path, this.store.dataDir);
@@ -2134,7 +2087,7 @@ export class Service {
     }
     // Executor completions can enqueue input without a user command. Re-read
     // the thread after teardown; no captured state survives the async boundary.
-    if(this.predictions.busy||this.enhance.busy||this.memoryHostInstance?.busy){this.predictionMutations++;try{await Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);await this.deliverInputs(threadId);}finally{this.predictionMutations--;}return;}
+    if(this.predictions.busy||this.enhance.busy){this.predictionMutations++;try{await Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);await this.deliverInputs(threadId);}finally{this.predictionMutations--;}return;}
     const preparing=!thread.sideParentId&&thread.kind!=='delegate'&&!thread.runId;
     if(preparing)this.mainAdmissions.add(threadId);
     const preparingEpoch=thread.epoch;
@@ -2241,7 +2194,6 @@ export class Service {
       }
       this.assertRun(ctx);this.assertBinding(this.thread(threadId),modelProvider(input.modelId),binding);
       if(!thread.sideParentId&&capabilityEnabled('context.lossAwareCompactionV1'))input={...input,automaticCompactionProtection:{apiVersion:1,required:true}};
-      if(capabilityEnabled('memory.projectV1')){const memoryCheckpoint=await this.memoryHost().requirement(threadId);if(memoryCheckpoint)input={...input,memoryCheckpoint};}
       if(requestContextId){
         const sources:RequestTextSource[]=[{id:'host-guidance',revision:1,category:'INSTRUCTION',text:guidance},{id:'input:'+input.inputId,revision:1,category:'USER',text:userPrompt}];
         if(input.personalInstructions)sources.splice(1,0,{id:'personal-instructions',revision:1,category:'INSTRUCTION',text:input.personalInstructions.text,contentRef:'sha256:'+input.personalInstructions.digest,inclusionReason:'User personal instructions from Settings; lower precedence than project instructions'});
@@ -2409,7 +2361,6 @@ export class Service {
     if(event.type==='context.request'){
       this.background(this.observeShadowRelevance(thread,event));
     }
-    if(event.type==='input.processing')try{this.memoryHostInstance?.acceptedInput(event);}catch{/* Runtime acceptance remains authoritative; revoked memory cannot be re-read for a usage projection. */}
     if (event.type === "settled") {
       this.retireController(thread.id,control);
       // Allowlisted host event for HOST_EVENT wakeups; schedules may correlate
@@ -2427,10 +2378,7 @@ export class Service {
       // accepted transition mints the slot; request admission waits for cleanup.
       const basis=this.predictionBasis(thread.id,true),reply=basis?this.store.get<Message>('message',basis.replyId):null;
       if(basis&&reply?.runId===event.runId&&!this.store.get('runtimeIntent',event.runId))this.predictions.settled(basis);
-      this.background(this.deliverOutbox(thread.id).then(async()=>{
-        await this.memoryHostInstance?.runSettled(event);
-        return this.reviewAfter(event);
-      }));
+      this.background(this.deliverOutbox(thread.id).then(()=>this.learningReview.reviewAfter(event)));
     }
   }
   private commitRuntimeProjection(thread: Thread, event: RuntimeEvent): void {
@@ -2561,7 +2509,6 @@ export class Service {
         this.endTurn(event.runId, thread.id, event.aborted ? "stopped" : unresolved ? "interrupted" : "completed");
         const old = this.store.get<{ value: RuntimeUsage }>("usage", thread.id)?.value ?? EMPTY_USAGE; this.store.put("usage", thread.id, thread.id, { id: thread.id, value: { ...old, activity: "idle" } });
         advanceLifecycle();
-        if(!event.aborted&&!unresolved&&intent?.kind!=='compaction')this.memoryHostInstance?.scheduleSettled(event);
       }
       return { runId: event.runId };
     });
@@ -2620,64 +2567,13 @@ export class Service {
       if (owner && definition?.risk === 'READ' && definition.replayClass === 'READ_RETRYABLE') ticket = this.contextResultsHost.observer.begin(owner);
     } catch { /* Observation is optional for an otherwise authorized tool result. */ }
     const audited = this.effectFlags.enabled('audit.effectsV1') || this.effectFlags.enabled('security.authorityV1');
-    const observeLoop = audited && modelDelivery && basis && role === 'run'
-      && (call.name === 'ui_present' || call.name === 'ui_create_widget') ? this.options.onToolLoopFact : undefined;
-    let target: { invocationId: string; artifactId: string; commitment: string } | undefined;
-    if (observeLoop) {
-      try {
-        const invocationId = call.args.commandId ?? call.args.invocationId;
-        const artifactId = call.args.artifactId;
-        if (typeof invocationId === 'string' && invocationId.length > 0 && invocationId.length <= 200
-          && typeof artifactId === 'string' && artifactId.length > 0) {
-          target = { invocationId, artifactId, commitment: this.effects.privateArgumentCommitment(call) };
-        }
-      } catch { /* Diagnostics require an exact private argument commitment. */ }
-    }
     let entered = false;
-    let executorError: unknown;
     const execute = () => {
       entered = true;
-      const work = this.hookRunner.aroundTool(call.name, this.hookToolPayload(call, ctx, owningThread), this.aborts.get(ctx.threadId)?.signal ?? new AbortController().signal, () => this.toolBody(call,ctx,owningThread,lineage));
-      return target ? work.catch(error => { executorError = error; throw error; }) : work;
+      return this.hookRunner.aroundTool(call.name, this.hookToolPayload(call, ctx, owningThread), this.aborts.get(ctx.threadId)?.signal ?? new AbortController().signal, () => this.toolBody(call,ctx,owningThread,lineage));
     };
-    let result: unknown;
-    try {
-      const ledger = call.name === 'verification_prepare' ? this.verificationEffects : this.effects;
-      result = await (audited || call.name === 'verification_prepare' ? ledger.invoke({call,ctx,thread:owningThread,role},execute) : execute());
-    } catch (error) {
-      if (observeLoop && target && definition && basis && entered && error === executorError
-        && error instanceof HarnessError && error.code === 'STALE_REVISION') {
-        try {
-          assertResultCurrent();
-          const thread = this.assertRun(ctx);
-          const owner = ownerFor(thread, ctx);
-          const effect = this.effects.get(target.invocationId);
-          const artifact = this.artifact(ctx.threadId, target.artifactId);
-          const revision = (error.details as { currentRevision?: unknown } | undefined)?.currentRevision;
-          const settlement = effect?.transitions.at(-1);
-          // Reconcile the original executor failure against local M02 custody and
-          // the same domain target. Replayed effect failures lack executor evidence.
-          if (thread.modelId && !this.aborts.get(ctx.threadId)?.signal.aborted && artifact.lifecycle === 'active' && Number.isSafeInteger(revision)
-            && revision === artifact.revision && call.args.artifactId === target.artifactId
-            && this.effects.privateArgumentCommitment(call) === target.commitment
-            && effect?.state === 'FAILED' && settlement?.from === 'DISPATCHED' && settlement.to === 'FAILED'
-            && isDeepStrictEqual(effect.owner, owner) && effect.invocationId === target.invocationId
-            && effect.toolId === definition.id && effect.definitionDigest === definition.schemaDigest
-            && effect.privateArgumentCommitment === target.commitment) {
-            void Promise.resolve(observeLoop({
-              scope: { owner, providerId: modelProvider(thread.modelId), modelId: thread.modelId, configDigest: basis },
-              role, definition: { id: definition.id, schemaDigest: definition.schemaDigest, risk: definition.risk,
-                replayClass: definition.replayClass, executorBinding: definition.executorBinding, allowedRoles: [...definition.allowedRoles] },
-              effect: { owner: { ...owner }, invocationId: effect.invocationId, attemptId: effect.attemptId,
-                toolId: effect.toolId, definitionDigest: effect.definitionDigest,
-                privateArgumentCommitment: effect.privateArgumentCommitment, state: effect.state },
-              sourceDigest: digest([artifact.id, artifact.revision]), result: { kind: 'rejected', code: 'STALE_REVISION' },
-            })).catch(() => { /* Optional observation never owns tool settlement. */ });
-          }
-        } catch { /* The original failure owns the response even when observation fails. */ }
-      }
-      throw error;
-    }
+    const ledger = call.name === 'verification_prepare' ? this.verificationEffects : this.effects;
+    let result = await (audited || call.name === 'verification_prepare' ? ledger.invoke({call,ctx,thread:owningThread,role},execute) : execute());
     // A cached effect skips the domain guard. Its previous bytes cannot mint
     // fresh resource authority, including when the old result was small.
     if (readRetryable && !entered && !publicCatalog) result = rangeRead
@@ -3142,9 +3038,7 @@ export class Service {
     if(input.hookDiagnostic)this.operationData(operation);
   }
   async recover(): Promise<void> {
-    if(this.memoryHostInstance?.busy)throw new HarnessError('MEMORY_SOURCE_BUSY','Active memory work must finish cleanup before host recovery.');
     if(this.source)await this.source.library.initialize();
-    if(this.memoryHostInstance?.busy)throw new HarnessError('MEMORY_SOURCE_BUSY','Active memory work must finish cleanup before host recovery.');
     this.planning.recover();
     this.programHost.recover();
     sweepStaleAccountLeases(this.store);
@@ -3182,12 +3076,6 @@ export class Service {
     // are disabled for this protected profile.
     this.verificationRepair.recover();
     this.store.internal("workspace.recovered", null, () => {
-      // A former host can no longer publish, but its unconfirmed native cleanup
-      // and cost are not converted into successful teardown or zero spend.
-      for(const row of projectMemoryAuxiliaryRecoveryRows(this.store)){
-        const value=row.value,neverDispatched=value.status==='SCHEDULED'&&value.usage.modelCalls===0;
-        this.store.put('projectMemoryAuxiliaryUsage',row.id,row.threadId,{...value,status:neverDispatched?'INTERRUPTED_BEFORE_DISPATCH':'INTERRUPTED_UNCONFIRMED',interrupted:true,settled:neverDispatched,recoveredAt:now()});
-      }
       const learning=this.store.get<Snapshot['learning']>('learningStatus','global'),last=learning?.lastReview;
       this.store.put('learningStatus','global',null,{...learning,supported:this.learningSupported,status:'idle',lastCuratedAt:learning?.lastCuratedAt??now(),lastReview:last?.status==='reviewing'?{...last,status:'cancelled',finishedAt:now(),error:'The interrupted review was not restarted.'}:last??null});
       for (const op of scanExecutionOperations(this.store).filter(o => o.status === "running")) {
@@ -3226,7 +3114,6 @@ export class Service {
     // M09 recovery runs after the listeners bind (service.recover is called
     // post-listen in launchHost) so a failed launch never mutates saved work.
     this.agentWork.recover();
-    this.purgeMemoryRetention();
     // #3762 (audit H13) — the durable retention sweep cadence starts only after
     // recovery completes and the Store is ready, never from the constructor: one
     // periodic bounded pass, unref'd like the curator cadence.
@@ -3235,7 +3122,7 @@ export class Service {
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
     this.closed=true;this.controlRuntime.detachDriver();for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.compactionCustody.clearNativeAdmissions();this.contextAuxiliary.dispose();this.compactionCustody.cancelPrecomputeExperiments();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);clearInterval(this.retentionTimer);for(const controller of this.aborts.values())controller.abort();
-    const settled=await Promise.allSettled([this.programHost.close(),this.backgroundWork.drain(),this.intake.drain(),this.verificationQa.dispose(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.enhance.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
+    const settled=await Promise.allSettled([this.programHost.close(),this.backgroundWork.drain(),this.intake.drain(),this.verificationQa.dispose(),this.agentWork.dispose(),this.predictions.dispose(),this.enhance.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
     this.backgroundWork.dispose();
     await Promise.allSettled([...this.pending]);
     this.compactionCustody.clearModelOwners();

@@ -5,7 +5,6 @@ import type {DesktopSettingsExportResult, DesktopSurface} from '../packages/desk
 import {parseDesktopSettingsExportRequest} from '../packages/desktop-contract/index.ts';
 import {buildSettingsFile, SETTINGS_FILE_LIMIT} from '../packages/contracts/settings-transfer.ts';
 import {DEFAULT_PREFERENCES} from '../packages/contracts/preferences.ts';
-import {createMemoryExportDownloads} from '../apps/desktop/memory-export.ts';
 import {createSettingsExportDownloads} from '../apps/desktop/settings-export.ts';
 import { sha256Hex } from '../packages/core/hash.ts';
 
@@ -48,11 +47,11 @@ class NativeDownload extends EventEmitter {
   setSaveDialogOptions(options: Record<string, unknown>) {this.dialog = options;}
   cancel() {this.cancelled = true;}
 }
-async function fixture(surface: DesktopSurface = {kind: 'main'}, share = true) {
-  const memory = createMemoryExportDownloads(), policy = share ? createSettingsExportDownloads(memory) : createSettingsExportDownloads();
+async function fixture(surface: DesktopSurface = {kind: 'main'}, guardFirst = false) {
+  const policy = createSettingsExportDownloads();
   const contents = new NativeContents(); let current = true;
   const owner = {contents, documentUrl, surface, isCurrent: () => current};
-  if (!share) policy.guard(contents.session as never);
+  if (guardFirst) policy.guard(contents.session as never);
   const request = (input: unknown = serialized(), name: unknown = filename): Promise<Outcome> => policy.export(owner as never, input, name).then(result => ({result}), error => ({error: error as Error}));
   const download = (changes: Partial<NativeDownload> = {}, from = contents, frame: unknown = contents.mainFrame) => {
     const requested = contents.requests.at(-1) ?? {url: 'https://example.com/unrelated.exe', filename: 'unrelated.exe'};
@@ -80,7 +79,7 @@ describe('createSettingsExportDownloads', () => {
     f.contents.session.emit('will-download', event, new NativeDownload('https://example.com/x', 'x'), f.contents, f.contents.mainFrame);
     expect(event.preventDefault).toHaveBeenCalledOnce();
   });
-  it('admits the owned download once through the shared listener and acknowledges a completed save', async () => {
+  it('admits the owned download once through the session listener and acknowledges a completed save', async () => {
     const f = await fixture(), pending = f.request(); let settled = false; void pending.then(() => {settled = true;});
     await Promise.resolve();
     const request = f.contents.requests[0], text = Buffer.from(request.url.split(',', 2)[1], 'base64').toString('utf8');
@@ -115,7 +114,7 @@ describe('createSettingsExportDownloads', () => {
     f.contents.emit('did-start-navigation', {isMainFrame: true});
     expect((await pending).error).toBeInstanceOf(Error); expect(f.download().event.preventDefault).toHaveBeenCalledOnce();
   });
-  it('denies unrelated downloads in standalone mode too', async () => {
-    const f = await fixture({kind: 'main'}, false); expect(f.download().event.preventDefault).toHaveBeenCalledOnce();
+  it('denies unrelated downloads when the session is guarded before a save', async () => {
+    const f = await fixture({kind: 'main'}, true); expect(f.download().event.preventDefault).toHaveBeenCalledOnce();
   });
 });

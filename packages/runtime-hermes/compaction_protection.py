@@ -87,7 +87,6 @@ def contain_automatic(agent, requirement, binding, assert_current, report, capab
 
     These are the native callers' no-op return shapes, preserving the SAME
     live list. No summary, archive, token-fit claim or native commit is made.
-    The worker installs its M05 checkpoint outside these wrappers afterward.
     """
     assert_automatic_requirement(requirement, capability_value)
     if requirement is None:

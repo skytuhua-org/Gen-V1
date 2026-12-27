@@ -1,5 +1,4 @@
 import { REPOSITORY_MAP } from "../core/repository-map-tool.ts";
-import {createPiCheckpointExtension,type PiCheckpointOptions} from './memory-checkpoint.ts';
 import { Type, type TSchema } from "@sinclair/typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { HarnessError } from "../contracts/index.ts";
@@ -134,9 +133,8 @@ export function withPersonalInstructions(systemPrompt: string, personal?: { text
   return systemPrompt + frame;
 }
 
-export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntime"> & Partial<Pick<PiSdk,"VERSION">>, memory?: string,modelOnly=false,purpose?:ModelPurpose,checkpoint?:PiCheckpointOptions,personal?: { text: string; digest: string },profile:HostToolCapabilities['profile']='full') {
-  const nativeCheckpoint = createPiCheckpointExtension(sdk.VERSION,checkpoint,modelOnly);
-  const extensions = { extensions: nativeCheckpoint?[nativeCheckpoint]:[], errors: [], runtime: sdk.createExtensionRuntime() };
+export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntime">, memory?: string,modelOnly=false,purpose?:ModelPurpose,personal?: { text: string; digest: string },profile:HostToolCapabilities['profile']='full') {
+  const extensions = { extensions: [], errors: [], runtime: sdk.createExtensionRuntime() };
   return {
     getExtensions: () => extensions,
     getSkills: () => ({ skills: [], diagnostics: [] }),

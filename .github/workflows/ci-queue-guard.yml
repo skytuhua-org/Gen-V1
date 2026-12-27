@@ -43,7 +43,6 @@ jobs:
               {name: 'CodeQL', path: '.github/workflows/codeql.yml', file: 'codeql.yml'},
               {name: 'Docs links', path: '.github/workflows/docs-links.yml', file: 'docs-links.yml'},
               {name: 'M01 M02 M03 integration audit', path: '.github/workflows/m01-m03-audit.yml', file: 'm01-m03-audit.yml'},
-              {name: 'M05 bounded purge qualification', path: '.github/workflows/m05-purge-qualification.yml', file: 'm05-purge-qualification.yml'},
             ];
             const finish = () => {core.info('CI queue guard: ' + JSON.stringify(summary)); return summary;};
             if (!validId(repositoryId)) return finish();

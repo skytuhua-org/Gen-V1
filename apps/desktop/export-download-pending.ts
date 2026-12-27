@@ -2,7 +2,7 @@ import type {WebContents} from 'electron';
 
 const pending = new Map<WebContents, number>();
 
-/** Cross-feature pending export registry. The memory and thread guards both
+/** Cross-feature pending export registry. The export guards
  * listen on the same session; this lets the non-owning guard leave an owned
  * event for the other feature instead of vetoing it first. */
 export function addExportDownloadPending(contents: WebContents): () => void {

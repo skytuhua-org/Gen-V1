@@ -35,7 +35,6 @@ import {createPowerKeeper} from './power-keeper.ts';
 import {requestNativeClose,type NativeCloseOwner} from './layout-transaction.ts';
 import {createPersistenceQueue} from './persistence.ts';
 import {createTerminalOutputSaver} from './terminal-output-save.ts';
-import {createMemoryExportDownloads} from './memory-export.ts';
 import {createSettingsExportDownloads} from './settings-export.ts';
 import {createPatchSaveDownloads} from './patch-save.ts';
 import {createThreadExportDownloads} from './thread-export.ts';
@@ -233,12 +232,11 @@ function secureBrowserSession(value:Session){
  });
  const ready=(async()=>{const proxy=await (proxyPromise??=createBrowserProxy());await value.setProxy({mode:'fixed_servers',proxyRules:'http=127.0.0.1:'+proxy.port+';https=127.0.0.1:'+proxy.port,proxyBypassRules:'<-loopback>'});await value.closeAllConnections();})();configuredBrowserSessions.set(value,ready);return ready;
 }
-const memoryExports=createMemoryExportDownloads();
 const terminalOutputSave=createTerminalOutputSaver();
-const settingsExports=createSettingsExportDownloads(memoryExports);
+const settingsExports=createSettingsExportDownloads();
 const threadExports=createThreadExportDownloads();
 const patchSaves=createPatchSaveDownloads();
-function secureSessionDownloads(value:Session){memoryExports.guard(value);threadExports.guard(value);patchSaves.guard(value);}
+function secureSessionDownloads(value:Session){settingsExports.guard(value);threadExports.guard(value);patchSaves.guard(value);}
 function browserRecord(id:string):BrowserRecord {
  const existing=browsers.get(id);if(existing)return existing;
  if(browsers.size>=12)throw Error('Close a browser before opening another');
@@ -432,7 +430,6 @@ function registerIpc(){
    return{path:result.path,kind:result.kind,openable:result.openable};
   }});
  });
- handle(channels.memoryExport,(record,value)=>memoryExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.terminalOutputSave,(record,value)=>terminalOutputSave({window:record.window,kind:record.surface.kind,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.threadExport,(record,value)=>threadExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.patchSave,(record,value)=>patchSaves.save({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value as import('../../packages/desktop-contract/index.ts').DesktopPatchSaveRequest));

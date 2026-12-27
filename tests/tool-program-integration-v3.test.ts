@@ -8,7 +8,6 @@ import { createJavaScriptExecutor } from '../packages/runtime/tool-program-worke
 import type { RuntimeAdapter, Thread, ResourceGrant } from '../packages/contracts/index.ts';
 import type { ToolProgramResult } from '../packages/core/tool-programs.ts';
 import * as domain from '../packages/capabilities/index.ts';
-import { buildServer } from '../apps/server/server.ts';
 import { EffectAdmissionPolicy } from '../packages/core/effect-admission-policy.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
@@ -135,32 +134,6 @@ it('supports authenticated retained inspection after settlement without renewing
   expect(page.text).toBe('{"answer":42}');
   f.store.internal('fixture.rebound', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, { ...f.thread, accountId: 'another' }));
   await expect(f.service.toolProgramResultRange(f.thread.id, result.programId, result.resultRef!, { offset: 0, limit: 1024 })).rejects.toMatchObject({ code: 'PROGRAM_OWNER_REVOKED' });
-});
-
-it('serves only authenticated bounded retained result pages and metadata, with current owner checks', async () => {
-  const f = await fixture();
-  const result = await f.service.tool({ name: 'tool_program', args: { commandId: 'http', source: 'return {answer:42}', allowedTools: [], requestedAggregate: 'answer' } }, f.ctx) as ToolProgramResult;
-  const app = await buildServer(f.service, { port: 4317, dev: false, launchToken: 'a'.repeat(64) });
-  try {
-    const host = { host: '127.0.0.1:4317' };
-    const boot = await app.inject({ url: '/api/bootstrap', headers: { ...host, 'x-harness-launch': 'a'.repeat(64) } });
-    const headers = { ...host, cookie: String(boot.headers['set-cookie']).split(';')[0] };
-    const url = `/api/threads/thread/tool-programs/${result.programId}/results/${result.resultRef}`;
-    expect((await app.inject({ url, headers: host })).statusCode).toBe(401);
-    const list = await app.inject({ url: '/api/threads/thread/tool-programs', headers });
-    expect(list.statusCode).toBe(200);
-    expect(list.json().programs[0]).not.toHaveProperty('aggregate');
-    const page = await app.inject({ url: url + '?offset=0&limit=5', headers });
-    expect(page.statusCode).toBe(200);
-    expect(page.headers['cache-control']).toBe('no-store');
-    expect(page.json()).toMatchObject({ text: '{"ans', offset: 0, nextOffset: 5 });
-    for (const query of ['?limit=65537', '?offset=-1', '?offset=1.5', '?limit=2&limit=3', '?extra=secret']) {
-      expect((await app.inject({ url: url + query, headers })).statusCode).toBe(400);
-    }
-    expect((await app.inject({ url: url.replace('/thread/', '/foreign/'), headers })).statusCode).not.toBe(200);
-    f.store.internal('fixture.rebound', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, { ...f.thread, accountId: 'another' }));
-    expect((await app.inject({ url, headers })).statusCode).not.toBe(200);
-  } finally { await app.close(); }
 });
 
 it('reads the conversation\'s own uploaded attachment through an actual program text_import and keeps other grants denied', async () => {

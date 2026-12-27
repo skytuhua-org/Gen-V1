@@ -27,7 +27,7 @@ it('rejects session-bearing, resourced or oversized enhancement inputs',async()=
  const pi=adapter(),runtime=createRuntime({dataDir:resolve('.harness-enhance-router'),modelOnly:true,purpose:'composer-enhance'},{pi:()=>pi.value,official:()=>pi.value});
  const base=input('openai/model');
  try{
-  for(const bad of [{...base,sessionPath:'native/session'},{...base,resources:[{id:'r'} as never]},{...base,memory:'x' as never},{...base,memoryCheckpoint:{} as never},{...base,prompt:'x'.repeat(45*1024)}])
+  for(const bad of [{...base,sessionPath:'native/session'},{...base,resources:[{id:'r'} as never]},{...base,memory:'x' as never},{...base,prompt:'x'.repeat(45*1024)}])
    await expect(runtime.start(bad)).rejects.toMatchObject({code:'ENHANCE_INPUT_INVALID'});
  }finally{await runtime.dispose();}
 });

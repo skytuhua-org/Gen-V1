@@ -11,7 +11,7 @@ import {createHermesIdleExecutor} from './hermes-idle-executor.ts';
 import {HermesSourceLibrary} from '../../packages/runtime-hermes/library.ts';
 import {hermesSettings} from '../../packages/runtime-hermes/settings.ts';
 import {createRuntime} from '../../packages/runtime/index.ts';
-import {assertMemoryExtractionModel} from '../../packages/runtime/model-only.ts';
+import {assertContextAuxiliaryModel} from '../../packages/runtime/model-only.ts';
 import {hermesRequestScheduler} from '../../packages/runtime/request-scheduler.ts';
 import {hermesModelCapacity} from '../../packages/runtime/model-capacity.ts';
 import {evaluateExecution} from '../../packages/core/execution-policy.ts';
@@ -71,12 +71,6 @@ function scanProjectTrustEvidence(store: Store): {version: number; record: Proje
  });
 }
 
-const memoryExtractionTimeout=()=>{
- const raw=process.env.GEN_MEMORY_EXTRACTION_TIMEOUT_MS;if(raw===undefined)return undefined;
- const value=Number(raw);if(!Number.isSafeInteger(value)||value<1000||value>60000)throw new HarnessError('MEMORY_EXTRACTION_CONFIG_INVALID','Choose a bounded memory extraction timeout between 1000 and 60000 milliseconds.');
- return value;
-};
-
 /** Production composition. Injected Service runtimes remain available to embedders/tests. */
 export function createHermesService(store:Store,native:RuntimeAdapter,effectOptions:Pick<ServiceOptions,'toolEffectFlags'|'toolEffectAuthenticator'|'contextAuxiliaryApproval'|'captureModelAttemptUsage'|'verificationExecutor'|'verificationQaRuntimeFactory'>&{approvedBackendId?:string|null;backends?:readonly import('../../packages/core/execution-policy.ts').ExecutionBackend[];promptModules?:boolean;progressiveSchemaCandidate?:boolean;retryDisabled?:boolean}={}):Service{
  let service:Service|undefined;
@@ -121,7 +115,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
   },
   forkApi:request=>runtime.fork(request),
   idleExecutor:createHermesIdleExecutor({store,runtime,service:()=>service!,executeTool:(call,work,signal)=>service!.idleReviewTool(call,work.owner,signal)}),
-  intakeAuth:{token:()=>backgroundAuth.token()},serviceSupervisor},memoryExtractionTimeoutMs:memoryExtractionTimeout(),memoryExtractionAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.modelId);const permit=await hermesRequestScheduler.acquire(job.modelId.split('/')[0],job.access.accountId,signal,{requestClass:'background'});return permit.release;},memoryExtractionRuntimeFactory:job=>{assertMemoryExtractionModel(job.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'memory-extraction',projectSemanticInput:true,retryDisabled:true});},contextAuxiliaryAdmission:async(job,signal)=>{assertMemoryExtractionModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertMemoryExtractionModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary',projectSemanticInput:true,retryDisabled:true});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),agentWorkRuntimeFactory:(work,spec)=>{const adapter=runtime.createTaskRuntime();
+  intakeAuth:{token:()=>backgroundAuth.token()},serviceSupervisor},contextAuxiliaryAdmission:async(job,signal)=>{assertContextAuxiliaryModel(job.approval.modelId);const permit=await hermesRequestScheduler.acquire(job.approval.modelId.split('/')[0],job.approval.accountId,signal,{requestClass:'background'});return permit.release;},contextAuxiliaryRuntimeFactory:job=>{assertContextAuxiliaryModel(job.approval.modelId);return createRuntime({dataDir:store.dataDir,accounts,modelOnly:true,purpose:'context-auxiliary',projectSemanticInput:true,retryDisabled:true});},source:{runtime,library},planningRuntimeFactory:()=>runtime.createTaskRuntime(),agentWorkRuntimeFactory:(work,spec)=>{const adapter=runtime.createTaskRuntime();
     // Typed child over the task runtime: START opens the run, STEER/FOLLOW_UP
     // continue it; no demonstrated live-steer channel is claimed. ctx() is
     // read lazily so the minted child runId/epoch bind the native run.

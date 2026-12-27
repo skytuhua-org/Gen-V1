@@ -6,7 +6,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun,Thread} from '../packages/contracts/index.ts';
-import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../packages/contracts/memory-checkpoint.ts';
 import {NATIVE_COMPACTION_CAPABILITY,nativeCompactionPlanSchema,type NativeCompactionOwnerV1,type NativeCompactionPlanV1,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1,type NativeCompactionAckV1} from '../packages/contracts/native-compaction.ts';
 import {createHermesEngine,createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
 import type {HermesClient,HermesEvent} from '../packages/runtime-hermes/client.ts';
@@ -63,7 +62,7 @@ const run=(extra:Partial<StartRun>={}):StartRun=>({threadId:'thread',runId:'run'
 const automaticRequirement={apiVersion:1,required:true} as const;
 const automaticCapability={apiVersion:1,strategy:'REFUSE_UNPROTECTED_FOREGROUND'} as const;
 it.each([undefined,{apiVersion:1,strategy:'OTHER'},{apiVersion:2,strategy:'REFUSE_UNPROTECTED_FOREGROUND'}])('rejects required automatic compaction containment without the exact worker capability %j',async capability=>{
- const f=await fixture({},undefined,undefined,undefined,capability);
+ const f=await fixture({},undefined,undefined,capability);
  try{
   await expect(f.runtime.start(run({automaticCompactionProtection:automaticRequirement}))).rejects.toMatchObject({code:'HERMES_AUTOMATIC_COMPACTION_UNSUPPORTED'});
   expect(f.source().calls.some(call=>call.method==='agent.start')).toBe(false);
@@ -71,7 +70,7 @@ it.each([undefined,{apiVersion:1,strategy:'OTHER'},{apiVersion:2,strategy:'REFUS
  }finally{await f.runtime.dispose();}
 });
 it('routes the captured automatic compaction requirement privately and rejects changed active-turn policy',async()=>{
- const f=await fixture({},undefined,undefined,undefined,automaticCapability),input=run({automaticCompactionProtection:automaticRequirement});
+ const f=await fixture({},undefined,undefined,automaticCapability),input=run({automaticCompactionProtection:automaticRequirement});
  try{
   await f.runtime.start(input);
   expect(f.start().automaticCompactionProtection).toEqual(automaticRequirement);
@@ -84,7 +83,7 @@ it('routes the captured automatic compaction requirement privately and rejects c
  }finally{await f.runtime.dispose();}
 });
 it('reports only an owned automatic compaction refusal without publishing applied progress',async()=>{
- const f=await fixture({},undefined,undefined,undefined,automaticCapability),input=run({automaticCompactionProtection:automaticRequirement});
+ const f=await fixture({},undefined,undefined,automaticCapability),input=run({automaticCompactionProtection:automaticRequirement});
  try{
   await f.runtime.start(input);
   const refusal={version:1,status:'REFUSED',reason:'AUTOMATIC_PROTECTION_UNAVAILABLE',method:'compress',trigger:'pre_api',
@@ -128,7 +127,7 @@ it('requires the host admission callback when foreground context coordination is
 });
 it('compiles an owned native source delta only at its real broker request and preserves opaque provider context',async()=>{
  __setCapabilityFlagForTests('context.compilerV1',true);
- const f=await fixture({},undefined,{apiVersion:1,source:'original-acp-messages'}),hash=(value:unknown)=>sha256Hex(JSON.stringify(value));
+ const f=await fixture({},{apiVersion:1,source:'original-acp-messages'}),hash=(value:unknown)=>sha256Hex(JSON.stringify(value));
  try{
   await f.runtime.start(run());const capture=f.start().contextCapture as {apiVersion:number;bindingDigest:string};expect(capture.apiVersion).toBe(1);
   const sources=[{sequence:0,id:'native:1:0',revision:1,category:'SYSTEM',utf8Bytes:20,sha256:hash('native system')},{sequence:1,id:'native:1:1',revision:1,category:'USER',utf8Bytes:30,sha256:hash('native user')}],schemaDigest='e'.repeat(64);
@@ -150,10 +149,10 @@ it('compiles an owned native source delta only at its real broker request and pr
   await f.settle();
  }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);await f.runtime.dispose();}
 });
-async function fixture(extra:Partial<HermesRuntimeOptions>={},checkpointCapability?:unknown,contextCapability?:unknown,compactionCapability?:unknown,automaticCapability?:unknown){
+async function fixture(extra:Partial<HermesRuntimeOptions>={},contextCapability?:unknown,compactionCapability?:unknown,automaticCapability?:unknown){
  const dataDir=await mkdtemp(join(tmpdir(),'hermes-runtime-')),events:RuntimeEvent[]=[],sourceEvents:HermesEvent[]=[],sources:{options:ConstructorParameters<typeof HermesClient>[0];calls:{method:string;params:Record<string,unknown>}[];client:HermesSourceClient}[]=[],natives:{callbacks:RuntimeCallbacks;input:StartRun;runtime:RuntimeAdapter}[]=[];
  const accounts={get:()=>null,claimUse:vi.fn(()=>({id:'lease',nonce:'nonce'})),releaseUse:vi.fn()},catalog:RuntimeAdapter={configure(){},models:vi.fn(async()=>[]),start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:vi.fn(async()=>['old-receipt']),dispose:vi.fn(async()=>{})};
- const runtime=createHermesRuntime({dataDir,nativeCatalog:catalog,accounts,hostTools:[{name:'skills_list',description:'old',parameters:{}},{name:'host_task',description:'host',parameters:{type:'object'}}],onSourceEvent:event=>sourceEvents.push(event),...extra},{createClient(options){const entry={options,calls:[] as {method:string;params:Record<string,unknown>}[],client:{} as HermesSourceClient};entry.client={request:vi.fn(async(method:string,params:Record<string,unknown>={})=>{entry.calls.push({method,params});if(method==='hello')return{protocolVersion:1,engineClass:'run_agent.AIAgent',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',...(checkpointCapability===undefined?{}:{memoryCheckpoint:checkpointCapability}),...(contextCapability===undefined?{}:{contextCapture:contextCapability}),...(compactionCapability===undefined?{}:{compactionProtection:compactionCapability}),...(automaticCapability===undefined?{}:{automaticCompactionProtection:automaticCapability})} as never;if(method==='agent.start'||method==='agent.followUp'||method==='agent.cancel')return{accepted:true} as never;if(method==='agent.compact')return{compacted:true} as never;return{} as never;}),dispose:vi.fn(async()=>{})};sources.push(entry);return entry.client;},createNativeRuntime(value){expect(value).toMatchObject({dataDir,accounts,modelOnly:true,projectSemanticInput:true});const entry={} as typeof natives[number];entry.runtime={configure:next=>{entry.callbacks=next;},models:async()=>[],start:vi.fn(async input=>{entry.input=input;}),followUp:async()=>{},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>{})};natives.push(entry);return entry.runtime;}});
+ const runtime=createHermesRuntime({dataDir,nativeCatalog:catalog,accounts,hostTools:[{name:'skills_list',description:'old',parameters:{}},{name:'host_task',description:'host',parameters:{type:'object'}}],onSourceEvent:event=>sourceEvents.push(event),...extra},{createClient(options){const entry={options,calls:[] as {method:string;params:Record<string,unknown>}[],client:{} as HermesSourceClient};entry.client={request:vi.fn(async(method:string,params:Record<string,unknown>={})=>{entry.calls.push({method,params});if(method==='hello')return{protocolVersion:1,engineClass:'run_agent.AIAgent',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',...(contextCapability===undefined?{}:{contextCapture:contextCapability}),...(compactionCapability===undefined?{}:{compactionProtection:compactionCapability}),...(automaticCapability===undefined?{}:{automaticCompactionProtection:automaticCapability})} as never;if(method==='agent.start'||method==='agent.followUp'||method==='agent.cancel')return{accepted:true} as never;if(method==='agent.compact')return{compacted:true} as never;return{} as never;}),dispose:vi.fn(async()=>{})};sources.push(entry);return entry.client;},createNativeRuntime(value){expect(value).toMatchObject({dataDir,accounts,modelOnly:true,projectSemanticInput:true});const entry={} as typeof natives[number];entry.runtime={configure:next=>{entry.callbacks=next;},models:async()=>[],start:vi.fn(async input=>{entry.input=input;}),followUp:async()=>{},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>{})};natives.push(entry);return entry.runtime;}});
  runtime.configure({onEvent:event=>events.push(event),onTool:vi.fn(async()=>({ok:true})),onBeforeInference:()=>{}});
  const source=()=>sources.at(-1)!,start=()=>source().calls.filter(call=>call.method==='agent.start').at(-1)!.params;
  const event=(name:string,data:Record<string,unknown>={},phase='foreground')=>source().options.onEvent?.({event:name,ctx:{...(start().ctx as Record<string,unknown>),phase},data});
@@ -764,58 +763,8 @@ it.each([undefined,'d'.repeat(64)])('does not publish successful compaction when
   const source=f.source(),request=source.client.request.bind(source.client);
   source.client.request=async<T>(method:string,params:Record<string,unknown>={})=>method==='agent.compact'?{compacted:false,messages:[]} as T:request<T>(method,params);
   const ctx=run({runId:'compact-no-change',epoch:2});
-  await expect(f.runtime.compact(ctx,path,'openai/model',null,undefined,expectedHistorySha256)).rejects.toMatchObject({code:'HERMES_COMPACTION_UNCONFIRMED'});
+  await expect(f.runtime.compact(ctx,path,'openai/model',null,expectedHistorySha256)).rejects.toMatchObject({code:'HERMES_COMPACTION_UNCONFIRMED'});
   expect(f.events.filter(event=>event.runId===ctx.runId&&['compaction.end','settled'].includes(event.type))).toEqual([]);
- }finally{await f.runtime.dispose();}
-});
-const requiredCheckpoint={apiVersion:2,required:true} as const;
-const checkpointAck=(request:MemoryCheckpointRequestV1):MemoryCheckpointAckV1=>({apiVersion:2,requestId:request.requestId,checkpointId:'pool-checkpoint',digest:'a'.repeat(64),persisted:true});
-function manualCheckpointSource(f:Awaited<ReturnType<typeof fixture>>){
- const previous=f.source().client.request.bind(f.source().client),history=['Retained native source history'],calls:Record<string,unknown>[]=[];
- f.source().client.request=async<T>(method:string,params:Record<string,unknown>={})=>{
-  if(method==='agent.compact'){
-   calls.push(params);
-   if(params.memoryCheckpoint){
-    const source=f.start(),ctx=source.ctx as Pick<StartRun,'threadId'|'runId'|'epoch'>;
-    await f.source().options.onHostCall!({id:'pool-checkpoint-call',name:'$memory.checkpoint',args:{apiVersion:2,requestId:'pool-manual-checkpoint',adapterId:'hermes',ctx:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch},sessionPath:source.sessionPath,modelId:source.modelId,accountId:source.accountId,reason:'manual'},ctx:source.ctx as Record<string,unknown>});
-   }
-   history.splice(0,history.length,'Compacted native source history');
-  }
-  return previous<T>(method,params);
- };
- return{history,calls};
-}
-it('production pool forwards required manual checkpoints and waits for host persistence before source compaction',async()=>{
- const f=await fixture({},{apiVersion:2,hostOwned:true});let release!:(value:MemoryCheckpointAckV1)=>void;
- const held=new Promise<MemoryCheckpointAckV1>(done=>{release=done;}),persist=vi.fn((_request:MemoryCheckpointRequestV1)=>held),maintenance={threadId:'thread',runId:'pool-maintenance',epoch:2};let work:Promise<void>|undefined;
- f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async()=>({}),onMemoryCheckpoint:persist});
- try{
-  await f.runtime.start(run({memoryCheckpoint:requiredCheckpoint}));const source=f.start();await f.settle();const scripted=manualCheckpointSource(f);
-  work=f.runtime.compact(maintenance,source.sessionPath as string,'openai/model',null,requiredCheckpoint);void work.catch(()=>{});
-  await vi.waitFor(()=>expect(persist).toHaveBeenCalledOnce());
-  expect(scripted.calls).toEqual([expect.objectContaining({memoryCheckpoint:requiredCheckpoint,ctx:source.ctx,modelId:'openai/model',accountId:null})]);
-  expect(persist.mock.calls[0][0]).toMatchObject({ctx:{threadId:maintenance.threadId,runId:maintenance.runId,epoch:maintenance.epoch},sessionPath:source.sessionPath,reason:'manual'});
-  expect(scripted.history).toEqual(['Retained native source history']);expect(f.events.some(event=>event.type==='compaction.end')).toBe(false);
-  release(checkpointAck(persist.mock.calls[0][0]));await work;
-  expect(scripted.history).toEqual(['Compacted native source history']);expect(f.events).toContainEqual(expect.objectContaining({type:'compaction.end',runId:maintenance.runId,epoch:maintenance.epoch,aborted:false}));
- }finally{release({apiVersion:2,requestId:'pool-manual-checkpoint',checkpointId:'pool-checkpoint',digest:'a'.repeat(64),persisted:true});await work?.catch(()=>{});await f.runtime.dispose();}
-});
-it.each(['missing host callback','unsupported source capability'])('production pool blocks required manual compaction with %s',async reason=>{
- const f=await fixture({},reason==='unsupported source capability'?undefined:{apiVersion:2,hostOwned:true}),persist=vi.fn(async(request:MemoryCheckpointRequestV1)=>checkpointAck(request));
- if(reason!=='missing host callback')f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async()=>({}),onMemoryCheckpoint:persist});
- try{
-  await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();const scripted=manualCheckpointSource(f);
-  await expect(f.runtime.compact({threadId:'thread',runId:'pool-maintenance',epoch:2},path,'openai/model',null,requiredCheckpoint)).rejects.toMatchObject({code:'MEMORY_CHECKPOINT_UNSUPPORTED'});
-  expect(scripted.calls).toEqual([]);expect(scripted.history).toEqual(['Retained native source history']);expect(persist).not.toHaveBeenCalled();
- }finally{await f.runtime.dispose();}
-});
-it.each(['rejected','unconfirmed'])('production pool preserves retained source history after a %s required checkpoint',async outcome=>{
- const f=await fixture({},{apiVersion:2,hostOwned:true}),persist=vi.fn(async(request:MemoryCheckpointRequestV1)=>{if(outcome==='rejected')throw Error('Synthetic checkpoint persistence failed');return{...checkpointAck(request),persisted:false} as unknown as MemoryCheckpointAckV1;});
- f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async()=>({}),onMemoryCheckpoint:persist});
- try{
-  await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();const scripted=manualCheckpointSource(f),work=f.runtime.compact({threadId:'thread',runId:'pool-maintenance',epoch:2},path,'openai/model',null,requiredCheckpoint);
-  if(outcome==='rejected')await expect(work).rejects.toThrow('Synthetic checkpoint persistence failed');else await expect(work).rejects.toMatchObject({code:'MEMORY_CHECKPOINT_UNCONFIRMED'});
-  expect(persist).toHaveBeenCalledOnce();expect(scripted.history).toEqual(['Retained native source history']);expect(f.events.some(event=>event.type==='compaction.end')).toBe(false);
  }finally{await f.runtime.dispose();}
 });
 it.each(['main pool','borrowed task engine'])('production pool routes account catalog invalidation through the %s only to its shared catalog',async surface=>{
@@ -1229,7 +1178,7 @@ function protectedCallbacks(f:Awaited<ReturnType<typeof fixture>>,admit:NonNulla
  const onTool=vi.fn(async()=>({}));f.runtime.configure({onEvent:event=>f.events.push(event),onTool,onCompactionCommit:admit});return onTool;
 }
 it('routes protected compaction through the production pool with distinct source and maintenance identities',async()=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection),onTool=protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection),onTool=protectedCallbacks(f,admit);
  try{
   await f.runtime.start(run());const source=f.start();await f.settle();const scripted=protectedSource(f,envelope);
   const receipt=await f.runtime.compactProtected!(protectedMaintenance,source.sessionPath as string,'openai/model',null,envelope);
@@ -1241,28 +1190,28 @@ it('routes protected compaction through the production pool with distinct source
  }finally{await f.runtime.dispose();}
 });
 it.each([undefined,{...NATIVE_COMPACTION_CAPABILITY,apiVersion:2}])('rejects protected compaction with unavailable native capability %j before native dispatch',async capability=>{
- const f=await fixture({},undefined,undefined,capability),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,capability),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,envelope)).rejects.toMatchObject({code:'HERMES_COMPACTION_UNSUPPORTED'});
   expect(f.source().calls.some(call=>call.method==='agent.compact')).toBe(false);expect(admit).not.toHaveBeenCalled();expect(f.accounts.claimUse).toHaveBeenCalledOnce();
  }finally{await f.runtime.dispose();}
 });
 it('requires private host admission even when the source advertises protection',async()=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,protectedEnvelope())).rejects.toMatchObject({code:'HERMES_COMPACTION_UNSUPPORTED'});
   expect(f.source().calls.some(call=>call.method==='agent.compact')).toBe(false);
  }finally{await f.runtime.dispose();}
 });
 it.each([{threadId:'other'},{runId:'other'},{epoch:3},{modelId:'other/model'},{accountId:'other'}] satisfies Partial<NativeCompactionOwnerV1>[])('rejects a protected plan with the wrong admitted owner %j',async owner=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY);protectedCallbacks(f);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY);protectedCallbacks(f);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,protectedEnvelope(owner))).rejects.toMatchObject({code:'HERMES_COMPACTION_OWNER'});
   expect(f.source().calls.some(call=>call.method==='agent.compact')).toBe(false);
  }finally{await f.runtime.dispose();}
 });
 it('captures the protected plan and maintenance context before asynchronous admission',async()=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),expected=structuredClone(envelope),ctx={...protectedMaintenance},admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),expected=structuredClone(envelope),ctx={...protectedMaintenance},admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();const scripted=protectedSource(f,envelope);
   const work=f.runtime.compactProtected!(ctx,path,'openai/model',null,envelope);
   envelope.plan.owner.workspaceId='changed';envelope.plan.owner.runId='changed';envelope.planDigest='f'.repeat(64);ctx.runId='changed';
@@ -1271,21 +1220,21 @@ it('captures the protected plan and maintenance context before asynchronous admi
  }finally{await f.runtime.dispose();}
 });
 it.each([{candidateId:'other'},{planDigest:'f'.repeat(64)},{sourceSha256:'f'.repeat(64)}])('rejects a mismatched private native commit %j before host admission',async commitPatch=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();const scripted=protectedSource(f,envelope,{commitPatch});
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,envelope)).rejects.toMatchObject({code:'HERMES_COMPACTION_OWNER'});
   expect(scripted.historyReads).toBe(0);expect(scripted.applied).toBe(0);expect(admit).not.toHaveBeenCalled();
  }finally{await f.runtime.dispose();}
 });
 it('rechecks the original native history digest at the commit boundary',async()=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();const scripted=protectedSource(f,envelope,{historySha256:'f'.repeat(64)});
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,envelope)).rejects.toMatchObject({code:'HERMES_COMPACTION_MISMATCH'});
   expect(scripted.applied).toBe(0);expect(admit).not.toHaveBeenCalled();expect(f.events.some(event=>event.type==='compaction.end')).toBe(false);
  }finally{await f.runtime.dispose();}
 });
 it.each(['rejected','unconfirmed'])('keeps native history unchanged after %s host commit admission',async outcome=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope();
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope();
  protectedCallbacks(f,request=>{if(outcome==='rejected')throw Error('Host source references changed');return{...admitProtection(request),accepted:false} as unknown as NativeCompactionAckV1;});
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();const scripted=protectedSource(f,envelope);
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,envelope)).rejects.toThrow();
@@ -1293,28 +1242,28 @@ it.each(['rejected','unconfirmed'])('keeps native history unchanged after %s hos
  }finally{await f.runtime.dispose();}
 });
 it.each(['ARCHIVE_FAILED','NO_REDUCTION'] as const)('preserves the explicit native refusal %s without successful settlement',async reason=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();const scripted=protectedSource(f,envelope,{skipCommit:true,receipt:{status:'REFUSED',archiveRef:null,archiveSha256:null,afterBytes:null,summarySha256:null,reason}});
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,envelope)).rejects.toThrow(reason);
   expect(scripted.applied).toBe(0);expect(admit).not.toHaveBeenCalled();expect(f.events.some(event=>event.type==='compaction.end')).toBe(false);
  }finally{await f.runtime.dispose();}
 });
 it.each([{archiveRef:null},{archiveSha256:null},{afterBytes:10000},{protectedRecords:1},{summarySha256:null}] satisfies Partial<NativeCompactionReceiptV1>[])('does not report application from an invalid native proof %j',async receipt=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope();protectedCallbacks(f);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope();protectedCallbacks(f);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();protectedSource(f,envelope,{receipt});
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,envelope)).rejects.toMatchObject({code:'HERMES_COMPACTION_UNCONFIRMED'});
   expect(f.events.some(event=>event.type==='compaction.end'||event.type==='settled'&&event.runId===protectedMaintenance.runId)).toBe(false);
  }finally{await f.runtime.dispose();}
 });
 it('does not accept a successful source result that bypassed the private commit callback',async()=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();protectedSource(f,envelope,{skipCommit:true});
   await expect(f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,envelope)).rejects.toMatchObject({code:'HERMES_COMPACTION_UNCONFIRMED'});
   expect(admit).not.toHaveBeenCalled();expect(f.events.some(event=>event.type==='compaction.end')).toBe(false);
  }finally{await f.runtime.dispose();}
 });
 it('revokes protected admission when cancelled during the native source recheck',async()=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection);protectedCallbacks(f,admit);
  let release!:()=>void,reading=false;const held=new Promise<void>(done=>{release=done;});let work:Promise<NativeCompactionReceiptV1>|undefined,cancelling:Promise<void>|undefined;
  try{await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();const scripted=protectedSource(f,envelope,{waitForHistory:async()=>{reading=true;await held;}});
   work=f.runtime.compactProtected!(protectedMaintenance,path,'openai/model',null,envelope);void work.catch(()=>{});
@@ -1325,14 +1274,14 @@ it('revokes protected admission when cancelled during the native source recheck'
 });
 
 it('does not grant private compaction admission to a foreground source tool call',async()=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection),onTool=protectedCallbacks(f,admit);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),envelope=protectedEnvelope(),admit=vi.fn(admitProtection),onTool=protectedCallbacks(f,admit);
  try{await f.runtime.start(run());const source=f.start();
   await expect(f.source().options.onHostCall!({id:'forged-protected-call',name:'$context.compaction.commit',args:{version:1,candidateId:envelope.plan.candidateId,planDigest:envelope.planDigest,sourceSha256:envelope.plan.sourceSha256},ctx:source.ctx as Record<string,unknown>})).rejects.toMatchObject({code:'HERMES_COMPACTION_OWNER'});
   expect(admit).not.toHaveBeenCalled();expect(onTool).not.toHaveBeenCalled();await f.settle();
  }finally{await f.runtime.dispose();}
 });
 it('keeps protected native compaction unavailable to a read-only task engine',async()=>{
- const f=await fixture({},undefined,undefined,NATIVE_COMPACTION_CAPABILITY),child=f.runtime.createTaskRuntime(),admit=vi.fn(admitProtection);
+ const f=await fixture({},undefined,NATIVE_COMPACTION_CAPABILITY),child=f.runtime.createTaskRuntime(),admit=vi.fn(admitProtection);
  child.configure({onEvent:event=>f.events.push(event),onTool:async()=>({}),onCompactionCommit:admit});
  try{await child.start(run());const source=f.start();await f.settle();
   await expect(child.compactProtected!(protectedMaintenance,source.sessionPath as string,'openai/model',null,protectedEnvelope())).rejects.toMatchObject({code:'HERMES_COMPACTION_UNSUPPORTED'});

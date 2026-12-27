@@ -176,8 +176,8 @@ function installedIdentityCallback(receipt:Record<string,unknown>,iteration:numb
 export function assertM16IdentityVerificationReceipt(receipt:Record<string,unknown>,expectedElectronVersion:string,singleInstallAcceptance=false){
  if(receipt.passed!==true)throw Error('M16 installed identity verification did not pass.');
  if(!isRecord(receipt.installedIntegration)||receipt.installedIntegration.status!=='bound')throw Error('M16 installed identity verification did not resolve a bound source provenance.');
- const expectedModes=singleInstallAcceptance?['default-off','default-off','enabled','enabled',null,null]:[null,null];
- if(!Array.isArray(receipt.launches)||receipt.launches.length!==expectedModes.length)throw Error(singleInstallAcceptance?'M16 installed acceptance did not complete exactly six launches.':'M16 installed identity verification did not complete exactly two default-off launches.');
+ const expectedModes=singleInstallAcceptance?['retention','retention',null,null]:[null,null];
+ if(!Array.isArray(receipt.launches)||receipt.launches.length!==expectedModes.length)throw Error(singleInstallAcceptance?'M16 installed acceptance did not complete exactly four launches.':'M16 installed identity verification did not complete exactly two default-off launches.');
  for(const [index,launch] of receipt.launches.entries()){
   if(!isRecord(launch)||launch.passed!==true||launch.verifiedOwner!==true)throw Error('M16 installed identity launch did not pass owned verification.');
   if(singleInstallAcceptance&&launch.memoryMode!==expectedModes[index])throw Error('M16 installed acceptance launch did not use the expected memory mode.');
@@ -237,7 +237,7 @@ export async function runM16InstalledIdentityVerification(input:{setup:string;un
   };
  };
  const singleInstallAcceptance=input.singleInstallAcceptance===true;
- const result=await verifyInstalledDesktop(setup,unpacked,{memoryRetention:singleInstallAcceptance,memoryEnabled:singleInstallAcceptance,singleInstallAcceptance,onVerifiedInstalledPage:callback,installedBuildBinding:binding});
+ const result=await verifyInstalledDesktop(setup,unpacked,{memoryRetention:singleInstallAcceptance,singleInstallAcceptance,onVerifiedInstalledPage:callback,installedBuildBinding:binding});
  assertM16IdentityVerificationReceipt(result.receipt,manifest.electronVersion,singleInstallAcceptance);
  const first=verifierIntegrationReceipt((result.receipt.integrations as unknown[])[0],1);
  const summary={

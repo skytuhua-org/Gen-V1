@@ -55,6 +55,23 @@ async function fixture({ nativeHistory = false } = {}) {
 const context = ({ threadId, runId, epoch }: StartRun): RunContext => ({ threadId, runId, epoch });
 const notesIn = (input: StartRun) => JSON.parse(input.memory ?? '[]') as { key: string; content: string }[];
 
+it('reopens an older profile without reading or rewriting retired records', async () => {
+  const x = await fixture();
+  const thread = (await x.command('thread.create', { title: 'Existing conversation' })).result as Thread;
+  const kinds = ['projectMemoryItem', 'projectMemoryAuxiliaryUsage', 'projectMemoryTombstone', 'deviceGrant', 'hostSecret', 'pairingRequest'];
+  x.store.internal('fixture.legacy', thread.id, () => {
+    for (const kind of kinds) x.store.put(kind, 'legacy', thread.id, {unrecognized: true, value: kind});
+  });
+  await x.command('memory.save', { key: 'preserved', content: 'Still my note.', baseRevision: 0 }, thread.id);
+  const records = () => x.store.db.prepare("SELECT kind,id,thread_id,body FROM entities WHERE id='legacy' ORDER BY kind").all();
+  const before = records();
+  expect(before).toHaveLength(kinds.length);
+  await x.reopen();
+  expect(records()).toEqual(before);
+  expect(x.store.snapshot().memory).toMatchObject([{threadId: thread.id, key: 'preserved', content: 'Still my note.'}]);
+  expect(x.runtime.starts).toEqual([]);
+});
+
 it('reopens SQLite and restores only current owning notes with revision history across deletion', async () => {
   const x = await fixture();
   const owner = (await x.command('thread.create', { title: 'Owning task' })).result as Thread;
