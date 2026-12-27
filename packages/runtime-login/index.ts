@@ -13,6 +13,7 @@ import {officialRuntimeCommand,officialRuntimeEnvironment,officialRuntimeHome} f
 import {isAccountId} from '../contracts/accounts.ts';
 import {withAccountLogin} from './account-login.ts';
 import {forgetOfficialIdentity} from '../runtime-official/account-identity.ts';
+import {secureDirectory} from '../runtime-official/manifest.ts';
 import {claudeAccountStatus} from '../runtime-official/cli-accounts.ts';
 
 interface LoginRequest {provider:ConnectionProviderId;dataDir:string;noOpen:boolean;accountId?:string}
@@ -36,6 +37,7 @@ async function officialLogin({provider,dataDir}:{provider:OfficialRuntimeProvide
  if(provider==='cursor-sdk'){await (await import('../runtime-official/cursor.ts')).cursorLogin(dataDir);return;}
  if(provider!=='claude-code'&&provider!=='gemini-cli')throw Error('Unsupported official sign-in provider.');
  const home=officialRuntimeHome(dataDir,provider),env=officialRuntimeEnvironment(dataDir,provider);
+ for(const path of [home,...(provider==='gemini-cli'?[join(home,'.gemini')]:[])])await secureDirectory(dataDir,path);
  await Promise.all([home,env.APPDATA!,env.LOCALAPPDATA!,env.TEMP!,env.XDG_CONFIG_HOME!,env.XDG_DATA_HOME!,env.XDG_STATE_HOME!,env.XDG_CACHE_HOME!,...(provider==='gemini-cli'?[join(home,'.gemini')]:[])].map(path=>mkdir(path,{recursive:true,mode:0o700})));
  const command=officialRuntimeCommand(provider);
  let args:string[];

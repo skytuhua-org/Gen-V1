@@ -142,8 +142,7 @@ export async function authenticated(send: () => Promise<Response>) {
 
 export async function command(type: string, payload: Record<string, unknown> = {}, threadId?: string, commandId: string = crypto.randomUUID(), isCurrent?: () => boolean, signal?: AbortSignal): Promise<CommandReceipt> {
   await bootstrap();
-  const choice = (type === 'message.send' || type === 'run.resume') && typeof payload.modelId === 'string' ? splitModelKey(payload.modelId) : {};
-  const command: HostCommand = { id: commandId, type, payload: { ...payload, ...choice }, ...(threadId ? { threadId } : {}) };
+  const command: HostCommand = { id: commandId, type, payload, ...(threadId ? { threadId } : {}) };
   const body = JSON.stringify(command);
   const send = () => {
     if (isCurrent && !isCurrent()) throw Error('The command owner changed. Retry from the current view.');

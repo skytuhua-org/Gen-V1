@@ -251,6 +251,11 @@ export interface ServiceOptions {
 }
 const AUTO_COMPACTION_THRESHOLD_TOKENS = 4000;
 
+const RESUMED_INPUT = "Continue the unfinished handling of previously delivered input ";
+/** The saved session can be older than this input when the app closed mid-answer, so its text goes along. */
+const resumedInput = (input: Outbox): string => input.content.startsWith(RESUMED_INPUT) ? input.content
+  : RESUMED_INPUT + input.id + ". Do not repeat completed operations; inspect their receipts first.\n\nThe message was:\n" + input.content;
+
 type AccountBinding={accountId:string|null;requested?:string|null};
 export class Service {
   readonly sourceWorkbench: SourceWorkbench;
@@ -429,7 +434,7 @@ export class Service {
     this.hostOperationExecutors=new Map(hostExecutors);
     this.requestContext=new ServiceRequestContext({
       store,runtime,requestRegistryDigest:()=>this.requestRegistryDigest,isClosing:()=>this.closed||this.updateClosing,
-      thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId)=>this.binding(thread,providerId),
+      thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId,accountId)=>this.binding(thread,providerId,accountId),
       planningInspect:id=>this.planning.inspect(id),source:()=>this.source,
     },{
       prepare:async(preparation,prompt)=>{await options.requestContextHooks?.prepare?.(preparation,prompt);if(capabilityEnabled('memory.projectV1'))await this.memoryHost().prepare(preparation,prompt);},
@@ -744,6 +749,7 @@ export class Service {
     };
     const thread=eligible(),modelId=thread.modelId??target.modelId;
     if(!modelId)throw new HarnessError('ENHANCE_UNAVAILABLE','No composer model is selected for this draft.');
+    if(target.modelId&&thread.modelId&&target.modelId!==thread.modelId)throw new HarnessError('ENHANCE_STALE','The composer model changed.');
     assertEnhanceModel(modelId);
     const provider=modelProvider(modelId),epoch=thread.epoch,binding=this.binding(thread,provider),accountId=binding.accountId;
     const scope=(value:Thread)=>digest([value.epoch,value.modelId??null,value.accountId??null,value.sessionPath??null,value.projectId??null,value.workspaceId??null,value.thinkingLevel??null,value.mode??null]);
@@ -916,6 +922,10 @@ export class Service {
     const current=this.binding(thread,providerId,captured.requested);
     if(current.accountId!==captured.accountId)throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The selected account changed. Send the message again using the current selection.');
   }
+  /** A message that is running or still being handed over keeps the model and account it was sent with. */
+  private assertCanSwitch(thread:Thread,modelId:string,accountId:string|null):void {
+    if((thread.runId||this.deliveries.has(thread.id))&&(modelId!==thread.modelId||accountId!==(thread.accountId??null)))throw new HarnessError('RUN_BUSY','Wait for this answer to finish, or stop it, before switching models.');
+  }
   private requestedAccount(payload:Record<string,unknown>):string|null|undefined {
     return payload.accountId===undefined||payload.accountId===null?payload.accountId:text(payload,'accountId',200);
   }
@@ -940,7 +950,7 @@ export class Service {
       });
     }catch{/* Advisory shadow evidence never blocks or mutates the foreground request. */}
   }
-  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):RequestContextBasis { return this.requestContext.basis(thread,modelId,thinkingLevel); }
+  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined,accountId?:string|null):RequestContextBasis { return this.requestContext.basis(thread,modelId,thinkingLevel,accountId); }
   private captureInferenceOwner(input:StartRun,continuing:boolean):void { this.requestContext.captureOwner(input,continuing); }
   /** Register exact typed-agent inference authority before a child adapter dispatch.
    * Normal user sends capture this owner in Service.send; typed child admission
@@ -1953,10 +1963,10 @@ export class Service {
     if(requested!==undefined&&requested!==null&&(typeof requested!=="string"||!model.thinkingLevels?.includes(requested)))throw new HarnessError("INVALID_INPUT","Choose a reasoning level supported by this model");
     const thinkingLevel=requested as string|null|undefined;
     if(current.runId&&thinkingLevel!==current.thinkingLevel)throw new HarnessError("RUN_BUSY","Stop the current run before changing its reasoning level");
-    if(current.runId&&(modelId!==current.modelId||binding.accountId!==(current.accountId??null)))throw new HarnessError("RUN_BUSY","Wait for this answer to finish, or stop it, before switching models.");
+    this.assertCanSwitch(current,modelId,binding.accountId);
     let requestContextId:string|undefined;
     if(command.payload.requestContextId!==undefined){requestContextId=text(command.payload,'requestContextId',200);if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');this.getRequestPreparation(thread.id,requestContextId);}
-    else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,content,{modelId,thinkingLevel})).requestId;
+    else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,content,{modelId,thinkingLevel,accountId:binding.accountId})).requestId;
     if(requestContextId){this.assertNoOtherRun(thread.id);current=this.thread(thread.id);this.assertBinding(current,providerId,binding);}
     // Source I/O completes before the single synchronous accepted-input commit.
     // Its final checks run again inside that commit and at runtime dispatch.
@@ -1976,6 +1986,7 @@ export class Service {
     }
     const receipt = this.store.command(command, () => {
       this.assertBinding(this.thread(thread.id),providerId,binding);
+      this.assertCanSwitch(this.thread(thread.id),modelId,binding.accountId);
       if (sourceRefs.length || sendMode === 'AFTER_CURRENT') {
         const latest = this.thread(thread.id);
         if (!capabilityEnabled('ui.sourceWorkbenchV1') || latest.sideParentId || latest.kind === 'side' || latest.kind === 'delegate') throw new HarnessError('CAPABILITY_DENIED', 'This task no longer admits source workbench mutations.');
@@ -1984,7 +1995,7 @@ export class Service {
       }
       preparedSources?.assertCurrent();
       const bindCapturedAccount = this.sourceWorkbench.prepareInitialAccountBinding(thread.id, command.id, binding.accountId);
-      const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel):null;
+      const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel,binding.accountId):null;
       if(requestContextId)rollbackClaim=this.requestCustody.claim(requestContextId,command.id,content,before!);
       const acceptedAttachments: ResourceGrant[] = [];
       if (attachmentIds !== undefined) {
@@ -2043,7 +2054,7 @@ export class Service {
       const current = this.thread(thread.id);
       this.assertBinding(current,providerId,binding);
       if (current.epoch !== thread.epoch || current.runId !== thread.runId || current.status !== thread.status) throw new HarnessError("CANCELLED_RUN", "Thread authority changed while preparing resume");
-      for (const input of this.store.all<Outbox>("outbox", thread.id).filter(i => i.status !== "handled")) {if(input.requestContextId)this.requestCustody.release(input.requestContextId,'cancelled');this.store.put("outbox", input.id, thread.id, { ...input, requestContextId:undefined, sourceFailure:undefined, ...(input.sourceRecovery?{sourceRecovery:{...input.sourceRecovery,resumeRequired:false}}:{}), status: "persisted", content: history.includes(input.id) ? "Continue the unfinished handling of previously delivered input " + input.id + ". Do not repeat completed operations; inspect their receipts first." : input.content });}
+      for (const input of this.store.all<Outbox>("outbox", thread.id).filter(i => i.status !== "handled")) {if(input.requestContextId)this.requestCustody.release(input.requestContextId,'cancelled');this.store.put("outbox", input.id, thread.id, { ...input, requestContextId:undefined, sourceFailure:undefined, ...(input.sourceRecovery?{sourceRecovery:{...input.sourceRecovery,resumeRequired:false}}:{}), status: "persisted", content: history.includes(input.id) ? resumedInput(input) : input.content });}
       if (!this.store.all<Outbox>("outbox", thread.id).some(i => i.status === "persisted")) this.store.put("outbox", command.id, thread.id, { id: command.id, threadId: thread.id, content: "Resume this task from saved state and evidence.", status: "persisted", runId: null });
       this.store.put("thread", thread.id, thread.id, { ...thread,accountId:binding.accountId, modelId,thinkingLevel,status: this.hasGate(thread.id) ? "awaiting_input" : "ready", updatedAt: now(), error: null }); return { resumed: true };
     }); this.backgroundWork.noteForegroundAdmission(thread.id); this.background(this.deliverOutbox(thread.id)); if (recovered) this.dispatchApprovedPrepared(thread.id); return receipt;

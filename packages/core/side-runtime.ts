@@ -1,3 +1,4 @@
+import {providerFailure} from '../contracts/provider-failure.ts';
 import {HarnessError,type RunContext,type RuntimeAdapter,type RuntimeCallbacks,type StartRun} from '../contracts/index.ts';
 
 interface Owner {context:RunContext;adapter?:RuntimeAdapter;closed:boolean;release(cancelled:boolean):void;closing?:Promise<void>}
@@ -19,6 +20,8 @@ export class SideRuntime {
   let release!:(cancelled:boolean)=>void;const stopped=new Promise<boolean>(done=>{release=done;});
   const owner:Owner={context:{threadId:input.threadId,runId:input.runId,epoch:input.epoch},closed:false,release};
   this.owners.set(input.threadId,owner);
+  // A side chat talks to its provider directly, so this is where provider text stops.
+  const safe=(message:unknown)=>providerFailure(String(message??''),input.modelId.split('/')[0]!);
   const assert=()=>{if(owner.closed||this.owners.get(input.threadId)!==owner)throw new HarnessError('CANCELLED_RUN','This side response no longer has authority.');};
   const creating=Promise.resolve().then(()=>this.factory()).then(async adapter=>{
    if(owner.closed){await this.track(Promise.resolve().then(()=>adapter.dispose()));throw new HarnessError('CANCELLED_RUN','Side startup was cancelled.');}
@@ -27,7 +30,7 @@ export class SideRuntime {
     onEvent:event=>{
      if(owner.closed||!same(owner.context,event))return;
      if(event.type==='settled')this.close(owner,false);
-     this.callbacks.onEvent(event);
+     this.callbacks.onEvent(event.type==='error'?{...event,message:safe(event.message)}:event.type==='compaction.end'&&event.errorMessage?{...event,errorMessage:safe(event.errorMessage)}:event);
     },
     onTool:async(call,ctx)=>{assert();if(!same(owner.context,ctx))throw new HarnessError('CANCELLED_RUN','This side response no longer has authority.');const result=await this.callbacks.onTool(call,ctx);assert();return result;},
    });return adapter;
@@ -36,7 +39,11 @@ export class SideRuntime {
   try{
    const adapter=await Promise.race([creating,stopped.then(()=>{throw new HarnessError('CANCELLED_RUN','Side startup was cancelled.');})]);
    assert();await Promise.race([adapter.start(input),stopped.then(cancelled=>{if(cancelled)throw new HarnessError('CANCELLED_RUN','Side startup was cancelled.');})]);
-  }catch(error){await this.close(owner,true);throw error;}
+  }catch(error){
+   await this.close(owner,true);
+   if(error instanceof HarnessError&&error.code==='CANCELLED_RUN')throw error;
+   throw new HarnessError(error instanceof HarnessError?error.code:'SIDE_CHAT_FAILED',safe(error instanceof Error?error.message:error));
+  }
  }
  private track(result:Promise<void>):Promise<void>{
   this.closing.add(result);void result.then(()=>this.closing.delete(result),error=>{this.closing.delete(result);this.cleanupFailures.push(error);});return result;

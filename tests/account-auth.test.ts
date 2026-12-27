@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
@@ -75,6 +75,8 @@ it('signs Gemini out of this account folder only, and has nothing to sign out of
   const {root,store}=await fixture(), home=join(root,'official','gemini-cli','home','.gemini');await mkdir(home,{recursive:true});
   for(const name of ['oauth_creds.json','google_accounts.json','settings.json'])await writeFile(join(home,name),'{}');
   await expect(signOutAccount(store,{providerId:'gemini-cli',accountId:null})).resolves.toMatchObject({state:'signed-out'});expect(await readdir(home)).toEqual(['settings.json']);
+  const other=join(root,'accounts','other');await mkdir(other,{recursive:true});await writeFile(join(other,'oauth_creds.json'),'{}');await rm(home,{recursive:true});await symlink(other,home,'junction');
+  await expect(signOutAccount(store,{providerId:'gemini-cli',accountId:null})).rejects.toThrow();expect(await readdir(other)).toEqual(['oauth_creds.json']);
   await expect(signOutAccount(store,{providerId:'local-openai',accountId:null},vi.fn())).rejects.toMatchObject({code:'ACCOUNT_SIGNOUT_UNSUPPORTED'});
 });
 const planKey = 'sk-kimi-never-return-fixture';

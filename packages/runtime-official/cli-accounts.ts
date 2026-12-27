@@ -49,7 +49,8 @@ export async function claudeSignOut(dataDir: string): Promise<void> {
 
 /** Gemini CLI has no sign-out command, so its sign-in files leave this account's private folder. */
 export async function geminiSignOut(dataDir: string): Promise<void> {
-  for (const name of ['oauth_creds.json', 'gemini-credentials.json', 'google_accounts.json']) await rm(join(officialRuntimeHome(dataDir, 'gemini-cli'), '.gemini', name), { force: true });
+  const folder = await secureDirectory(dataDir, join(officialRuntimeHome(dataDir, 'gemini-cli'), '.gemini'));
+  for (const name of ['oauth_creds.json', 'gemini-credentials.json', 'google_accounts.json']) await rm(join(folder, name), { force: true });
 }
 
 /** A local server has no sign-in: it is ready when it offers a model. */
