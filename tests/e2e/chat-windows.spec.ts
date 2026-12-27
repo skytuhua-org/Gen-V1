@@ -94,8 +94,9 @@ test('an open chat can move to another provider or account, and says which one i
   const menu = page.getByRole('combobox', { name: 'Model', exact: true });
   await expect(menu).toHaveText('Sol');
   await menu.click();
-  await expect(page.getByRole('group', { name: 'Claude · Main', exact: true })).toBeVisible();
-  await page.getByRole('group', { name: 'Claude · Work', exact: true }).getByRole('option', { name: 'Opus', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Claude · Main', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Claude · Work', exact: true }).click();
+  await page.getByRole('option', { name: 'Opus', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(menu).toContainText('Work');
   await page.reload();

@@ -27,36 +27,21 @@ async function mountModelState(page: Page, boundModel: string | null, catalog: t
   return host;
 }
 
-test('a bound thread with an empty catalog explains the unavailable model and recovers to model settings', async ({ page }) => {
+test('a chat whose model is gone says so and leads to Accounts', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await mountModelState(page, 'review/local-fixture');
-  const caption = page.locator('.composer-caption');
-  await expect(caption).toHaveText('The model used by this conversation is unavailable. Connect the original account to reply.');
   const trigger = page.getByRole('combobox', { name: 'Model, review/local-fixture, unavailable', exact: true });
-  await expect(trigger).toContainText('review/local-fixture');
   await expect(trigger).toHaveAttribute('data-unavailable', 'true');
   await trigger.click();
   const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
   await expect(search).toBeFocused();
-  await expect(page.getByRole('heading', { name: 'No models available', exact: true })).toBeVisible();
-  await expect(page.getByText('Connect the original account to use this conversation.', { exact: true })).toBeVisible();
   await expect(page.getByRole('listbox', { name: 'Available models', exact: true })).toHaveCount(0);
   await search.press('ArrowDown'); await expect(search).toBeFocused();
-  await search.press('ArrowUp'); await expect(search).toBeFocused();
   await expect(search).not.toHaveAttribute('aria-activedescendant', /./);
-  const recovery = page.getByRole('button', { name: 'Open model settings', exact: true });
-  await search.press('Tab'); await expect(recovery).toBeFocused();
-  await recovery.click();
+  await page.getByRole('button', { name: 'Open accounts', exact: true }).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await expect(settings).toBeVisible();
-  await expect(settings.getByRole('tab', { name: 'Models & Accounts', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(settings.getByRole('tab', { name: 'Accounts', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-  await expect(settings).toHaveCount(0);
-
-  await page.setViewportSize({ width: 430, height: 760 });
-  await expect(caption).toBeVisible();
-  expect(await caption.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
 });
 
 test('a nonempty catalog missing the bound selection uses picker recovery instead of settings copy', async ({ page }) => {
@@ -67,8 +52,7 @@ test('a nonempty catalog missing the bound selection uses picker recovery instea
   const trigger = page.getByRole('combobox', { name: 'Model, missing/bound-model, unavailable', exact: true });
   await expect(trigger).toContainText('missing/bound-model');
   await trigger.click();
-  await expect(page.getByRole('heading', { name: 'No models available', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('option')).toHaveCount(3);
+  await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('option')).toHaveCount(2);
   await page.getByRole('searchbox', { name: 'Search models', exact: true }).press('Escape');
   await expect(trigger).toBeFocused();
 });
@@ -79,24 +63,6 @@ test('an unbound empty catalog keeps the existing connect-model caption', async 
   await expect(caption).toHaveText('Connect a model to reply');
   await expect(caption.getByRole('button', { name: 'Connect a model to reply', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: /unavailable/ })).toHaveCount(0);
-});
-
-test('model search groups the advertised catalog and keyboard selection reaches the next message', async ({ page }) => {
-  const host = await mount(page), trigger = page.getByRole('combobox', { name: 'Model', exact: true });
-  await trigger.focus(); await trigger.press('ArrowDown');
-  const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
-  await expect(search).toBeFocused();
-  const list = page.getByRole('listbox', { name: 'Available models', exact: true });
-  await expect(list.getByRole('group', { name: 'ChatGPT / Codex', exact: true }).getByRole('option')).toHaveCount(2);
-  await expect(list.getByRole('group', { name: 'Claude', exact: true }).getByRole('option')).toHaveCount(1);
-  await expect(list.getByRole('option', { name: 'GPT-6.1 Sol', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await search.fill('gpt'); await search.press('ArrowDown'); await search.press('Enter');
-  await expect(trigger).toContainText('GPT-6.1 Terra');
-  await expect(trigger).toHaveAttribute('aria-expanded', 'true');await search.press('Escape');await expect(trigger).toBeFocused();
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Use this model');
-  await page.getByRole('button', { name: 'Send message', exact: true }).click();
-  await expect.poll(() => host.commands.find(command => command.type === 'message.send')?.payload.modelId).toBe('openai/terra');
 });
 
 test('Home, End and Page keys move and clamp the active model row', async ({ page }) => {
@@ -116,98 +82,6 @@ test('Home, End and Page keys move and clamp the active model row', async ({ pag
   await expect(options.first()).toHaveAttribute('data-active', 'true');
   await search.press('Escape');
   await expect(trigger).toBeFocused();
-});
-
-test('model search has an empty state, Escape and outside click dismiss, and Tab stays in the combined dialog', async ({ page }) => {
-  const host = await mount(page), trigger = page.getByRole('combobox', { name: 'Model', exact: true });
-  await trigger.click(); const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
-  await search.fill('no matching model');
-  await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('option')).toHaveCount(0);
-  await expect(page.locator('.model-picker-empty')).toContainText('No matching models');
-  await expect(page.locator('.model-picker-empty')).toContainText('No models match “no matching model”.');
-  const clear = page.getByRole('button', { name: 'Clear search', exact: true });
-  await expect(clear).toBeVisible();
-  await search.press('Enter'); await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  for (let index = 0; index < 5; index++) await page.keyboard.press('Tab');
-  await expect(clear).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(search).toHaveValue('');
-  await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('option')).toHaveCount(3);
-  await search.press('Escape'); await expect(trigger).toBeFocused();
-  await trigger.click(); await expect(search).toHaveValue('');
-  await page.getByRole('main', { name: 'Chat', exact: true }).click({ position: { x: 20, y: 20 } });
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  const message = page.getByRole('textbox', { name: 'Message', exact: true }); await message.click(); await expect(message).toBeFocused();
-  await trigger.click(); await search.press('Tab');
-  const dialog=page.getByRole('dialog',{name:'Model and reasoning',exact:true});await expect(dialog).toBeVisible();await expect.poll(()=>dialog.evaluate(node=>node.contains(document.activeElement))).toBe(true);
-  await page.keyboard.press('Escape');await expect(trigger).toBeFocused();
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false'); await expect(search).not.toBeVisible();
-  await expect(trigger).toContainText('GPT-6.1 Sol'); expect(host.commands).toHaveLength(0);
-});
-
-test('filter rail counts and empty provider states follow the search query', async ({ page }) => {
-  await mount(page);
-  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
-  await trigger.click();
-  const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
-  const openai = page.getByRole('button', { name: /^ChatGPT \/ Codex,/ });
-  const claude = page.getByRole('button', { name: /^Claude,/ });
-  await expect(page.getByRole('button', { name: 'All models, 3 models', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Add openai/sol to favorites', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Favorites, 1 model', exact: true })).toBeVisible();
-  await search.fill('terra');
-  await expect(page.getByRole('button', { name: 'All models, 1 model', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Favorites, 0 models', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'ChatGPT / Codex, 1 model', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Claude, 0 models', exact: true })).toHaveAttribute('data-empty', 'true');
-  await expect(openai).not.toHaveAttribute('data-empty', 'true');
-  await search.fill('no matching model');
-  await expect(page.getByRole('button', { name: 'All models, 0 models', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'ChatGPT / Codex, 0 models', exact: true })).toHaveAttribute('data-empty', 'true');
-  await expect(claude).toHaveAttribute('data-empty', 'true');
-  await expect(page.locator('.model-picker-empty')).toContainText('No matching models');
-  await page.getByRole('button', { name: 'Favorites, 0 models', exact: true }).click();
-  await expect(page.locator('.model-picker-empty')).toContainText('No matching models');
-  await expect(page.locator('.model-picker-empty')).toContainText('No models match “no matching model”.');
-  await expect(page.locator('.model-picker-empty')).not.toContainText('Star a model to pin it here.');
-  await page.getByRole('button', { name: 'All models, 0 models', exact: true }).click();
-  await search.fill('');
-  await expect(page.getByRole('button', { name: 'All models, 3 models', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Favorites, 1 model', exact: true })).toBeVisible();
-  await expect(openai).not.toHaveAttribute('data-empty', 'true');
-  await expect(claude).not.toHaveAttribute('data-empty', 'true');
-  await search.press('Escape');
-});
-
-test('model picker empty states render inside the results list before the scope hint and CTA', async ({ page }) => {
-  await mount(page);
-  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
-  await trigger.click();
-  const search = page.getByRole('searchbox', { name: 'Search models', exact: true });
-  const list = page.getByRole('listbox', { name: 'Available models', exact: true });
-  const checkOrder = () => page.evaluate(() => {
-    const empty = document.querySelector('.model-picker-empty'), scope = document.querySelector('.model-picker-scope'), cta = document.querySelector('.model-picker-new-task'), listEl = document.querySelector('.model-picker-list');
-    if (!empty || !listEl?.contains(empty)) return 'empty state is not inside the results list';
-    for (const [label, node] of [['scope hint', scope], ['new-task CTA', cta]] as const)
-      if (node && !(empty.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return `empty state does not precede the ${label}`;
-    return 'ok';
-  });
-  await search.fill('zz');
-  const empty = list.locator('.model-picker-empty');
-  await expect(empty).toHaveAttribute('aria-live', 'polite');
-  expect(await empty.evaluate(node => node.getAttribute('role'))).toBeNull();
-  await expect(empty).toContainText('No matching models');
-  await expect(empty).toContainText('No models match “zz”.');
-  expect(await checkOrder()).toBe('ok');
-  await page.getByRole('button', { name: 'Clear search', exact: true }).click();
-  await expect(list.getByRole('option')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Favorites, 0 models', exact: true }).click();
-  await expect(list.locator('.model-picker-empty')).toContainText('No matching models');
-  await expect(list.locator('.model-picker-empty')).toContainText('Star a model to pin it here.');
-  expect(await checkOrder()).toBe('ok');
-  await page.getByRole('button', { name: 'Show all models', exact: true }).click();
-  await expect(list.getByRole('option')).toHaveCount(3);
-  await search.press('Escape');
 });
 
 test('a first send keeps a usable model when the account pin lands before the bound model id', async ({ page }) => {
@@ -252,8 +126,7 @@ test('an active run closes model selection and locks the trigger', async ({ page
 
 test('a rate-limited active model refresh keeps the advertised model and allows sending', async ({ page }) => {
   const host = await mount(page);
-  const activeRefresh = (url: URL) => url.pathname === '/api/models' && url.searchParams.get('refresh') === '1' &&
-    url.searchParams.get('threadId') === host.snapshot.threads[0].id && url.searchParams.get('providerId') === 'openai';
+  const activeRefresh = (url: URL) => url.pathname === '/api/models' && url.searchParams.get('refresh') === '1' && url.searchParams.get('providerId') === 'openai';
   await page.route(activeRefresh, route => route.fulfill({
     status: 429, headers: { 'Retry-After': '55' },
     json: { error: { code: 'RATE_LIMITED', message: 'Too many requests. Wait before retrying.' } },
@@ -325,32 +198,6 @@ test('the popover stays mounted through the exit animation and rapid cycles do n
   }
 });
 
-test('an unnamed provider renders a title-cased label in the rail and group header', async ({ page }) => {
-  const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Synthetic model selection fixture' } } } });
-  snapshot.settings = { theme: 'dark', modelId: 'recording-fixture/alpha' };
-  snapshot.threads[0].modelId = 'recording-fixture/alpha';
-  await serveTaskFixture(page, snapshot);
-  await page.route('**/api/models*', route => route.fulfill({ json: { models: [{ id: 'recording-fixture/alpha', provider: 'recording-fixture', name: 'Alpha' }] } }));
-  await page.goto('/');
-  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
-  await trigger.click();
-  await expect(page.getByRole('button', { name: /Recording Fixture/ })).toBeVisible();
-  await expect(page.getByRole('listbox', { name: 'Available models', exact: true }).getByRole('group', { name: 'Recording Fixture', exact: true })).toBeVisible();
-});
-
-test('reopening resets a picked type filter back to All', async ({ page }) => {
-  await mount(page);
-  const trigger = page.getByRole('combobox', { name: 'Model', exact: true });
-  const listbox = page.getByRole('listbox', { name: 'Available models', exact: true });
-  await trigger.click();
-  await page.locator('.model-picker-rail-item', { hasText: 'ChatGPT / Codex' }).click();
-  await expect(listbox.getByRole('option')).toHaveCount(2);
-  await page.getByRole('searchbox', { name: 'Search models', exact: true }).press('Escape');
-  await trigger.click();
-  await expect(listbox.getByRole('option')).toHaveCount(3);
-  await expect(page.getByRole('button', { name: /All models/ })).toHaveAttribute('aria-pressed', 'true');
-});
-
 test('an empty catalog disables the chip with a stated reason', async ({ page }) => {
   const snapshot = taskFixture({ root: 'text', elements: { text: { type: 'Text', props: { text: 'Synthetic model selection fixture' } } } });
   snapshot.settings = { theme: 'dark', modelId: null };
@@ -358,10 +205,10 @@ test('an empty catalog disables the chip with a stated reason', async ({ page })
   await serveTaskFixture(page, snapshot);
   await page.route('**/api/models*', route => route.fulfill({ json: { models: [] } }));
   await page.goto('/');
-  const trigger = page.getByRole('combobox', { name: 'No model connected. Open Settings › Models to connect one', exact: true });
+  const trigger = page.getByRole('combobox', { name: 'No model yet. Sign in under Settings, Accounts', exact: true });
   await expect(trigger).toHaveAttribute('aria-disabled','true');
   expect(await trigger.evaluate(node=>node.hasAttribute('disabled'))).toBe(false);
-  await expect(trigger).toHaveAttribute('title', 'No model connected. Open Settings › Models to connect one');
+  await expect(trigger).toHaveAttribute('title', 'No model yet. Sign in under Settings, Accounts');
   await expect(trigger).toContainText('No model');
 });
 

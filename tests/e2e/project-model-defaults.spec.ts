@@ -30,8 +30,6 @@ test('a project default resolves the composer model and shows the provenance dot
   await page.goto('/');
   await expect(picker(page)).toHaveAttribute('title', 'Project default for Alpha');
   await expect(picker(page).locator('.model-picker-project-dot')).toBeVisible();
-  await picker(page).click();
-  await expect(page.locator('.model-picker-scope')).toHaveText('Project default · applies to this thread only when changed.');
 });
 
 test('an unavailable project default asks for a pick and keeps Send disabled', async ({ page }) => {

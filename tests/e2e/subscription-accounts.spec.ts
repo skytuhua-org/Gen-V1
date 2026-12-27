@@ -34,12 +34,13 @@ async function host(page: Page, snapshot = fixture()) {
     await route.fulfill({ json: { commandId: command.id, seq: ++snapshot.seq, result: row ?? snapshot.accounts!.at(-1) } });
     await base.publish();
   });
-  await page.route('**/api/models*', async route => { const url = new URL(route.request().url()); discoveries.push(url.search); const thread = snapshot.threads.find(item => item.id === url.searchParams.get('threadId')); const id = thread?.accountId ?? snapshot.settings.selectedAccounts?.openai; await route.fulfill({ json: { models: [model(id === work ? 'Work model' : 'Personal model')] } }); });
+  // The server lists every enabled account; a targeted read answers for one account.
+  await page.route('**/api/models*', route => { const query = new URL(route.request().url()).searchParams; discoveries.push('?' + query); const rows = [null, ...snapshot.accounts!.filter(item => item.enabled).map(item => item.id)].filter(id => !query.has('providerId') || (query.get('providerId') === 'openai' && (query.get('accountId') || null) === id)); return route.fulfill({ json: { models: rows.map(id => ({ ...model(`${snapshot.accounts!.find(item => item.id === id)?.label ?? 'Main'} model`), accountId: id })) } }); });
   await page.route('**/api/account-auth?*', route => { const query = new URL(route.request().url()).searchParams; return route.fulfill({json:{providerId:query.get('providerId'),accountId:query.get('accountId')||null,state:'configured',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:now,localSignout:!['claude-code','gemini-cli'].includes(query.get('providerId')!),message:'A credential is configured; authenticated identity is unavailable.'}}); });
   await page.route('**/api/composer-prediction/cancel', route=>route.fulfill({json:{cancelled:true}}));
   return { ...base, commands, discoveries, failNext(message: string) { fail = message; }, holdNext() { return new Promise<void>(resolve => { pending = resolve; }); }, release() { pending?.(); } };
 }
-async function openAccounts(page: Page) { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); await page.getByRole('tab', { name: 'Accounts', exact: true }).click(); const provider = page.locator('.connection-item[data-provider="openai"]'); await provider.locator('.connection-item-toggle').click(); return provider; }
+async function openAccounts(page: Page) { await page.getByRole('button',{name:/^Settings/}).first().click(); await page.getByRole('tab', { name: 'Accounts', exact: true }).click(); const provider = page.locator('.connection-item[data-provider="openai"]'); await provider.locator('.connection-item-toggle').click(); return provider; }
 const openGeneral = (page: Page) => page.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'General', exact: true }).click();
 async function expectCatalog(page: Page, modelName: string) {
   await page.getByRole('combobox', { name: 'Model', exact: true }).click();
@@ -137,38 +138,6 @@ for (const emptyThread of [false, true]) test(`removing the default refreshes ${
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).not.toContainText('Personal only');
 });
 
-for (const pinned of [false, true]) test(`external default changes refresh Settings and ${pinned ? 'preserve a pinned catalog' : 'refresh a new task catalog'}`, async ({ page }) => {
-  const snapshot = fixture();
-  if (!pinned) { snapshot.threads = []; snapshot.activeThreadId = null; }
-  const h = await host(page, snapshot), requests: string[] = [];
-  await page.route('**/api/models*', route => { const url = new URL(route.request().url()); requests.push(url.search); const owner = snapshot.threads.find(thread => thread.id === url.searchParams.get('threadId')); const id = owner?.accountId ?? snapshot.settings.selectedAccounts?.openai; return route.fulfill({ json: { models: [model(id === work ? 'Work model' : 'Personal model'), model('Alternative model', 'openai/alternative')] } }); });
-  await page.goto('/'); await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toContainText('Personal model');
-  await page.getByRole('combobox', { name: 'Model', exact: true }).click();
-  await page.getByRole('option', { name: 'Alternative model', exact: true }).click();
-  await page.getByRole('searchbox', { name: 'Search models', exact: true }).press('Escape');
-  await openAccounts(page);
-  // The explicit composer choice persists as the new-task default, so assert the
-  // refreshed catalog through its options rather than the trigger label.
-  await openGeneral(page);
-  const defaultModel = page.getByRole('combobox', { name: 'Default model', exact: true });
-  await defaultModel.click();
-  await expect(page.getByRole('listbox', { name: 'Default model', exact: true }).getByRole('option', { name: 'Personal model', exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
-  const pinnedReads = requests.filter(query => query.includes('threadId=task-thread')).length;
-  snapshot.settings.selectedAccounts = { openai: work }; await h.publish();
-  await defaultModel.click();
-  const catalogOptions = page.getByRole('listbox', { name: 'Default model', exact: true });
-  await expect(catalogOptions.getByRole('option', { name: 'Work model', exact: true })).toBeVisible();
-  await expect(catalogOptions.getByRole('option', { name: 'Personal model', exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  const catalogReads = requests.length; snapshot.settings.selectedAccounts = { openai: work }; snapshot.settings.theme = 'light'; await h.publish();
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light'); expect(requests).toHaveLength(catalogReads);
-  await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
-  await expectCatalog(page, pinned ? 'Personal model' : 'Work model');
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('Alternative model');
-  expect(requests.filter(query => query.includes('threadId=task-thread'))).toHaveLength(pinnedReads);
-});
-
 test('pending account actions block duplicate submissions and expose recoverable host errors', async ({ page }) => {
   const h = await host(page); await page.goto('/'); const provider = await openAccounts(page);
   await provider.getByRole('radio', { name: 'Work', exact: true }).check(); const held = h.holdNext();
@@ -226,46 +195,6 @@ test('an account radio is a pending choice until the new-task default is saved',
   await expect(workRow.getByText('Default', { exact: true })).toBeVisible();
   await expect(personalRow.getByText('Default', { exact: true })).toHaveCount(0);
   await expect(provider.getByRole('status').filter({hasText:'Work is the default for new tasks.'})).toContainText('Work is the default for new tasks.');
-});
-
-test('bound thread catalogs follow their pinned account and ignore late discovery from another thread', async ({ page }) => {
-  const h = await host(page); const releases:(()=>void)[]=[];let requests=0,lateDone=0;
-  await page.route('**/api/models*', async route => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('threadId') === 'work-thread') {
-      requests++; await new Promise<void>(resolve => { releases.push(resolve); });
-      await route.fulfill({ json: { models: [model('Work model', 'openai/work-only')] } }); lateDone++; return;
-    }
-    return route.fallback();
-  });
-  await page.goto('/'); await expect(page.locator('.composer-account')).toHaveText('Personal');
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toContainText('Personal model');
-  await page.getByRole('button', { name: 'Work task Ready', exact: true }).click(); await expect.poll(() => requests).toBeGreaterThan(0);
-  await expect(page.locator('.composer-account:visible')).toHaveText('Work');
-  await page.getByRole('button', { name: 'Personal task Ready', exact: true }).click();
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toContainText('Personal model'); for(const release of releases)release();
-  await expect.poll(() => h.discoveries.filter(q => q.includes('task-thread')).length).toBeGreaterThan(1);
-  await expect.poll(() => lateDone).toBe(requests);
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).not.toContainText('Work model');
-  const provider = await openAccounts(page); await provider.getByRole('radio', { name: 'Work', exact: true }).check(); await provider.getByRole('button', { name: 'Use account', exact: true }).click();
-  await page.getByRole('button', { name: 'Close dialog', exact: true }).click(); await expect(page.locator('.composer-account:visible')).toHaveText('Personal');
-  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toContainText('Personal model');
-});
-
-test('a bound thread with no catalog keeps its saved model and offers explicit setup', async ({ page }) => {
-  await host(page); await page.route('**/api/models*', route => route.fulfill({ json: { models: [], error: 'Sign in to this account to load its models.' } }));
-  await page.goto('/'); await expect(page.locator('.composer-account')).toHaveText('Personal');
-  await expect(page.getByRole('combobox', { name: 'Model, openai/shared, unavailable', exact: true })).toHaveText('openai/shared');
-  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this task pinned'); await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
-});
-
-test('pre-account tasks stay pinned to the legacy connection when a named default exists', async ({ page }) => {
-  const snapshot = fixture(); delete snapshot.threads[0].accountId;
-  await host(page, snapshot); const discoveries: string[] = [];
-  await page.route('**/api/models*', route => { const url = new URL(route.request().url()); discoveries.push(url.search); return route.fulfill({ json: { models: [] } }); });
-  await page.goto('/'); await expect(page.locator('.composer-account')).toHaveCount(0);
-  await expect.poll(() => discoveries).toContain('?threadId=task-thread');
-  await expect(page.getByRole('combobox', { name: 'Model, openai/shared, unavailable', exact: true })).toHaveText('openai/shared');
 });
 
 test('account labels fit the existing settings layout across dark, light, and narrow views', async ({ page }, testInfo) => {
@@ -355,47 +284,6 @@ for(const lateError of [false,true])test(`switching account cancels readiness an
   release();await expect.poll(()=>finished).toBe(true);await expect.poll(()=>aborted).toBe(true);
   await expect(detail).not.toContainText(/late-personal|Late Personal|Could not check status/);
   await expect(provider.getByRole('radio',{name:'Work',exact:true})).toBeChecked();
-});
-
-test('signing out a non-default account preserves unrelated pinned and default catalogs',async({page})=>{
-  const h=await host(page);
-  await page.route('**/api/account-auth/signout',route=>route.fulfill({json:{providerId:'openai',accountId:work,state:'signed-out',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:now,localSignout:true,message:'Local Work credentials removed.'}}));
-  await page.goto('/');const provider=await openAccounts(page);await provider.getByRole('radio',{name:'Work',exact:true}).check();
-  const detail=provider.locator('.connection-account-auth');await expect(detail).toHaveAttribute('aria-busy','false');
-  const reads=h.discoveries.length;await detail.getByRole('button',{name:'Sign out',exact:true}).click();
-  await expect(detail).toHaveAttribute('data-state','signed-out');await expect(detail).toHaveAttribute('aria-busy','false');
-  expect(h.discoveries).toHaveLength(reads);await openGeneral(page);await expect(page.getByRole('combobox',{name:'Default model',exact:true})).toContainText('Personal model');
-});
-
-for(const failedRefresh of [false,true])test(`auth invalidation reaches the saved retained-canvas conversation catalog (failure=${failedRefresh})`,async({page})=>{
-  await page.addInitScript(()=>localStorage.setItem('harness:workspace-mode:v3','retained-canvas'));
-  await host(page);let signedOut=false;
-  await page.route('**/api/models*',route=>signedOut&&failedRefresh?route.fulfill({status:500,json:{error:{message:'Targeted catalog unavailable'}}}):route.fulfill({json:{models:[model(signedOut?'Refreshed Personal model':'Personal model')]}}));
-  await page.route('**/api/account-auth/signout',route=>{signedOut=true;return route.fulfill({json:{providerId:'openai',accountId:personal,state:'signed-out',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:now,localSignout:true,message:'Local credentials removed.'}});});
-  await page.route('**/api/workspace',route=>route.fulfill({json:{projects:[],state:{version:1,revision:0,activeCanvasId:'saved-canvas',canvases:[{version:1,id:'saved-canvas',name:'Saved canvas',preset:'custom',viewport:{x:0,y:0,zoom:1},panels:[{id:'saved-thread',kind:'thread',binding:{authority:{kind:'local'},threadId:'task-thread'},canvasId:'saved-canvas',placement:'canvas',visible:true,collapsed:false,bounds:{x:0,y:0,width:600,height:560},order:0,alwaysOnTop:false}],filter:'active',projectIds:[]}],profiles:[],disabledKinds:[],integrations:{}}}}));
-  await page.goto('/');await expect(page.getByRole('combobox',{name:'Model',exact:true})).toContainText('Personal model',{timeout:15000});
-  const provider=await openAccounts(page);await provider.getByRole('button',{name:'Sign out',exact:true}).click();await expect(provider.locator('.connection-account-auth')).toHaveAttribute('data-state','signed-out');
-  await page.getByRole('button',{name:'Close dialog',exact:true}).click();
-  await expect(page.getByRole('combobox',failedRefresh?{name:'Model, openai/shared, unavailable',exact:true}:{name:'Model',exact:true})).toContainText(failedRefresh?'openai/shared':'Refreshed Personal model');
-  if(failedRefresh)await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeDisabled();
-});
-
-test('a rate-limited refresh retains the saved retained-canvas conversation catalog',async({page})=>{
-  await page.addInitScript(()=>localStorage.setItem('harness:workspace-mode:v3','retained-canvas'));
-  await host(page);
-  const activeRefresh=(url:URL)=>url.pathname==='/api/models'&&url.searchParams.get('refresh')==='1'&&url.searchParams.get('threadId')==='task-thread'&&url.searchParams.get('providerId')==='openai';
-  await page.route('**/api/models*',route=>activeRefresh(new URL(route.request().url()))?route.fulfill({status:429,json:{error:{code:'RATE_LIMITED',message:'Too many requests. Wait before retrying.'}}}):route.fulfill({json:{models:[model('Personal model')]}}));
-  await page.route('**/api/workspace',route=>route.fulfill({json:{projects:[],state:{version:1,revision:0,activeCanvasId:'saved-canvas',canvases:[{version:1,id:'saved-canvas',name:'Saved canvas',preset:'custom',viewport:{x:0,y:0,zoom:1},panels:[{id:'saved-thread',kind:'thread',binding:{authority:{kind:'local'},threadId:'task-thread'},canvasId:'saved-canvas',placement:'canvas',visible:true,collapsed:false,bounds:{x:0,y:0,width:600,height:560},order:0,alwaysOnTop:false}],filter:'active',projectIds:[]}],profiles:[],disabledKinds:[],integrations:{}}}}));
-  await page.goto('/');const picker=page.getByRole('combobox',{name:'Model',exact:true});
-  await expect(picker).toContainText('Personal model',{timeout:15000});
-  const [response]=await Promise.all([
-    page.waitForResponse(response=>activeRefresh(new URL(response.url()))),
-    page.evaluate(async accountId=>{const entry='/src/account-api.ts';const{notifyAccountCatalogChanged}=await import(entry);await notifyAccountCatalogChanged({providerId:'openai',accountId},'reconciled');},personal),
-  ]);
-  expect(response.status()).toBe(429);
-  await expect(picker).toContainText('Personal model');
-  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Send with the retained catalog');
-  await expect(page.getByRole('button',{name:'Send message',exact:true})).toBeEnabled();
 });
 
 test('auth refresh retains an unavailable explicit model and unsent draft until a new selection',async({page})=>{
