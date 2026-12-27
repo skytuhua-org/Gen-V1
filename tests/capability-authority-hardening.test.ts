@@ -13,7 +13,7 @@ afterEach(() => {
   __setCapabilityFlagForTests('workspace.dependencyCheckV1', undefined);
 });
 
-describe('T07 capability authority, MySQL streaming, and process transfer hardening', () => {
+describe('T07 capability authority and process transfer hardening', () => {
   it('blocks denied files across binary, rename, copy, mode-only, and quoted diff headers', () => {
     const deny = (p: string) => p === '.env' || p.startsWith('secrets/') || p === 'dir/my secret.bin';
     const ctx = { denyFilePath: deny };

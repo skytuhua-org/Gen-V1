@@ -7,7 +7,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const compiler = join(root, 'node_modules/typescript/bin/tsc');
-const readme = '# Gen plug-in API v1\n\nPluginManifest, ConversationAdapter and PluginSurface are the public data contracts. Hosts export default {activate({dataDir,genVersion})}. The context contains no personal Store, runtime, account or credential manager. Frontends run in an opaque sandbox and share GenPluginUI presentation components; all operations cross its source-checked bridge. Host utilities provide single-writer profile leasing. Package installation requires a trusted SHA-256 inventory digest. See the public Gen plug-in guide for the full package format.\n';
+const readme = '# Gen plug-in API v1\n\nPluginManifest, ConversationAdapter and PluginSurface are the public data contracts. Hosts export default {activate({dataDir,genVersion})}. The context contains no personal Store, runtime, account or credential manager. The shell does not load package frontends. Host utilities provide single-writer profile leasing. Package installation requires a trusted SHA-256 inventory digest. See the public Gen plug-in guide for the full package format.\n';
 
 async function validatePackage(stage, metadata) {
   const declarationRoots = [];

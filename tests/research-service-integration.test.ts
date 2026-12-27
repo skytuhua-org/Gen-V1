@@ -5,6 +5,11 @@ import {serverTestApp} from './fixtures/server-test-app.ts';
 it('rejects retired research commands without writing records or replaying old receipts', async () => {
   const command = (id: string, type: string, payload: Record<string, unknown>) => ({id, type: 'research.' + type, threadId: 'thread-a', payload: {authority: {kind: 'personal'}, threadId: 'thread-a', projectId: 'project-a', ...payload}});
   const { app, service, headers, store } = await serverTestApp('research-http-', { removeRoot: 'guarded' });
+  const stamp = '2026-01-01T00:00:00Z';
+  store.internal('fixture', 'thread-a', () => store.put('thread', 'thread-a', 'thread-a', {
+    id: 'thread-a', projectId: 'project-a', title: 'Research', projectName: 'Project A', status: 'ready',
+    createdAt: stamp, updatedAt: stamp, epoch: 0, runId: null, modelId: null, sessionPath: null,
+  }));
   const c = command('capture', 'source.capture', {sourceId: 'source-a', expectedRevision: 0, title: 'Source A', input: {kind: 'text', text: 'abc'}}), seq = store.sequence;
   await expect(service.command(c)).rejects.toMatchObject({code: 'UNKNOWN_COMMAND'});
   for (const type of ['source.bookmark', 'document.save']) {
@@ -21,7 +26,7 @@ it('rejects retired research commands without writing records or replaying old r
 
 it('opens old profiles without interpreting or rewriting retired entity rows', async () => {
   const kinds = ['researchSource', 'researchDocument', 'codeIntelligenceObservation', 'codeIntelligencePreviewOperation',
-    'toolProgram', 'toolProgramPrivate', 'programJournal', 'nestedCall', 'pythonKernel', 'privateToolResult', 'privateToolResultAccess'];
+    'toolProgram', 'toolProgramPrivate', 'toolProgramRequest', 'programToolDisclosure', 'programJournal', 'nestedCall', 'pythonKernel', 'privateToolResult', 'privateToolResultAccess'];
   const body = '{ "legacy": true, "revision": 1 }';
   const {store} = await serverTestApp('legacy-entities-', {
     removeRoot: 'guarded', recover: true,

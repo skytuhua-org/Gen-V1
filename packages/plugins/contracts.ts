@@ -12,7 +12,6 @@ export const isPluginOperationName=(value:string)=>pluginOperationNameSchema.saf
 /** One workspace a plug-in contributes: a unique id, a title, an optional icon
  * and the registered entry view the host opens for it. */
 export const pluginWorkspaceContributionSchema=z.strictObject({id:contributionId,title:z.string().trim().min(1).max(100),icon:contributionId.optional(),entryView:contributionId,defaultLayout:contributionId.optional()});
-/** Workspace contribution metadata accepted by `pluginWorkspaceContributionSchema`. */
 /** Optional manifest workspace list: at most 16 contributions with unique ids. */
 export const pluginWorkspacesSchema=z.array(pluginWorkspaceContributionSchema).max(16).refine(values=>new Set(values.map(value=>value.id)).size===values.length,'Workspace IDs must be unique.');
 /** A bounded relative package path: 1–240 chars of `/`-separated segments that
@@ -57,7 +56,7 @@ export interface ConversationAdapter {
  * directory and the running Gen version. No store, accounts or credentials. */
 interface PluginHostContext {dataDir:string;genVersion:string}
 /** The live host object returned by `activate`. `operations` is the dispatch
- * table for frame requests; `validateSurface`/`isBusy` are optional; `close`
+ * table for validated host requests; `validateSurface`/`isBusy` are optional; `close`
  * must release owned resources before the host shuts the plug-in down. */
 export interface PluginHostInstance {
  operations:Record<string,(input:unknown,signal:AbortSignal)=>Promise<unknown>>;
