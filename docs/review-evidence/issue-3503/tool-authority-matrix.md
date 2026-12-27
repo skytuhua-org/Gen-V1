@@ -1,7 +1,7 @@
 # Tool authority matrix evidence
 
 - Command: `pnpm exec tsx scripts/tool-authority-matrix.ts --out docs/review-evidence/issue-3503/tool-authority-matrix.json --markdown docs/review-evidence/issue-3503/tool-authority-matrix.md`
-- Generated: 2026-12-27T05:46:15.348Z
+- Generated: 2026-12-27T06:09:53.544Z
 - Registry: 38 entries, digest `36d0e22ab8754bb9d59ea548450eacf670462325b951fb50154056a476ccb3d4`
 - Evidence class: synthetic offline authority/ledger admission. This is not domain-effect, provider, native, installed, or live-model evidence.
 
