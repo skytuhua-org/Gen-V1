@@ -13,7 +13,7 @@ import { createPiRuntime } from "../packages/runtime-pi/index.ts";
 import { getOrCreateDeviceId } from "../packages/runtime-pi/login.ts";
 import { UI_TOOLS, loadDomainTools } from "../packages/runtime-pi/tool-definitions.ts";
 import { safeError } from "../packages/runtime-pi/sdk.ts";
-import { enforceResponsesMaxOutputTokenCap } from "../packages/runtime-pi/models.ts";
+import { enforceResponsesMaxOutputTokenCap, selectSubscriptionModel, subscriptionModels } from "../packages/runtime-pi/models.ts";
 import { spawn } from "node:child_process";
 import * as childProcess from "node:child_process";
 import * as fileSystem from "node:fs/promises";
@@ -1003,4 +1003,75 @@ it("distinguishes missing, torn and oversized Pi history on resume reads", async
     await fileSystem.writeFile(path, header + "\n" + "x".repeat(33 * 1024 * 1024));
     await expect(runtime.history(path)).rejects.toMatchObject({ code: "PI_HISTORY_LIMIT" });
   } finally { await runtime.dispose(); await fileSystem.rm(root, { recursive: true, force: true }); }
+});
+
+describe("ChatGPT subscription catalog filtering and order (real SDK)", () => {
+  const oauth = () => ({ type: "oauth", access: "synthetic-access", refresh: "synthetic-refresh", expires: Date.now() + 3_600_000 });
+
+  it("offers exactly the SDK openai-codex plan catalog newest first with gpt-6.3-astra first", async () => {
+    const dir = await temp();
+    const authPath = join(dir, "auth.json");
+    await writeFile(authPath, JSON.stringify({ openai: oauth() }));
+    const sdk = await import("@earendil-works/pi-coding-agent");
+    const rawRuntime = await sdk.ModelRuntime.create({ authPath, modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
+    const codexIds = new Set(rawRuntime.getProvider("openai-codex")!.getModels().map(model => model.id));
+
+    const models = await subscriptionModels(authPath, "openai");
+    const ids = models.map(model => model.id);
+    expect(models.every(model => model.provider === "openai")).toBe(true);
+    expect(new Set(models.map(model => model.id.slice("openai/".length)))).toEqual(codexIds);
+    expect(ids[0]).toBe("openai/gpt-6.3-astra");
+    expect(ids).toEqual([
+      "openai/gpt-6.3-astra",
+      "openai/gpt-6.2-astra",
+      "openai/gpt-6.2-sol",
+      "openai/gpt-6.1-sol",
+      "openai/gpt-6.1-terra",
+      "openai/gpt-6-astra",
+      "openai/gpt-6-sol",
+      "openai/gpt-6-luna",
+      "openai/gpt-5.6-sol",
+      "openai/gpt-5.6-terra",
+      "openai/gpt-5.6-luna",
+    ]);
+    for (const excluded of ["openai/gpt-daybreak-red-latest", "openai/gpt-6.3-astra-healthcare", "openai/gpt-6-cyber", "openai/gpt-4o"]) {
+      expect(ids).not.toContain(excluded);
+      await expect(selectSubscriptionModel(authPath, excluded)).rejects.toMatchObject({
+        code: "PI_MODEL_UNAVAILABLE",
+        message: expect.stringMatching(/ChatGPT sign-in/),
+      });
+    }
+    for (const modelId of ids) {
+      await expect(selectSubscriptionModel(authPath, modelId)).resolves.toMatchObject({ model: { provider: "openai", id: modelId.slice("openai/".length) } });
+    }
+  });
+
+  it("sorts openai-codex OAuth models in the same newest-first order", async () => {
+    const dir = await temp();
+    const authPath = join(dir, "auth.json");
+    await writeFile(authPath, JSON.stringify({ "openai-codex": oauth() }));
+    const models = await subscriptionModels(authPath, "openai-codex");
+    expect(models[0]?.id).toBe("openai-codex/gpt-6.3-astra");
+    expect(models.slice(0, 5).map(model => model.id)).toEqual([
+      "openai-codex/gpt-6.3-astra",
+      "openai-codex/gpt-6.2-astra",
+      "openai-codex/gpt-6.2-sol",
+      "openai-codex/gpt-6.1-sol",
+      "openai-codex/gpt-6.1-terra",
+    ]);
+  });
+
+  it("keeps the full openai catalog for explicit evaluation API-key credentials", async () => {
+    const dir = await temp();
+    const authPath = join(dir, "auth.json");
+    await writeFile(authPath, JSON.stringify({ openai: { type: "api_key", key: "synthetic-eval-key", env: { HARNESS_CONNECTION_KIND: "openai-api-evaluation-v1" } } }));
+    const sdk = await import("@earendil-works/pi-coding-agent");
+    const rawRuntime = await sdk.ModelRuntime.create({ authPath, modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
+    const fullIds = new Set(rawRuntime.getProvider("openai")!.getModels().map(model => model.id));
+
+    const models = await subscriptionModels(authPath, "openai");
+    expect(new Set(models.map(model => model.id.slice("openai/".length)))).toEqual(fullIds);
+    expect(models.some(model => model.id === "openai/gpt-daybreak-red-latest")).toBe(true);
+    await expect(selectSubscriptionModel(authPath, "openai/gpt-daybreak-red-latest")).resolves.toMatchObject({ model: { provider: "openai", id: "gpt-daybreak-red-latest" } });
+  });
 });

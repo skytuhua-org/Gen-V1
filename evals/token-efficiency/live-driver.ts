@@ -860,7 +860,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
   for (const armName of ['baseline', 'candidate'] as const) {
     const arm = config.arms[armName];
     if (arm.harness === 'pi-standalone-sdk') {
-      if (arm.version !== '1.8.0' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'pi-standalone-openai-live-smoke-v1' ||
+      if (arm.version !== '1.12.0' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'pi-standalone-openai-live-smoke-v1' ||
         !isDeepStrictEqual(arm.flags, { inMemorySessions: true, retriesDisabled: false })) throw new Error(`Frozen ${armName} standalone Pi control identity is invalid`);
       continue;
     }

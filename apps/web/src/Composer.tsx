@@ -48,6 +48,7 @@ export type ProjectSelection = {threadId?:string;opener:HTMLElement|null;prepare
 /** Model resolution context handed to composers for provenance and notices (issue #1481). */
 export interface ComposerModelResolution {
  source?: ModelSource; reasoningDropped?: boolean; thinkingLevel?: string; droppedLevel?: string;
+ unavailableModelId?: string;
  projectId?: string | null; projectName?: string; projectColor?: string;
  projectDefault?: { modelId: string; thinkingLevel: string | null } | null;
 }
@@ -416,7 +417,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         </div>
       </div>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{pasteAnnouncement || (promptHistory.browsing ? `Prompt ${promptHistory.position} of ${promptHistory.total} from history${promptHistory.sourceTitle ? `, from ${promptHistory.sourceTitle}` : ''}` : '')}</span>
-      <ComposerModelNotice source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
+      <ComposerModelNotice source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} unavailableModelId={modelResolution?.unavailableModelId&&(modelResolution.source!=='bound'||selectionMissing)?modelResolution.unavailableModelId:undefined} selectionUnavailable={selectionMissing||(Boolean(modelResolution?.unavailableModelId)&&unavailable&&!catalogEmpty)} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
       <input type="file" multiple ref={file} hidden onChange={event=>{if(event.target.files)void upload(event.target.files);event.target.value='';}}/>
       <ComposerToolbar
         modelPickerRef={modelPicker}

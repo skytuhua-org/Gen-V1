@@ -15,7 +15,20 @@ export const modelSourceLocks = (source?: ModelSource) => source === 'explicit' 
 
 /** R05: a composer pick under a project default keeps the global default untouched. */
 export const pickWritesGlobalDefault = (resolution: { projectDefault?: unknown }) => !resolution.projectDefault;
-export interface ResolvedModel { modelId: string; thinkingLevel: string; source: ModelSource; reasoningDropped: boolean }
+export interface ResolvedModel { modelId: string; thinkingLevel: string; source: ModelSource; reasoningDropped: boolean; unavailableModelId?: string }
+
+function fallbackForUnavailable(requestedKey: string, catalog: ModelInfo[]): ModelInfo | undefined {
+  const { modelId, accountId } = splitModelKey(requestedKey);
+  const slash = modelId.indexOf('/');
+  const provider = slash > 0 ? modelId.slice(0, slash) : undefined;
+  if (provider) {
+    const sameAccount = catalog.find(model => model.provider === provider && (model.accountId ?? null) === accountId);
+    if (sameAccount) return sameAccount;
+    // Never silently switch a pinned account to another account on the same provider.
+    if (accountId !== null) return catalog.find(model => model.provider !== provider);
+  }
+  return catalog[0];
+}
 
 export function projectModelDefaultFor(preferences: UiPreferences, authority: WorkspaceAuthority, projectId: string): { modelId: string; thinkingLevel: string | null } | null {
   return preferences.projectModelDefaults[projectColorKey(authority, projectId)] ?? null;
@@ -47,6 +60,16 @@ export function resolveNewThreadModel(input: {
     const advertised = Boolean(candidate && model.thinkingLevels?.includes(candidate));
     return { modelId: model.id, thinkingLevel: advertised ? candidate! : '', source: 'project', reasoningDropped: Boolean(candidate) && !advertised };
   }
-  if (input.globalModelId && entry(input.globalModelId)) return { modelId: input.globalModelId, thinkingLevel: '', source: 'global', reasoningDropped: false };
-  return { modelId: catalog[0]?.id ?? '', thinkingLevel: '', source: 'first', reasoningDropped: false };
+  if (input.globalModelId && entry(input.globalModelId)) {
+    return {
+      modelId: input.globalModelId, thinkingLevel: '', source: 'global', reasoningDropped: false,
+      ...(input.explicitModelId ? { unavailableModelId: splitModelKey(input.explicitModelId).modelId } : {}),
+    };
+  }
+  const missing = input.explicitModelId || input.globalModelId;
+  const fallback = missing ? fallbackForUnavailable(missing, catalog) : catalog[0];
+  return {
+    modelId: fallback?.id ?? '', thinkingLevel: '', source: 'first', reasoningDropped: false,
+    ...(missing && catalog.length ? { unavailableModelId: splitModelKey(missing).modelId } : {}),
+  };
 }

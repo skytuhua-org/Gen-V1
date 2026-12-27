@@ -44,7 +44,23 @@ describe('resolveNewThreadModel', () => {
 
   it('keeps the existing order without a project default', () => {
     expect(resolveNewThreadModel({ bound: false, globalModelId: 'a', catalog }).source).toBe('global');
-    expect(resolveNewThreadModel({ bound: false, globalModelId: 'gone', catalog })).toMatchObject({ modelId: 'a', source: 'first' });
+    expect(resolveNewThreadModel({ bound: false, globalModelId: 'gone', catalog })).toMatchObject({ modelId: 'a', source: 'first', unavailableModelId: 'gone' });
+  });
+
+  it('falls back to the newest offered model of the same provider and account when a saved default disappears', () => {
+    const work = '13b23643-8c4d-42ac-a5f5-d14823bc4441', home = '6f0c2c0e-5a53-4d5e-9a0b-0a7f5a1c9f10';
+    const mixed: ModelInfo[] = [
+      { id: 'claude-code/sonnet', provider: 'claude-code', name: 'Claude Sonnet' },
+      { id: 'openai/gpt-6.3-astra', provider: 'openai', name: 'GPT-6.3 Astra', accountId: null },
+      { id: 'openai/gpt-6.2-sol', provider: 'openai', name: 'GPT-6.2 Sol', accountId: null },
+      { id: `openai/gpt-6.3-astra#${work}`, provider: 'openai', name: 'GPT-6.3 Astra', accountId: work },
+    ];
+    expect(resolveNewThreadModel({ bound: false, globalModelId: 'openai/gpt-daybreak-red-latest', catalog: mixed }))
+      .toEqual({ modelId: 'openai/gpt-6.3-astra', thinkingLevel: '', source: 'first', reasoningDropped: false, unavailableModelId: 'openai/gpt-daybreak-red-latest' });
+    expect(resolveNewThreadModel({ bound: false, globalModelId: `openai/gpt-daybreak-red-latest#${home}`, catalog: mixed }))
+      .toEqual({ modelId: 'claude-code/sonnet', thinkingLevel: '', source: 'first', reasoningDropped: false, unavailableModelId: 'openai/gpt-daybreak-red-latest' });
+    expect(resolveNewThreadModel({ bound: false, globalModelId: `openai/gpt-daybreak-red-latest#${home}`, catalog: mixed.filter(item => item.provider === 'openai') }))
+      .toEqual({ modelId: '', thinkingLevel: '', source: 'first', reasoningDropped: false, unavailableModelId: 'openai/gpt-daybreak-red-latest' });
   });
 
   it('yields an empty model on an empty catalog', () => {

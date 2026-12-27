@@ -32,11 +32,11 @@ vi.mock('node:fs/promises', async original => ({
 
 const enabled = ['openai', 'openai-codex', 'github-copilot', 'xai'];
 function fakeSdk(credentials: Record<string, 'oauth' | 'api_key'> = {}) {
-  const providers = new Map(enabled.map(id => [id, { id, auth: { oauth: { isSubscription: true }, apiKey: { resolve: vi.fn() } } }]));
+  const providers = new Map(enabled.map(id => [id, { id, auth: { oauth: { isSubscription: true }, apiKey: { resolve: vi.fn() } }, getModels: () => models.filter(model => model.provider === id) }]));
   const models = enabled.map(provider => ({ provider, id: 'model', name: provider, thinkingLevelMap: { low: 'low', off: null } }));
   const runtime = {
     getProvider: vi.fn((id: string) => providers.get(id)),
-    registerNativeProvider: vi.fn((provider: {id:string;auth:{oauth:{isSubscription:boolean};apiKey:{resolve:Mock<(...args:any[])=>any>}}}) => providers.set(provider.id, provider)),
+    registerNativeProvider: vi.fn((provider: {id:string;auth:{oauth:{isSubscription:boolean};apiKey:{resolve:Mock<(...args:any[])=>any>}};getModels:()=>typeof models}) => providers.set(provider.id, provider)),
     getAvailable: vi.fn(async (id: string) => models.filter(model => model.provider === id)),
     getModel: vi.fn((provider: string, id: string) => models.find(model => model.provider === provider && model.id === id)),
     checkAuth: vi.fn(async () => ({ type: 'oauth' })),
