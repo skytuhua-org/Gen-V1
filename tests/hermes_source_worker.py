@@ -1751,6 +1751,16 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(third["messages"][:len(second["messages"])], second["messages"])
         self.assertIn("third question", json.dumps(third["messages"]))
 
+    def test_a_closed_app_keeps_the_message_and_the_step_it_was_working_on(self):
+        self.hello()
+        params = {**self.gate_params(), "sessionPath": self.session_path("gate")}
+        params["ctx"]["epoch"] = 1
+        self.request("agent.start", params)
+        self.until_host_gate()
+        saved = json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))
+        self.assertIn("HOST_GATE_FIXTURE", json.dumps(saved["messages"]))
+        self.assertIn("host_gate", json.dumps([message.get("tool_calls") for message in saved["messages"]]))
+
     def test_m04_progressive_hook_filters_host_schemas_at_the_original_acp_boundary(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
         self.m04_snapshot = {"names": ["m04_direct_fixture"]}

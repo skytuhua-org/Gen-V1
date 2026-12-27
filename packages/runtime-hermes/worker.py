@@ -2550,6 +2550,7 @@ class Worker:
                 self.agent_identity = identity
                 self.agent_instance = uuid.uuid4().hex
                 self.bind_review_admission(self.agent)
+                self.save_each_step(self.agent)
             if self.cancelled.is_set():
                 data["cancelled"] = True
                 return
@@ -2584,6 +2585,7 @@ class Worker:
             fresh_receipt = params.get("plainAnswerFreshSession") is True
             retained_history = copy.deepcopy(self.history) if fresh_receipt else None
             turn_history = [] if fresh_receipt else self.history
+            self.saved_prefix = retained_history or []
             try:
                 with self.automatic_compaction(params), self.native_checkpoint(params):
                     result = self.agent.run_conversation(params.get("prompt", ""), conversation_history=turn_history,
@@ -2659,6 +2661,17 @@ class Worker:
             self.guard_home()
         return COMPACTION.contain_automatic(agent, params.get("automaticCompactionProtection"), binding, current,
             lambda receipt: self.event("compaction_refused", receipt), capability)
+
+    def save_each_step(self, agent):
+        """Save the chat whenever the engine reaches a durable point: before the first request and before each
+        tool runs. A closed app then loses neither the message nor the finished steps."""
+        flush = agent._flush_messages_to_session_db
+        def step(messages, conversation_history=None):
+            flush(messages, conversation_history)
+            if self.agent is agent and self.foreground_active:
+                self.history = self.saved_prefix + copy.deepcopy(messages)
+                self.save_session()
+        agent._flush_messages_to_session_db = step
 
     def save_session(self, committed=None):
         self.guard_home()

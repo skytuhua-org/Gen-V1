@@ -128,17 +128,6 @@ it('keeps a message on its account while the chat is still being prepared',async
  const run=vi.mocked(f.runtime.start).mock.calls[0]![0];expect(run.accountId).toBe(work.id);expect(run.prompt).toContain('First');expect(run.prompt).not.toContain('Second');
 });
 
-it('resumes on another account with the message the closed app may not have saved',async()=>{
- const f=fixture(),work=await f.account('Work'),thread=await f.thread();
- await f.send('message.send',{content:'Rename the port to 4317',modelId:'openai/model'},thread.id);await vi.waitFor(()=>expect(f.runtime.start).toHaveBeenCalledTimes(1));
- const run=vi.mocked(f.runtime.start).mock.calls[0]![0];f.event('session',{sessionPath:'saved-session'});vi.mocked(f.runtime.history).mockResolvedValue([run.inputId]);
- for(const accountId of [work.id,null]){
-  await f.send('run.stop',{},thread.id);await f.send('run.resume',{modelId:'openai/model',accountId},thread.id);
-  const resumed=vi.mocked(f.runtime.start).mock.calls.at(-1)![0];expect(resumed.accountId).toBe(accountId);
-  expect(resumed.prompt.split('Rename the port to 4317')).toHaveLength(2);expect(resumed.prompt.split('Continue the unfinished handling')).toHaveLength(2);
- }
-});
-
 it('binds prior-work records without an account field to the legacy profile',async()=>{
  const f=fixture(),account=await f.account(),thread=await f.thread();
  f.store.internal('fixture.prior-work',thread.id,()=>{f.store.put('thread',thread.id,thread.id,{...thread,modelId:'openai/model',status:'interrupted'});f.store.put('message','old',thread.id,{id:'old',threadId:thread.id,role:'user',content:'Old',createdAt:thread.createdAt,runId:null});});
