@@ -1,4 +1,4 @@
-.personal-instructions { padding-bottom: 10px; }
+.personal-instructions { padding: 14px 16px; }
 .personal-instructions-head { border-bottom: none; }
 .personal-instructions textarea {
   display: block; width: 100%; min-height: 64px; max-height: 280px; field-sizing: content; resize: vertical;

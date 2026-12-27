@@ -12,11 +12,9 @@ async function setup(page: Parameters<typeof serveTaskFixture>[0], composerSpell
 }
 
 async function openChatSettings(page: Page) {
-  await page.getByRole('button', { name: 'App controls', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: /^Settings/ }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
-  await dialog.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'General', exact: true }).click();
-  await dialog.locator('.settings-advanced>summary').click();
+  await dialog.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'Chat', exact: true }).click();
   return dialog;
 }
 
@@ -75,7 +73,7 @@ test('General spellcheck rows render in light and dark, switch off and on', asyn
     await page.screenshot({ path: `/tmp/gen-v1-journal/shots/settings-spellcheck-${theme}-off.png` });
     await dialog.getByRole('switch', { name: 'Check spelling', exact: true }).click();
     await expect(dialog.locator('.settings-row-reveal')).toHaveAttribute('data-open', 'true');
-    await expect(dialog.getByText('Your browser chooses the spelling language.', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('Browser default', { exact: true })).toBeVisible();
     await page.screenshot({ path: `/tmp/gen-v1-journal/shots/settings-spellcheck-${theme}-on.png` });
     await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
     void host;

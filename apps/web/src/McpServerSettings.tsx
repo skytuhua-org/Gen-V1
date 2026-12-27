@@ -40,7 +40,7 @@ export function McpServerSettings() {
     <label className="field">Name<input ref={nameField} type="text" maxLength={32} placeholder="github" value={editor.server.name} onChange={event => change({ name: event.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') })}/></label>
     <label className="field">Command or web address<input type="text" spellCheck={false} maxLength={4096} placeholder="npx -y @modelcontextprotocol/server-memory" value={editor.server.target} onChange={event => change({ target: event.target.value })}/></label>
     <label className="field hook-command">Variables or headers (optional)<textarea rows={2} spellCheck={false} placeholder={'GITHUB_TOKEN=${GITHUB_TOKEN}'} value={editor.variables} aria-describedby="mcp-variables-help" onChange={event => setEditor({ ...editor, variables: event.target.value })}/></label>
-    <small id="mcp-variables-help" className="muted hook-command">{'One NAME=value per line. ${NAME} uses a value from Environment variables below, so keys stay protected.'}</small>
+    <small id="mcp-variables-help" className="muted hook-command">{'One NAME=value per line. ${NAME} uses a value from Environment variables, so keys stay protected.'}</small>
     <div className="hook-card-actions">
       <label className="mcp-ask"><input type="checkbox" checked={editor.server.ask} onChange={event => change({ ask: event.target.checked })}/> Ask me before it changes anything</label>
       <span className="hook-card-spacer"/>
@@ -50,10 +50,14 @@ export function McpServerSettings() {
     </div>
   </div>;
 
-  return <section className="settings-box hook-settings" aria-label="MCP servers">
-    <div className="settings-row"><div className="settings-row-copy"><h2>MCP servers</h2><p>Give the agent more tools.</p></div>
-      <div className="settings-row-control settings-inline-controls"><button type="button" className="secondary" disabled={editor !== null || Boolean(busy)} onClick={() => view ? setEditor({ server: blank, variables: '' }) : load()}>{view || !error ? 'Add server' : 'Retry'}</button></div></div>
-    {error && <p role="alert" className="error-text">{error}</p>}
+  return <section className="settings-section hook-settings" aria-label="MCP servers">
+    <div className="settings-section-header">
+      <div className="settings-section-titles"><h2 className="settings-section-heading">MCP servers</h2><p className="settings-section-description">Give the agent extra tools from local commands or remote servers.</p></div>
+      <div className="settings-section-action"><button type="button" className="secondary" disabled={editor !== null || Boolean(busy)} onClick={() => view ? setEditor({ server: blank, variables: '' }) : load()}>{view || !error ? 'Add server' : 'Retry'}</button></div>
+    </div>
+    <div className="settings-box">
+    {error && <p role="alert" className="error-text settings-box-notice">{error}</p>}
+    {view && view.servers.length === 0 && !editor && <div className="settings-row"><div className="settings-row-copy"><p>No MCP servers added yet.</p></div></div>}
     {view && (view.servers.length > 0 || editor) && <div role="list" className="hook-list">
       {view.servers.map(({ tools, error: problem, ...server }) => {
         const open = editor?.previousName === server.name;
@@ -70,5 +74,6 @@ export function McpServerSettings() {
       })}
       {editor && !editor.previousName && <section role="listitem" className="hook-card open">{form}</section>}
     </div>}
+    </div>
   </section>;
 }

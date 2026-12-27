@@ -102,7 +102,7 @@ export function SettingsTransfer({theme, preferences, persist}: {theme: Theme; p
   const groups = [...new Set(pending?.changes.map(change => change.group) ?? [])];
 
   return <>
-    <div className="settings-row-copy"><h2>Export and import settings</h2><p>Save your settings to a file or load them on another PC. Accounts, keys and project paths are never included.</p>
+    <div className="settings-row-copy"><h3>Export and import settings</h3><p>Save your settings to a file or load them on another PC. Accounts, keys and project paths are never included.</p>
       {status && <p role="status" className="settings-value">{status}</p>}{error && <p role="alert" className="error-text">{error}</p>}</div>
     <div className="settings-row-control settings-transfer-controls">
       <button type="button" className="secondary" disabled={busy} onClick={() => void exportSettings()}><Download size={16} aria-hidden="true"/>Export…</button>

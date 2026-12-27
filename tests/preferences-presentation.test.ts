@@ -10,7 +10,7 @@ import { getPreferences } from '../packages/contracts/preferences.ts';
 
 describe('compact settings and unified context presentation', () => {
   it('offers appearance choices as labelled, single-select controls that save at once', () => {
-    const html = renderToStaticMarkup(createElement(AppearanceSettings, { preferences: getPreferences({}), theme: 'dark', busy: false, save: async () => true, advanced: children => children }));
+    const html = renderToStaticMarkup(createElement(AppearanceSettings, { preferences: getPreferences({}), theme: 'dark', busy: false, save: async () => true }));
     // #1931: swatch pickers are radio groups with roving tabindex, not aria-pressed buttons.
     expect(html).toMatch(/role="radiogroup"[^>]*aria-label="Accent"/);
     expect(html).toContain('role="radio"');

@@ -20,7 +20,7 @@ async function openSettings(page: Page, width = 1440) {
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
   if (width < 760) { await composer.blur(); await page.keyboard.press('Control+,'); }
-  else { await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click(); }
+  else { await page.getByRole('button', { name: /^Settings/ }).first().click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   return { host, dialog, search: dialog.getByRole('searchbox', { name: 'Search all settings' }) };
@@ -34,18 +34,17 @@ async function activateResult(dialog: Locator, query: string, name: string) {
   await result.click();
 }
 
-test('search opens the Advanced disclosure when a match lives inside it', async ({ page }) => {
+test('search opens the right page and focuses the target directly without an Advanced fold', async ({ page }) => {
   const { dialog } = await openSettings(page);
 
   await activateResult(dialog, 'High contrast', 'High contrast');
-  await expect(dialog.locator('.settings-advanced')).toHaveJSProperty('open', true);
+  await expect(dialog.locator('.settings-advanced')).toHaveCount(0);
   await expect(dialog.getByRole('switch', { name: 'High contrast', exact: true })).toBeFocused();
 
   await activateResult(dialog, 'Code line wrap', 'Code line wrap');
   await expect(dialog.getByRole('switch', { name: 'Code line wrap', exact: true })).toBeFocused();
 
   await activateResult(dialog, 'Learn from finished tasks', 'Learn from finished tasks');
-  await expect(dialog.locator('.settings-advanced')).toHaveJSProperty('open', true);
   await expect(dialog.getByRole('switch', { name: 'Learn from finished tasks', exact: true })).toBeFocused();
 });
 

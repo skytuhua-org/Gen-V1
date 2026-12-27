@@ -65,14 +65,15 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     } finally { setSaving(false); }
   };
 
-  return <section className="settings-box personal-instructions" data-setting-id="harness-personal-instructions">
-    <div className="settings-row personal-instructions-head">
-      <div className="settings-row-copy">
-        <h2>Personal instructions</h2>
-        <p>Applies to every project. Project instructions take priority.</p>
+  return <section className="settings-section" data-setting-id="harness-personal-instructions">
+    <div className="settings-section-header">
+      <div className="settings-section-titles">
+        <h2 className="settings-section-heading">Personal instructions</h2>
+        <p className="settings-section-description">Applies to every project. Project instructions take priority.</p>
       </div>
-      <div className="settings-row-control"><button type="button" role="switch" aria-label="Use personal instructions" aria-checked={enabled} className="settings-switch" onClick={() => update({personalInstructionsEnabled: !enabled})}><span/></button></div>
+      <div className="settings-section-action"><button type="button" role="switch" aria-label="Use personal instructions" aria-checked={enabled} className="settings-switch" onClick={() => update({personalInstructionsEnabled: !enabled})}><span/></button></div>
     </div>
+    <div className="settings-box personal-instructions">
     {view?.status === 'EXCLUDED' && <p className="personal-instructions-excluded" role="alert">Not applied: {view.reason === 'SOURCE_TOO_LARGE' ? 'the file is over the size limit' : view.reason === 'UNSUPPORTED_DIRECTIVE' ? 'the file contains an include or hook directive' : view.reason === 'SOURCE_NOT_TEXT' ? 'the file is not plain UTF-8 text' : 'the file is unavailable'}. Fix the text and save.</p>}
     {conflict && <p className="personal-instructions-conflict" role="status">Changed on disk. <button type="button" className="link" onClick={() => void reload()}>Reload</button></p>}
     <textarea ref={editor} id="personal-instructions-editor" aria-label="Personal instructions" aria-describedby="personal-instructions-counter personal-instructions-error" placeholder="e.g. Answer in British English. Prefer pnpm. Ask before committing." value={draft} data-off={!enabled} spellCheck={false}
@@ -92,5 +93,6 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
       {error && <span id="personal-instructions-error" role="alert" className="error-text">{error}</span>}
       {saved && !error && <span className="personal-instructions-saved"><Check size={14}/> Saved</span>}
     </p>}
+    </div>
   </section>;
 }

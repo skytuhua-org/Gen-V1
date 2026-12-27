@@ -20,7 +20,7 @@ const base = {
 const render = (data: Parameters<typeof SettingsView>[0]['data']) =>
   renderToStaticMarkup(createElement(SettingsView, {
     data,
-    initialSection: 'about',
+    initialSection: 'archived',
     modelError: '',
     refresh: async () => {},
     loadModels: async () => {},
@@ -28,7 +28,7 @@ const render = (data: Parameters<typeof SettingsView>[0]['data']) =>
     addResource: () => {},
   }));
 
-describe('archive empty state renders in place inside About', () => {
+describe('archive empty state renders in place inside Archived threads', () => {
   it('empty-0: the row says None and nothing else', () => {
     const html = render(base);
     expect(html).toContain('None');
@@ -41,14 +41,14 @@ describe('archive empty state renders in place inside About', () => {
     expect(html).toContain('3 archived');
     expect(html).not.toContain('No archived threads.</p>');
   });
-  it('card renders inside the archive group before Open-source notices', () => {
+  it('card renders inside the archive section box', () => {
     const html = render({ ...base, counts: { ...base.counts, archivedThreads: 3 } });
-    const cardAt = html.indexOf('settings-empty-card');
-    const noticesAt = html.indexOf('data-setting-id="open-source-notices"');
-    const groupAt = html.indexOf('settings-box');
-    expect(groupAt).toBeGreaterThan(-1);
-    expect(groupAt).toBeLessThan(cardAt);
-    expect(cardAt).toBeLessThan(noticesAt);
+    const sectionAt = html.indexOf('data-setting-id="archive"');
+    const groupAt = html.indexOf('settings-box', sectionAt);
+    const cardAt = html.indexOf('settings-empty-card', groupAt);
+    expect(sectionAt).toBeGreaterThan(-1);
+    expect(groupAt).toBeGreaterThan(sectionAt);
+    expect(cardAt).toBeGreaterThan(groupAt);
   });
   it('populated: list rows render with Restore buttons, no empty card', () => {
     const html = render({ ...base, counts: { ...base.counts, archivedThreads: 1 }, archivedThreads: [{ id: 't1', title: 'Old thread', projectName: null, status: 'archived' }] as never });

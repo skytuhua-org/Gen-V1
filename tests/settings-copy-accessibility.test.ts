@@ -30,9 +30,17 @@ const render = (initialSection: string, data = base) =>
   }));
 
 describe('Settings copy encoding and notices', () => {
-  it('keeps Settings source UTF-8 clean of mojibake bytes', () => {
-    const source = readFileSync(new URL('../apps/web/src/Settings.tsx', import.meta.url), 'utf8');
-    expect(source).not.toMatch(/[ÃÂ]/);
+  it('keeps Settings sources UTF-8 clean of mojibake bytes', () => {
+    for (const rel of [
+      '../apps/web/src/Settings.tsx',
+      '../apps/web/src/settings-controls.tsx',
+      '../apps/web/src/settings-pages/GeneralPages.tsx',
+      '../apps/web/src/settings-pages/WorkspacePages.tsx',
+      '../apps/web/src/Connections.tsx',
+    ]) {
+      const source = readFileSync(new URL(rel, import.meta.url), 'utf8');
+      expect(source, rel).not.toMatch(/[ÃÂ]/);
+    }
   });
 
   it('renders multiplication and metadata separators as intended Unicode punctuation', () => {
@@ -40,10 +48,10 @@ describe('Settings copy encoding and notices', () => {
       ...base,
       resources: [0, 1].map(index => ({ id: `r${index}`, threadId: `t${index}`, kind: 'file', label: 'agreement.pdf', writable: false, path: 'C:/fixture/agreement.pdf' })),
     } as typeof base;
-    const agent = render('agent', data);
-    expect(agent).toContain('agreement.pdf<span class="grant-count">×2</span>');
-    expect(agent).toContain('Read only');
-    expect(agent).not.toMatch(/[ÃÂ]/);
+    const projects = render('projects', data);
+    expect(projects).toContain('agreement.pdf<span class="grant-count">×2</span>');
+    expect(projects).toContain('Read only');
+    expect(projects).not.toMatch(/[ÃÂ]/);
   });
 
   it('renders one Open-source notices entry without Hermes jargon', () => {
@@ -55,7 +63,7 @@ describe('Settings copy encoding and notices', () => {
   });
 
   it('keeps version separator in Unicode', () => {
-    const source = readFileSync(new URL('../apps/web/src/Settings.tsx', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../apps/web/src/settings-pages/WorkspacePages.tsx', import.meta.url), 'utf8');
     expect(source).toContain('{version} ·');
   });
 });

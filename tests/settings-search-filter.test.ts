@@ -6,30 +6,28 @@ import { SETTINGS_ROWS, SETTINGS_SECTIONS } from '../apps/web/src/Settings.tsx';
 import { buildSupportedSettings, searchSettings } from '../apps/web/src/settings-registry.ts';
 import { getPreferences } from '../packages/contracts/preferences.ts';
 
-const render = (advancedOpen: boolean) =>
+const render = () =>
   renderToStaticMarkup(createElement(AppearanceSettings, {
     preferences: getPreferences({}),
     theme: 'dark',
     busy: false,
     save: async () => true,
-    advanced: children => createElement('details', null, createElement('summary', null, 'Advanced'), advancedOpen && children),
   }));
 
 const supported = buildSupportedSettings(SETTINGS_ROWS, SETTINGS_SECTIONS);
 const search = (query: string, platform: 'browser' | 'desktop' = 'desktop') => searchSettings(query, supported, platform);
 
-describe('simplified settings search and appearance controls', () => {
-  it('renders 4 visible appearance rows and 4 rows inside Advanced without Preview/Apply/Cancel', () => {
-    const closed = render(false);
-    for (const label of ['Theme', 'Accent', 'Density', 'Chat width', 'Advanced']) expect(closed).toContain(label);
-    for (const deleted of ['Interface font', 'Composer font', 'UI size', 'Chat size', 'Code size', 'Control radius', 'Motion speed', 'Project colors', 'Preview', 'Apply', 'Cancel']) {
-      expect(closed).not.toContain(deleted);
+describe('rebuilt settings search and appearance controls', () => {
+  it('renders all 7 appearance rows directly without an Advanced fold or Preview/Apply/Cancel', () => {
+    const html = render();
+    for (const label of ['Theme', 'Accent', 'Density', 'Motion', 'High contrast', 'Diff colors', 'Code line wrap']) {
+      expect(html).toContain(label);
     }
-    for (const label of ['Motion', 'High contrast', 'Diff colors', 'Code line wrap']) expect(closed).not.toContain(label);
-    const open = render(true);
-    for (const label of ['Motion', 'High contrast', 'Diff colors', 'Code line wrap']) expect(open).toContain(label);
-    for (const id of ['appearance-theme', 'appearance-appearanceAccent', 'appearance-density', 'chat-width', 'appearance-motion', 'appearance-contrast', 'diff-color-scheme', 'word-wrap']) {
-      expect(open).toContain(`data-setting-id="${id}"`);
+    for (const deleted of ['Advanced', 'Interface font', 'Composer font', 'UI size', 'Chat size', 'Code size', 'Control radius', 'Motion speed', 'Project colors', 'Preview', 'Apply', 'Cancel']) {
+      expect(html).not.toContain(deleted);
+    }
+    for (const id of ['appearance-theme', 'appearance-appearanceAccent', 'appearance-density', 'appearance-motion', 'appearance-contrast', 'diff-color-scheme', 'word-wrap']) {
+      expect(html).toContain(`data-setting-id="${id}"`);
     }
   });
   it('finds kept appearance and provider rows through search', () => {
@@ -40,15 +38,16 @@ describe('simplified settings search and appearance controls', () => {
     expect(search('Claude').map(row => row.id)).toContain('provider-claude-code');
     expect(search('accounts').map(row => row.id)).toContain('harness-accounts');
     expect(search('Copilot').map(row => row.id)).toContain('provider-github-copilot');
+    expect(search('sign out').map(row => row.id)).toContain('harness-accounts');
   });
-  it('finds Hooks, Skills, Integrations, and Learn from finished tasks in Agent', () => {
+  it('finds Hooks, Skills, Integrations, and Learn from finished tasks in their grouped pages', () => {
     expect(search('hooks').map(row => row.id)).toContain('hooks-enabled');
     expect(search('skills').map(row => row.id)).toContain('harness-skills');
     expect(search('integrations').map(row => row.id)).toContain('harness-integrations');
     expect(search('learn from finished tasks').map(row => row.id)).toContain('skill-learning-enabled');
   });
-  it('returns empty for unknown queries and keeps only 5 section groups', () => {
+  it('returns empty for unknown queries and exposes all 12 grouped pages', () => {
     expect(search('no-match-9f8c7b6a')).toEqual([]);
-    expect(new Set(supported.map(row => row.sectionLabel))).toEqual(new Set(['General', 'Appearance', 'Accounts', 'Agent', 'About']));
+    expect(new Set(supported.map(row => row.sectionLabel))).toEqual(new Set(SETTINGS_SECTIONS.map(([, label]) => label)));
   });
 });

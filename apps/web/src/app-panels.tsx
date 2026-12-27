@@ -18,6 +18,7 @@ export function Dialog({ title, children, close, initialFocusRef, closeDisabled 
 
 export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
   const opener = useRef(document.activeElement as HTMLElement | null), heading = useRef<HTMLHeadingElement | null>(null);
+  const [pageLabel, setPageLabel] = useState('');
   const {Module: Settings, error, reloading, retry} = useSettingsModule(importSettings, settingsCache);
   useEffect(() => () => {
     const invoker = opener.current;
@@ -25,7 +26,9 @@ export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
     (document.querySelector<HTMLElement>('button[aria-label="Settings"]') ?? document.querySelector<HTMLElement>('input[aria-label="Search threads"]'))?.focus({ preventScroll: true });
   }, []);
   useEffect(() => { if (error) heading.current?.focus({ preventScroll: true }); }, [error]);
-  return <Modal open title="Settings" onClose={props.close} className="settings-dialog" titleRef={heading}>{Settings ? <Settings {...props} /> : <SettingsModuleFallback error={error} reloading={reloading} retry={retry}/>}</Modal>;
+  return <Modal open title="Settings" headerExtra={pageLabel ? <span className="settings-header-crumb" aria-hidden="true"><span>/</span><strong>{pageLabel}</strong></span> : undefined} onClose={props.close} className="settings-dialog" titleRef={heading}>
+    {Settings ? <Settings {...props} onSectionChange={setPageLabel} /> : <SettingsModuleFallback error={error} reloading={reloading} retry={retry}/>}
+  </Modal>;
 }
 
 export const AssistantProse = memo(function AssistantProse({message,arrivals,active,onJump}:{message:Message;arrivals:Set<string>;active:boolean;onJump?:(top:number)=>void}){
