@@ -5,7 +5,8 @@ const choices={title:'Choose hosting',criteria:[{id:'price',label:'Monthly price
 async function open(page:Page,data:unknown,handler?:()=>Promise<unknown>){const snapshot=taskFixture({root:'view',elements:{view:{type:'Comparison',props:{dataBinding:'data',stateKey:'selected',actionId:'ask',actionLabel:'Review selected plan'}}}},{data});return {snapshot,host:await serveTaskFixture(page,snapshot,handler)};}
 
 test('comparison keeps all options visible, filters only equal criteria and submits only a selected identity',async({page})=>{
- const {host}=await open(page,choices);await page.goto('/');
+ // The filter appears once the table is long enough to need it.
+ const {host}=await open(page,{...choices,criteria:[...choices.criteria,{id:'support',label:'Support'},{id:'backups',label:'Backups'}]});await page.goto('/');
  const table=page.getByRole('table',{name:'Compare options',exact:true});await expect(table).toContainText('Starter');await expect(table).toContainText('Team');await expect(table).toContainText('Unavailable');
  await expect(page.locator('.everyday-column-details')).toHaveCount(0);
  await page.getByRole('radio',{name:/^Team/}).click();await page.getByRole('checkbox',{name:'Differences only',exact:true}).check();await expect(table.getByRole('rowheader',{name:'Region',exact:true})).toHaveCount(0);await expect(table.getByRole('rowheader',{name:/Monthly price/})).toBeVisible();

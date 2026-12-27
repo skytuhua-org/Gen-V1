@@ -40,7 +40,7 @@ test('loads the stored text and saves via Ctrl+S', async ({page}) => {
   const host = await setup(page);
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
   const save = page.getByRole('button', {name: 'Save', exact: true});
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
   await host.editor.fill('Prefer pnpm.\nAlways run lint.');
   await expect(save).toBeEnabled();
   await host.editor.press('ControlOrMeta+s');
@@ -123,7 +123,7 @@ test('revert restores the stored text and the off switch dims the editor', async
   await expect(revert).toBeEnabled();
   await revert.click();
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
-  await expect(revert).toBeDisabled();
+  await expect(revert).toHaveCount(0);
   await page.getByRole('switch', {name: 'Use personal instructions', exact: true}).click();
   await expect(host.editor).toHaveAttribute('data-off', 'true');
   await expect(page.getByText('Off. Saved text is kept but not sent.')).toBeVisible();
@@ -135,7 +135,7 @@ test('malformed host evidence is rejected without replacing the loaded digest', 
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
   host.setView({text: 'Forged host edit.', digest: null, bytes: 17, updatedAt: null, status: 'OK'} as PersonalInstructionsView);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.getByText('The personal instructions response is invalid.')).toBeVisible();
+  await expect(page.getByText('Your instructions could not be loaded.')).toBeVisible();
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
   await host.editor.fill('My local draft.');
   await page.getByRole('button', {name: 'Save', exact: true}).click();

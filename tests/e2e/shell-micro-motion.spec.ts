@@ -55,8 +55,8 @@ test('completed operation receipts are compact, truthful and retain full evidenc
  const snapshot=fixture(),digest='a'.repeat(64);
  snapshot.operations=[{id:'finished',threadId:'task-thread',revision:4,kind:'database.migration',description:`Apply 4 statements and resource version ${digest}`,args:{statements:['alter table projects add archived integer']},resourceIds:['database-one'],preconditions:{sourceSha256:digest},status:'succeeded',approved:true,result:{rowsChanged:12,integrity:'ok'},createdAt:new Date().toISOString()}];
  await serveTaskFixture(page,snapshot);await openApp(page);const receipt=page.getByRole('region',{name:'Operation outcome',exact:true}),summary=receipt.locator('summary').first();
- await expect(summary).toContainText('Succeeded');await expect(summary).toContainText('Apply 4 statements');await expect(receipt.locator('details').first()).not.toHaveAttribute('open','');expect((await receipt.boundingBox())!.height).toBeLessThanOrEqual(66);await expect(receipt.getByText(digest,{exact:false})).toBeHidden();
- expect(await receipt.locator('.operation-outcome-status').evaluate(node=>getComputedStyle(node).color)).toBe(await receipt.evaluate(node=>getComputedStyle(node).getPropertyValue('--success').trim()).then(async color=>page.evaluate(value=>{const node=document.createElement('span');node.style.color=value;document.body.append(node);const resolved=getComputedStyle(node).color;node.remove();return resolved;},color)));
+ await expect(summary).toContainText('Succeeded');await expect(summary).toContainText('Apply 4 statements');await expect(receipt.locator('details').first()).not.toHaveAttribute('open','');expect((await receipt.boundingBox())!.height).toBeLessThanOrEqual(32);await expect(receipt.getByText(digest,{exact:false})).toBeHidden();
+ expect(await receipt.locator('summary>svg').first().evaluate(node=>getComputedStyle(node).color)).toBe(await receipt.evaluate(node=>getComputedStyle(node).getPropertyValue('--success').trim()).then(async color=>page.evaluate(value=>{const node=document.createElement('span');node.style.color=value;document.body.append(node);const resolved=getComputedStyle(node).color;node.remove();return resolved;},color)));
  await summary.click();await receipt.getByText('Changes and preconditions',{exact:true}).click();await expect(receipt.locator('pre').first()).toContainText(digest);await receipt.getByText('Executor result',{exact:true}).click();await expect(receipt.locator('pre').last()).toContainText('rowsChanged');
 });
 
@@ -65,6 +65,18 @@ test('failed and cancelled receipts do not claim success and prepared approval r
  snapshot.operations=[{...base,id:'failed',status:'failed',approved:true,error:'The file changed. Review the current version.'},{...base,id:'cancelled',status:'cancelled',approved:true},{...base,id:'prepared',status:'prepared',approved:false}];
  const host=await serveTaskFixture(page,snapshot);await openApp(page);const failed=page.locator('[data-operation-id="failed"]'),cancelled=page.locator('[data-operation-id="cancelled"]'),approval=page.getByRole('region',{name:'Operation approval',exact:true});
  await expect(failed.locator('summary').first()).toContainText('Failed');await expect(cancelled.locator('summary').first()).toContainText('Cancelled');await failed.locator('summary').first().click();await expect(failed.getByText('The file changed. Review the current version.',{exact:true})).toBeVisible();
- await expect(approval.getByText('Replace the reviewed file.',{exact:true})).toBeVisible();await expect(approval.getByRole('button',{name:'Decline operation',exact:true})).toBeVisible();await approval.getByText('Details',{exact:true}).click();await approval.getByText('Changes and preconditions',{exact:true}).click();await expect(approval.locator('pre')).toContainText('expected-version');await approval.getByRole('button',{name:'Approve operation',exact:true}).click();
+ await expect(approval.getByText('Replace the reviewed file.',{exact:true})).toBeVisible();await expect(approval.getByRole('button',{name:'Decline operation',exact:true})).toBeVisible();expect((await approval.boundingBox())!.height).toBeLessThanOrEqual(48);await approval.getByRole('button',{name:'Replace the reviewed file.',exact:true}).click();await approval.getByText('Changes and preconditions',{exact:true}).click();await expect(approval.locator('pre')).toContainText('expected-version');await approval.getByRole('button',{name:'Approve operation',exact:true}).click();
  await expect.poll(()=>host.commands.find(command=>command.type==='operation.approve')?.payload).toEqual({operationId:'prepared',revision:7});expect(host.commands.find(command=>command.type==='operation.approve')?.threadId).toBe('task-thread');
+});
+
+test('a question with a few fixed answers takes one click, other questions keep their form',async({page})=>{
+ const snapshot=fixture(),base={threadId:'task-thread',artifactId:null,revision:1,basis:[],status:'pending' as const,createdAt:new Date().toISOString()};
+ const branch={type:'string',title:'Branch',enum:['main','release/2.4']};
+ snapshot.requests=[{...base,id:'one-click',title:'Which branch?',prompt:'Both exist.',responseSchema:{type:'object',properties:{branch},required:['branch']}},
+  {...base,id:'form',title:'Name the release',prompt:'',responseSchema:{type:'object',properties:{branch,tag:{type:'string',title:'Tag'}},required:['branch','tag']}}];
+ const host=await serveTaskFixture(page,snapshot);await openApp(page);
+ const question=page.getByRole('region',{name:'Which branch?',exact:true}),form=page.getByRole('region',{name:'Name the release',exact:true});
+ await expect(form.getByRole('textbox',{name:'Tag',exact:true})).toBeVisible();await expect(form.getByRole('button',{name:'Continue',exact:true})).toBeVisible();
+ expect((await question.boundingBox())!.height).toBeLessThanOrEqual(60);await question.getByRole('button',{name:'release/2.4',exact:true}).click();
+ await expect.poll(()=>host.commands.filter(command=>command.type==='request.respond').map(command=>command.payload)).toEqual([{requestId:'one-click',revision:1,response:{branch:'release/2.4'}}]);
 });

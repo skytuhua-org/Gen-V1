@@ -39,8 +39,8 @@ test('search finds the card and Save persists a canonical endpoint with bypass',
   await dialog.getByRole('searchbox', { name: 'Search all settings' }).fill('proxy');
   await dialog.getByRole('button', { name: /Network proxy/ }).click();
   const card = dialog.locator('[data-setting-id="network-proxy"]');
-  await expect(card.getByText('Not configured')).toBeVisible();
-  await card.getByRole('button', { name: 'Configure proxy' }).click();
+  await expect(card.getByText('Off', { exact: true })).toBeVisible();
+  await card.getByRole('button', { name: 'Set up' }).click();
   await expect(card.getByLabel('Proxy URL')).toBeFocused();
   await card.getByLabel('Proxy URL').fill('https://proxy.example:8443');
   await card.getByLabel('Bypass list').fill('.example.org, build.example.net:443');
@@ -50,8 +50,7 @@ test('search finds the card and Save persists a canonical endpoint with bypass',
   expect(calls).toHaveLength(1);
   expect(calls[0].method).toBe('PUT');
   expect(calls[0].body).toMatchObject({ baseRevision: 1, url: 'https://corp-user%40example:corp%3Asecret@proxy.example:8443/', bypass: ['.example.org', 'build.example.net:443'] });
-  await expect(card.getByText('Authenticated endpoint · 2 bypass entries')).toBeVisible();
-  await expect(card.getByText('Local connections always bypass the proxy')).toBeVisible();
+  await expect(card.getByText('Credentials saved · 2 direct addresses · Local connections stay direct')).toBeVisible();
 });
 
 test('remove asks for in-place confirmation and DELETEs the revision', async ({ page }) => {
@@ -67,7 +66,7 @@ test('remove asks for in-place confirmation and DELETEs the revision', async ({ 
   await card.getByRole('button', { name: 'Confirm removal' }).click();
   await expect(card.getByText('Proxy removed.')).toBeVisible();
   expect(calls).toEqual([{ method: 'DELETE', body: { baseRevision: 1 } }]);
-  await expect(card.getByText('No proxy configured')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Set up' })).toBeVisible();
 });
 
 test('remove saved credentials keeps the endpoint and sends explicit clear evidence', async ({ page }) => {
@@ -76,7 +75,7 @@ test('remove saved credentials keeps the endpoint and sends explicit clear evide
   await dialog.getByRole('tab', { name: 'Accounts' }).click(); await dialog.locator('.settings-advanced>summary').click();
   const card = dialog.locator('[data-setting-id="network-proxy"]');
   await expect(card.getByText('Credentials saved')).toBeVisible();
-  await card.getByRole('button', { name: 'Change proxy URL' }).click();
+  await card.getByRole('button', { name: 'Change' }).click();
   await card.getByLabel('Proxy URL').fill('https://proxy.example:8443');
   await card.getByLabel('Remove saved credentials').check();
   await expect(card.getByLabel('Proxy credentials')).toBeDisabled();
@@ -94,7 +93,7 @@ test('a stale revision conflict refreshes the card and keeps the saved endpoint'
   await dialog.getByRole('tab', { name: 'Accounts' }).click(); await dialog.locator('.settings-advanced>summary').click();
   const card = dialog.locator('[data-setting-id="network-proxy"]');
   state.revision = 7; // someone else saved in between
-  await card.getByRole('button', { name: 'Change proxy URL' }).click();
+  await card.getByRole('button', { name: 'Change' }).click();
   await card.getByLabel('Proxy URL').fill('http://other.proxy:3128');
   await card.getByRole('button', { name: 'Save proxy' }).click();
   await expect(card.getByRole('alert')).toContainText('changed elsewhere. Review the latest values, then retry your draft.');

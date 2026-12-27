@@ -123,7 +123,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, expa
     catch (cause) { setError(errorMessage(cause, 'The sign-in window could not open.')); }
     finally { pending.current = false; setBusy(''); }
   };
-  return <section className="connection-list" aria-label="Accounts">
+  return <section className="settings-box connection-list" aria-label="Accounts">
     {notice && <p role="status">{notice}</p>}{error && <p role="status" className="error-text">{error}</p>}
     {AVAILABLE_CONNECTIONS.map(connection=>{
       const providerId=connection.id as AccountAuthTarget['providerId'],isOpen=expanded===connection.id,state=states[connection.id]??'checking';
@@ -136,7 +136,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, expa
       return <article key={connection.id} className="connection-item" data-provider={connection.id} data-setting-id={`provider-${connection.id}`}>
         <header><button type="button" className="connection-item-toggle" aria-expanded={isOpen} onClick={toggle}><ChevronRight size={14} aria-hidden="true"/><strong>{connection.label}</strong>{selectedAccount&&<small>{selectedAccount.label}</small>}</button>
           <span className="connection-status" role="status" data-state={state}>{AUTH_LABELS[state]}</span>
-          <button type="button" className="secondary" aria-label={`${signIn?'Sign in to':isOpen?'Close':'Manage'} ${connection.label}`} disabled={signIn&&(!!busy||otherFlow)} onClick={()=>{toggle();if(signIn)void login(connection.id,accountId??undefined);}}>{signIn?'Sign in':isOpen?'Close':'Manage'}</button></header>
+          {signIn&&<button type="button" className="secondary" aria-label={`Sign in to ${connection.label}`} disabled={!!busy||otherFlow} onClick={()=>{toggle();void login(connection.id,accountId??undefined);}}>Sign in</button>}</header>
         <div className="connection-row" hidden={!isOpen}>
           <AccountReadiness key={key} target={{providerId,accountId}} label={selectedAccount?.label??connection.label} busy={!!busy||otherFlow} flow={desktop?.flows[key]} desktop={desktop} login={()=>void login(connection.id,accountId??undefined)} onAuthChanged={onAuthChanged} onStateChange={updateState}/>
           <AccountPicker connection={connection} accounts={snapshot.accounts??[]} selectedAccountId={snapshot.settings.selectedAccounts?.[providerId]} selectedMethodId={accountId??LEGACY} select={id=>{setChoices(current=>({...current,[connection.id]:id}));setNotice('');setError('');}} busy={busy} run={run}/>

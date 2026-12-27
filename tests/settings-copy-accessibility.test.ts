@@ -42,7 +42,7 @@ describe('Settings copy encoding and notices', () => {
     } as typeof base;
     const agent = render('agent', data);
     expect(agent).toContain('agreement.pdf<span class="grant-count">×2</span>');
-    expect(agent).toContain('file · Read only');
+    expect(agent).toContain('Read only');
     expect(agent).not.toMatch(/[ÃÂ]/);
   });
 
@@ -56,6 +56,6 @@ describe('Settings copy encoding and notices', () => {
 
   it('keeps version separator in Unicode', () => {
     const source = readFileSync(new URL('../apps/web/src/Settings.tsx', import.meta.url), 'utf8');
-    expect(source).toContain('Gen V1 {version} ·');
+    expect(source).toContain('{version} ·');
   });
 });

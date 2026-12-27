@@ -60,7 +60,7 @@ test('existing explanations and examples open locally while More options is a du
   await request.getByRole('button',{name:'Explain Broader cleanup',exact:true}).click();await expect(request.getByText('This includes the validation path and its shared tests.',{exact:true})).toBeVisible();
   await request.getByRole('button',{name:'Examples for Broader cleanup',exact:true}).click();await expect(request.getByText('Update the input validation and exercise both callers.',{exact:true})).toBeVisible();
   expect(host.commands.filter(command=>command.type==='request.detail')).toHaveLength(0);
-  await request.getByRole('button',{name:'More options',exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='request.detail').length).toBe(1);expect(host.commands.find(command=>command.type==='request.detail')?.payload.kind).toBe('more-options');
+  await request.getByRole('button',{name:'Suggest more',exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='request.detail').length).toBe(1);expect(host.commands.find(command=>command.type==='request.detail')?.payload.kind).toBe('more-options');
 });
 
 test('custom planning responses survive reload and composition does not submit on IME Enter',async({page})=>{

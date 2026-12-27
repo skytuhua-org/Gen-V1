@@ -40,7 +40,7 @@
 .workspace-launcher>button kbd { display:grid; place-items:center; min-width:22px; height:22px; margin-left:auto; border-radius:5px; background:var(--subtle); color:var(--muted); font:500 11px var(--font-sans); }
 .workspace-launcher>button:disabled { opacity:.55; cursor:not-allowed; }
 .app-shell :is(.markdown,.surface-text,.field input,.field select,.field textarea,.check-field,.disclosure-trigger,.disclosure-body,table tbody,.tree,.decision>p,.composer-input>textarea,.composer-prediction-text) { font-size:var(--interface-font-size,14px); }
-.app-shell :is(.thread-item-title,.new-thread) { font-size:14px; }
+.app-shell :is(.thread-item-title,.new-thread) { font-size:13px; }
 .app-shell :is(.thread-item-meta,.artifact-state,.save-state,.badge,.composer-caption,.composer-caption button,.model-picker select,.pill,.resource-chip,.artifact-source>p,.artifact-source>div,.surface-tabs button,th,.code-block pre,.diff) { font-size:12px; }
 .app-shell[data-chat-width=comfortable] { --narrative-width:680px; }
 .app-shell[data-chat-width=full] { --narrative-width:100%; }
@@ -208,20 +208,20 @@
 @media(prefers-reduced-motion:reduce){.app-shell[data-sidebar-collapsed=true] .sidebar {transition-delay:0s;}.sidebar>.thread-list {animation:none!important;}}
 
 /* Finished effects stay inspectable without competing with the working artifact. */
-.decision.operation-outcome {padding:0;}
 .decision.operation-outcome>.operation-receipt {margin:0;color:var(--text);}
-.operation-receipt>summary {display:flex;align-items:center;gap:8px;min-height:48px;padding:12px 14px;list-style:none;cursor:pointer;}
+.operation-receipt>summary {display:flex;align-items:center;gap:8px;min-height:28px;list-style:none;cursor:pointer;color:var(--muted);}
+.operation-receipt>summary:hover {color:var(--text);}
 .operation-receipt>summary::-webkit-details-marker {display:none;}
 .operation-receipt>summary>svg:first-child {flex-shrink:0;}
 .operation-outcome-status {font-size:11px;font-weight:600;flex-shrink:0;}
 .operation-outcome[data-operation-status=succeeded] .operation-outcome-status,.operation-outcome[data-operation-status=succeeded] .operation-receipt>summary>svg:first-child {color:var(--success);}
 .operation-outcome[data-operation-status=failed] .operation-outcome-status,.operation-outcome[data-operation-status=failed] .operation-receipt>summary>svg:first-child {color:var(--danger);}
 .operation-outcome[data-operation-status=cancelled] .operation-outcome-status,.operation-outcome[data-operation-status=cancelled] .operation-receipt>summary>svg:first-child {color:var(--muted);}
-.operation-outcome-caption {font-size:12px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
-.operation-outcome-chevron {margin-left:auto;flex-shrink:0;color:var(--muted);transition:transform var(--ui-motion-status) var(--ui-ease-enter);}
+.operation-outcome-caption {font-size:13px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.operation-outcome-chevron {flex-shrink:0;color:var(--muted);transition:transform var(--ui-motion-status) var(--ui-ease-enter);}
 .operation-receipt[open]>summary .operation-outcome-chevron {transform:rotate(180deg);}
 @media(prefers-reduced-motion:reduce) { .operation-outcome-chevron { transition:none; } }
-.operation-receipt-evidence {padding:0 14px 12px;border-top:1px solid var(--border);}
+.operation-receipt-evidence {padding:2px 0 8px 22px;}
 .operation-receipt-evidence>p {font-size:12px;}
 
 /* Docked tools share the chat owner; they never cover its title bar or composer. */

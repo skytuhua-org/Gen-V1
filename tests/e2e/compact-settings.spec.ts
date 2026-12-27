@@ -118,6 +118,6 @@ test('grant rows identify one thread by title and count distinct owners of share
   await host.open();
   await host.nav.getByRole('tab', { name: 'Agent', exact: true }).click();
   const row = (label: string) => host.dialog.locator('.grant-row').filter({ has: page.getByRole('button', { name: label + ' options', exact: true }) });
-  await expect(row('Exact grant 0').getByText('Sign the agreement', { exact: true })).toBeVisible();
-  await expect(row('Exact grant 1').getByText('2 threads', { exact: true })).toBeVisible();
+  await expect(row('Exact grant 0').locator('.grant-path')).toHaveAttribute('title', / · Sign the agreement$/);
+  await expect(row('Exact grant 1').locator('.grant-path')).toHaveAttribute('title', / · 2 threads$/);
 });

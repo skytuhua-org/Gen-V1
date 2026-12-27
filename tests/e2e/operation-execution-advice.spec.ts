@@ -47,7 +47,7 @@ async function fixture(page: Page, kind = 'repository.test') {
     transform(value: typeof transform) { transform = value; }, unavailable() { unavailable = true; },
     holdNext() { let release!: () => void; hold = new Promise<void>(resolve => { release = resolve; }); return release; },
     async open() { await page.goto('/'); await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
-      const card = page.locator('[data-operation-id="advice-operation"]'); await card.locator('.operation-details > summary').click(); return card; },
+      const card = page.locator('[data-operation-id="advice-operation"]'); await card.locator('.decision-title > button').click(); return card; },
   };
 }
 
@@ -138,7 +138,7 @@ test(`a late advice response is fenced after the ${name} changes`, async ({ page
     const operation = await value.open(); await expect.poll(value.reads).toBe(1);
     Object.assign(value.operation, patch); value.fresh(); await value.host.publish(); await expect.poll(value.reads).toBe(2);
     // A new revision is a new card, with its details closed again.
-    if (name === 'revision') await operation.locator('.operation-details > summary').click();
+    if (name === 'revision') await operation.locator('.decision-title > button').click();
     const review = operation.getByRole('region', { name: 'Execution review', exact: true });
     await expect(review.locator(`time[datetime="${nextTime}"]`)).toBeVisible();
     const old = page.waitForResponse(async response => response.url().includes('/api/operation-execution-review?') && (await response.json()).advice.recorded?.recordedAt === firstTime);

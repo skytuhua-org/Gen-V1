@@ -52,9 +52,9 @@ async function setup(page: Page, initial: Doc) {
 
 test('renders master switch, warning, and empty state, then adds and saves a hook', async ({ page }) => {
   const { doc, writes, errors } = await setup(page, hookDoc());
-  await expect(page.getByText('Only add commands you trust.')).toBeVisible();
   await expect(page.getByText('No hooks yet.')).toBeVisible();
   await page.getByRole('button', { name: 'Add hook' }).click();
+  await expect(page.getByText(/Only add commands you trust/)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Event', exact: true })).toBeVisible();
   await page.getByPlaceholder('*').fill('^file\\.write$');
   await page.locator('textarea').fill('prettier --write $FILE');

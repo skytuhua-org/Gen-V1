@@ -43,7 +43,7 @@ async function fixture(page: Page) {
       await page.goto('/');
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeEnabled();
       const drawer = page.locator('.action-details');
-      await page.locator('.operation-details > summary').click(); await drawer.locator('summary').click();
+      await page.locator('.decision-title > button').click(); await drawer.locator('summary').click();
       return drawer;
     },
   };
