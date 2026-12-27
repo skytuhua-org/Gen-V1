@@ -1,10 +1,10 @@
 # Implementation ledger
 
-## Current 0.6.5
+## Current source
 
-The root `package.json` is version `0.6.5`; [CHANGELOG.md](../CHANGELOG.md#065--2026-12-05) identifies it as a published unsigned prerelease (published 2026-12-05), not a stable installer. The current host reads saved conversations, thread notes and workspace checkpoints. Retired feature records remain in existing profiles.
+The root `package.json` is version `0.6.6`. The [0.6.5 changelog](../CHANGELOG.md#065--2026-12-05) records the published unsigned prerelease from 2026-12-05. The current host reads saved conversations, thread notes and workspace checkpoints. Retired feature records remain in existing profiles.
 
-The active `SETTINGS_SECTIONS` registry in `apps/web/src/Settings.tsx` contains **12 sections**, not the historical 21-section inventory. Chat width defaults to Wide (760px), with Comfortable (680px) and Full available width also selectable. Inline signing pairs stack below 620px available width.
+[Settings](../apps/web/src/settings-inventory.ts) has five sections. General, Appearance, Accounts, Agent and About save changes as you make them.
 
 `GENERATED_APPS_ENABLED = true` in `packages/core/widgets.ts`. It controls generated-app discovery, the `ui_create_widget` creation gate and the artifact mount endpoint. Generated apps are **preview**: this label is the PM default pending owner confirmation. The 0.6.0 changelog records the earlier actual-host acceptance; it does not establish acceptance of every later revision or the broader quality pilot.
 
