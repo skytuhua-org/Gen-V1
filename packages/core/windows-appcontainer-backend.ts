@@ -8,9 +8,7 @@ import {sha256Hex} from './hash.ts';
 import {release} from 'node:os';
 import {basename,join,resolve} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
-import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-policy.ts';
-import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
-import type {LaunchedProcess} from './project-verification.ts';
+import type {ApprovedLaunch,ExecutionBackend,LaunchedProcess,ObservedExecutionBackend,PlatformProof} from './execution-policy.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
 import {readBoundFile} from './file-access.ts';
 
@@ -160,8 +158,8 @@ export async function sweepWindowsAppContainerOrphans(launcherPath:string,stagin
 /** The interactive variant forwards the launcher's stdin to the confined
  * process and hands its stdout to the caller (e.g. a framed worker channel);
  * launcher diagnostics stay on stderr, which log() captures. */
-export interface WindowsAppContainerBackend extends ObservedVerificationBackend{
-  launchInteractive(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<{launched:LaunchedProcess;stdin:Writable;stdout:Readable}>;
+export interface WindowsAppContainerBackend extends ObservedExecutionBackend{
+  launchInteractive(request:Parameters<ObservedExecutionBackend['launchObserved']>[0]):Promise<{launched:LaunchedProcess;stdin:Writable;stdout:Readable}>;
   /** Build the exact durable service command plan without starting it. The
    * primary child is the approved launcher itself; the confined payload is
    * its job-object child, and the immutable teardown plan revokes profile/ACL
@@ -292,10 +290,10 @@ for(const root of request.writeRoots)writeRoots.push(await canonical(root));
     }
   }
 
-  async function launchObserved(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<LaunchedProcess>{
+  async function launchObserved(request:Parameters<ObservedExecutionBackend['launchObserved']>[0]):Promise<LaunchedProcess>{
     return (await launchInternal(request,false)).launched;
   }
-  async function launchInternal(request:Parameters<ObservedVerificationBackend['launchObserved']>[0],interactive:boolean):Promise<{launched:LaunchedProcess;run:LauncherRun}>{
+  async function launchInternal(request:Parameters<ObservedExecutionBackend['launchObserved']>[0],interactive:boolean):Promise<{launched:LaunchedProcess;run:LauncherRun}>{
     // Credential delivery is deferred to security.secretRefsV1: any secret reference is refused before spawn.
     if(!Array.isArray(request.secretRefs)||request.secretRefs.length)backendError('SECRET_REFS_UNSUPPORTED','The Windows AppContainer backend delivers no secret material; secret references are refused.');
     if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend only runs on win32.');

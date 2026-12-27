@@ -1,5 +1,5 @@
 import type { ApprovedLaunch, ExecutionBackend } from "./execution-policy.ts";
-import type { LaunchedProcess } from "./project-verification.ts";
+import type { LaunchedProcess } from "./execution-policy.ts";
 import type { RootIdentity } from "./project-trust.ts";
 import type { ServiceJobMetadataV1 } from "./background-work-state.ts";
 

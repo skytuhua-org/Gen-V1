@@ -20,7 +20,6 @@ import { destroyEventStreams, registerEventStream } from './event-stream.ts';
 import {registerAccountAuthRoutes} from './account-auth.ts';
 import {parseAccountAuthTarget} from '../../packages/runtime/account-auth.ts';
 import {registerWorkspaceRoutes} from './workspace-routes.ts';
-import {registerSourceWorkbenchRoutes} from './source-workbench-routes.ts';
 import {registerCodeIntelligenceRoutes} from './code-intelligence-routes.ts';
 import {registerAttentionRoutes} from './attention-routes.ts';
 import {registerBackgroundRoutes} from './background-routes.ts';
@@ -30,9 +29,6 @@ import type {IsolatedExtensionHost} from '../../packages/plugins/isolated-host.t
 import {registerSkillCatalogRoutes} from './skill-catalog-routes.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import type {SkillCatalogRepository} from '../../packages/skill-catalog/repository.ts';
-import {registerAgentInventoryRoutes} from './agent-inventory-routes.ts';
-import {registerAgentInputRoutes} from './agent-input-routes.ts';
-import {registerAgentWorkRoutes} from './agent-work-routes.ts';
 import {registerShellReadRoutes} from './shell-read-routes.ts';
 import {registerConversationReadRoutes} from './conversation-read-routes.ts';
 import {registerToolEffectReadRoutes} from './tool-effect-read-routes.ts';
@@ -49,12 +45,9 @@ import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.
 import {readCompactionModelRequests} from '../../packages/core/compaction-model-requests.ts';
 import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,messageContentIncludes,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
 import {registeredCapabilityFlags} from '../../packages/core/capability-flags.ts';
-import {VerificationArtifactStore} from '../../packages/core/verification-artifacts.ts';
 import {buildThreadExport} from '../../packages/core/thread-export.ts';
 import {renderThreadMarkdown, slugFilename, THREAD_EXPORT_MAX_BYTES} from '../../packages/core/thread-markdown.ts';
 import {homedir} from 'node:os';
-import {AgentProjection} from '../../packages/agent-projection/index.ts';
-import type {PersonalAgentInventory} from '../../packages/contracts/agent-inventory.ts';
 import {registerDesktopSessionSecurity} from './session-security.ts';
 import {RequestRateLimit} from './request-rate-limit.ts';
 import {controlTypeParametersV1Schema} from '../../packages/contracts/interactive-control.ts';
@@ -73,7 +66,7 @@ const SEARCH_RATE_LIMIT_PER_MINUTE = 60;
 type Mount = { artifactId: string; revision: number; expiresAt: number };
 const shellPreferencesSchema=z.object({...preferencesSchema.shape,keybindings:z.object(preferencesSchema.shape.keybindings.shape)});
 export type MountRegistry = Map<string, Mount>;
-export interface ServerOptions { port: number; dev: boolean; widgetPort?: number; mounts?: MountRegistry; plugins?:PluginRegistry; pluginError?:string; admitPluginRequest?:()=>boolean; skillCatalog?:SkillCatalogRepository; agentInventory?:PersonalAgentInventory; launchToken?:string; isolatedExtensions?:IsolatedExtensionHost }
+export interface ServerOptions { port: number; dev: boolean; widgetPort?: number; mounts?: MountRegistry; plugins?:PluginRegistry; pluginError?:string; admitPluginRequest?:()=>boolean; skillCatalog?:SkillCatalogRepository; launchToken?:string; isolatedExtensions?:IsolatedExtensionHost }
 const commandSchema = z.object({ id: z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_-]+$/), type: z.string().min(1).max(100), threadId: z.string().max(200).optional(), payload: z.record(z.string(), z.unknown()) }).strict();
 const mime = (path: string) => ({ ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".woff": "font/woff", ".pdf": "application/pdf", ".json": "application/json", ".txt": "text/plain", ".md": "text/plain", ".csv": "text/csv" })[extname(path).toLowerCase()] ?? "application/octet-stream";
 // Build output resolves beside this module; the launch directory is not trusted input.
@@ -194,52 +187,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.header('Cache-Control', 'no-store');
     return readCompactionModelRequests(service.store, request.params.id, request.params.candidateId, request.query.beforeRequestId);
   });
-  // M06 additive verification read model: requirement | observed check |
-  // source revision | outcome | freshness | verifier | evidence.
-  app.get<{ Params: { id: string } }>('/api/threads/:id/verification', async (request, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    const { id } = request.params;
-    const assertThreadAvailable = () => {
-      if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id))
-        throw new HarnessError('NOT_FOUND', 'Thread unavailable');
-    };
-    assertThreadAvailable();
-    const controller = new AbortController();
-    const abort = () => controller.abort();
-    const close = () => { if (!reply.raw.writableEnded) abort(); };
-    request.raw.once('aborted', abort);
-    reply.raw.once('close', close);
-    try {
-      if (request.raw.aborted || reply.raw.destroyed) abort();
-      const verification = await service.verificationPanel(id, controller.signal);
-      controller.signal.throwIfAborted();
-      assertThreadAvailable();
-      return { seq: service.store.sequence, verification };
-    } catch (error) {
-      if (!controller.signal.aborted) throw error;
-      reply.hijack();
-    } finally {
-      request.raw.removeListener('aborted', abort);
-      reply.raw.removeListener('close', close);
-    }
-  });
-  app.get<{ Params: { id: string; artifactId: string } }>('/api/threads/:id/verification/artifacts/:artifactId', async (request, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    try {
-      const {id, artifactId} = request.params;
-      // The reader validates an opaque reference and current durable owner.
-      // Neither the URL nor metadata can become a filesystem path.
-      const {metadata, bytes} = new VerificationArtifactStore(service.store).readForThread(id, `verification-artifact:${artifactId}`);
-      reply.header('Content-Security-Policy', "sandbox; default-src 'none'")
-        .header('X-Content-Type-Options', 'nosniff').header('Content-Length', String(bytes.length))
-        .header('X-Verification-Artifact-Sha256', metadata.sha256)
-        .header('X-Verification-Artifact-Truncated', String(metadata.truncated));
-      if (metadata.viewport) reply.header('X-Verification-Viewport-Width', String(metadata.viewport.width)).header('X-Verification-Viewport-Height', String(metadata.viewport.height));
-      return reply.type(metadata.mediaType).send(bytes);
-    } catch {
-      throw new HarnessError('NOT_FOUND', 'Verification artifact is unavailable.');
-    }
-  });
   // Deep message search for threads whose history the snapshot windowed: the
   // client passes the truncated thread ids it knows about.
   // M16 additive read model: mode | target | observe/interact | expiry |
@@ -335,17 +282,12 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   registerAccountAuthRoutes(app,service);
   registerWorkspaceRoutes(app,service);
-  registerSourceWorkbenchRoutes(app,service);
   registerCodeIntelligenceRoutes(app,service);
   registerProjectMemoryRoutes(app,()=>service.projectMemory,service);
   registerOperationProjectTrustRoutes(app,service);
   registerOperationExecutionReviewRoutes(app,service);
   registerAttentionRoutes(app,service);
   registerBackgroundRoutes(app,service);
-  const agentInventory=options.agentInventory??new AgentProjection(service.store);
-  registerAgentInventoryRoutes(app,agentInventory);
-  registerAgentInputRoutes(app,service.planning);
-  registerAgentWorkRoutes(app,service);
   registerShellReadRoutes(app,service.store);
   const conversationReads=new ConversationReadModels(service.store);
   registerConversationReadRoutes(app,conversationReads);
@@ -360,7 +302,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
   const pairingHost=new DevicePairingHost(service.store,{submitInputAvailable:()=>service.remoteDurableInputAvailable()&&service.remoteExactOperationApprovalAvailable()});
   registerDevicePairingRoutes(app,pairingHost,new ReadSyncHost(service.store,{},remoteCommands));
   app.addHook('onClose',async()=>{conversationReads.dispose();toolEffectReads.dispose();});
-  if(!options.agentInventory)app.addHook('onClose',async()=>{agentInventory.dispose();});
   registerSkillCatalogRoutes(app,options.skillCatalog??createPersonalSkillCatalog(service.store));
   const skillRead=z.strictObject({path:z.string().min(1).max(1024).optional(),revision:z.coerce.number().int().positive().optional(),versionOffset:z.coerce.number().int().nonnegative().optional(),includeInactive:z.enum(['true','false']).optional()});
   app.get<{Params:{name:string}}>('/api/skills/:name',async(request,reply)=>{reply.header('Cache-Control','no-store');const args=skillRead.parse(request.query);return service.skillDetail(request.params.name,{...args,includeInactive:args.includeInactive==='true'});});

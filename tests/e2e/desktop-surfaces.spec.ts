@@ -127,12 +127,6 @@ test('native close waits for a source backup to finish parsing and retains a fai
  const source={draftId:'backup-draft',logicalOwner:owner,revision:7,sourceRefs:[sourceRef],sendMode:'AFTER_CURRENT',conflictState:'NONE'};
  const backup={app:'generative-harness-drafts',version:2,entries:[{key:'draft:task-thread',record:{value:'Preserve the imported source prompt',generation:'backup-text',updatedAt:1}},{key,record:{value:source,generation:'backup-source',updatedAt:1}}]};
  const file={name:'source-bundle.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(backup))};
- await page.route('**/api/workbench/**',route=>{
-  const path=new URL(route.request().url()).pathname;
-  if(path==='/api/workbench/threads/task-thread')return route.fulfill({json:{logicalOwner:owner,enabled:false,sources:[],sourceCapabilities:[]}});
-  if(path.endsWith('/inputs'))return route.fulfill({json:{logicalOwner:owner,inputs:[]}});
-  return route.fulfill({status:503,json:{error:{code:'FIXTURE_READ_UNAVAILABLE',message:'Retained host source reads are outside this storage fixture.'}}});
- });
  await page.route('**/api/shell/draft-references',route=>route.fulfill({json:{threads:[{id:'task-thread'}],skills:[],userStates:[],requests:[]}}));
  await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});
  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Data & Recovery',exact:true}).click();

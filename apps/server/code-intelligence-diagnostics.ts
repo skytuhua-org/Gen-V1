@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { relative, sep } from 'node:path';
 import type { Operation } from '../../packages/contracts/index.ts';
@@ -6,20 +5,18 @@ import { HarnessError } from '../../packages/contracts/index.ts';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import { diagnosticObservationV1Schema, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
 import type { ApprovalV1, ToolOwner } from '../../packages/contracts/tool-effects.ts';
-import type { CheckObservationV1 } from '../../packages/contracts/verification.ts';
-import type { CodeIntelligence, LanguageServerDescriptor } from '../../packages/core/code-intelligence.ts';
+import type { CodeIntelligence } from '../../packages/core/code-intelligence.ts';
 import { storedExecutionOperation, storedExecutionThread } from '../../packages/core/execution-context-state.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
 import { sha256Hex as sha } from '../../packages/core/hash.ts';
 import { hostFlagEnabled } from '../../packages/core/host-flags.ts';
-import { ProjectVerificationService } from '../../packages/core/project-verification.ts';
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
 import type { Store } from '../../packages/storage/store.ts';
 import { digest } from '../../packages/storage/store.ts';
 import { recordDiagnosticObservation, storedApproval, storedDiagnosticRecord, type DiagnosticRecordV1 } from './code-intelligence-durable-state.ts';
 import { languageServerDescriptor } from './code-intelligence-language-servers.ts';
 
-export interface CodeIntelligenceWorkspaceBinding {
+interface CodeIntelligenceWorkspaceBinding {
   root: string;
   workspaceIdentity: string;
 }
@@ -37,43 +34,21 @@ const languageForPath = (path: string): string | null => {
 
 /** Host-owned code-intelligence evidence custody. This boundary consumes
  * exact operation approvals, records diagnostic observations against durable
- * workspace identity, emits advisory verification evidence, and observes
+ * workspace identity and observes
  * completed writes without itself approving or mutating project files. */
 export class CodeIntelligenceDiagnosticsHost {
-  private readonly verification: ProjectVerificationService;
-
   constructor(
     private readonly store: Store,
     private readonly intelligence: CodeIntelligence,
     private readonly profileDigest: string,
     private readonly binding: CodeIntelligenceBindingResolver,
     private readonly env: Readonly<Record<string, string | undefined>>,
-  ) {
-    this.verification = new ProjectVerificationService(store, env);
-  }
-
-  /** M06 evidence feed: completed diagnostics observations and debug commands
-   * are recorded as review-advisory checks. The feed is advisory-only — it
-   * never satisfies a declared requirement — and stays silent while the M06
-   * workflow flag is off. */
-  feed(owner: ToolOwner, advisory: Omit<CheckObservationV1, 'checkId' | 'observationKind' | 'owner'>): void {
-    if (!hostFlagEnabled('verification.workflowV1', this.env)) return;
-    this.verification.recordAdvisory(owner, advisory);
-  }
-
+  ) {}
   advisoryOwner(projectId: string, threadId: string | undefined, bound: { workspaceIdentity: string }): ToolOwner {
     return {
       threadId: threadId ?? projectId, runId: null, epoch: 0, projectId,
       workspaceId: bound.workspaceIdentity, accountBinding: null,
     };
-  }
-
-  private advisoryRecipeDigest(tool: string, language?: string): string {
-    return sha(JSON.stringify({ kind: 'code-intelligence-advisory', tool, language }));
-  }
-
-  private advisoryEnvironment(): string {
-    return `${process.platform}/${process.version}`;
   }
 
   /** Consume a stored M02 approval — single-use, owner-bound, expiry-checked,
@@ -127,19 +102,6 @@ export class CodeIntelligenceDiagnosticsHost {
     return record;
   }
 
-  feedDiagnosticObservation(projectId: string, threadId: string | undefined, bound: CodeIntelligenceWorkspaceBinding, descriptor: LanguageServerDescriptor, result: DiagnosticObservationV1, startedAt: string): void {
-    const errors = result.diagnostics.filter(d => d.severity === 'error').length;
-    this.feed(this.advisoryOwner(projectId, threadId, bound), {
-      version: 1, executionId: `intel-${randomUUID()}`, codeDigest: result.afterDigest,
-      dependencyDigest: descriptor.configDigest, recipeDigest: this.advisoryRecipeDigest('diagnostics', result.language),
-      environmentId: this.advisoryEnvironment(), argv: [descriptor.executable, ...descriptor.argv], cwdIdentity: bound.root,
-      phase: 'BUILD', startedAt, endedAt: new Date().toISOString(), exitCode: null,
-      outcome: errors > 0 ? 'FAIL' : result.baselineStatus === 'UNAVAILABLE' ? 'UNKNOWN' : 'PASS',
-      artifactRefs: [],
-      detail: `diagnostics=${result.diagnostics.length} errors=${errors} state=${result.state} baseline=${result.baselineStatus}`.slice(0, 2000),
-    });
-  }
-
   async observeCompletedWrite(operation: Operation, evidence: { path: string; sha256: string; bytes: number }): Promise<void> {
     if (!hostFlagEnabled('coding.intelligenceV1', this.env) || operation.kind !== 'file.replace' || operation.status !== 'succeeded') return;
     const thread = storedExecutionThread(this.store, operation.threadId);
@@ -153,18 +115,15 @@ export class CodeIntelligenceDiagnosticsHost {
     const args = operation.args as { expectedSha256?: unknown };
     const beforeDigest = Sha256Hex.safeParse(args.expectedSha256).success ? args.expectedSha256 as string : operation.preconditions.sha256 ?? null;
     let observation: DiagnosticObservationV1;
-    let descriptor: LanguageServerDescriptor | null = null;
     try {
       const bytes = await readBoundFile(path, 4 * 1024 * 1024);
       if (sha(bytes) !== evidence.sha256) throw new HarnessError('UNAVAILABLE', 'The completed write changed before diagnostics could observe it.');
-      descriptor = await languageServerDescriptor(language);
-      const startedAt = new Date().toISOString();
+      const descriptor = await languageServerDescriptor(language);
       observation = await this.intelligence.observe({
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language, descriptor, profileDigest: this.profileDigest,
         path, beforeDigest, afterDigest: evidence.sha256, text: bytes.toString('utf8'),
         editInvocationId: operation.id, wait: 'delayed', signal: detachedSignal(),
       });
-      this.feedDiagnosticObservation(thread.projectId, thread.id, bound, descriptor, observation, startedAt);
     } catch {
       observation = this.unavailableObservation({ workspaceIdentity: bound.workspaceIdentity, language, beforeDigest, afterDigest: evidence.sha256, editInvocationId: operation.id });
     }

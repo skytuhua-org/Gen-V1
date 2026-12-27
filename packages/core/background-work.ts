@@ -1,7 +1,7 @@
 import {buildToolRegistry} from "./tool-authority.ts";
 import { HarnessError, type HostCommand, type Thread } from "../contracts/index.ts";
 import type { ToolOwner } from "../contracts/tool-effects.ts";
-import type { LaunchedProcess } from "./project-verification.ts";
+import type { LaunchedProcess } from "./execution-policy.ts";
 import type { ModelRequestGate } from "../runtime/model-capacity.ts";
 import { Store } from "../storage/store.ts";
 import { capabilityEnabled } from "./capability-flags.ts";

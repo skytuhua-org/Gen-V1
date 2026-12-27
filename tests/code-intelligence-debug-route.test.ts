@@ -10,7 +10,6 @@ import { sha256Hex as sha } from '../packages/core/hash.ts';
 import { actionCommitment } from '../packages/core/tool-effects.ts';
 import { HarnessError, type Operation, type RuntimeAdapter, type Thread } from '../packages/contracts/index.ts';
 import type { ApprovalV1 } from '../packages/contracts/tool-effects.ts';
-import { ProjectVerificationService } from '../packages/core/project-verification.ts';
 import type { DebugAdapter, DebugRecipe } from '../packages/core/debug-session.ts';
 import type { ExecutionBackend, PlatformProof } from '../packages/core/execution-policy.ts';
 import { registerCodeIntelligenceRoutes } from '../apps/server/code-intelligence-routes.ts';
@@ -86,7 +85,6 @@ async function fixture(options: {
   flag?: string;
   withAdapter?: boolean;
   backend?: ExecutionBackend;
-  verificationFlag?: string;
 } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'm07-debug-route-'));
   dirs.push(dir);
@@ -131,7 +129,6 @@ async function fixture(options: {
   const backend = options.backend ?? makeBackend();
   const env: Record<string, string | undefined> = {
     HARNESS_FLAG_CODING_DEBUGGER_V1: options.flag ?? '1',
-    HARNESS_FLAG_VERIFICATION_WORKFLOW_V1: options.verificationFlag ?? '1',
   };
   registerCodeIntelligenceRoutes(app, service, {
     env,
@@ -174,10 +171,7 @@ async function fixture(options: {
     return approvalId;
   };
 
-  const verification = new ProjectVerificationService(store, env);
-  const advisories = () => verification.observations();
-
-  return { app, store, adapter, backend, workspaceIdentity, seedApproval, advisories };
+  return { app, store, adapter, backend, workspaceIdentity, seedApproval };
 }
 
 it('fails closed when coding.debuggerV1 is off or no production debug backend is installed', async () => {
@@ -205,7 +199,7 @@ it('does not spend a single-use launch approval when the backend lacks current p
   expect(f.store.get<ApprovalV1>('approval', approvalId)?.remainingUses).toBe(1);
 });
 
-it('enforces bounded inspect, fresh per-effect approval, owner/epoch fencing, and observed M06 attribution', async () => {
+it('enforces bounded inspect, fresh per-effect approval and owner/epoch fencing', async () => {
   const f = await fixture();
   const launchApproval = f.seedApproval('thread-a', 'code-intelligence.debug.launch', { recipeDigest: digest(recipe), workspaceIdentity: f.workspaceIdentity });
   const launched = await f.app.inject({ method: 'POST', url: '/api/projects/project-1/debug', payload: { threadId: 'thread-a', command: 'launch', recipe, approvalId: launchApproval } });
@@ -251,15 +245,6 @@ it('enforces bounded inspect, fresh per-effect approval, owner/epoch fencing, an
   expect(f.adapter.effects).toEqual(['next']);
   expect(f.store.get<ApprovalV1>('approval', evalApproval)?.remainingUses).toBe(1);
 
-  // Verify M06 advisory observations carry exact observed owner (runId, epoch, workspaceId) and recipe/backend fingerprints.
-  const observations = f.advisories();
-  expect(observations.length).toBeGreaterThanOrEqual(4);
-  for (const obs of observations) {
-    expect(obs.owner).toMatchObject({ threadId: 'thread-a', runId: 'run-a-3', epoch: 3, projectId: 'project-1', workspaceId: f.workspaceIdentity });
-    expect(obs.codeDigest).toBe(recipe.executableDigest);
-    expect(obs.recipeDigest).toBe(digest(recipe));
-  }
-
   // Negative: advancing thread epoch fences out the old session handle.
   const currentThread = f.store.get<Thread>('thread', 'thread-a')!;
   f.store.internal('fixture.bump-epoch', 'thread-a', () => {
@@ -270,7 +255,7 @@ it('enforces bounded inspect, fresh per-effect approval, owner/epoch fencing, an
   expect(staleEpoch.json().error.code).toBe('NOT_FOUND');
 });
 
-it('accounts for failed terminate as UNKNOWN in M06 advisory evidence and retains custody for retry', async () => {
+it('retains custody for retry after failed terminate', async () => {
   const f = await fixture();
   const launchApproval = f.seedApproval('thread-a', 'code-intelligence.debug.launch', { recipeDigest: digest(recipe), workspaceIdentity: f.workspaceIdentity });
   const launched = (await f.app.inject({ method: 'POST', url: '/api/projects/project-1/debug', payload: { threadId: 'thread-a', command: 'launch', recipe, approvalId: launchApproval } })).json() as { sessionId: string };
@@ -279,12 +264,10 @@ it('accounts for failed terminate as UNKNOWN in M06 advisory evidence and retain
   const failed = await f.app.inject({ method: 'POST', url: '/api/projects/project-1/debug', payload: { threadId: 'thread-a', sessionId: launched.sessionId, command: 'terminate' } });
   expect(failed.statusCode).toBe(500);
   expect(f.adapter.terminated).toBe(0);
-  expect(f.advisories().some(obs => obs.argv[1] === 'terminate' && obs.outcome === 'UNKNOWN')).toBe(true);
 
   // Custody is retained so an explicit retry confirms teardown.
   const retried = await f.app.inject({ method: 'POST', url: '/api/projects/project-1/debug', payload: { threadId: 'thread-a', sessionId: launched.sessionId, command: 'terminate' } });
   expect(retried.statusCode).toBe(200);
   expect(retried.json()).toEqual({ terminated: true });
   expect(f.adapter.terminated).toBe(1);
-  expect(f.advisories().some(obs => obs.argv[1] === 'terminate' && obs.outcome === 'PASS')).toBe(true);
 });

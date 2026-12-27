@@ -4,7 +4,7 @@ import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import { StringDecoder } from 'node:string_decoder';
 import { HarnessError } from "../contracts/index.ts";
-import type { LaunchedProcess } from "../core/project-verification.ts";
+import type { LaunchedProcess } from "../core/execution-policy.ts";
 export interface ProcessResult { status: "succeeded" | "failed" | "cancelled"; exitCode: number | null; signal: string | null; cancelled: boolean; timedOut: boolean; stdout: string; stderr: string; stdoutBytes?: Buffer; truncated: boolean; pid: number | undefined; transferred?: boolean; transferWorkId?: string }
 export interface ForegroundProcessTimeoutOffer {
   command: string; args: string[]; cwd: string; pid: number | undefined; startedAtMs: number;

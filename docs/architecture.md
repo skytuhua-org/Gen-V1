@@ -38,7 +38,6 @@ Two boundaries sit beside that flow. An installed plug-in's frontend runs in its
 | [packages/capabilities](../packages/capabilities) | Domain tools over admitted resources (repository read/status/diff/log, file replacement, repository tests, SQLite and PDF) with prepared operations and reconciliation |
 | [packages/workspace](../packages/workspace) | Project working copies: git storage and branch operations, code review, selective commits, checkpoints, edit journals, the terminal and project search |
 | [packages/storage](../packages/storage) | SQLite transactions, command receipts and workspace event sequence |
-| [packages/agent-projection](../packages/agent-projection) | Personal agent inventory, history and content projections served by the host |
 | [packages/research](../packages/research) | Research source capture and passage repository, constructed by `packages/core` |
 | [packages/skill-catalog](../packages/skill-catalog) | Skill catalog repository, filesystem and harness adapters, and per-file custody hashes for saved skills |
 | [packages/skill-invocation](../packages/skill-invocation) | Skill reference binding and admitted materialization; exercised by the skill-invocation and skill-materialize tests and not yet constructed by the host |

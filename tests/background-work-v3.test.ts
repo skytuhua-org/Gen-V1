@@ -274,7 +274,7 @@ describe("M10-G02 host-owned flags", () => {
   it("registers only missing M10 keys, default false, without replacing other keys", () => {
     const flags = registeredCapabilityFlags();
     for (const key of M10_FLAGS) expect(flags[key]).toBe(false);
-    for (const key of ["audit.effectsV1", "security.authorityV1", "context.compilerV1", "agents.workV1", "models.requestMetricsV1", "workspace.provenanceV1"]) expect(flags).toHaveProperty(key);
+    for (const key of ["audit.effectsV1", "security.authorityV1", "context.compilerV1", "models.requestMetricsV1", "workspace.provenanceV1"]) expect(flags).toHaveProperty(key);
   });
   it("keeps background admission disabled until the host enables its own key", () => {
     const f = fixture();

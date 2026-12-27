@@ -1132,20 +1132,15 @@ it('defers rare candidate schemas without changing the default or native approva
  }
 });
 
-it.each([false,true])('keeps cold disabled and typed child tool admission on the original path (flags=%s)',async enabled=>{
- const hostTools=[...(enabled?['agent_result']:[]),'pdf_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+it('keeps cold disabled tool admission on the original path',async()=>{
+ const hostTools=['pdf_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
  const f=await fixture({hostTools,progressiveSchemaCandidate:true});
- __setCapabilityFlagForTests('context.compilerV1',enabled);__setCapabilityFlagForTests('tools.deferredV1',enabled);
+ __setCapabilityFlagForTests('context.compilerV1',false);__setCapabilityFlagForTests('tools.deferredV1',false);
  try{
   await f.runtime.start(run());
   const call=(name:string,args:Record<string,unknown>)=>f.source().options.onHostCall!({id:name,name,args,ctx:f.start().ctx as Record<string,unknown>});
-  if(enabled){
-   expect(await call('$context.tools.snapshot',{sequence:1})).toMatchObject({names:expect.arrayContaining(['agent_result','pdf_prepare'])});
-   await expect(call('context_describe_tool',{name:'database_prepare'})).resolves.toBeNull();
-  }else{
    expect(f.start()).not.toHaveProperty('progressiveTools');
    await expect(call('$context.tools.snapshot',{sequence:1})).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
-  }
   await f.settle();
  }finally{__setCapabilityFlagForTests('context.compilerV1',undefined);__setCapabilityFlagForTests('tools.deferredV1',undefined);await f.runtime.dispose();}
 });

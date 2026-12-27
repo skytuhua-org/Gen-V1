@@ -25,7 +25,6 @@ function fixture() {
   const start = vi.fn(async () => true);
   const host: ServiceMemoryHost = {
     store,
-    sourceWorkbench: {} as ServiceMemoryHost['sourceWorkbench'],
     learning: { busy: false, start } as unknown as ServiceMemoryHost['learning'],
     learningCalls: new Map(),
     isClosed: () => false,

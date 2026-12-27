@@ -52,7 +52,7 @@ Changed files become `screen`, `nonUi`, `desktopOnly`, `excludedWebUi` (justifie
 | --- | --- |
 | `^apps/web/src/(App\|DesktopEntry\|desktop\.css\|main\|WorkspaceHost\|ShellSidebar\|Composer\|ModelPicker\|LoadingState\|ChatScrollIndicator\|SentenceReveal\|workspace-context\|workspace-host\|shell-\|shell\.\|styles\.\|frontend-fidelity\|appearance\.\|loading-state\|composer-\|model-picker\|sentence-reveal\|chat-scroll)` | app-shell |
 | `^apps/web/src/(WorkspaceCanvas\|WorkspacePanel\|WorkspaceControls\|workspace-canvas\|workspace-tools)` | workspace, app-shell |
-| `(agents-workspace\|agent-inventory)` | agents |
+| `agents-workspace` | agents |
 | `(plan-\|Plan\|SummaryDock)` | plan |
 | `(Settings\|settings\|preferences)` | settings |
 | `(ProjectPicker\|project-picker)` | projects |

@@ -23,10 +23,6 @@ export const HOST_FLAG_REGISTRY = Object.freeze({
     default: false,
     description: 'ExecutionProfileV1 confined launch evaluation requiring an approved backend with a PASS platform proof.',
   }),
-  'verification.workflowV1': Object.freeze({
-    default: false,
-    description: 'Verification workflow: approved recipes, check/visual observations, bounded repair and the additive completion read model.',
-  }),
   'coding.intelligenceV1': Object.freeze({
     default: false,
     description: 'Language intelligence bridge: revision-aware diagnostics and bounded navigation through an approved language-server adapter.',

@@ -1,7 +1,6 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import {createSharedAgentComposers, type ParentSend} from '../apps/web/src/agents-workspace/composer';
-import type {AgentSummary} from '../packages/contracts/agent-inventory';
-const agent = (id: string, patch: Partial<AgentSummary> = {}): AgentSummary => ({agentId: id, parentId: null, rootId: id, jobId: null, threadId: id, projectId: 'p', projectName: 'Project', title: id, status: 'working', modelId: 'model', currentAction: null, reportedPercent: null, createdAt: '', updatedAt: '', orderKey: id, revision: 1, archived: false, readOnly: false, metadata: 'thread', ...patch});
+const agent = (threadId: string) => ({kind: 'conversation' as const, threadId, projectId: 'p', modelId: 'model', working: true});
 const records = vi.hoisted(() => new Map<string, {value: unknown; generation: string}>());
 const persistence = vi.hoisted(() => ({pending: undefined as undefined | (() => Promise<void>)}));
 vi.mock('../apps/web/src/journal', () => ({

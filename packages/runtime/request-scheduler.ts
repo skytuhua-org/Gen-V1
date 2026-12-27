@@ -302,22 +302,3 @@ export class StatelessTransportPool {
     if (failures.length) throw new AggregateError(failures, 'Could not close all idle transports.');
   }
 }
-
-/* ------------------------------------------------------------------ */
-/* resolveNewTaskProfile — task-role routing ONLY at the creation of a */
-/* new task or explicit new child, against an operator-approved static  */
-/* mapping. An unavailable selected model blocks; nothing silently     */
-/* rebinds an existing thread.                                          */
-/* ------------------------------------------------------------------ */
-
-export function resolveNewTaskProfile(
-  role: string,
-  mapping: Readonly<Record<string, { providerId: string; accountId: string | null; modelId: string }>>,
-  available: readonly string[],
-): { providerId: string; accountId: string | null; modelId: string } {
-  const profile = mapping[role];
-  if (!profile) throw new HarnessError('MODEL_PROFILE_UNKNOWN', `No approved model profile exists for ${role}.`);
-  if (!available.includes(profile.modelId))
-    throw new HarnessError('MODEL_PROFILE_UNAVAILABLE', `The approved model for ${role} is unavailable; choose a new-task profile explicitly.`);
-  return { ...profile };
-}

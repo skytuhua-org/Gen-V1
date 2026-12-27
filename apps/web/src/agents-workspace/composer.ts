@@ -1,5 +1,3 @@
-import type {AgentSummary} from '../../../../packages/contracts/agent-inventory';
-import {AgentFollowUpSchema, type AgentInputTicket} from '../../../../packages/contracts/agent-input';
 import {ApiError, command} from '../api';
 import {journalCompareAndSwap, journalGeneration, journalReadRecord, journalSubscribe, journalWrite} from '../journal';
 import type {SkillReference} from '../../../../packages/contracts/skill-catalog';
@@ -10,60 +8,41 @@ import {clearAcceptedSkills, readSkillBindings, skillDraftKey} from '../composer
 import {modelChoiceKey} from '../project-model-defaults';
 import {errorMessage} from '../../../../packages/ui-shell/format-utils';
 
-type ChildInputTicket = AgentInputTicket;
-interface AgentSend {agent: AgentSummary; content: string; commandId: string; isCurrent?(): boolean}
-/** A real conversation owner can share drafts without joining the agent inventory. */
 export interface ConversationComposerTarget {kind: 'conversation'; projectId?:string; workspaceId?:string; threadId: string; modelId: string | null; working: boolean}
-export type ComposerTarget = AgentSummary | ConversationComposerTarget;
 export interface ParentSend {threadId: string; modelId: string | null; thinkingLevel?: string | null; content: string; commandId: string; attachmentIds?: string[]; skills?: SkillReference[]; requestContextId?: string; sourceRefs?: unknown; sendMode?: unknown; signal?: AbortSignal}
-const inventoryAgent = (target: ComposerTarget): target is AgentSummary => !('kind' in target);
-const identity = (target: ComposerTarget) => target.threadId ?? (inventoryAgent(target) ? target.agentId : '');
-/** Parent supplies canonical run/epoch validation and durable receipts. No child message.send fallback. */
-export interface ChildFollowUpController {
- canSend(agent: AgentSummary): boolean;
- prepare?(agent: AgentSummary): Promise<void>;
- track?(agent: AgentSummary, ticket: AgentInputTicket): void;
- send(input: AgentSend): Promise<ChildInputTicket>;
- subscribe(listener: (agentId: string, ticket: ChildInputTicket) => void): () => void;
- dispose?(): void;
-}
-export interface ComposerState {draft: string; ready: boolean; busy: boolean; stopping: boolean; error: string; retry: boolean; resumeRequired?: boolean; hookBlock?: boolean; modelId?: string; thinkingLevel?: string | null; skills?: readonly SkillBinding[]; excerpts?:readonly TerminalExcerpt[]; pastes?:readonly PastedText[]; ticket?: ChildInputTicket}
+export interface ComposerState {draft: string; ready: boolean; busy: boolean; stopping: boolean; error: string; retry: boolean; resumeRequired?: boolean; hookBlock?: boolean; modelId?: string; thinkingLevel?: string | null; skills?: readonly SkillBinding[]; excerpts?:readonly TerminalExcerpt[]; pastes?:readonly PastedText[]}
 interface ComposerSubmission {content: string; generation: string | undefined; attachmentIds?: readonly string[]; skills: readonly SkillBinding[]; excerpts?:readonly TerminalExcerpt[]; excerptGeneration?:string; pastes?:readonly PastedText[]; pasteGeneration?:string}
 /** Share this exact instance with every conversation view, including the host composer. */
 export interface SharedAgentComposers {
- getSnapshot(agent: ComposerTarget): ComposerState;
- subscribe(agent: ComposerTarget, listener: () => void): () => void;
- prepare(agent: ComposerTarget): Promise<void>;
- edit(agent: ComposerTarget, value: string): Promise<void>;
- addSkill(agent: ComposerTarget, binding: SkillBinding): Promise<void>;
- removeSkill(agent: ComposerTarget, id: string): Promise<void>;
- addExcerpt(agent:ComposerTarget,excerpt:TerminalExcerpt):Promise<void>;
- editExcerpt(agent:ComposerTarget,id:string,text:string):Promise<void>;
- removeExcerpt(agent:ComposerTarget,id:string):Promise<void>;
- addPaste(agent:ComposerTarget,paste:PastedText):Promise<void>;
- editPaste(agent:ComposerTarget,id:string,text:string):Promise<void>;
- removePaste(agent:ComposerTarget,id:string):Promise<void>;
- submit(agent: ComposerTarget, options?: {thinkingLevel?: string | null; submission?: ComposerSubmission; requestContextId?: string}): Promise<void>;
- clearError(agent: ComposerTarget): void;
- cancel(agent: ComposerTarget): void;
- stop(agent: ComposerTarget): Promise<void>;
- canSend(agent: ComposerTarget): boolean;
- supports(agent: ComposerTarget): boolean;
+ getSnapshot(agent: ConversationComposerTarget): ComposerState;
+ subscribe(agent: ConversationComposerTarget, listener: () => void): () => void;
+ prepare(agent: ConversationComposerTarget): Promise<void>;
+ edit(agent: ConversationComposerTarget, value: string): Promise<void>;
+ addSkill(agent: ConversationComposerTarget, binding: SkillBinding): Promise<void>;
+ removeSkill(agent: ConversationComposerTarget, id: string): Promise<void>;
+ addExcerpt(agent:ConversationComposerTarget,excerpt:TerminalExcerpt):Promise<void>;
+ editExcerpt(agent:ConversationComposerTarget,id:string,text:string):Promise<void>;
+ removeExcerpt(agent:ConversationComposerTarget,id:string):Promise<void>;
+ addPaste(agent:ConversationComposerTarget,paste:PastedText):Promise<void>;
+ editPaste(agent:ConversationComposerTarget,id:string,text:string):Promise<void>;
+ removePaste(agent:ConversationComposerTarget,id:string):Promise<void>;
+ submit(agent: ConversationComposerTarget, options?: {thinkingLevel?: string | null; submission?: ComposerSubmission; requestContextId?: string}): Promise<void>;
+ clearError(agent: ConversationComposerTarget): void;
+ cancel(agent: ConversationComposerTarget): void;
+ stop(agent: ConversationComposerTarget): Promise<void>;
+ canSend(agent: ConversationComposerTarget): boolean;
  dispose(): void;
 }
 interface PendingSend {commandId: string; content: string; generation: string | undefined; attachmentIds?: string[]; modelId?: string | null; thinkingLevel?: string | null; skills?: SkillBinding[]; excerpts?:TerminalExcerpt[]; excerptGeneration?:string; pastes?:PastedText[]; pasteGeneration?:string; requestContextId?: string; /** Only in records stored by older versions; replayed unchanged so a retry matches the original command. */ sourceRefs?: unknown; sendMode?: unknown}
-interface Entry {agent: ComposerTarget; inventory?: AgentSummary; stopEpoch: number; state: ComposerState; pending?: PendingSend; prepared?: Promise<void>; sendAbort?: AbortController; listeners: Set<() => void>; unsubscribe?: () => void}
-export function createSharedAgentComposers(actions: {sendParent(input: ParentSend): Promise<void>; stopParent(agent: ComposerTarget): Promise<void>; followUp?: ChildFollowUpController; ownership?: (agent: ComposerTarget) => unknown}): SharedAgentComposers {
+interface Entry {stopEpoch: number; state: ComposerState; pending?: PendingSend; prepared?: Promise<void>; sendAbort?: AbortController; listeners: Set<() => void>; unsubscribe?: () => void}
+export function createSharedAgentComposers(actions: {sendParent(input: ParentSend): Promise<void>; stopParent(agent: ConversationComposerTarget): Promise<void>; ownership?: (agent: ConversationComposerTarget) => unknown}): SharedAgentComposers {
  const entries = new Map<string, Entry>();
  const recoveryError = 'Draft recovery failed. Reopen this workspace to retry.';
- const ownership = (agent: ComposerTarget) => actions.ownership ? actions.ownership(agent) : true;
- const key = (agent: ComposerTarget) => `draft:${identity(agent)}`;
- const pendingKey = (agent: ComposerTarget) => `agents-pending:${identity(agent)}`;
- const ticketKey = (agent: ComposerTarget) => `agents-ticket:${inventoryAgent(agent) ? agent.agentId : agent.threadId}`;
- const entry = (agent: ComposerTarget): Entry => {
-  const id = key(agent); if (!entries.has(id)) entries.set(id, {agent, stopEpoch: 0, state: {draft: '', ready: false, busy: false, stopping: false, error: '', retry: false}, listeners: new Set()});
-  entries.get(id)!.agent = agent;
-  if (inventoryAgent(agent)) entries.get(id)!.inventory = agent;
+ const ownership = (agent: ConversationComposerTarget) => actions.ownership ? actions.ownership(agent) : true;
+ const key = (agent: ConversationComposerTarget) => `draft:${agent.threadId}`;
+ const pendingKey = (agent: ConversationComposerTarget) => `agents-pending:${agent.threadId}`;
+ const entry = (agent: ConversationComposerTarget): Entry => {
+  const id = key(agent); if (!entries.has(id)) entries.set(id, {stopEpoch: 0, state: {draft: '', ready: false, busy: false, stopping: false, error: '', retry: false}, listeners: new Set()});
   return entries.get(id)!;
  };
  const emit = (value: Entry, patch: Partial<ComposerState>) => {
@@ -73,107 +52,82 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
   if (patch.error !== undefined && patch.error !== value.state.error && patch.hookBlock === undefined) next.hookBlock = false;
   value.state = next; value.listeners.forEach(listener => listener());
  };
- const supports = (agent: ComposerTarget) => !inventoryAgent(agent) || Boolean(agent.threadId) && !agent.archived && (agent.parentId
-  ? agent.status === 'working' && Boolean(agent.jobId) && Boolean(actions.followUp)
-  : !agent.readOnly);
- const canSend = (agent: ComposerTarget) => {
+ const canSend = (agent: ConversationComposerTarget) => {
   const state = entry(agent).state;
-  if (inventoryAgent(agent) && agent.parentId && [...entries.values()].some(value => (value.inventory?.agentId === agent.parentId || value.inventory?.agentId === agent.rootId) && value.state.stopping)) return false;
-  return ownership(agent) !== undefined && state.ready && !state.busy && !state.stopping && supports(agent) && (inventoryAgent(agent) && agent.parentId ? Boolean(actions.followUp?.canSend(agent)) : Boolean((inventoryAgent(agent) ? state.modelId : undefined) || agent.modelId));
+  return ownership(agent) !== undefined && state.ready && !state.busy && !state.stopping && Boolean(agent.modelId);
  };
- const ticketError = (ticket?: ChildInputTicket) => ticket && ['rejected', 'interrupted', 'delivery_uncertain'].includes(ticket.status) ? ticket.error ?? `Follow-up ${ticket.status.replaceAll('_', ' ')}.` : '';
- const unsubscribeTickets = actions.followUp?.subscribe((id, ticket) => {
-  for (const value of entries.values()) if (value.state.ticket?.id === ticket.id) emit(value, {ticket, error: value.state.error === ticketError(value.state.ticket) ? ticketError(ticket) : value.state.error});
-  void journalWrite(`agents-ticket:${id}`, ticket).catch(() => {});
- });
- const prepare = async (agent: ComposerTarget) => {
+ const prepare = async (agent: ConversationComposerTarget) => {
   const value = entry(agent);
   await (value.prepared ??= (async () => {
    const draftSubscription = journalSubscribe(key(agent), draft => emit(value, {draft: typeof draft === 'string' ? draft : ''}));
-   const modelSubscription = journalSubscribe(modelChoiceKey(identity(agent)), choice => emit(value, {modelId: typeof choice === 'string' && choice ? choice : undefined}));
-   const thinkingSubscription = journalSubscribe('thinking:' + identity(agent), level => emit(value, {thinkingLevel: typeof level === 'string' ? level || null : undefined}));
-   const skillSubscription = journalSubscribe(skillDraftKey(identity(agent)), skills => {try {emit(value, {skills: readSkillBindings(skills)});} catch {emit(value, {ready: false, error: 'Selected skills could not be recovered. Keep this workspace open.'});}});
-   const excerptSubscription=journalSubscribe(excerptDraftKey(identity(agent)),excerpts=>{try{emit(value,{excerpts:readTerminalExcerpts(excerpts)});}catch{emit(value,{ready:false,error:'Terminal excerpts could not be recovered. Keep this workspace open.'});}});
-   const pasteSubscription=journalSubscribe(pasteDraftKey(identity(agent)),pastes=>{try{emit(value,{pastes:readPastedTexts(pastes)});}catch{emit(value,{ready:false,error:'Pasted text drafts could not be read. Keep this workspace open.'});}});
+   const modelSubscription = journalSubscribe(modelChoiceKey(agent.threadId), choice => emit(value, {modelId: typeof choice === 'string' && choice ? choice : undefined}));
+   const thinkingSubscription = journalSubscribe('thinking:' + agent.threadId, level => emit(value, {thinkingLevel: typeof level === 'string' ? level || null : undefined}));
+   const skillSubscription = journalSubscribe(skillDraftKey(agent.threadId), skills => {try {emit(value, {skills: readSkillBindings(skills)});} catch {emit(value, {ready: false, error: 'Selected skills could not be recovered. Keep this workspace open.'});}});
+   const excerptSubscription=journalSubscribe(excerptDraftKey(agent.threadId),excerpts=>{try{emit(value,{excerpts:readTerminalExcerpts(excerpts)});}catch{emit(value,{ready:false,error:'Terminal excerpts could not be recovered. Keep this workspace open.'});}});
+   const pasteSubscription=journalSubscribe(pasteDraftKey(agent.threadId),pastes=>{try{emit(value,{pastes:readPastedTexts(pastes)});}catch{emit(value,{ready:false,error:'Pasted text drafts could not be read. Keep this workspace open.'});}});
    value.unsubscribe = () => {draftSubscription(); modelSubscription(); thinkingSubscription(); skillSubscription();excerptSubscription();pasteSubscription();};
    try {
-    const [draft, pending, ticket, modelChoice, thinking, skills, excerpts, pastes] = await Promise.all([journalReadRecord<string>(key(agent)), journalReadRecord<PendingSend | null>(pendingKey(agent)), journalReadRecord<ChildInputTicket>(ticketKey(agent)), journalReadRecord<string>(modelChoiceKey(identity(agent))), journalReadRecord<string>('thinking:' + identity(agent)), journalReadRecord(skillDraftKey(identity(agent))),journalReadRecord(excerptDraftKey(identity(agent))),journalReadRecord(pasteDraftKey(identity(agent)))]);
+    const [draft, pending, modelChoice, thinking, skills, excerpts, pastes] = await Promise.all([journalReadRecord<string>(key(agent)), journalReadRecord<PendingSend | null>(pendingKey(agent)), journalReadRecord<string>(modelChoiceKey(agent.threadId)), journalReadRecord<string>('thinking:' + agent.threadId), journalReadRecord(skillDraftKey(agent.threadId)),journalReadRecord(excerptDraftKey(agent.threadId)),journalReadRecord(pasteDraftKey(agent.threadId))]);
     value.pending = pending?.value ?? undefined;
     if(value.pending?.attachmentIds!==undefined){if(!Array.isArray(value.pending.attachmentIds)||value.pending.attachmentIds.length>100||value.pending.attachmentIds.some(id=>typeof id!=='string'||!id.trim()||id.length>200))throw Error('Invalid pending attachment list.');}
     if(value.pending?.excerpts)value.pending.excerpts=readTerminalExcerpts(value.pending.excerpts);
     if(value.pending?.pastes)value.pending.pastes=readPastedTexts(value.pending.pastes);
     if (value.pending?.skills) value.pending.skills = skillBindingsSchema.parse(value.pending.skills);
-    emit(value, {draft: draft?.value ?? '', skills: readSkillBindings(skills?.value), excerpts:readTerminalExcerpts(excerpts?.value), pastes:readPastedTexts(pastes?.value), ready: true, retry: Boolean(value.pending), ticket: ticket?.value, modelId: typeof modelChoice?.value === 'string' && modelChoice.value ? modelChoice.value : undefined, thinkingLevel: typeof thinking?.value === 'string' ? thinking.value || null : undefined, error: value.state.error === recoveryError ? '' : value.state.error});
-    if (ticket?.value && inventoryAgent(agent)) actions.followUp?.track?.(agent, ticket.value);
+    emit(value, {draft: draft?.value ?? '', skills: readSkillBindings(skills?.value), excerpts:readTerminalExcerpts(excerpts?.value), pastes:readPastedTexts(pastes?.value), ready: true, retry: Boolean(value.pending), modelId: typeof modelChoice?.value === 'string' && modelChoice.value ? modelChoice.value : undefined, thinkingLevel: typeof thinking?.value === 'string' ? thinking.value || null : undefined, error: value.state.error === recoveryError ? '' : value.state.error});
    } catch {
     value.unsubscribe?.(); value.unsubscribe = undefined; value.prepared = undefined;
     emit(value, {ready: false, error: recoveryError});
    }
   })());
-  if (inventoryAgent(agent) && agent.parentId && actions.followUp?.prepare) {
-   try {await actions.followUp.prepare(agent); emit(value, {});} catch (cause) {emit(value, {error: errorMessage(cause, 'Follow-up is unavailable. Reopen to retry.')});}
-  }
  };
  return {
   getSnapshot: agent => entry(agent).state,
   subscribe: (agent, listener) => {const value = entry(agent); value.listeners.add(listener); return () => {value.listeners.delete(listener);};},
-  prepare, canSend, supports,
+  prepare, canSend,
   async edit(agent, draft) {
    const value = entry(agent); emit(value, {draft});
    try {await journalWrite(key(agent), draft);} catch {emit(value, {error: 'Draft could not be saved. Keep this workspace open.'});}
   },
   async addSkill(agent, binding) {
-   if (inventoryAgent(agent) && agent.parentId) throw Error('Select skills in the parent conversation.');
    const value = entry(agent), skills = skillBindingsSchema.parse([...(value.state.skills ?? []), skillBindingSchema.parse(binding)]);
    emit(value, {skills});
-   try {await journalWrite(skillDraftKey(identity(agent)), skills);} catch {emit(value, {error: 'Selected skills could not be saved. Keep this workspace open.'}); throw Error('Selected skills could not be saved.');}
+   try {await journalWrite(skillDraftKey(agent.threadId), skills);} catch {emit(value, {error: 'Selected skills could not be saved. Keep this workspace open.'}); throw Error('Selected skills could not be saved.');}
   },
   async removeSkill(agent, id) {
    const value = entry(agent), skills = (value.state.skills ?? []).filter(binding => binding.id !== id); emit(value, {skills, ...(!value.pending ? {error: ''} : {})});
-   try {await journalWrite(skillDraftKey(identity(agent)), skills);} catch {emit(value, {error: 'Selected skills could not be saved. Keep this workspace open.'}); throw Error('Selected skills could not be saved.');}
+   try {await journalWrite(skillDraftKey(agent.threadId), skills);} catch {emit(value, {error: 'Selected skills could not be saved. Keep this workspace open.'}); throw Error('Selected skills could not be saved.');}
   },
   async addExcerpt(agent,excerpt){
-   if(!supports(agent)||ownership(agent)===undefined||inventoryAgent(agent)&&agent.parentId||excerpt.threadId!==identity(agent)||excerpt.projectId!==agent.projectId)throw Error('The owning composer is unavailable.');
-   await changeTerminalExcerpts(identity(agent),current=>[...current,excerpt]);
-   emit(entry(agent),{excerpts:readTerminalExcerpts((await journalReadRecord(excerptDraftKey(identity(agent))))?.value)});
+   if(ownership(agent)===undefined||excerpt.threadId!==agent.threadId||excerpt.projectId!==agent.projectId)throw Error('The owning composer is unavailable.');
+   await changeTerminalExcerpts(agent.threadId,current=>[...current,excerpt]);
+   emit(entry(agent),{excerpts:readTerminalExcerpts((await journalReadRecord(excerptDraftKey(agent.threadId)))?.value)});
   },
-  async editExcerpt(agent,id,text){await changeTerminalExcerpts(identity(agent),current=>current.map(e=>e.id===id?editTerminalExcerpt(e,text):e));emit(entry(agent),{excerpts:readTerminalExcerpts((await journalReadRecord(excerptDraftKey(identity(agent))))?.value)});},
-  async removeExcerpt(agent,id){await changeTerminalExcerpts(identity(agent),current=>current.filter(e=>e.id!==id));emit(entry(agent),{excerpts:readTerminalExcerpts((await journalReadRecord(excerptDraftKey(identity(agent))))?.value)});},
+  async editExcerpt(agent,id,text){await changeTerminalExcerpts(agent.threadId,current=>current.map(e=>e.id===id?editTerminalExcerpt(e,text):e));emit(entry(agent),{excerpts:readTerminalExcerpts((await journalReadRecord(excerptDraftKey(agent.threadId)))?.value)});},
+  async removeExcerpt(agent,id){await changeTerminalExcerpts(agent.threadId,current=>current.filter(e=>e.id!==id));emit(entry(agent),{excerpts:readTerminalExcerpts((await journalReadRecord(excerptDraftKey(agent.threadId)))?.value)});},
   async addPaste(agent,paste){
-   if(!supports(agent)||ownership(agent)===undefined||inventoryAgent(agent)&&agent.parentId)throw Error('The owning composer is unavailable.');
-   await changePastedTexts(identity(agent),current=>[...current,pastedTextSchema.parse(paste)]);
-   emit(entry(agent),{pastes:readPastedTexts((await journalReadRecord(pasteDraftKey(identity(agent))))?.value)});
+   if(ownership(agent)===undefined)throw Error('The owning composer is unavailable.');
+   await changePastedTexts(agent.threadId,current=>[...current,pastedTextSchema.parse(paste)]);
+   emit(entry(agent),{pastes:readPastedTexts((await journalReadRecord(pasteDraftKey(agent.threadId)))?.value)});
   },
-  async editPaste(agent,id,text){await changePastedTexts(identity(agent),current=>current.map(p=>p.id===id?pastedTextSchema.parse({...p,text}):p));emit(entry(agent),{pastes:readPastedTexts((await journalReadRecord(pasteDraftKey(identity(agent))))?.value)});},
-  async removePaste(agent,id){await changePastedTexts(identity(agent),current=>current.filter(p=>p.id!==id));emit(entry(agent),{pastes:readPastedTexts((await journalReadRecord(pasteDraftKey(identity(agent))))?.value)});},
+  async editPaste(agent,id,text){await changePastedTexts(agent.threadId,current=>current.map(p=>p.id===id?pastedTextSchema.parse({...p,text}):p));emit(entry(agent),{pastes:readPastedTexts((await journalReadRecord(pasteDraftKey(agent.threadId)))?.value)});},
+  async removePaste(agent,id){await changePastedTexts(agent.threadId,current=>current.filter(p=>p.id!==id));emit(entry(agent),{pastes:readPastedTexts((await journalReadRecord(pasteDraftKey(agent.threadId)))?.value)});},
   async submit(agent, options) {
    const value = entry(agent), submission = options?.submission;
    if (!canSend(agent) || !value.pending && !(submission?.content ?? value.state.draft).trim() && !(submission?.excerpts??value.state.excerpts)?.length && !(submission?.pastes??value.state.pastes)?.length) return;
    const stopEpoch = value.stopEpoch, owner = ownership(agent);
-   if (inventoryAgent(agent) && agent.parentId) {
-    const valid = AgentFollowUpSchema.shape.content.safeParse(value.pending?.content ?? (submission?.content ?? value.state.draft).trim());
-    if (!valid.success) {
-     // This content cannot have passed local admission. Retire old invalid journals too.
-     emit(value, {busy: true, error: 'Enter a follow-up within the text limit.', retry: false});
-     try {if (value.pending) {await journalWrite(pendingKey(agent), null); value.pending = undefined;}}
-     catch {emit(value, {error: 'Draft recovery failed. Reopen this workspace to retry.', retry: true});}
-     finally {emit(value, {busy: false});}
-     return;
-    }
-   }
    const thinkingLevel = options?.thinkingLevel === undefined ? value.state.thinkingLevel : options.thinkingLevel;
    const skills = submission?.skills ?? value.state.skills;
    let excerpts:TerminalExcerpt[];
-   try{excerpts=readTerminalExcerpts(submission?.excerpts??value.state.excerpts);if(!value.pending&&excerpts.some(e=>e.threadId!==identity(agent)||e.projectId!==agent.projectId))throw Error('Terminal excerpts belong to another composer.');}
+   try{excerpts=readTerminalExcerpts(submission?.excerpts??value.state.excerpts);if(!value.pending&&excerpts.some(e=>e.threadId!==agent.threadId||e.projectId!==agent.projectId))throw Error('Terminal excerpts belong to another composer.');}
    catch(cause){emit(value,{error:errorMessage(cause, 'Terminal excerpts could not load.')});return;}
    let pastes:PastedText[];
    try{pastes=readPastedTexts(submission?.pastes??value.state.pastes);}catch(cause){emit(value,{error:errorMessage(cause, 'Pasted text drafts could not be read.')});return;}
    let content:string;
    try{content=value.pending?.content??serializeComposerPrompt(submission?.content??value.state.draft,pastes,excerpts);}catch(cause){emit(value,{error:errorMessage(cause, 'Prompt exceeds the limit.')});return;}
    const submittedGeneration = submission ? submission.generation : journalGeneration(key(agent));
-   const submittedExcerptGeneration = submission?.excerpts===undefined?journalGeneration(excerptDraftKey(identity(agent))):submission.excerptGeneration;
-   const submittedPasteGeneration = submission?.pastes===undefined?journalGeneration(pasteDraftKey(identity(agent))):submission.pasteGeneration;
-   const chosenModelId = (inventoryAgent(agent) ? value.state.modelId : undefined) || agent.modelId;
+   const submittedExcerptGeneration = submission?.excerpts===undefined?journalGeneration(excerptDraftKey(agent.threadId)):submission.excerptGeneration;
+   const submittedPasteGeneration = submission?.pastes===undefined?journalGeneration(pasteDraftKey(agent.threadId)):submission.pasteGeneration;
+   const chosenModelId = agent.modelId;
    const pending = value.pending ?? {commandId: crypto.randomUUID(), content, ...(submission?.attachmentIds !== undefined ? {attachmentIds: [...submission.attachmentIds]} : {}), ...(options?.requestContextId ? {requestContextId: options.requestContextId} : {}), ...(excerpts.length?{excerpts,excerptGeneration:submittedExcerptGeneration}:{}), ...(pastes.length?{pastes,pasteGeneration:submittedPasteGeneration}:{}), generation: submittedGeneration, modelId: chosenModelId, ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...((skills?.length ?? 0) > 0 ? {skills: skillBindingsSchema.parse(skills)} : {})};
    value.pending = pending; emit(value, {busy: true, error: '', retry: false});
    const sendAbort = new AbortController(); value.sendAbort = sendAbort;
@@ -186,25 +140,18 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
     sendAbort.signal.throwIfAborted();
     if (ownership(agent) !== owner) {emit(value, {retry: true, error: 'The conversation owner changed. Message retained for retry.'}); return;}
     if (value.stopEpoch !== stopEpoch) {emit(value, {retry: true, error: 'Message retained after Stop. Retry when ready.'}); return;}
-    if (inventoryAgent(agent) && agent.parentId) {
-     if (pending.skills?.length) throw Error('Select skills in the parent conversation.');
-     const ticket = await Promise.race([actions.followUp!.send({agent, content: pending.content, commandId: pending.commandId, isCurrent: () => ownership(agent) === owner && value.stopEpoch === stopEpoch}), sendAborted]);
-     await journalWrite(ticketKey(agent), ticket); emit(value, {ticket});
-     if (ticketError(ticket)) emit(value, {error: ticketError(ticket)});
-    } else {
-     // The abort signal is ephemeral transport plumbing: attach it non-enumerably so
-     // snapshot comparisons and journals of the send input never see it.
-     const input: ParentSend = {threadId: identity(agent), modelId: pending.modelId === undefined ? chosenModelId : pending.modelId, ...(pending.thinkingLevel !== undefined ? {thinkingLevel: pending.thinkingLevel} : {}), content: pending.content, commandId: pending.commandId, ...(pending.attachmentIds !== undefined ? {attachmentIds: pending.attachmentIds} : {}), ...(pending.requestContextId ? {requestContextId: pending.requestContextId} : {}), ...(pending.skills?.length ? {skills: pending.skills.map(binding => binding.ref)} : {}), ...(pending.sourceRefs ? {sourceRefs: pending.sourceRefs} : {}), ...(pending.sendMode ? {sendMode: pending.sendMode} : {})};
-     Object.defineProperty(input, 'signal', {value: sendAbort.signal});
-     await Promise.race([actions.sendParent(input), sendAborted]);
-    }
+    // The abort signal is ephemeral transport plumbing: attach it non-enumerably so
+    // snapshot comparisons and journals of the send input never see it.
+    const input: ParentSend = {threadId: agent.threadId, modelId: pending.modelId === undefined ? chosenModelId : pending.modelId, ...(pending.thinkingLevel !== undefined ? {thinkingLevel: pending.thinkingLevel} : {}), content: pending.content, commandId: pending.commandId, ...(pending.attachmentIds !== undefined ? {attachmentIds: pending.attachmentIds} : {}), ...(pending.requestContextId ? {requestContextId: pending.requestContextId} : {}), ...(pending.skills?.length ? {skills: pending.skills.map(binding => binding.ref)} : {}), ...(pending.sourceRefs ? {sourceRefs: pending.sourceRefs} : {}), ...(pending.sendMode ? {sendMode: pending.sendMode} : {})};
+    Object.defineProperty(input, 'signal', {value: sendAbort.signal});
+    await Promise.race([actions.sendParent(input), sendAborted]);
     await journalCompareAndSwap(key(agent), pending.generation, '');
-    await clearAcceptedSkills(skillDraftKey(identity(agent)), pending.skills ?? []);
-    await clearAcceptedExcerpts(identity(agent),pending.excerptGeneration);
-    if(pending.pastes?.length)await clearAcceptedPastes(identity(agent),pending.pastes);
+    await clearAcceptedSkills(skillDraftKey(agent.threadId), pending.skills ?? []);
+    await clearAcceptedExcerpts(agent.threadId,pending.excerptGeneration);
+    if(pending.pastes?.length)await clearAcceptedPastes(agent.threadId,pending.pastes);
     await journalWrite(pendingKey(agent), null); value.pending = undefined;
     // journal notifications own the draft; never clear text authored during transport.
-    const [draft, skills, excerpts, pastes] = await Promise.all([journalReadRecord<string>(key(agent)), journalReadRecord(skillDraftKey(identity(agent))),journalReadRecord(excerptDraftKey(identity(agent))),journalReadRecord(pasteDraftKey(identity(agent)))]); emit(value, {draft: draft?.value ?? value.state.draft, skills: readSkillBindings(skills?.value),excerpts:readTerminalExcerpts(excerpts?.value),pastes:readPastedTexts(pastes?.value)});
+    const [draft, skills, excerpts, pastes] = await Promise.all([journalReadRecord<string>(key(agent)), journalReadRecord(skillDraftKey(agent.threadId)),journalReadRecord(excerptDraftKey(agent.threadId)),journalReadRecord(pasteDraftKey(agent.threadId))]); emit(value, {draft: draft?.value ?? value.state.draft, skills: readSkillBindings(skills?.value),excerpts:readTerminalExcerpts(excerpts?.value),pastes:readPastedTexts(pastes?.value)});
    } catch (cause) {
     if (sendAbort.signal.aborted) emit(value, {error: sendTimedOut ? 'Send timed out after 2 minutes. Retry this message.' : 'Send canceled. Your draft was kept.', retry: true});
     else {
@@ -224,19 +171,16 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
   clearError(agent) {emit(entry(agent), {error: '', resumeRequired: false, hookBlock: false});},
   cancel(agent) {entry(agent).sendAbort?.abort();},
   async stop(agent) {
-   const value = entry(agent), working = inventoryAgent(agent) ? !agent.parentId && Boolean(agent.threadId) && !agent.readOnly && agent.status === 'working' : agent.working;
-   if (!working || value.state.stopping || ownership(agent) === undefined) return;
+   const value = entry(agent);
+   if (!agent.working || value.state.stopping || ownership(agent) === undefined) return;
    value.stopEpoch++; emit(value, {stopping: true, error: ''});
-   const childOf = (child: Entry) => inventoryAgent(child.agent) && Boolean(value.inventory && (child.agent.parentId === value.inventory.agentId || child.agent.rootId === value.inventory.agentId));
-   for (const child of entries.values()) if (child !== value && childOf(child)) {child.stopEpoch++; emit(child, {});}
    try {await actions.stopParent(agent);} catch (cause) {emit(value, {error: errorMessage(cause, 'Stop failed. Retry Stop.')});}
-   finally {emit(value, {stopping: false}); for (const child of entries.values()) if (childOf(child)) emit(child, {});}
+   finally {emit(value, {stopping: false});}
   },
-  dispose() {unsubscribeTickets?.(); actions.followUp?.dispose?.(); for (const value of entries.values()) {value.unsubscribe?.(); value.listeners.clear();}},
+  dispose() {for (const value of entries.values()) {value.unsubscribe?.(); value.listeners.clear();}},
  };
 }
-/** The outer host adopts this owner for both its ordinary composer and agent columns. */
-export function createPersonalAgentComposers(followUp?: ChildFollowUpController, ownership?: (agent: ComposerTarget) => unknown): SharedAgentComposers {
+export function createPersonalAgentComposers(ownership?: (agent: ConversationComposerTarget) => unknown): SharedAgentComposers {
  return createSharedAgentComposers({
   sendParent: async ({threadId, modelId, thinkingLevel, content, commandId, attachmentIds, skills, requestContextId, sourceRefs, sendMode, signal}) => {
    const target: ConversationComposerTarget = {kind: 'conversation', threadId, modelId, working: false}, owner = ownership?.(target);
@@ -244,8 +188,8 @@ export function createPersonalAgentComposers(followUp?: ChildFollowUpController,
   },
   stopParent: async agent => {
    const owner = ownership?.(agent);
-   await command('run.stop', {}, identity(agent), undefined, () => !ownership || owner !== undefined && ownership(agent) === owner);
+   await command('run.stop', {}, agent.threadId, undefined, () => !ownership || owner !== undefined && ownership(agent) === owner);
   },
-  followUp, ownership,
+  ownership,
  });
 }

@@ -53,55 +53,6 @@ describe('task-table-model decisions', () => {
   });
 });
 
-describe('agent work API requests used by AgentWorkPanel', () => {
-  const api = async () => await import('../apps/web/src/agent-work-api.ts');
-  const calls: {url: string, init?: RequestInit}[] = [];
-  function stub() {
-    calls.length = 0;
-    vi.resetModules();
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      calls.push({url, init});
-      if (url === '/api/bootstrap') return Response.json({csrfToken: 'csrf'});
-      if (url === '/api/commands') return Response.json({commandId: 'cmd-1', eventSeq: 1, result: {}});
-      return Response.json(url.includes('messages') ? {messages: []} : url.includes('inputs') ? {inputs: []} : url.includes('plan') ? {extension: false, planId: 'p'} : {enabled: true, works: [], budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: 1000, ms: 1000}}, roles: {}, resources: []});
-    }));
-  }
-
-  it('reads work, plan and messages for the owning task', async () => {
-    stub();
-    const mod = await api();
-    await mod.getAgentWork('task-9');
-    await mod.getAgentWorkPlan('task-9');
-    await mod.getAgentWorkInputs('task-9', 'thread-2');
-    expect(calls.map(call => call.url)).toEqual([
-      '/api/bootstrap', '/api/agent-work?taskId=task-9', '/api/agent-work/plan?taskId=task-9',
-      '/api/agent-work/inputs?taskId=task-9&targetThreadId=thread-2',
-    ]);
-    expect(calls.every(call => call.init?.credentials === 'same-origin')).toBe(true);
-  });
-
-  it('sends the exact commands the panel buttons trigger', async () => {
-    stub();
-    const mod = await api();
-    await mod.stopAgentWork('task-9', 'w-1');
-    await mod.resumeAgentWork('task-9', 'w-2');
-    await mod.sendAgentInput('task-9', {workId: 'w-3', kind: 'STEER', text: 'focus the build', inputId: 'i-1', dedupeKey: 'd-1'});
-    await mod.cancelAgentInput('task-9', 'thread-4', 'i-9');
-    await mod.postAgentMessage('task-9', {recipientThreadId: 'thread-5', topic: 't', text: 'body', messageId: 'm-1'});
-    await mod.createAgentWork('task-9', {role: 'PLAN_READ', prompt: 'Inspect the current evidence', grantSubset: ['grant-1'], budget: {tokens: 500, ms: 60_000}, workId: 'work-1', childThreadId: 'child-1'}, 'command-1');
-    const commands = calls.filter(call => call.url === '/api/commands').map(call => JSON.parse(String(call.init!.body)) as {id: string, type: string, payload: Record<string, unknown>, threadId: string});
-    expect(commands.map(command => command.type)).toEqual(['agentWork.stop', 'agentWork.resume', 'agentWork.input', 'agentWork.input.cancel', 'agentWork.message', 'agentWork.admit']);
-    expect(commands[0]).toMatchObject({payload: {workId: 'w-1'}, threadId: 'task-9'});
-    expect(commands[2]).toMatchObject({payload: {workId: 'w-3', kind: 'STEER', text: 'focus the build', inputId: 'i-1', dedupeKey: 'd-1'}});
-    expect(commands[3]).toMatchObject({payload: {targetThreadId: 'thread-4', inputId: 'i-9'}});
-    expect(commands[4]).toMatchObject({payload: {recipientThreadId: 'thread-5', topic: 't', text: 'body', messageId: 'm-1'}});
-    expect(commands[5]).toMatchObject({id: 'command-1', threadId: 'task-9', payload: {commandId: 'command-1', role: 'PLAN_READ', prompt: 'Inspect the current evidence', grantSubset: ['grant-1'], budget: {tokens: 500, ms: 60_000}, workId: 'work-1', childThreadId: 'child-1', expectedOutputSchema: {type: 'object'}}});
-    const posts = calls.filter(call => call.url === '/api/commands');
-    expect(posts.every(call => (call.init!.headers as Record<string, string>)['x-harness-csrf'] === 'csrf')).toBe(true);
-  });
-});
-
 
 // Consolidated browser regression coverage for #3779 T03. Only network/API
 // boundaries are stubbed; the real panel components and React state ownership

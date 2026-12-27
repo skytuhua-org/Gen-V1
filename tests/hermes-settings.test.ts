@@ -1,4 +1,4 @@
-import {afterEach,expect,it,vi} from 'vitest';
+import {afterEach,expect,it} from 'vitest';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -28,25 +28,9 @@ it.each([
  expect(measure(settings.hostTools!)).toBe(toolBytes);
  expect(Buffer.byteLength(settings.systemPrompt!)).toBe(promptBytes);
 });
-it('tracks the verification workflow capability in Hermes host metadata',async()=>{
- const store=await fixture();
- vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1','0');
- try{
-  expect((await hermesSettings(store)).hostTools!.map(tool=>tool.name)).not.toContain('verification_declare');
-  vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1','1');
-  expect((await hermesSettings(store)).hostTools!.map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
- }finally{vi.unstubAllEnvs();}
-});
 it('disables source automatic learning and writes in Plan without removing skill reading',async()=>{
  const store=await fixture();store.internal('fixture',null,()=>store.put('thread','plan','plan',{id:'plan',mode:'plan'}));
  const settings=await hermesSettings(store,{threadId:'plan'} as StartRun);expect(settings.config).toMatchObject({skills:{creation_nudge_interval:0}});expect(settings.skillPolicy).toMatchObject({enabled:true,allowWrites:false});
-});
-it('refuses typed-child metadata for a stale run owner',async()=>{
- const store=await fixture();store.internal('fixture',null,()=>{
-  store.put('thread','child','child',{id:'child',kind:'delegate',jobId:'work',runId:'current',epoch:2});
-  store.put('agentWork','work','parent',{role:'PLAN_READ',childOwner:{threadId:'child',runId:'current',epoch:2},expectedOutputSchema:{type:'object'}});
- });
- await expect(hermesSettings(store,{threadId:'child',runId:'old',epoch:1} as StartRun)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
 });
 it('fails closed for contradictory durable archive custody before prompt-module selection',async()=>{
  const store=await fixture(),input={threadId:'main',runId:'run',epoch:1,modelId:'model',inputId:'input',prompt:'hello',resources:[],sessionPath:null} as StartRun;
@@ -55,29 +39,6 @@ it('fails closed for contradictory durable archive custody before prompt-module 
   store.put('archivedThread','main','foreign-thread',true);
  });
  await expect(hermesSettings(store,input,{promptModules:true})).rejects.toMatchObject({code:'EXECUTION_CONTEXT_STORE_INVALID'});
-});
-
-it('rebases schema references without changing literal objects with a $ref key',async()=>{
- const store=await fixture(),ctx={threadId:'child',runId:'current',epoch:2};
- const literal={$ref:'#/literal'};
- const declared={
-  type:'object',
-  properties:{label:{const:literal},choice:{enum:[literal]},default:{$ref:'#/$defs/text'}},
-  $defs:{text:{type:'string',examples:[literal],default:literal},standalone:{$id:'https://example.invalid/standalone',allOf:[{$ref:'#/$defs/leaf'}],$defs:{leaf:{type:'string'}}}},
-  anyOf:[{$ref:'#/$defs/text'},{type:'object'}],
- };
- store.internal('fixture',null,()=>{
-  store.put('thread','child','child',{id:'child',kind:'delegate',jobId:'work',runId:ctx.runId,epoch:ctx.epoch});
-  store.put('agentWork','work','parent',{role:'PLAN_READ',childOwner:ctx,expectedOutputSchema:declared});
- });
- const settings=await hermesSettings(store,ctx as StartRun);
- expect(settings.hostTools!.find(tool=>tool.name==='agent_result')?.parameters).toMatchObject({
-  properties:{output:{allOf:[{
-   ...declared,
-   properties:{...declared.properties,default:{$ref:'#/properties/output/allOf/0/$defs/text'}},
-   anyOf:[{$ref:'#/properties/output/allOf/0/$defs/text'},{type:'object'}],
-  },expect.any(Object)]}},
- });
 });
 
 it('narrows the full-lane tool surface to the grants present when the flag is enabled',async()=>{

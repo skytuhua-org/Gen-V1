@@ -3,8 +3,6 @@ import { HarnessError, type DataRecord, type ResourceGrant, type Thread } from '
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { AgentJobSchema, PLAN_LIMITS, PLANNING_PROVENANCE, PlanRecordSchema, PlanRunSchema, planDataId,
   type AgentJob, type PlanRecord, type PlanStep } from '../contracts/planning.ts';
-import { PlanExtensionV1Schema, type PlanExtensionV1 } from '../contracts/agent-work.ts';
-import type { AgentInputTicket } from '../contracts/agent-input.ts';
 import type { Store } from '../storage/store.ts';
 import { checkedDurableState, durableStateRow, durableStateRows, parseDurableStateJson } from '../storage/durable-rows.ts';
 
@@ -154,12 +152,6 @@ const resourceGrantSchema = z.strictObject({
   path: z.string().min(1), label: z.string(), writable: z.boolean(), createdAt: boundedText,
   identity: z.strictObject({ dev: z.string().min(1), ino: z.string().min(1) }).optional(),
 });
-const agentInputSchema = z.strictObject({
-  id, messageId: storeId, parentThreadId: id, jobId: id,
-  parentRun: PlanRunSchema, childRun: PlanRunSchema.extend({ threadId: id }).strict(),
-  status: z.enum(['queued', 'processing', 'handled', 'rejected', 'interrupted', 'delivery_uncertain']),
-  createdAt: boundedText, updatedAt: boundedText, error: z.string().optional(),
-});
 const planningBatchSchema = z.strictObject({
   id, threadId: id, parent: durableParentRunSchema, hash: Sha256Hex,
   jobIds: z.array(id).max(3), status: z.enum(['pending', 'completed', 'interrupted']),
@@ -204,19 +196,6 @@ export function storedPlanningDataRows(store: Store): (DataRecord & { value: Pla
   return rows.map(row => checkedPlanData(parsePlanningJson(row.body), row.id, row.id.slice(5), row.threadId));
 }
 
-function checkedAgentInput(value: unknown, rowId: string, rowThreadId: string | null): AgentInputTicket {
-  const ticket = checkedPlanningState(agentInputSchema, value) as AgentInputTicket;
-  if (ticket.id !== rowId || ticket.parentThreadId !== rowThreadId) invalidPlanningState();
-  return ticket;
-}
-export function storedAgentInput(store: Store, inputId: string): AgentInputTicket | null {
-  const row = planningStoreRow(store, 'agentInput', inputId);
-  return row === null ? null : checkedAgentInput(row.value, inputId, row.threadId);
-}
-export function storedAgentInputs(store: Store, parentThreadId?: string): AgentInputTicket[] {
-  return planningStoreRows(store, 'agentInput', parentThreadId).map(row => checkedAgentInput(row.value, row.id, row.threadId));
-}
-
 function checkedPlanningBatch(value: unknown, rowId: string, rowThreadId: string | null): PlanningBatch {
   const batch = checkedPlanningState(planningBatchSchema, value) as PlanningBatch;
   if (batch.id !== rowId || batch.threadId !== rowThreadId || !batch.jobIds.length) invalidPlanningState();
@@ -235,19 +214,6 @@ function checkedResourceGrant(value: unknown, rowId: string, rowThreadId: string
   if (grant.id !== rowId || grant.threadId !== rowThreadId) invalidPlanningState();
   return grant;
 }
-export function storedPlanningResource(store: Store, resourceId: string): ResourceGrant | null {
-  const row = planningStoreRow(store, 'resource', resourceId);
-  return row === null ? null : checkedResourceGrant(row.value, resourceId, row.threadId);
-}
 export function storedPlanningResources(store: Store, threadId: string): ResourceGrant[] {
   return planningStoreRows(store, 'resource', threadId).map(row => checkedResourceGrant(row.value, row.id, row.threadId));
-}
-
-export function storedPlanExtension(store: Store, planId: string): PlanExtensionV1 | null {
-  const row = planningStoreRow(store, 'planExtension', planId);
-  if (row === null) return null;
-  const extension = checkedPlanningState(PlanExtensionV1Schema, row.value);
-  const threadId = planId.startsWith('plan:') ? planId.slice(5) : '';
-  if (extension.planId !== planId || row.threadId !== threadId) invalidPlanningState();
-  return extension;
 }

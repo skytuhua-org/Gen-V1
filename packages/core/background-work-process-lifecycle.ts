@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { HarnessError, type Thread } from "../contracts/index.ts";
-import type { LaunchedProcess } from "./project-verification.ts";
+import type { LaunchedProcess } from "./execution-policy.ts";
 import { canonicalRootIdentity, type RootIdentity } from "./project-trust.ts";
 import { canonical } from "./security.ts";
 import type { Store } from "../storage/store.ts";

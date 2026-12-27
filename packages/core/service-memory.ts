@@ -13,7 +13,6 @@ import { modelProvider } from './accounts.ts';
 import { isConnectionProviderId } from '../contracts/connections.ts';
 import { projectMemoryDeletionLedgerPath } from './security.ts';
 import { ProjectMemoryHost } from './project-memory-host.ts';
-import type { SourceWorkbench } from './source-workbench.ts';
 import type { RequestPreparationV1 } from '../contracts/request-context.ts';
 import type { RequestPreparationOptions } from './request-custody.ts';
 import { storedExecutionArchiveMarker, storedExecutionOperation, storedExecutionThread } from './execution-context-state.ts';
@@ -24,7 +23,6 @@ const now = () => new Date().toISOString();
 /** Cross-domain members of `Service` the memory domain calls back into. */
 export interface ServiceMemoryHost {
 	readonly store: Store;
-	readonly sourceWorkbench: SourceWorkbench;
 	readonly learning: LearningCoordinator;
 	readonly learningCalls: Map<string, number>;
 	isClosed(): boolean;
@@ -106,7 +104,6 @@ export class ServiceMemory {
 		if (this.host.isClosed()) throw new HarnessError('CANCELLED_RUN', 'The memory host has closed.');
 		return this.instance ??= new ProjectMemoryHost(this.host.store, {
 			extractionFactory: this.options.extractionFactory, extractionAdmission: this.options.extractionAdmission, extractionTimeoutMs: this.options.extractionTimeoutMs,
-			readFileSource: (owner, ref) => this.host.sourceWorkbench.retainedFile({ logicalOwner: owner, ref }),
 			canExtract: () => !this.host.isClosed() && !this.host.isClosing() && !this.host.predictionMutations() && !storedMemoryThreads(this.host.store).some(thread => !!thread.runId || thread.status === 'working' || thread.status === 'awaiting_input'),
 			beforeExtract: async () => { if (this.host.reviewing()) await this.host.cancelReview(); },
 		});

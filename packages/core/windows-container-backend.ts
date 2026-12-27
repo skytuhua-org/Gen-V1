@@ -5,9 +5,7 @@ import {sha256Hex} from './hash.ts';
 import {z} from 'zod';
 import {basename,join,resolve,win32} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
-import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-policy.ts';
-import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
-import type {LaunchedProcess} from './project-verification.ts';
+import type {ApprovedLaunch,ExecutionBackend,LaunchedProcess,ObservedExecutionBackend,PlatformProof} from './execution-policy.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
 import {windowsSystemTool} from '../capabilities/windows-system-tools.ts';
 
@@ -229,7 +227,7 @@ export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBac
   return{installed:complete&&image.exitCode===0&&info.exitCode===0&&osType==='windows',serverVersion,osType,imageId:image.exitCode===0?text(image.stdout):null,daemonId:info.exitCode===0?text(info.stdout):null,dockerCliSha256};
 }
 
-export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedVerificationBackend&InteractiveExecutionBackend{
+export function createWindowsContainerBackend(options:WindowsContainerBackendOptions):ObservedExecutionBackend&InteractiveExecutionBackend{
   const runner=options.runner??runBackendCommand;
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
   if(options.backendId!=='windows-docker-container-v1')backendError('INVALID_INPUT','The backend id must exactly name the Windows Docker container backend.');
@@ -550,7 +548,7 @@ export function createWindowsContainerBackend(options:WindowsContainerBackendOpt
     };
   }
 
-  const backend:ObservedVerificationBackend&InteractiveExecutionBackend={
+  const backend:ObservedExecutionBackend&InteractiveExecutionBackend={
     backendId:options.backendId,
     platform:'win32',
     installed:options.installed===true,

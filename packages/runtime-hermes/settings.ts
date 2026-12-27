@@ -10,9 +10,6 @@ import {getPreferences} from '../contracts/preferences.ts';
 import {createHostTools,loadDomainTools,PLAIN_ANSWER_SYSTEM_PROMPT,profileSystemPrompt,withPersonalInstructions,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
 import {proposeTaskProfile} from '../core/token-efficiency-profile.ts';
 import type {HermesSettings} from './index.ts';
-import {z} from 'zod';
-import {agentResultSchemaFor,type AgentWorkV1} from '../contracts/agent-work.ts';
-import {agentWorkToolNames} from '../core/agent-work.ts';
 import {storedExecutionArchiveMarker} from '../core/execution-context-state.ts';
 import {agentFilePolicyMatchers} from '../core/agent-file-policy-store.ts';
 import {readResourceGrant} from '../core/file-access.ts';
@@ -197,32 +194,6 @@ async function scopedCodingTargetEvidence(store:Store,grant:ResourceGrant,thread
   return undefined;
  }
 }
-
-const schemaMaps=new Set(['properties','patternProperties','$defs','definitions','dependentSchemas','dependencies']);
-const schemaChildren=new Set([
- 'additionalProperties','additionalItems','unevaluatedProperties','propertyNames','items','prefixItems','contains',
- 'unevaluatedItems','contentSchema','not','if','then','else','allOf','anyOf','oneOf',
-]);
-function embedSchema(schema:unknown,prefix:string):unknown{
- function walk(node:unknown):unknown{
-  if(Array.isArray(node))return node.map(walk);
-  if(!node||typeof node!=='object'||typeof(node as Record<string,unknown>).$id==='string')return node;
-  return Object.fromEntries(Object.entries(node).map(([key,value])=>{
-   if(key==='$ref'&&typeof value==='string'&&(value==='#'||value.startsWith('#/')))return [key,'#'+prefix+value.slice(1)];
-   if(schemaMaps.has(key)&&value&&typeof value==='object'&&!Array.isArray(value))
-    return [key,Object.fromEntries(Object.entries(value).map(([name,child])=>[name,walk(child)]))];
-   // Other keywords can contain literal data, not schema references.
-   return [key,schemaChildren.has(key)?walk(value):value];
-  }));
- }
- return walk(schema);
-}
-
-const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
- {name:'worktree_read',description:'Read one UTF-8 file inside the exactly allocated managed child worktree. The host mediates the read through the proven confined backend.',parameters:{type:'object',properties:{grantId:{type:'string'},path:{type:'string',minLength:1,maxLength:1024}},required:['grantId','path'],additionalProperties:false}},
- {name:'worktree_write',description:'Write one UTF-8 file inside the exactly allocated managed child worktree. The host mediates the write through the proven confined backend; no sibling or parent path is addressable.',parameters:{type:'object',properties:{grantId:{type:'string'},path:{type:'string',minLength:1,maxLength:1024},text:{type:'string',maxLength:1048576}},required:['grantId','path','text'],additionalProperties:false}},
- {name:'worktree_git',description:'Confined Git execution is currently unavailable; calling it returns an explicit unsupported error rather than falling back to host Git.',parameters:{type:'object',properties:{grantId:{type:'string'}},required:['grantId'],additionalProperties:false}},
-];
 
 const DIRECT_TOOL_DESCRIPTIONS: Record<string, string> = {
  repository_files: 'List granted project files; bounded, no symlinks.',
@@ -839,26 +810,17 @@ function grantAwareHostTools(tools: NonNullable<HermesSettings['hostTools']>, in
 export async function hermesSettings(store:Store,input?:StartRun,options?:{readonly promptModules?:boolean}):Promise<HermesSettings>{
  const saved=store.get<Snapshot['settings']>('settings','global');
  const preferences=getPreferences(saved??{}),thread=input?store.get<Thread>('thread',input.threadId):null;
- const work=thread?.kind==='delegate'&&thread.jobId?store.get<AgentWorkV1>('agentWork',thread.jobId):null;
- if(work&&(!input||work.childOwner.threadId!==input.threadId||work.childOwner.runId!==input.runId||work.childOwner.epoch!==input.epoch||thread?.runId!==input.runId||thread.epoch!==input.epoch))throw new HarnessError('CAPABILITY_DENIED','The typed child run owner is stale.');
  const skills=store.all<SkillSummary>('skill'),disabled=skills.filter(skill=>!skill.enabled||skill.state==='archived'||skill.migrationError).map(skill=>skill.name),protectedNames=skills.filter(skill=>skill.protected).map(skill=>skill.name);
  const hasActiveSkills=skills.some(skill=>skill.enabled&&skill.state==='active'&&!skill.migrationError);
  const profile=input?.toolProfile;
- const readOnly=thread?.mode==='plan'||Boolean(thread?.sideParentId)||Boolean(work)||profile==='planning_child'||profile==='side';
+ const readOnly=thread?.mode==='plan'||Boolean(thread?.sideParentId)||thread?.kind==='delegate'||profile==='planning_child'||profile==='side';
  const tools=createHostTools(await loadDomainTools(),async()=>{throw new HarnessError('CAPABILITY_DENIED','Tool metadata cannot execute a capability.');},[],{profile}).filter(tool=>!['skills_list','skill_view','skill_manage'].includes(tool.name));
  const hostTools:NonNullable<HermesSettings['hostTools']>=tools.map(({name,description,parameters})=>({name:name==='session_search'?'harness_session_search':name,description,parameters:parameters as Record<string,unknown>}));
- const allowed=work?new Set(agentWorkToolNames(work.role)):null;
- const childTools=work?[
-  ...hostTools.filter(tool=>allowed!.has(tool.name)),
-  ...(work.role==='CODE_WORKTREE'?MANAGED_WORKTREE_TOOLS:[]),
-  {name:'agent_progress',description:'Acknowledge progress on this assigned child work.',parameters:{type:'object',properties:{message:{type:'string',maxLength:2000}},additionalProperties:false}},
-  {name:'agent_result',description:'Submit the assigned work result against both its declared output contract and role schema.',parameters:{type:'object',properties:{output:{allOf:[embedSchema(work.expectedOutputSchema,'/properties/output/allOf/0'),embedSchema(z.toJSONSchema(agentResultSchemaFor(work.role)),'/properties/output/allOf/1')]}},required:['output'],additionalProperties:false}},
- ]:hostTools;
- const modules=options?.promptModules===true&&!work?currentPromptModules(store,input,hostTools):undefined;
- const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
- const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
- const codingLane=scopedCodingLane(store,input,thread,options?.promptModules===true&&!work);
- const projectLane=projectCodingLane(store,input,thread,options?.promptModules===true&&!work);
+ const modules=options?.promptModules===true?currentPromptModules(store,input,hostTools):undefined;
+ const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true);
+ const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true);
+ const codingLane=scopedCodingLane(store,input,thread,options?.promptModules===true);
+ const projectLane=projectCodingLane(store,input,thread,options?.promptModules===true);
  const directLane=plain||repositoryLane||codingLane||projectLane;
  const repositoryInventory=repositoryLane?await compactRepositoryInventory(store,input!.resources[0],input!.threadId,plainAnswerText(input!.prompt ?? '')):undefined;
  const projectInventory=projectLane?await compactRepositoryInventory(store,input!.resources[0],input!.threadId,plainAnswerText(input!.prompt ?? ''),true):undefined;
@@ -883,8 +845,8 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly&&!directLane?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:profile!=='side'&&(!directLane||(!codingReceiptContinuation&&hasActiveSkills)),allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositorySystemPrompt??(codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation,codingPrimed):projectLane?projectCodingSystemPrompt(hasActiveSkills):plain?plainAnswerSystemPrompt(plain.memory):profileSystemPrompt(profile,input?.memory,modules)),input?.personalInstructions),
-  hostTools:work?childTools:plain?[]:directLane?laneTools:grantAwareHostTools(hostTools,input),
+  systemPrompt:withPersonalInstructions(repositorySystemPrompt??(codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation,codingPrimed):projectLane?projectCodingSystemPrompt(hasActiveSkills):plain?plainAnswerSystemPrompt(plain.memory):profileSystemPrompt(profile,input?.memory,modules)),input?.personalInstructions),
+  hostTools:plain?[]:directLane?laneTools:grantAwareHostTools(hostTools,input),
   ...(projectLane?{projectCodingWritePaths:projectLane.writePaths,...(projectLane.writeReceiptHashes?{projectCodingWriteReceiptHashes:projectLane.writeReceiptHashes}:{})}:{}),
   ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':projectLane?'project-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),...(codingLane&&codingPrimed?{scopedCodingPrimed:true}:{}),plainAnswerPrompt:(receiptContinuation?compactCodingReceiptPrompt(receiptContinuation.operation,receiptContinuation.userTask):projectLane?projectCodingReceiptPromptText(plainAnswerText(input!.prompt)):plainAnswerText(input!.prompt))+laneResourceSuffix}:{}),
  };

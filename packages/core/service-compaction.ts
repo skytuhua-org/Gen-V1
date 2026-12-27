@@ -10,24 +10,43 @@ import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from 
 import { capabilityEnabled } from "./capability-flags.ts";
 import { modelProvider } from './accounts.ts';
 import { withApprovedProjectContext } from './approved-project-context.ts';
-import { withResourceGrant } from "./file-access.ts";
 import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment } from './context-compaction.ts';
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
 import type { NativeCompactionAdmissionV1, NativeCompactionAckV1, NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from "../contracts/model-request.ts";
 import type { RequestContextBasis, } from './request-custody.ts';
 import { type RequestContextV1 } from '../contracts/request-context.ts';
-import { SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext } from './source-workbench.ts';
-import { WORKBENCH_LIMITS } from '../contracts/source-selection.ts';
 import type { ContextAuxiliaryCoordinator } from './context-auxiliary.ts';
 import type { MemoryCheckpointRequirementV1 } from '../contracts/memory-checkpoint.ts';
+import { z } from 'zod';
+import { Sha256Hex } from '../contracts/hashing.ts';
+import { checkedDurableState, parseDurableStateJson } from '../storage/durable-rows.ts';
+
+const latestRequestContextReceiptSchema = z.looseObject({
+  receipt: z.looseObject({
+    requestId: z.string().min(1).max(500),
+    owner: z.looseObject({threadId: z.string().min(1), workspaceId: z.string().min(1)}),
+    contextGeneration: z.number().int().nonnegative(),
+    sourceCut: z.looseObject({revisionDigest: Sha256Hex}),
+    modelBinding: z.looseObject({modelId: z.string().min(1), accountId: z.string().nullable()}),
+    instructionDigest: Sha256Hex,
+    toolRegistryDigest: Sha256Hex,
+    segments: z.array(z.looseObject({
+      category: z.enum(['SYSTEM', 'INSTRUCTION', 'MEMORY', 'USER', 'TOOL', 'REFERENCE']),
+      sourceId: z.string().min(1), sourceRevision: z.number().int().nonnegative(),
+    })).max(1024),
+  }),
+});
+
+function invalidRequestReceipt(): never {
+  throw new HarnessError('INVALID_REQUEST_CONTEXT', 'The saved request receipt is invalid.');
+}
 
 const now = () => new Date().toISOString();
 
 export interface ServiceCompactionCustodyDeps {
   store: Store;
   runtime: RuntimeAdapter;
-  sourceWorkbench: SourceWorkbench;
   contextAuxiliary: ContextAuxiliaryCoordinator;
   aborts: Map<string, AbortController>;
   isClosed(): boolean;
@@ -61,7 +80,12 @@ export class ServiceCompactionCustody {
   /** Mint a deterministic candidate from the latest admitted receipt and record the verdict in usage.
    * Never mutates native history; candidates carry metadata only. */
   private latestRequestReceipt(threadId:string):RequestContextV1|null {
-    return latestStoredRequestContextReceipt(this.deps.store,threadId);
+    const row = this.deps.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 1").get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
+    if (!row) return null;
+    const record = checkedDurableState(latestRequestContextReceiptSchema, parseDurableStateJson(row.body, invalidRequestReceipt), invalidRequestReceipt);
+    const receipt = record.receipt as unknown as RequestContextV1;
+    if (receipt.requestId !== row.id || receipt.owner.threadId !== threadId || row.threadId !== threadId) invalidRequestReceipt();
+    return receipt;
   }
   private compactionBindingOf(receipt:RequestContextV1){
     return {generation:receipt.contextGeneration,modelId:receipt.modelBinding.modelId,accountId:receipt.modelBinding.accountId,workspaceId:receipt.owner.workspaceId,instructionDigest:receipt.instructionDigest,toolRegistryDigest:receipt.toolRegistryDigest,sourceCut:receipt.sourceCut.revisionDigest};
@@ -185,17 +209,11 @@ export class ServiceCompactionCustody {
     if(!snapshot)throw new HarnessError('HERMES_COMPACTION_MISMATCH','The retained native history is unavailable.');
     const hostCut=readCompactionHostCut(this.deps.store,thread.id,receipt);
     const prepared=prepareNativeCompaction(snapshot,hostCut.references);
-    const sourceContexts:PreparedSourceContext[]=[];
+    if (hostCut.sourceRefs.length) throw new HarnessError('STALE_REQUEST_CONTEXT','Legacy selected sources cannot be revalidated for compaction.');
     const assertHostCut=()=>{
       if(readCompactionHostCut(this.deps.store,thread.id,receipt).revisionDigest!==hostCut.revisionDigest)
         throw new HarnessError('STALE_REQUEST_CONTEXT','A protected decision, approval, work item or source choice changed.');
-      for(const source of sourceContexts)source.assertCurrent();
     };
-    const sourceOwner=this.deps.sourceWorkbench.owner(thread.id);
-    for(let offset=0;offset<hostCut.sourceRefs.length;offset+=WORKBENCH_LIMITS.maxSourceRefs){
-      sourceContexts.push(await this.deps.sourceWorkbench.prepareSend(sourceOwner,hostCut.sourceRefs.slice(offset,offset+WORKBENCH_LIMITS.maxSourceRefs),{accepted:true}));
-      beforeAdmission();assertHostCut();
-    }
     const requestBinding=this.compactionBindingOf(receipt);
     const precomputeUse=(()=>{
       try{
@@ -257,30 +275,15 @@ export class ServiceCompactionCustody {
                 if(control.signal.aborted)throw new HarnessError('CANCELLED_RUN','Native compaction was cancelled.');
                 assertCurrent();assertProjectCurrent();
               }};
-            const retainSourceFiles=async(index:number):Promise<void>=>{
-              const ref=hostCut.sourceRefs[index];
-              if(!ref){
-                gate.assertCurrent();
-                this.nativeAdmissions.set(metadata.candidateId,gate);
-                if(capabilityEnabled('models.requestMetricsV1'))this.modelOwners.set(ctx.runId,{ctx:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch},
-                  candidateId:metadata.candidateId,ownerKey:compactionOwnerKey(thread,binding.modelId,binding.accountId),binding:structuredClone(binding)});
-                try{
-                  const result=await this.deps.runtime.compactProtected!(ctx,thread.sessionPath!,thread.modelId!,binding.accountId,structuredClone(envelope),memoryCheckpoint);
-                  if(!gate.accepted){const refusal=(result as {protection?:{reason?:unknown}}|null|undefined)?.protection?.reason;throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.'+(typeof refusal==='string'?' Native refusal: '+refusal:''));}
-                  completed.receipt=requireNativeCompactionReceipt(result,envelope,prepared.toolPairs.length);
-                }finally{this.modelOwners.delete(ctx.runId);this.nativeAdmissions.delete(metadata.candidateId);}
-                return;
-              }
-              if(ref.keepCaptured||ref.source.kind!=='FILE_RANGE')return retainSourceFiles(index+1);
-              const grant=this.deps.store.get<ResourceGrant>('resource',ref.source.sourceId);
-              if(!grant||grant.threadId!==thread.id)throw new HarnessError('STALE_REQUEST_CONTEXT','A retained file source lost its original grant.');
-              await withResourceGrant(grant,this.deps.store.dataDir,ref.source.path,false,control.signal,async()=>{
-                gate.assertCurrent();
-                await retainSourceFiles(index+1);
-              },{readOnly:true});
-            };
             gate.assertCurrent();
-            await retainSourceFiles(0);
+            this.nativeAdmissions.set(metadata.candidateId,gate);
+            if(capabilityEnabled('models.requestMetricsV1'))this.modelOwners.set(ctx.runId,{ctx:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch},
+              candidateId:metadata.candidateId,ownerKey:compactionOwnerKey(thread,binding.modelId,binding.accountId),binding:structuredClone(binding)});
+            try{
+              const result=await this.deps.runtime.compactProtected!(ctx,thread.sessionPath!,thread.modelId!,binding.accountId,structuredClone(envelope),memoryCheckpoint);
+              if(!gate.accepted){const refusal=(result as {protection?:{reason?:unknown}}|null|undefined)?.protection?.reason;throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.'+(typeof refusal==='string'?' Native refusal: '+refusal:''));}
+              completed.receipt=requireNativeCompactionReceipt(result,envelope,prepared.toolPairs.length);
+            }finally{this.modelOwners.delete(ctx.runId);this.nativeAdmissions.delete(metadata.candidateId);}
           };
           if(expected||capabilityEnabled('context.compilerV1')){
             const nativeInput:StartRun={...ctx,modelId:thread.modelId!,thinkingLevel:thread.thinkingLevel,sessionPath:thread.sessionPath!,inputId:ctx.runId,prompt:'',resources:this.deps.store.all<ResourceGrant>('resource',thread.id)};

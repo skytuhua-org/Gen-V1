@@ -68,7 +68,6 @@ const specs: CommandSpec[] = [
   { id: 't05-concurrent-advisory-denial', testFiles: ['tests/plugin-advisory-composition-v3.test.ts'], purpose: 'asynchronous/concurrent advisory lookup failure, denial and source mutation cannot mutate installation authority' },
   { id: 't05-concurrent-advisory-cache-denial', testFiles: ['tests/package-screening-cache-v3.test.ts'], testNamePattern: 'concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if', purpose: 'durable advisory cache retains concurrent and stale known-bad denials without granting trust' },
   { id: 't05-live-revocation-context-read', testFiles: ['tests/context-result-host.test.ts'], testNamePattern: 'revokes an owner during an awaited context read', purpose: 'owner revocation during an awaited host read prevents late bytes and releases only after settlement' },
-  { id: 't05-live-revocation-agent-work', testFiles: ['tests/agent-work-v3.test.ts'], testNamePattern: 'revokes dispatch before cancelling children', purpose: 'live parent revocation fences delegated dispatch and keeps late child results historical' },
   { id: 't05-loaded-host-identity', testFiles: ['tests/protected-effect-host-v3.test.mjs'], testNamePattern: 'actual product DPAPI custody', purpose: 'production protected-host composition loads actual Windows DPAPI effect-key custody across restart and refuses lost custody' },
   { id: 't05-appcontainer-loaded-host-identity', testFiles: ['tests/windows-appcontainer-host-wiring.test.ts'], testNamePattern: 'self-consistent fabricated|selects exactly one approved backend|worker binding whose bytes changed|revokes for good', purpose: 'operator host composition binds actual running source, launcher and worker identities and never accepts self-consistent fabricated source blobs' },
   { id: 't05-appcontainer-live-approval-fence', testFiles: ['tests/windows-appcontainer-approval-fence.test.ts'], purpose: 'approval expiry, statement/key revocation, epoch floor and unavailable trust anchor latch closed without revival' },
@@ -132,8 +131,8 @@ const lanes: Omit<LaneEvidence, 'status'>[] = [
   {
     id: 'T05-LIVE-REVOCATION',
     requirement: 'live revocation residual service-boundary coverage',
-    commandIds: ['t02-cancel-late-publication', 't05-live-revocation-context-read', 't05-live-revocation-agent-work', 't05-appcontainer-live-approval-fence', 't05-appcontainer-loaded-host-identity', 't05-live-revocation-secret-delivery'],
-    evidenceBoundary: 'Live owner revocation is observed across direct tool effects, awaited context reads, delegated agent work, AppContainer approval fencing/operator host composition and real pending secret-delivery child teardown.',
+    commandIds: ['t02-cancel-late-publication', 't05-live-revocation-context-read', 't05-appcontainer-live-approval-fence', 't05-appcontainer-loaded-host-identity', 't05-live-revocation-secret-delivery'],
+    evidenceBoundary: 'Live owner revocation is observed across direct tool effects, awaited context reads, AppContainer approval fencing/operator host composition and real pending secret-delivery child teardown.',
     limitations: ['These are service-boundary authority lanes; they do not prove external operating-system process cleanup beyond owned fixture/child behavior. AppContainer verifier/trust-anchor inputs in these tests are synthetic and do not constitute production approval or activation.'],
   },
   {
@@ -159,9 +158,7 @@ const productionInputs = [
   'packages/core/tool-effects.ts',
   'packages/core/effect-recovery.ts',
   'packages/core/service.ts',
-  'packages/core/agent-work.ts',
   'packages/core/tool-authority.ts',
-  'packages/core/agent-work-authority.ts',
   'packages/core/secret-references.ts',
   'packages/core/environment-settings.ts',
   'packages/core/file-access.ts',

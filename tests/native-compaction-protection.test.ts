@@ -131,7 +131,6 @@ function hostFixture() {
     store.put('taskMemory', 'thread:api', 'thread', {id: 'thread:api', threadId: 'thread', key: 'api', content: 'Keep the old API.', revision: 1, author: 'user', updatedAt: ''});
     store.put('request', 'approval', 'thread', {id: 'approval', threadId: 'thread', revision: 1, status: 'pending', title: 'Approve write', prompt: 'Review the write', responseSchema: {}, basis: [], artifactId: null});
     store.put('operation', 'operation', 'thread', {id: 'operation', threadId: 'thread', revision: 1, status: 'running', approved: true, kind: 'write', description: 'Owned work', args: {}, resourceIds: [], preconditions: {}, createdAt: ''});
-    store.put('agentWork', 'child-work', 'thread', {workId: 'child-work', parentOwner: {threadId: 'thread', runId: 'old', epoch: 1}, state: 'RUNNING', revision: 1});
     store.put('outbox', 'queued', 'thread', {id: 'queued', threadId: 'thread', status: 'persisted', enteredRuntime: false, sourceRefs: [{...ref, captureId: 'not-delivered'}]});
     store.put('outbox', 'delivered', 'thread', {id: 'delivered', threadId: 'thread', status: 'handled', enteredRuntime: true, sourceRefs: [ref]});
   });
@@ -140,7 +139,7 @@ function hostFixture() {
 }
 it('captures only delivered source refs and keeps the exact latest explicit captured-version choice', () => {
   const {store, ref} = hostFixture(), first = readCompactionHostCut(store, 'thread', requestReceipt());
-  expect(first.references.map(item => item.kind)).toEqual(['ACTIVE_WORK', 'ACTIVE_WORK', 'DECISION', 'PENDING_APPROVAL', 'SOURCE_EVIDENCE']);
+  expect(first.references.map(item => item.kind)).toEqual(['ACTIVE_WORK', 'DECISION', 'PENDING_APPROVAL', 'SOURCE_EVIDENCE']);
   expect(first.sourceRefs).toEqual([ref]);
   expect(first.references.find(item => item.kind === 'SOURCE_EVIDENCE')).toMatchObject({id: 'capture:capture', revision: ref.source.sourceRevision});
   store.internal('input.processing', 'thread', () => {
@@ -186,7 +185,7 @@ it('refuses a missing admission witness or conflicting choices in the same admis
   });
   expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
 });
-it.each([['taskMemory', 'thread:api', 'content'], ['request', 'approval', 'prompt'], ['operation', 'operation', 'description'], ['agentWork', 'child-work', 'details']] as const)
+it.each([['taskMemory', 'thread:api', 'content'], ['request', 'approval', 'prompt'], ['operation', 'operation', 'description']] as const)
   ('detects changed %s content even without a numeric revision change', (kind, id, field) => {
     const {store} = hostFixture(), before = readCompactionHostCut(store, 'thread', requestReceipt());
     store.internal('changed', 'thread', () => store.put(kind, id, 'thread', {...store.get<Record<string, unknown>>(kind, id), [field]: 'changed'}));
@@ -195,7 +194,6 @@ it.each([['taskMemory', 'thread:api', 'content'], ['request', 'approval', 'promp
 it.each([
   ['request', 'approval', {revision: '1'}],
   ['operation', 'operation', {approved: 'true'}],
-  ['agentWork', 'child-work', {revision: '1'}],
 ] as const)('rejects malformed retained %s state before compaction protection', (kind, id, patch) => {
   const {store} = hostFixture();
   store.internal('corrupt', 'thread', () => store.put(kind, id, 'thread', {...store.get<Record<string, unknown>>(kind, id), ...patch}));

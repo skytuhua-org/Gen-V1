@@ -8,7 +8,7 @@ import { z } from "zod";
 import { sha256Hex as sha256 } from "./hash.ts";
 import { HarnessError } from "../contracts/index.ts";
 import { Sha256Hex } from "../contracts/hashing.ts";
-import type { LaunchedProcess } from "./project-verification.ts";
+import type { LaunchedProcess } from "./execution-policy.ts";
 import type { OwnedCommandSpec } from "./background-work.ts";
 import { stableJson } from "./security.ts";
 

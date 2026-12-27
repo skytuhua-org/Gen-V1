@@ -297,7 +297,7 @@ describe('installed project memory retention fixture',()=>{
   try{
    const enabled=installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'enabled');
    const control=installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],undefined,true);
-   expect(enabled.HARNESS_FLAG_MEMORY_PROJECT_V1).toBe('true');expect(enabled.HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1).toBe('true');expect(enabled.GEN_LOCAL_OPENAI_BASE_URL).toBe('http://127.0.0.1:8080/v1');expect(enabled.GEN_LOCAL_OPENAI_DISABLE_THINKING).toBe('1');
+   expect(enabled.HARNESS_FLAG_MEMORY_PROJECT_V1).toBe('true');expect(enabled.GEN_LOCAL_OPENAI_BASE_URL).toBe('http://127.0.0.1:8080/v1');expect(enabled.GEN_LOCAL_OPENAI_DISABLE_THINKING).toBe('1');
    expect(control.HARNESS_FLAG_CONTROL_CONSENTED_BROWSER_V1).toBe('true');
    for(const env of [enabled,control,installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319],'default-off'),installedVerification.installedVerificationEnvironment('disposable',[4317,4318,4319])]){
     expect(env.HARNESS_DESKTOP_TEST_DATA_DIR).toBe('disposable');expect(env.HARNESS_DESKTOP_PORT).toBe('4317');expect(env.HARNESS_DESKTOP_WIDGET_PORT).toBe('4318');

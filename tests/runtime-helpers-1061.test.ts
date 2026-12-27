@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,profileSystemPrompt,SIDE_SYSTEM_PROMPT,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,profileSystemPrompt,SIDE_SYSTEM_PROMPT,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS} from '../packages/runtime-pi/tool-definitions.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
 
@@ -74,28 +74,12 @@ describe('createHostTools',()=>{
   expect(wrapped.parameters).toMatchObject({type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false});
   expect(parameters).toHaveProperty('$schema');
  });
- it('omits verification workflow schemas while the capability is disabled',()=>{
-  const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
-  const disabled=createHostTools([],async()=>null,[],{verificationWorkflow:false}),enabled=createHostTools([],async()=>null,[],{verificationWorkflow:true});
-  expect(disabled.map(tool=>tool.name)).not.toContain('verification_declare');
-  expect(disabled.map(tool=>tool.name)).not.toContain('security_finding_record');
-  expect(enabled.map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
-  expect(bytes(enabled)-bytes(disabled)).toBe(2666);
- });
- it('defaults shared verification metadata to the host capability flag',()=>{
-  vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1','0');
-  try{expect(createHostTools([],async()=>null).map(tool=>tool.name)).not.toContain('verification_declare');
-   vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1','1');
-   expect(createHostTools([],async()=>null).map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
-  }finally{vi.unstubAllEnvs();}
- });
  it('uses an authority-matching planning-child profile and omits child-only progress tools from parents',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
-  const domain=await loadDomainTools(),legacy=createHostTools(domain,async()=>null,[],{verificationWorkflow:false}),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),child=createHostTools(domain,async()=>null,[],{profile:'planning_child'}),childEnabled=createHostTools(domain,async()=>null,[],{profile:'planning_child',verificationWorkflow:true});
+  const domain=await loadDomainTools(),legacy=createHostTools(domain,async()=>null),full=createHostTools(domain,async()=>null,[],{profile:'full'}),child=createHostTools(domain,async()=>null,[],{profile:'planning_child'});
   expect(legacy.map(tool=>tool.name)).toContain('agent_progress');
   expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
   expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
-  expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
   expect(bytes(legacy)).toBe(30105);
   expect(bytes(legacy)-bytes(full)).toBe(625);
   expect(bytes(full)).toBe(29480);
@@ -104,7 +88,7 @@ describe('createHostTools',()=>{
  });
  it('uses an authority-matching side profile with only the completion tool',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
-  const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),side=createHostTools(domain,async()=>null,[],{profile:'side',verificationWorkflow:true});
+  const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{profile:'full'}),side=createHostTools(domain,async()=>null,[],{profile:'side'});
   expect(side.map(tool=>tool.name)).toEqual(['task_finish']);
   expect(bytes(side)).toBe(368);
   expect(bytes(full)-bytes(side)).toBe(29112);
@@ -141,9 +125,9 @@ describe('UI tool descriptions',()=>{
 
 describe('non-UI host tool descriptions',()=>{
  it('deduplicates schema/policy mechanics without losing authority boundaries',()=>{
-  const rows=[TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,...SKILL_TOOLS,REPOSITORY_MAP,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD,...PROGRAM_TOOLS];
+  const rows=[TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,...SKILL_TOOLS,REPOSITORY_MAP,...PROGRAM_TOOLS];
   const descriptions=Object.fromEntries(rows.map(tool=>[tool.name,tool.description]));
-  expect(rows.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0)).toBe(4174);
+  expect(rows.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0)).toBe(3495);
   expect(descriptions.task_finish).toContain('outcome/evidence');
   expect(descriptions.task_finish).toContain('decisions/outstanding operations are resolved');
   expect(hostSystemPrompt()).toContain('evolve that SAME artifact');
@@ -158,10 +142,6 @@ describe('non-UI host tool descriptions',()=>{
   expect(descriptions.session_search).toContain('not grants');
   expect(descriptions.repository_map).toContain('No directory crawl');
   expect(descriptions.repository_map).toContain('no execution permission');
-  expect(descriptions.verification_declare).toContain('digest inputs once before task_finish');
-  expect(descriptions.verification_declare).toContain('check/execution evidence IDs');
-  expect(descriptions.security_finding_record).toContain('Stored immutably');
-  expect(descriptions.security_finding_record).toContain('never scans or executes');
   expect(descriptions.tool_program).toContain('4 MiB JSON and 100000 nodes');
   expect(descriptions.tool_program).toContain('No Node, imports, filesystem, network or process globals');
   const programLimits=JSON.stringify(PROGRAM_TOOLS.find(tool=>tool.name==='tool_program')!.parameters);

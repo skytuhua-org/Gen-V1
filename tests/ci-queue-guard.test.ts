@@ -145,7 +145,7 @@ it('preserves a current ready PR and its complete check matrix',async()=>{
 });
 const preservedRuns:[string,(run:Run)=>void][]=[
   ['push',run=>{run.event='push';}],['manual',run=>{run.event='workflow_dispatch';}],
-  ['other workflow',run=>{run.name='M15 evidence';}],['other path',run=>{run.path='.github/workflows/m15-evidence.yml';}],
+  ['other workflow',run=>{run.name='Unrelated workflow';}],['other path',run=>{run.path='.github/workflows/other.yml';}],
   ['foreign repository',run=>{run.repository.id=99;}],['guard itself',run=>{run.id=900;}],
   ['completed',run=>{run.status='completed';}],['unassociated',run=>{run.pull_requests=[];}],
   ['ambiguous',run=>{run.pull_requests.push(structuredClone(run.pull_requests[0]));}],

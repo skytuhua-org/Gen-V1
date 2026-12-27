@@ -29,15 +29,12 @@ import {moveToRecycleBin} from './recycle-bin.ts';
 import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison,readLocalComparisonFile} from './code-review.ts';
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
 import {detectRunner,suggestScripts} from './script-suggestions.ts';
-import {type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
 import {fetchHeadProvesUpstream,gitBlobId,githubBlobUrl,parseGitHubOrigin,upstreamRef} from './github-file-link.ts';
 import type {GitHubFileLink} from '../contracts/github-file-link.ts';
 import { scanWorkspaceBindings, storedWorkspaceBinding, storedWorkspaceCustodyThread, storedWorkspaceGitFamily, storedWorkspaceProject, storedWorkspaceProjectRoot, scanWorkspaceCustodyThreads, scanWorkspaceProjectScripts, invalidWorkspaceCustody } from './workspace-custody-state.ts';
 import {fileReview as extractedFileReview,hash,lsEntries,reviewSnapshotDrift,trackedStatusPorcelain,untrackedDigests,unmerged,worktreeDigests,type FileReviewIdentity,type GitFile,type WorktreeDigestOutcome} from './review-evidence.ts';
 import {validateGitRepositoryMetadata} from './git-repository-validation.ts';
-import {allocateManagedChildWorkspace as allocateManagedChildWorkspaceCustody} from './managed-child-workspace-allocation.ts';
 import {LineAttributionHost} from './file-line-attribution-host.ts';
-import {ManagedChildRetentionHost} from './managed-child-retention.ts';
 export type {FileReviewIdentity,GitFile,ReviewSnapshotParts} from './review-evidence.ts';
 export {reviewSnapshotDrift,trackedStatusPorcelain} from './review-evidence.ts';
 import {desktopOpenBlocked} from '../desktop-contract/index.ts';
@@ -171,41 +168,6 @@ export class ProjectTools{
     if(!bound)await discardUnboundWorktree(this.gitExecutable(),family.commonDirectory,path,added?branch:undefined);
    }
   });
- }
- /** Allocate one distinct managed worktree for a write-capable delegate child.
-  * This is the only ProjectTools entry point that accepts a delegate child
-  * identity before the child thread row exists. Allocation is authority-bearing:
-  * it consumes one exact M02 approval atomically with the durable allocation and
-  * binding, and the returned proof still has to be enforced by an OS backend. */
- async allocateManagedChildWorkspace(input:ManagedChildAllocationInput):Promise<ManagedChildWorkspaceBindingV1>{
-  return allocateManagedChildWorkspaceCustody(input,{
-   store:this.store,
-   exclusive:(key,action)=>this.exclusive(key,action),
-   binding:(projectId,threadId)=>this.binding(projectId,threadId),
-   validateRepository:(path,workspace)=>this.validateRepository(path,workspace),
-   gitExecutable:()=>this.gitExecutable(),
-   parseId:value=>id.parse(value),
-   identity,
-   discardUnboundWorktree,
-  });
- }
- private managedChildRetentionHost?:ManagedChildRetentionHost;
- private managedChildRetention(){return this.managedChildRetentionHost??=new ManagedChildRetentionHost(this.store,{validateRepository:(path,workspace)=>this.validateRepository(path,workspace),gitExecutable:()=>this.gitExecutable()});}
- /** Open metadata for a retained managed child. This is read-only and never
-  * infers authority to write or delete the worktree. */
- async openManagedChildWorkspace(workId:string){
-  return this.managedChildRetention().open(workId);
- }
- /** Review the exact retained child checkout and refresh its durable retention
-  * state from real Git status; untracked files count as dirty. */
- async reviewManagedChildWorkspace(workId:string){
-  return this.managedChildRetention().review(workId);
- }
- /** Release one retained child only after the caller has confirmed child
-  * teardown. The exact confirmation and allocation revision are required so a
-  * stale UI cannot delete a newly changed retention record. */
- async releaseManagedChildWorkspace(input:{workId:string;confirm:string;expectedRevision:number}){
-  return this.managedChildRetention().release(input);
  }
  private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string)=>Promise<T>,requestSignal?:AbortSignal,options?:{worktree?:boolean}):Promise<T>{
   const binding=await this.binding(projectId,threadId),family=binding.workspace?privateFamilyForBinding(this.store,binding.workspace):undefined,signal=requestSignal??new AbortController().signal;

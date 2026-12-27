@@ -8,8 +8,6 @@ import {
   type Thread,
   type ToolCall,
 } from "../contracts/index.ts";
-import type { CompletedWriteReceipt, WriteHookDiagnostic } from "../contracts/index.ts";
-import type { SendModeV1 } from "../contracts/source-selection.ts";
 import type { UiPreferences } from "../contracts/preferences.ts";
 import type { SkillActor, SkillChangeResult } from "../contracts/skills.ts";
 import type { HermesSourceLibrary } from "../runtime-hermes/library.ts";
@@ -19,15 +17,6 @@ import type { LearningCoordinator, LearningJob, LearningOutcome, LearningToolRes
 import type { ToolEffectLedger } from "./tool-effects.ts";
 import { searchSessions } from "./learning-context.ts";
 import { applySkillOperations, listSkills, viewSkill, viewSkillProposal } from "./skills.ts";
-import type { WorkbenchQueuedInput } from "./source-workbench.ts";
-
-type Outbox = WorkbenchQueuedInput & {
-  messageId?: string;
-  completedWrite?: CompletedWriteReceipt;
-  hookClaimed?: boolean;
-  hookDiagnostic?: WriteHookDiagnostic;
-  sendMode?: SendModeV1;
-};
 
 const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string => {
   if (typeof p[key] !== "string" || !(p[key] as string).trim() || Buffer.byteLength(p[key] as string) > max)
@@ -109,11 +98,11 @@ function storedLearningPendingRequests(store: Store, threadId: string): InputReq
     return [request];
   });
 }
-function storedLearningRunOutbox(store: Store, id: string, threadId: string, runId: string): Outbox | null {
+function storedLearningRunOutbox(store: Store, id: string, threadId: string, runId: string): z.infer<typeof learningOutboxSchema> | null {
   const row = durableStateRow(store, "outbox", id, invalidLearningState);
   if (!row) return null;
   if (!row.value || typeof row.value !== "object" || Array.isArray(row.value) || (row.value as { runId?: unknown }).runId !== runId) return null;
-  const input = checkedDurableState(learningOutboxSchema, row.value, invalidLearningState) as unknown as Outbox;
+  const input = checkedDurableState(learningOutboxSchema, row.value, invalidLearningState);
   if (input.id !== id || input.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
   return input;
 }

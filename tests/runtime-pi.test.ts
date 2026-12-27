@@ -201,28 +201,6 @@ it("fails closed before an unenforceable context-auxiliary provider cap reaches 
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-it("marks worker commands with the verification workflow capability only when the host flag is enabled", async () => {
-  const saved = process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
-  try {
-    process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1 = '1';
-    const enabledWorkers = mockWorkers(), enabled = createPiRuntime({ dataDir: await temp() });
-    enabled.configure({ onEvent: () => {}, onTool: async () => ({}) });
-    await enabled.start(input);
-    expect(enabledWorkers.commands.filter(command => command.command === "start")[0]).toMatchObject({ verificationWorkflow: true });
-    await enabled.dispose();
-
-    delete process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
-    const disabledWorkers = mockWorkers(), disabled = createPiRuntime({ dataDir: await temp() });
-    disabled.configure({ onEvent: () => {}, onTool: async () => ({}) });
-    await disabled.start({ ...input, threadId: "task-verification-disabled", runId: "run-verification-disabled" });
-    expect(disabledWorkers.commands.filter(command => command.command === "start")[0]).not.toHaveProperty("verificationWorkflow");
-    await disabled.dispose();
-  } finally {
-    if (saved === undefined) delete process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
-    else process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1 = saved;
-  }
-});
-
 it("rediscovers only the invalidated Pi provider when requested by scope", async () => {
   const workers = mockWorkers(), runtime = createPiRuntime({dataDir: await temp()});
   const spawnWorker = workers.spawnWorker.getMockImplementation()!;

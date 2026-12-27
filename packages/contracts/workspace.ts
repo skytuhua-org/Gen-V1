@@ -49,7 +49,6 @@ function validateLayout(value:{canvases:CanvasLayout[];activeCanvasId:string;dis
  if(new Set(ids).size!==ids.length||!ids.includes(value.activeCanvasId)||new Set(panels).size!==panels.length||new Set(value.disabledKinds).size!==value.disabledKinds.length)context.addIssue({code:'custom',message:'Layout references must be unique and resolve to an active canvas'});
 }
 const workspaceProfileSchema=z.strictObject({version:z.literal(1),id:workspaceIdSchema,name:title,...layoutFields,createdAt:z.string().datetime(),updatedAt:z.string().datetime()}).superRefine(validateLayout);
-export type WorkspaceProfile=z.infer<typeof workspaceProfileSchema>;
 export const workspaceStateSchema=z.strictObject({version:z.literal(1),revision:safeNonnegativeInteger,...layoutFields,profiles:z.array(workspaceProfileSchema).max(50)}).superRefine(validateLayout);
 export type WorkspaceState=z.infer<typeof workspaceStateSchema>;
 const projectSummarySchema=z.strictObject({id:workspaceIdSchema,name:title,authority:workspaceAuthoritySchema,rootPath:z.string().min(1).max(32768).optional(),repository:z.string().max(1000).optional(),createdAt:z.string().datetime()});
