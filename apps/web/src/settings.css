@@ -180,7 +180,7 @@
   :root .settings-advanced>summary { min-height:44px; }
 }
 @media(prefers-reduced-motion:reduce) {
-  .settings-switch>span,.grant-row,.settings-row-reveal,.settings-row-reveal>.settings-row { transition:none; }
+  .settings-fold>summary>svg,.settings-switch>span,.grant-row,.settings-row-reveal,.settings-row-reveal>.settings-row { transition:none; }
   .settings-transfer-change { animation-name:settings-transfer-fade-in;animation-duration:var(--ui-motion-press); }
 }
 :root:is([data-motion="reduced"],[data-motion="off"]) :is(.settings-row-reveal,.settings-row-reveal>.settings-row) { transition:none; }

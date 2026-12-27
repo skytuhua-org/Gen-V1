@@ -310,10 +310,10 @@ describe('appearance theme contrast audit', () => {
 
   it('distinguishes selected controls and current review items from resting controls', () => {
     for (const [path, selectors] of Object.entries({
-      'apps/web/src/everyday-data.css': ['.everyday-option-card[data-selected=true] .everyday-option-selector'],
+      'apps/web/src/everyday-data.css': ['.is-selected>.everyday-option>.everyday-option-selector'],
       'apps/web/src/work-objects.css': ['.architecture-node[aria-pressed=true]'],
       'apps/web/src/task-interface.css': ['.task-choice.is-selected'],
-      'apps/web/src/planning-question.css': ['.planning-option.is-selected'],
+      'apps/web/src/planning-question.css': ['.planning-option-choice input[type=radio]:checked'],
       'apps/web/src/connections.css': ['.connection-account-row[data-chosen="true"]'],
     })) {
       const rules = [...source(path).matchAll(/([^{}]+)\{([^{}]*)\}/g)];

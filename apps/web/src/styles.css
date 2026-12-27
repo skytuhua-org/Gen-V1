@@ -333,6 +333,7 @@ progress::-moz-progress-bar { background:var(--text); border-radius:4px; }
 .decision-title>button { justify-content:flex-start; gap:6px; min-height:28px; padding:0; text-align:left; }
 .decision-title>button>svg { flex-shrink:0; color:var(--muted); transition:transform var(--ui-motion-status) var(--ui-ease-enter); }
 .decision-title>button[aria-expanded=true]>svg { transform:rotate(180deg); }
+@media(prefers-reduced-motion:reduce) { .decision-title>button>svg { transition:none; } }
 .decision-title :is(p,.markdown) { margin:0; font-size:12px; color:var(--muted); }
 .decision.is-open>.error-text { margin:4px 0; font-size:12px; }
 .pending-dot { width:5px; height:5px; border-radius:50%; background:var(--pending); display:inline-block; flex-shrink:0; }

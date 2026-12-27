@@ -40,7 +40,7 @@ test('loads the stored text and saves via Ctrl+S', async ({page}) => {
   const host = await setup(page);
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
   const save = page.getByRole('button', {name: 'Save', exact: true});
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
   await host.editor.fill('Prefer pnpm.\nAlways run lint.');
   await expect(save).toBeEnabled();
   await host.editor.press('ControlOrMeta+s');
@@ -149,7 +149,7 @@ test('over-limit drafts block saving and excluded sources explain why', async ({
   await expect(page.getByRole('alert').filter({hasText: 'over the size limit'})).toBeVisible();
   await host.editor.fill('x'.repeat(17 * 1024));
   const save = page.getByRole('button', {name: 'Save', exact: true});
-  await expect(save).toBeDisabled();
+  await expect(save).toHaveCount(0);
   await expect(page.getByText(/too long/)).toBeVisible();
   await expect(page.locator('.personal-instructions-counter')).toHaveClass(/over/);
   expect(host.errors).toEqual([]);
