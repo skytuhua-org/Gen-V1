@@ -15,7 +15,7 @@ import { withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
-import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
+import { storedWorkspaceBinding, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
 import { stat, open, unlink, readFile, mkdir, type FileHandle } from "node:fs/promises";
 import { existsSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, relative, resolve, sep } from "node:path";
@@ -1596,6 +1596,7 @@ export class Service {
         const message: Message = { id, threadId: thread.id, role: event.type === "activity" ? "activity" : "assistant", content: event.type === "assistant.delta" ? (old?.content ?? "") + String(event.delta ?? "") : String(event.content ?? event.message ?? ""), runId: event.runId, createdAt: old?.createdAt ?? now() };
         this.store.put("message", id, thread.id, message);
         if (event.type === "assistant.message") {
+          if (old) this.store.dropStreamedParts(thread.id);
           const previous = this.store.get<{ inputIds: string[] }>("responseCheckpoint", event.runId)?.inputIds ?? [];
           const ids = Array.isArray(event.inputIds) ? event.inputIds.filter((id): id is string => typeof id === "string" && this.store.get<Outbox>("outbox", id)?.enteredRuntime === true) : [];
           this.store.put("responseCheckpoint", event.runId, thread.id, { inputIds: [...new Set([...previous, ...ids])], messageId: id });
@@ -2009,21 +2010,28 @@ export class Service {
     } catch { return null; }
   }
   /** M08: capture the preimage checkpoint and journal preparation for an
-   *  approved managed-workspace write, before the bytes change. Best effort:
-   *  checkpoint capture failures never abort an already-approved write. */
+   *  approved project write, before the bytes change. Best effort: checkpoint
+   *  capture failures never abort an already-approved write. */
   private async captureEditPreimage(op: Operation, evidence: {path:string;bytes:Uint8Array;sha256:string}): Promise<void> {
-    if(!capabilityEnabled('workspace.provenanceV1')&&!capabilityEnabled('workspace.checkpointsV1'))return;
     const thread=storedExecutionThread(this.store,op.threadId);
-    if(!thread?.projectId||!thread.workspaceId)return;
-    const binding=storedWorkspaceBinding(this.store,thread.workspaceId);
-    if(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId||!inside(binding.path,evidence.path))return;
-    const owner=workspaceOwnerScope(thread.projectId,thread.id,binding),path=relative(binding.path,evidence.path).split(sep).join('/');
+    if(!thread?.projectId)return;
+    const binding=thread.workspaceId?storedWorkspaceBinding(this.store,thread.workspaceId):null;
+    if(thread.workspaceId&&(!binding||binding.id!==thread.workspaceId||binding.threadId!==thread.id||binding.projectId!==thread.projectId))return;
+    // A project without Git has no working copy, so its own folder is edited.
+    const root=binding?.path??storedWorkspaceProjectRoot(this.store,thread.projectId)?.path;
+    if(!root||!inside(root,evidence.path))return;
+    const owner=workspaceOwnerScope(thread.projectId,thread.id,binding??undefined),path=relative(root,evidence.path).split(sep).join('/');
+    if(binding&&capabilityEnabled('workspace.provenanceV1'))await this.prepareEditReceipt(op,evidence,owner,path);
+    try{
+      const info=await stat(evidence.path).catch(()=>null);
+      await (this.m08Checkpoints??=new CheckpointService(this.store)).createFromBytes({owner,files:[{path,data:Buffer.from(evidence.bytes),identity:info?{dev:String(info.dev),ino:String(info.ino)}:null}],label:`Before editing ${path}`,provenance:{kind:'guarded_write',operationId:op.id}});
+    }catch{/* a failed snapshot never blocks an approved write */}
+  }
+  private async prepareEditReceipt(op: Operation, evidence: {path:string;bytes:Uint8Array;sha256:string}, owner: ReturnType<typeof workspaceOwnerScope>, path: string): Promise<void> {
     // Preserve the preimage under bounded blob custody so a later receipt can
     // prove the exact region its write covered — a digest alone cannot bound it.
     let preimageRef: string | null = null;
-    try{
-      if(capabilityEnabled('workspace.provenanceV1'))preimageRef=(this.m08Journal??=new EditJournal(this.store)).writeBlob(Buffer.from(evidence.bytes));
-    }catch{/* blob custody is best effort */}
+    try{preimageRef=(this.m08Journal??=new EditJournal(this.store)).writeBlob(Buffer.from(evidence.bytes));}catch{/* blob custody is best effort */}
     let preimageIdentity: {dev: string; ino: string} | null = null;
     try{
       const file=await open(evidence.path,'r');
@@ -2033,15 +2041,7 @@ export class Service {
       }finally{await file.close();}
     }catch{/* identity capture is best effort; a race simply cannot prove authorship */}
     this.m08PreimageDigests.set(op.id,{digest:evidence.sha256,ref:preimageRef,bytes:evidence.bytes.length,identity:preimageIdentity});
-    try{
-      if(capabilityEnabled('workspace.checkpointsV1')){
-        const info=await stat(evidence.path).catch(()=>null);
-        await (this.m08Checkpoints??=new CheckpointService(this.store)).createFromBytes({owner,files:[{path,data:Buffer.from(evidence.bytes),identity:info?{dev:String(info.dev),ino:String(info.ino)}:null}],label:`Before ${op.description}`,provenance:{kind:'guarded_write',operationId:op.id}});
-      }
-    }catch{/* a failed snapshot never blocks an approved write */}
-    try{
-      if(capabilityEnabled('workspace.provenanceV1'))(this.m08Journal??=new EditJournal(this.store)).prepareStructuredEdit({invocationId:'op:'+op.id,owner,repositoryId:owner.projectId,path,beforeDigest:evidence.sha256});
-    }catch{/* journal preparation is best effort */}
+    try{(this.m08Journal??=new EditJournal(this.store)).prepareStructuredEdit({invocationId:'op:'+op.id,owner,repositoryId:owner.projectId,path,beforeDigest:evidence.sha256});}catch{/* journal preparation is best effort */}
   }
   /** M08: record a proven edit receipt for a completed managed-workspace write. */
   private recordEditReceipt(operation: Operation,evidence:{path:string;sha256:string;bytes:number}): void {

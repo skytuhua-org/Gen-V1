@@ -41,7 +41,8 @@ export interface ProjectToolOptions{
  git?:string;
  gh?:string;
  // Snapshots the discarded paths before the write; a failure aborts the discard.
- beforeDiscard?:(input:DiscardHookInput)=>Promise<void>;
+ // Returns the paths a checkpoint cannot hold (binary, too large, secret-named).
+ beforeDiscard?:(input:DiscardHookInput)=>Promise<string[]>;
  // Overrides the Recycle Bin host operation; defaults to PowerShell on Windows.
  trash?:(absolutePath:string,signal:AbortSignal)=>Promise<void>;
 }
@@ -367,16 +368,12 @@ export class ProjectTools{
    else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');beforeWrite?.();await git(['restore','--staged','--',...paths]);}
    else if(input.type==='commit'){
     const message=z.string().trim().min(1).max(4000).parse(input.message),scanHost=this.secretScanHost();
-    // A secret approval is meaningless when the host capability is off.
-    if(input.secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
-    // §3: scan the staged diff after the revision fence and before the write
-    // when enforcement is active; the approval retry re-scans the same bytes.
-    if(scanHost.active()){
-     let scanResult;
-     try{scanResult=scanDiff(current.stagedDiff,{scope:'commit',fingerprintKey:scanHost.key()});}
-     catch(error){throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was written.',{cause:String(error)});}
-     scanHost.enforce({projectId,threadId:threadId??'',scope:'commit',binding:{revision:current.revision},result:scanResult,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{})});
-    }
+    // §3: scan the staged diff after the revision fence and before the write;
+    // the approval retry re-scans the same bytes.
+    let scanResult;
+    try{scanResult=scanDiff(current.stagedDiff,{scope:'commit',fingerprintKey:scanHost.key()});}
+    catch(error){throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was written.',{cause:String(error)});}
+    scanHost.enforce({projectId,threadId:threadId??'',scope:'commit',binding:{revision:current.revision},result:scanResult,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{})});
     // The host nulls global and system git configuration for every spawn, so
     // identity resolves only from the imported family config — which carries it
     // solely when the source clone was repo-locally configured. Anything else
@@ -497,7 +494,8 @@ export class ProjectTools{
   // A deleted file whose index still holds staged edits would lose them to a
   // HEAD restore with no possible backup; a clean unstaged deletion is fine.
   if(!backup.includes(file.path)&&file.index!==' '&&file.index!=='?'&&file.index!=='D')throw new HarnessError('UNSUPPORTED_PATH','The staged edits in this file cannot be backed up. Commit or unstage them before discarding.');
-  if(this.options.beforeDiscard&&backup.length)await this.options.beforeDiscard({projectId,threadId,paths:backup,worktree,operationId:operationId??'discard'});
+  const unsaved=this.options.beforeDiscard&&backup.length?await this.options.beforeDiscard({projectId,threadId,paths:backup,worktree,operationId:operationId??'discard'}):[];
+  if(file.oldPath&&unsaved.includes(file.oldPath))throw new HarnessError('UNSUPPORTED_PATH',`${file.oldPath} cannot be saved in a checkpoint, so the discard was cancelled.`);
   const trash=this.options.trash??moveToRecycleBin;
   // The bin helper is an outside process: a leaf pin would deny its delete,
   // so instead every ancestor directory is pinned. A directory guard denies
@@ -514,7 +512,10 @@ export class ProjectTools{
     await git(['rm','--cached','--quiet','--',literal(file.path)]);
     if(await lstat(target).then(()=>true,()=>false))await moveToBin();
    }
-   else await git(['restore','--source=HEAD','--staged','--worktree','--',literal(file.path)]);
+   else{
+    if(unsaved.includes(file.path))await moveToBin();
+    await git(['restore','--source=HEAD','--staged','--worktree','--',literal(file.path)]);
+   }
   }
  }
  private async stashEntries(git:(args:string[])=>Promise<string>):Promise<Omit<StashEntry,'files'|'filesTruncated'>[]>{

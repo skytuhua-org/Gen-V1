@@ -17,8 +17,7 @@ import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import {gitProjectFixture} from './fixtures/git-project.ts';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {SecretScanHost} from '../packages/workspace/secret-scan-host.ts';
-import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
-const cleanup:(()=>Promise<void>)[]=[];afterEach(async()=>{__setCapabilityFlagForTests('workspace.secretScanV1',undefined);vi.restoreAllMocks();syncBuiltinESMExports();for(const close of cleanup.splice(0).reverse())await close();});
+const cleanup:(()=>Promise<void>)[]=[];afterEach(async()=>{vi.restoreAllMocks();syncBuiltinESMExports();for(const close of cleanup.splice(0).reverse())await close();});
 vi.mock('../packages/capabilities/process.ts',async original=>{
  const actual=await original<typeof import('../packages/capabilities/process.ts')>();
  return {...actual,runProcess:vi.fn(actual.runProcess)};
@@ -322,7 +321,6 @@ describe('push-path end-to-end wiring (canonical T05 matrix)', () => {
   }
 
   it('refuses a token-bearing outgoing commit before any git push and stores no raw secret', async () => {
-    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
     const { github, gitCalls, store, input } = pushFixture(scanDiffWithToken());
     let failure: { code?: string; message?: string } = {};
     try { await github.create('project', 'thread', input); } catch (error) { failure = error as { code: string }; }
@@ -336,7 +334,6 @@ describe('push-path end-to-end wiring (canonical T05 matrix)', () => {
   });
 
   it('never persists or returns raw commit subjects from push scans (maintainer review finding)', async () => {
-    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
     const { github, store, input } = pushFixture(scanDiffWithToken());
     let failure: { code?: string; details?: unknown } = {};
     try { await github.create('project', 'thread', input); } catch (error) { failure = error as { code: string }; }
@@ -351,7 +348,6 @@ describe('push-path end-to-end wiring (canonical T05 matrix)', () => {
   });
 
   it('approve then retry with the approval id pushes successfully (single round trip)', async () => {
-    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
     const { github, gitCalls, store, input } = pushFixture(scanDiffWithToken());
     let scanId = '';
     try { await github.create('project', 'thread', input); } catch (error) { scanId = (error as { details: { scanId: string } }).details.scanId; }
@@ -367,7 +363,6 @@ describe('push-path end-to-end wiring (canonical T05 matrix)', () => {
   });
 
   it('blocks an incomplete push scan (commit cap) and the incomplete scan is approvable', async () => {
-    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
     const manyShas = Array.from({ length: 201 }, (_, i) => (i + 1).toString(16).padStart(40, '0'));
     const cleanDiff = scanDiffWithToken().replace(SCAN_TOKEN, 'plain-string-value');
     const { github, store, input } = pushFixture(cleanDiff, manyShas);
@@ -380,20 +375,5 @@ describe('push-path end-to-end wiring (canonical T05 matrix)', () => {
     const approval = new SecretScanHost(store).approve({ projectId: 'project', threadId: 'thread', scanId, fingerprints: [], acknowledgedHigh: false });
     const result = await github.create('project', 'thread', { ...input, secretApprovalId: approval.approvalId });
     expect(result.url).toContain('pull/12');
-  });
-
-  it('rejects secretApprovalId with CAPABILITY_DENIED when the capability flag is off', async () => {
-    const { github, input } = pushFixture(scanDiffWithToken());
-    let code = '';
-    try { await github.create('project', 'thread', { ...input, secretApprovalId: 'scan-approval:whatever' }); } catch (error) { code = (error as { code: string }).code; }
-    expect(code).toBe('CAPABILITY_DENIED');
-  });
-
-  it('leaves the push path untouched when the flag is off (baseline)', async () => {
-    const { github, gitCalls, input } = pushFixture(scanDiffWithToken());
-    const result = await github.create('project', 'thread', input);
-    expect(result.url).toContain('pull/12');
-    expect(gitCalls.some((args) => args.includes('push'))).toBe(true);
-    expect(gitCalls.some((args) => args[0] === 'rev-list')).toBe(false);
   });
 });

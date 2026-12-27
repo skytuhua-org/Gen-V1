@@ -118,6 +118,7 @@ export async function openGeminiAcp(context: GeminiUsageContext, spawnProcess: t
   const queue: WireInput[] = [];
   let processing = false;
   let content = '';
+  let messageId = '';
   let contextUsage: { contextTokens: number | null; contextWindow: number | null } = { contextTokens: null, contextWindow: null };
   let activeWire: WireInput | undefined;
   const historyWrites: Promise<unknown>[] = [];
@@ -141,6 +142,7 @@ export async function openGeminiAcp(context: GeminiUsageContext, spawnProcess: t
     if (replaying || historyOnly || initializing) return;
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && typeof update.content.text === 'string'){
       content += update.content.text;
+      if (activeWire) context.event('assistant.delta', { messageId, delta: update.content.text });
     }
     if (update.sessionUpdate === 'usage_update') contextUsage = { contextTokens: finite(update.used), contextWindow: finite(update.size) };
   },context.modelOnly?MODEL_ONLY_MAX_WIRE_BYTES:undefined);
@@ -159,7 +161,7 @@ export async function openGeminiAcp(context: GeminiUsageContext, spawnProcess: t
     let report: GeminiUsageReporter | undefined;
     try {
       while (queue.length) {
-        assert(); activeWire = queue.shift()!; content = '';
+        assert(); activeWire = queue.shift()!; content = ''; messageId = randomUUID();
         report = geminiUsageReporter(context, activeWire.uuid, 'acp-prompt');
         const result = await prompt(activeWire.text);
         // v1 replies only when the prompt completes. A successful non-cancelled terminal
@@ -171,7 +173,7 @@ export async function openGeminiAcp(context: GeminiUsageContext, spawnProcess: t
           cacheRead: result.usage?.cachedReadTokens, reasoning: result.usage?.thoughtTokens,
         });
         report = undefined;
-        if (content) context.event('assistant.message', { messageId: randomUUID(), content, inputIds: result.stopReason === 'cancelled' ? [] : context.inputIds([activeWire.uuid]) });
+        if (content) context.event('assistant.message', { messageId, content, inputIds: result.stopReason === 'cancelled' ? [] : context.inputIds([activeWire.uuid]) });
         context.event('usage', { usage: { ...contextUsage, inputTokens: finite(result.usage?.inputTokens), outputTokens: finite(result.usage?.outputTokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
         activeWire = undefined;
         if (!queue.length) context.event('settled', { aborted: result.stopReason === 'cancelled' });

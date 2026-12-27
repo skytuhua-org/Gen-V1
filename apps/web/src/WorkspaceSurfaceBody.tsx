@@ -163,7 +163,7 @@ function DiffBody({base,projectId,query,active,fallback,preferences,runActive,ch
  const discardText=(file:GitFile)=>{
   if(file.oldPath)return{body:`Undo the rename: restore ${file.oldPath} and move ${file.path} to the Recycle Bin.`,confirm:'Move to Recycle Bin'};
   if(file.untracked||file.index==='A')return{body:'Move this new file to the Recycle Bin.',confirm:'Move to Recycle Bin'};
-  return{body:`Restore this file to the last commit (${value?.head.slice(0,7)??''}). ${checkpointsAvailable?'A checkpoint of the current file is saved first; restore it from Restore a checkpoint.':"Your edits to it can't be undone."}`,confirm:'Discard changes'};
+  return{body:`Restore this file to the last commit (${value?.head.slice(0,7)??''}). ${checkpointsAvailable?'A checkpoint of the current file is saved first; restore it from Restore a checkpoint. A file that cannot be saved there goes to the Recycle Bin.'+(file.staged&&unstaged(file)?' Its staged version is not kept.':''):"Your edits to it can't be undone."}`,confirm:'Discard changes'};
  };
  const discard=async(file:GitFile)=>{
   if(!value||discardPending)return;
@@ -536,7 +536,7 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
    action="push"
    initialScan={secretScanRefusal.scan}
    preflightInput={{head:String(secretScanRefusal.payload.head??'')}}
-   onRetry={async secretApprovalId=>{await runCreatePr({...secretScanRefusal.payload,...(secretApprovalId?{secretApprovalId}:{})});setSecretScanRefusal(null);}}
+   onRetry={async secretApprovalId=>{await action('create-pr',{...secretScanRefusal.payload,...(secretApprovalId?{secretApprovalId}:{})});await refresh();}}
    onAskAgent={composerInsert&&threadId?text=>composerInsert.insert(text):undefined}
   />}
  </div>;

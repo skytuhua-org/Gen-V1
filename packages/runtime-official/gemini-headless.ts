@@ -79,7 +79,7 @@ export async function openGeminiHeadless(context: GeminiUsageContext, spawnProce
     activeDone = new Promise<void>(resolve => child.once('close', () => { activeClosed = true; resolve(); }));
     context.own(child); child.stderr?.resume();
     let buffer = ''; let initialized = false; let echoed = false; let consumed = false; let terminal = false; let status: string | undefined;
-    let content = ''; let usage: GeminiStreamStats | undefined; let failure: Error | undefined;
+    const messageId = randomUUID(); let content = ''; let usage: GeminiStreamStats | undefined; let failure: Error | undefined;
     let writes: Promise<unknown> = Promise.resolve();
     const text = wire.text.replace(/@/g, '\\u0040');
     const receipt = () => {
@@ -104,7 +104,7 @@ export async function openGeminiHeadless(context: GeminiUsageContext, spawnProce
       }
       if (frame.type === 'message' && frame.role === 'assistant') {
         if (!echoed || typeof frame.content !== 'string') throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Gemini response lacks the current-turn input identity.');
-        receipt(); content += frame.content; return;
+        receipt(); content += frame.content; notify('assistant.delta', { messageId, delta: frame.content }); return;
       }
       if (frame.type === 'tool_use') {
         if (!echoed) throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Gemini tool event lacks a current-turn input.');
@@ -146,7 +146,7 @@ export async function openGeminiHeadless(context: GeminiUsageContext, spawnProce
       // Session telemetry can contain defaults and does not identify individual inferences.
       report?.(completed ? 'completed' : 'failed', { input: usage?.input_tokens, output: usage?.output_tokens, cacheRead: usage?.cached });
       if (!completed) throw new HarnessError('OFFICIAL_TURN_FAILED', 'Official Gemini did not confirm a successful terminal turn. Native history will determine input delivery.');
-      if (content) notify('assistant.message', { messageId: randomUUID(), content, inputIds: context.inputIds([wire.uuid]) });
+      if (content) notify('assistant.message', { messageId, content, inputIds: context.inputIds([wire.uuid]) });
       notify('usage', { usage: { contextTokens: null, contextWindow: null, inputTokens: finite(usage?.input_tokens), outputTokens: finite(usage?.output_tokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
     } catch (error) {
       if (!closed) report?.('failed');

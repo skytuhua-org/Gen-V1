@@ -357,6 +357,11 @@ export class Store {
     const rows = (limit === undefined ? this.statements.eventsAfter.all(seq) : this.statements.eventsAfterLimit.all(seq, limit)) as unknown as { seq: number; id: string; type: string; thread_id: string | null; payload: string; occurred_at: string }[];
     return rows.map(row => ({ seq: row.seq, id: row.id, type: row.type, threadId: row.thread_id, payload: parseDurableJson(row.payload, { table: 'events', id: row.id, seq: row.seq }), occurredAt: row.occurred_at }));
   }
+  /** Every streamed part stored the whole text so far. The finished message
+   * replaces them, and a reader that missed them refetches the snapshot. */
+  dropStreamedParts(threadId: string): void {
+    this.db.prepare("DELETE FROM events WHERE thread_id=? AND type='runtime.assistant.delta'").run(threadId);
+  }
   get sequence(): number { this.reconcileIfNeeded(); return Number((this.statements.sequence.get() as { seq: number }).seq); }
   /** Oldest retained event seq; consumers holding a lower cursor have lost the
    * gap. */

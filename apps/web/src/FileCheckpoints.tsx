@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type KeyboardEvent} from 'react';
-import {AlertTriangle,CheckCircle2,ChevronLeft,ChevronRight,Clock3,History,Info,RotateCw} from 'lucide-react';
+import {AlertTriangle,CheckCircle2,ChevronLeft,ChevronRight,History,Info,RotateCw} from 'lucide-react';
 import type {UiPreferences} from '../../../packages/contracts/preferences';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
@@ -20,8 +20,8 @@ export const checkpointErrorFallback='Checkpoints could not load. Try again.';
 export const plural=(count:number,word:string)=>`${count} ${word}${count===1?'':'s'}`;
 export const escapeAction=(action:()=>void)=>(event:KeyboardEvent)=>{if(isComposing(event)||event.key!=='Escape')return;event.preventDefault();event.stopPropagation();action();};
 export const formatTime=(value:string,preferences:UiPreferences)=>new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short',hour12:preferences.timeFormat==='system'?undefined:preferences.timeFormat==='12h'});
-const provenance=(checkpoint:FileCheckpoint)=>checkpoint.provenance.kind==='restore_backup'?'Saved before a restore':checkpoint.provenance.kind==='manual_edit'?'Manual edit':checkpoint.provenance.kind==='user_savepoint'?'Manual save point':checkpoint.provenance.kind==='discard_backup'?'Saved before a discard':'Saved before an edit';
-const retention=(checkpoint:FileCheckpoint)=>checkpoint.retention==='AVAILABLE'?'Available':checkpoint.retention==='EXPIRED'?'Expired':'Missing content';
+// Only what differs from the usual single saved file.
+const summary=(checkpoint:FileCheckpoint,preferences:UiPreferences)=>[checkpoint.capturedCount===1?'':plural(checkpoint.capturedCount,'file'),checkpoint.excludedCount?`${checkpoint.excludedCount} not saved`:'',checkpoint.retention==='AVAILABLE'?'':checkpoint.retention==='EXPIRED'?'Expired':'Missing content',formatTime(checkpoint.createdAt,preferences)].filter(Boolean).join(' · ');
 const statusNote=(status:string)=>status==='missing'?'Not in your files now':status==='binary'?'Binary file, no preview':status==='too_large'?'Too large to preview':status==='unreadable'?'Could not be read':'No preview available';
 export function CheckpointDiff({diff,annotate=false}:{diff:string;annotate?:boolean}){
   const all=splitDiffLines(diff),firstHunk=all.findIndex(line=>line.text.startsWith('@@'));
@@ -37,10 +37,12 @@ export function CheckpointDiff({diff,annotate=false}:{diff:string;annotate?:bool
 }
 export function CheckpointHistory({owner,adapter,preferences,onBack}:{owner:CheckpointOwner;preferences:UiPreferences;adapter:FileCheckpointAdapter;onBack?:()=>void}){
   const [items,setItems]=useState<FileCheckpoint[]>([]),[nextCursor,setNextCursor]=useState<string>(),[error,setError]=useState(''),[loading,setLoading]=useState(true),[attempt,setAttempt]=useState(0),[cursor,setCursor]=useState<string>(),[checkpoint,setCheckpoint]=useState<FileCheckpoint>(),[saving,setSaving]=useState(false);
-  const save=async()=>{if(!adapter.available||saving)return;setSaving(true);setError('');try{await adapter.save(owner,{});setCursor(undefined);setAttempt(value=>value+1);}catch(cause){setError(errorMessage(cause,checkpointErrorFallback));}finally{setSaving(false);}};
-  const opener=useRef<HTMLButtonElement|null>(null);
+  const save=async()=>{if(!adapter.available||saving)return;setSaving(true);setError('');try{await adapter.save(owner,{});refresh();}catch(cause){setError(errorMessage(cause,checkpointErrorFallback));}finally{setSaving(false);}};
+  const opener=useRef<HTMLButtonElement|null>(null),shownOwner=useRef<CheckpointOwner>(undefined);
+  const refresh=()=>{setCursor(undefined);setAttempt(value=>value+1);};
   useEffect(()=>{
-    const controller=new AbortController();setLoading(true);setError('');if(!cursor)setItems([]);
+    const controller=new AbortController();setLoading(true);setError('');
+    if(shownOwner.current!==owner){shownOwner.current=owner;setItems([]);}
     void adapter.list(owner,{cursor,signal:controller.signal}).then(value=>{
       if(controller.signal.aborted)return;
       const page=readCheckpointList(value,owner);
@@ -56,7 +58,7 @@ export function CheckpointHistory({owner,adapter,preferences,onBack}:{owner:Chec
   },[owner,adapter,attempt,cursor]);
   return <div className="file-checkpoints-history">
     <div hidden={Boolean(checkpoint)}>
-      <div className="file-checkpoints-heading">{onBack&&<button type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back</button>}<h3>File checkpoints</h3>{adapter.available&&<><button type="button" className="file-checkpoints-quiet" disabled={saving||loading} onClick={()=>void save()}>{saving?'Saving…':'Save checkpoint'}</button><button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={()=>{setCursor(undefined);setAttempt(value=>value+1);}}><RotateCw size={13} aria-hidden="true"/>Refresh</button></>}</div>
+      <div className="file-checkpoints-heading">{onBack&&<button type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back</button>}<h3>File checkpoints</h3>{adapter.available&&<><button type="button" className="file-checkpoints-quiet" disabled={saving||loading} onClick={()=>void save()}>{saving?'Saving…':'Save checkpoint'}</button><button type="button" className="file-checkpoints-quiet" disabled={loading} onClick={refresh}><RotateCw size={13} aria-hidden="true"/>Refresh</button></>}</div>
       <p className="file-checkpoints-caption">Saved before each change. Open one to compare or restore.</p>
       {loading&&items.length===0&&<p role="status" className="file-checkpoints-note">Loading checkpoints…</p>}
       {loading&&items.length>0&&<p role="status" className="file-checkpoints-note">Loading more checkpoints…</p>}
@@ -64,14 +66,12 @@ export function CheckpointHistory({owner,adapter,preferences,onBack}:{owner:Chec
       {!loading&&!error&&items.length===0&&!nextCursor&&<p className="file-checkpoints-empty"><span>No file checkpoints available.</span> One is saved automatically before files are edited.</p>}
       {items.length>0&&<ul className="file-checkpoints-list file-checkpoints-entries">{items.map(item=><li key={item.id}>
         <button type="button" className="file-checkpoints-entry" aria-label={`Review ${item.label}`} title={`Operation ${item.provenance.operationId}`} onClick={event=>{opener.current=event.currentTarget;setCheckpoint(item);}}>
-          <Clock3 size={14} aria-hidden="true"/>
-          <span><strong>{item.label}</strong><small><time dateTime={item.createdAt}>{formatTime(item.createdAt,preferences)}</time> · {plural(item.capturedCount,'captured file')}{item.excludedCount?` · ${plural(item.excludedCount,'excluded file')}`:''} · {retention(item)}{item.provenance.kind==='restore_backup'?' · Saved before a restore':''}</small></span>
-          <span className="file-checkpoints-entry-action" aria-hidden="true">Review<ChevronRight size={13}/></span>
+          <strong>{item.label}</strong><small><time dateTime={item.createdAt}>{summary(item,preferences)}</time></small><ChevronRight size={13} aria-hidden="true"/>
         </button>
       </li>)}</ul>}
       {nextCursor&&<button type="button" className="file-checkpoints-quiet file-checkpoints-more" disabled={loading} onClick={()=>setCursor(nextCursor)}>Show older checkpoints</button>}
     </div>
-    {checkpoint&&<CheckpointFiles key={checkpoint.id+':'+checkpoint.revision} owner={owner} adapter={adapter} checkpoint={checkpoint} preferences={preferences} onBack={()=>{setCheckpoint(undefined);queueMicrotask(()=>opener.current?.focus());}}/>}
+    {checkpoint&&<CheckpointFiles key={checkpoint.id+':'+checkpoint.revision} owner={owner} adapter={adapter} checkpoint={checkpoint} preferences={preferences} onApplied={refresh} onBack={()=>{setCheckpoint(undefined);queueMicrotask(()=>opener.current?.focus());}}/>}
   </div>;
 }
 type RestoreDone={state:string;restored:string[];conflicts:string[]};
@@ -93,7 +93,7 @@ function RestoreResult({done,onBack,onReviewAgain}:{done:RestoreDone;onBack:()=>
   </section>;
 }
 const MAX_ANNOTATED_FILES=16;
-function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:CheckpointOwner;preferences:UiPreferences}&{adapter:FileCheckpointAdapter;checkpoint:FileCheckpoint;onBack:()=>void}){
+function CheckpointFiles({owner,adapter,checkpoint,preferences,onApplied,onBack}:{owner:CheckpointOwner;preferences:UiPreferences}&{adapter:FileCheckpointAdapter;checkpoint:FileCheckpoint;onApplied:()=>void;onBack:()=>void}){
   const [reviews,setReviews]=useState<CheckpointReview[]>(),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
   const [selected,setSelected]=useState<Set<string>>(new Set()),[confirming,setConfirming]=useState(false),[plan,setPlan]=useState<CheckpointRestorePlan>(),[approvalId,setApprovalId]=useState(''),[applying,setApplying]=useState(false),[done,setDone]=useState<RestoreDone>(),[restoreError,setRestoreError]=useState('');
   const back=useRef<HTMLButtonElement>(null),confirmButton=useRef<HTMLButtonElement>(null),stageButton=useRef<HTMLButtonElement>(null);
@@ -139,7 +139,7 @@ function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:Ch
     setRestoreError('');setApplying(true);
     try{
       const payload=await adapter.restore.apply!(owner,checkpoint,plan.planId,approvalId),result=readRestoreResult(payload);
-      setDone({state:result.state,restored:result.restored,conflicts:result.conflicts});setConfirming(false);
+      setDone({state:result.state,restored:result.restored,conflicts:result.conflicts});setConfirming(false);onApplied();
     }catch(cause){setRestoreError(errorMessage(cause,checkpointErrorFallback));setConfirming(false);}finally{setApplying(false);}
   };
   if(done)return <RestoreResult done={done} onBack={onBack} onReviewAgain={()=>{setDone(undefined);cancel();setAttempt(value=>value+1);}}/>;
@@ -148,7 +148,7 @@ function CheckpointFiles({owner,adapter,checkpoint,preferences,onBack}:{owner:Ch
   return <section aria-label="Checkpoint review" className={`file-checkpoints-review diff-colors-${preferences.diffColors}`} onKeyDown={escapeAction(onBack)}>
     <button ref={back} type="button" className="file-checkpoints-back" onClick={onBack}><ChevronLeft size={14} aria-hidden="true"/>Back to History</button>
     <h3>{checkpoint.label}</h3>
-    <p className="file-checkpoints-meta" title={`Operation ${checkpoint.provenance.operationId} · Source cut ${checkpoint.sourceCut}`}>{provenance(checkpoint)} · <time dateTime={checkpoint.createdAt}>{formatTime(checkpoint.createdAt,preferences)}</time> · {plural(checkpoint.capturedCount,'captured file')}{checkpoint.excludedCount?` · ${plural(checkpoint.excludedCount,'excluded file')}`:''} · {retention(checkpoint)} · Source {checkpoint.sourceCut.slice(0,10)}</p>
+    <p className="file-checkpoints-meta" title={`Operation ${checkpoint.provenance.operationId} · Source cut ${checkpoint.sourceCut}`}><time dateTime={checkpoint.createdAt}>{summary(checkpoint,preferences)}</time></p>
     {error?<ErrorState message={error} retryLabel="Retry review" onRetry={()=>setAttempt(value=>value+1)}/>:!reviews?<p role="status" className="file-checkpoints-note">Loading checkpoint review…</p>:<>
       {!restorable&&<p className="file-checkpoints-callout"><Info size={14} aria-hidden="true"/><span>{adapter.restore.reason} You can still compare the files.</span></p>}
       <div className="file-checkpoints-legend"><span data-kind="remove">Your files now</span><span data-kind="add">In this checkpoint</span></div>

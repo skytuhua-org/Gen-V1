@@ -108,6 +108,8 @@ Expect Windows SmartScreen to show a
 
 ### Current source
 
+Answers appear while the model writes. Before an approved agent edit in a project, Gen keeps a copy of the file; open the Diff panel, then More, then Restore a checkpoint to get it back. Files with secret-like names, binary files and very large files are not copied. Every commit and push from the app is checked for secrets first.
+
 Gen keeps saved chats, thread notes and workspace checkpoints. The host leaves retired feature records in existing profiles. Settings has five sections. See the [feature tour](features.md) and the [implementation ledger](../progress.md#implementation-acceptance-and-activation) for current capabilities and verification limits.
 
 Generated apps are **preview**. `GENERATED_APPS_ENABLED` controls discovery, creation and artifact mounting. Earlier host checks cover the revisions they tested.

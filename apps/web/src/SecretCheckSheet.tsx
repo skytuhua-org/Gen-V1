@@ -67,7 +67,8 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
   }, [open, initialScan]);
 
   const findings = scan.result.findings;
-  const hasHigh = findings.some((finding) => finding.confidence === 'high');
+  // The host asks for the same confirmation when the list was cut short.
+  const hasHigh = findings.some((finding) => finding.confidence === 'high') || (scan.result.incomplete !== false && scan.result.incomplete.reasons.includes('finding-cap'));
   const incompleteOnly = findings.length === 0 && scan.result.incomplete !== false;
   const grouped = useMemo(() => {
     const groups = new Map<string, SecretScanFinding[]>();

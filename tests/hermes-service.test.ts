@@ -1,5 +1,5 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {mkdtemp,rm,writeFile,readFile} from 'node:fs/promises';
+import {mkdtemp,rm,stat,writeFile,readFile} from 'node:fs/promises';
 import { sha256Hex } from '../packages/core/hash.ts';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -12,6 +12,9 @@ import {createHermesRuntime} from '../packages/runtime-hermes/index.ts';
 import type {HermesClient} from '../packages/runtime-hermes/client.ts';
 import {HermesSourceLibrary} from '../packages/runtime-hermes/library.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
+import {CheckpointService,type StoredCheckpoint} from '../packages/workspace/checkpoints.ts';
+import {workspaceOwnerScope} from '../packages/workspace/edit-journal.ts';
+import {readRestorePlan,readRestoreResult} from '../apps/web/src/file-checkpoint-api.ts';
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{__setCapabilityFlagForTests('workspace.provenanceV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
 async function fixture(useHermes=false){
@@ -143,16 +146,28 @@ it('initializes the canonical source library and routes explicit UI writes to it
  await x.send('skill.manage',{operations:[]});expect(x.library.command).toHaveBeenCalledWith(expect.objectContaining({type:'skill.manage'}));
  expect(await x.service.skillDetail('example')).toMatchObject({content:'source'});expect(await x.service.skillProposal('proposal')).toMatchObject({id:'source'});
 });
-async function preparedWrite(withProject=true){
+async function preparedWrite(withProject=true,workspaceId:string|null='workspace'){
  const x=await fixture(),project=await mkdtemp(join(tmpdir(),'approved-write-project-'));cleanup.push(()=>rm(project,{recursive:true,force:true}));
- const path=join(project,'App.tsx');await writeFile(path,'before');const thread=(await x.send('thread.create')).result as Thread;
- if(withProject)x.store.internal('fixture.project',thread.id,()=>{x.store.put('thread',thread.id,thread.id,{...thread,projectId:'project',workspaceId:'workspace'});x.store.put('workspaceProject','project',null,{id:'project',authority:{kind:'local'}});x.store.put('workspaceBinding','workspace',thread.id,{id:'workspace',threadId:thread.id,projectId:'project',path:project});});
+ const path=join(project,'App.tsx'),info=await stat(project,{bigint:true}),identity={dev:String(info.dev),ino:String(info.ino)};await writeFile(path,'before');const thread=(await x.send('thread.create')).result as Thread;
+ if(withProject)x.store.internal('fixture.project',thread.id,()=>{x.store.put('thread',thread.id,thread.id,{...thread,projectId:'project',...(workspaceId?{workspaceId}:{})});x.store.put('workspaceProjectRoot','project',null,{path:project,identity});x.store.put('workspaceProject','project',null,{id:'project',authority:{kind:'local'}});x.store.put('workspaceBinding','workspace',thread.id,{id:'workspace',threadId:thread.id,projectId:'project',path:project});});
  await x.send('message.send',{content:'Edit the granted file',modelId:'openai/source-test'},thread.id);await vi.waitFor(()=>expect(x.starts).toHaveLength(1));const run=x.starts[0];
  x.callbacks.onEvent({...run,type:'session',sessionPath:join(x.store.dataDir,'hermes','sessions','owned.json')});
  const grant=(await x.send('resource.grant',{kind:'file',path,writable:true},thread.id)).result as {id:string};
  const op=await x.service.tool({name:'file_replace_prepare',args:{resourceId:grant.id,content:'after',expectedSha256:sha256Hex('before')}},run) as {id:string;revision:number};
  return {...x,path,thread,run,op};
 }
+it.runIf(process.platform==='win32').each(['workspace',null])('keeps the old file before an approved edit and puts it back (working copy=%s)',async workspaceId=>{
+ const x=await preparedWrite(true,workspaceId),{path,thread,op}=x,root=join(path,'..');
+ await x.send('operation.approve',{operationId:op.id,revision:op.revision},thread.id);await x.service.dispatchOperation(op.id);
+ expect(await readFile(path,'utf8')).toBe('after');
+ const checkpoints=new CheckpointService(x.store),[saved]=x.store.all<StoredCheckpoint>('workspaceCheckpoint',thread.id);
+ expect(saved).toMatchObject({label:'Before editing App.tsx',provenance:{kind:'guarded_write',operationId:op.id},files:[{path:'App.tsx',digest:sha256Hex('before')}]});
+ expect(saved!.scope).toEqual(workspaceOwnerScope('project',thread.id,x.store.get<{id:string;path:string}>('workspaceBinding',workspaceId??'')??undefined));
+ const plan=await checkpoints.planRestore(saved!.scope,{checkpointId:saved!.id,root,selectedPaths:['App.tsx'],approvalId:'approval'});
+ expect(readRestorePlan(plan)).toMatchObject({planId:plan.id,selectedPaths:['App.tsx']});
+ expect(readRestoreResult(await checkpoints.applyRestore(saved!.scope,{planId:plan.id,approvalId:'approval',root}))).toMatchObject({state:'APPLIED',restored:['App.tsx']});
+ expect(await readFile(path,'utf8')).toBe('before');
+});
 it('fails closed on malformed operation approval evidence',async()=>{
  const x=await preparedWrite(),stored=x.store.get<Record<string,unknown>>('operation',x.op.id)!;
  x.store.internal('fixture.corrupt-operation',x.thread.id,()=>x.store.put('operation',x.op.id,x.thread.id,{...stored,revision:null}));

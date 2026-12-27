@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { Store } from '../packages/storage/store.ts';
 import { SecretScanHost } from '../packages/workspace/secret-scan-host.ts';
 import { scanDiff } from '../packages/workspace/secret-scan.ts';
-import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   secretFindingV1Schema,
   secretScanResultV1Schema,
@@ -16,7 +15,6 @@ import { workspaceActionPayloadSchemas } from '../packages/contracts/workspace-a
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  __setCapabilityFlagForTests('workspace.secretScanV1', undefined);
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
@@ -153,17 +151,6 @@ describe('secret scan host enforcement', () => {
     expect(code).toBe('SECRET_DETECTED');
   });
 
-  it('gates enforcement on the capability flag and ignores a saved off value', () => {
-    const { host, store } = fixture();
-    __setCapabilityFlagForTests('workspace.secretScanV1', true);
-    expect(host.active()).toBe(true);
-    store.privateDiagnosticTransaction(() => store.put('settings', 'global', null, { theme: 'dark', modelId: null, preferences: { secretScan: false } }));
-    expect(host.active()).toBe(true);
-    __setCapabilityFlagForTests('workspace.secretScanV1', undefined);
-    store.privateDiagnosticTransaction(() => store.put('settings', 'global', null, { theme: 'dark', modelId: null }));
-    expect(host.active()).toBe(false);
-  });
-
   it('creates the fingerprint key once with 32 bytes and reuses it', () => {
     const { host, dir } = fixture();
     const first = host.key(), second = host.key();
@@ -246,7 +233,6 @@ describe('scan completeness hardening (review round ac52ff6c4)', () => {
 
   it('finding-capped scans require high-confidence acknowledgement even when retained findings are low', () => {
     const { host } = fixture();
-    __setCapabilityFlagForTests('workspace.secretScanV1', true as never);
     // Synthesize a scan record whose retained findings are all low/medium but
     // which was finding-capped: dropped content may hide high-confidence secrets.
     const lowFinding = {

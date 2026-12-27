@@ -1,7 +1,7 @@
 // Test-only spec: exercises the FileCheckpoints restore confirm/apply/conflict
 // rendering with a stub adapter whose restore seam works and returns
-// client-schema-shaped payloads. The live path could not reach this UI during
-// M08 testing (see report: readRestorePlan strict-schema mismatch).
+// client-schema-shaped payloads. tests/hermes-service.test.ts reads the real
+// host payloads with the same client functions.
 import {expect,test} from '@playwright/test';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 
@@ -126,7 +126,7 @@ test('actual App reports an uncertain restore without claiming success',async({p
  });
  await page.route('**/m08-actual-app',route=>route.fulfill({contentType:'text/html',body:`<html><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('/apps/web/src/main.tsx');</script></body></html>`}));
  await page.goto('/m08-actual-app');
- await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await page.getByRole('button',{name:'Open workspace panel'}).click();await page.getByRole('button',{name:/^Diff/}).first().click();
  await page.getByRole('button',{name:'More changes actions',exact:true}).click();
  await page.getByRole('menuitem',{name:'Restore a checkpoint',exact:true}).click();
  await page.getByRole('button',{name:'Review Before edit',exact:true}).click();

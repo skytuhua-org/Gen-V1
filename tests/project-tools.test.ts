@@ -214,7 +214,7 @@ it('snapshots the discarded paths before the write and aborts when the hook fail
  const status=await tools.gitStatus(projectId,thread.id);
  await expect(tools.gitAction(projectId,thread.id,{type:'discard',paths:['one.txt'],revision:status.revision})).rejects.toThrow(/snapshot refused/);
  expect(await readFile(join(binding.path,'one.txt'),'utf8')).toBe('changed\n');
- tools.options.beforeDiscard=async input=>{captured.push([...input.paths]);};
+ tools.options.beforeDiscard=async input=>{captured.push([...input.paths]);return [];};
  await tools.gitAction(projectId,thread.id,{type:'discard',paths:['one.txt'],revision:status.revision});
  expect(captured).toEqual([['one.txt'],['one.txt']]);
 },60000);

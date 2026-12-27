@@ -276,13 +276,15 @@ describe('Gemini official headless native continuation', () => {
       }
       return;
     }
-    child.emitFrame({ type: 'message', role: 'assistant', content: 'current response', delta: true });
+    for (const content of ['current ', 'response']) child.emitFrame({ type: 'message', role: 'assistant', content, delta: true });
     const terminal = { type: 'result', status: 'success', stats: { input_tokens: 4, output_tokens: 2 } };
     if (phase === 'without-final-newline') child.stdout.write(JSON.stringify(terminal)); else child.emitFrame(terminal);
     if(phase==='before-exit'||phase==='without-final-newline'||phase==='throwing-observer'){child.exitCode = 0; child.emit('exit', 0, null);}
     child.stdout.end();child.emit('close',0,null);
     await vi.waitFor(() => expect(events.some(event => event.type === 'settled')).toBe(true));
-    expect(events.find(event => event.type === 'assistant.message')).toMatchObject({ content: 'current response', inputIds: ['input-new'] });
+    const answer = events.find(event => event.type === 'assistant.message');
+    expect(answer).toMatchObject({ content: 'current response', inputIds: ['input-new'] });
+    expect(events.filter(event => event.type === 'assistant.delta').map(event => [event.messageId, event.delta])).toEqual([[answer?.messageId, 'current '], [answer?.messageId, 'response']]);
     expect(events.filter(event => event.type === 'input.processing').flatMap(event => event.inputIds)).toEqual(['input-new']);
     expect(JSON.parse(await readFile(manifest.path, 'utf8')).sessionId).toBe(manifest.value.sessionId);
     expect(await scratchFiles(manifest.path)).toEqual([]);

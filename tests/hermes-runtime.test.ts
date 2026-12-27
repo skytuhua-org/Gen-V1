@@ -782,8 +782,7 @@ it('starts a chat that stopped before its first save from the messages the host 
 it('deduplicates the original interim callback when foreground completion repeats its text',async()=>{
  const f=await fixture();try{await f.runtime.start(run());f.event('assistant',{args:['The same final response']});await f.settle({text:'The same final response'});expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);}finally{await f.runtime.dispose();}
 });
-it('projects parser-approved deltas into one stable assistant message before settlement only when the host flag is on',async()=>{
- __setCapabilityFlagForTests('models.publicStreamingV1',true);
+it('projects parser-approved deltas into one stable assistant message before settlement',async()=>{
  const f=await fixture();try{
   await f.runtime.start(run());
   f.event('assistant_delta',{args:['Hel']});f.event('assistant_delta',{args:['lo']});
@@ -792,15 +791,17 @@ it('projects parser-approved deltas into one stable assistant message before set
   await f.settle({text:'Hello'});
   const final=f.events.filter(event=>event.type==='assistant.message');
   expect(final).toHaveLength(1);expect(final[0]).toMatchObject({messageId:deltas[0].messageId,content:'Hello'});
- }finally{__setCapabilityFlagForTests('models.publicStreamingV1',undefined);await f.runtime.dispose();}
+ }finally{await f.runtime.dispose();}
 });
-it('withholds public delta projection while models.publicStreamingV1 is off without losing final output',async()=>{
+it('keeps a streamed text that repeats the one before it apart from the next one',async()=>{
  const f=await fixture();try{
   await f.runtime.start(run());
-  f.event('assistant_delta',{args:['Hel']});
-  expect(f.events.filter(event=>event.type==='assistant.delta')).toHaveLength(0);
-  await f.settle({text:'Hello'});
-  expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);
+  f.event('assistant_delta',{args:['Checking.']});f.event('assistant',{args:['Checking.']});f.event('tool_start');
+  f.event('assistant_delta',{args:['Checking.']});f.event('tool_start');
+  f.event('assistant_delta',{args:['Checking.']});await f.settle({text:'Checking.'});
+  const ids=f.events.filter(event=>event.type==='assistant.delta').map(event=>event.messageId);
+  expect(new Set(ids).size).toBe(3);
+  expect(f.events.filter(event=>event.type==='assistant.message').map(event=>event.messageId)).toEqual([ids[0],ids[2]]);
  }finally{await f.runtime.dispose();}
 });
 it('keeps all durable IDs attached to one original steering ticket and expands withdrawn batches',async()=>{

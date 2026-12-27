@@ -96,10 +96,9 @@ export function readRestorePlan(value:unknown):CheckpointRestorePlan{
   const result=restorePlanPayloadSchema.parse(value);
   return{planId:result.id,state:result.state,selectedPaths:result.selectedPaths,preRestoreCheckpointId:result.preRestoreCheckpointId};
 }
-// The server returns the whole StoredRestorePlan (RestorePlanV1 plus id,
-// conflicts and createdAt) for both plan and apply — the client must admit
-// that full shape, not just the fields it displays.
-const restorePlanPayloadSchema=z.strictObject({version:z.literal(1),id,checkpointId:id,scope:ownerSchema,currentRevision:hash,selectedPaths:z.array(path).min(1).max(200),beforeDigests:z.array(z.strictObject({path,digest:hash.nullable()})).max(200),targetDigests:z.array(z.strictObject({path,digest:hash.nullable()})).max(200),preRestoreCheckpointId:id.nullable(),approvalId:id,state:z.enum(RESTORE_STATES),conflicts:z.array(path).max(200),createdAt:time});
+// The server returns the whole StoredRestorePlan for both plan and apply. It
+// also carries host-only fields, which are dropped here.
+const restorePlanPayloadSchema=z.object({version:z.literal(1),id,checkpointId:id,scope:ownerSchema,currentRevision:hash,selectedPaths:z.array(path).min(1).max(200),beforeDigests:z.array(z.strictObject({path,digest:hash.nullable()})).max(200),targetDigests:z.array(z.strictObject({path,digest:hash.nullable()})).max(200),preRestoreCheckpointId:id.nullable(),approvalId:id,state:z.enum(RESTORE_STATES),conflicts:z.array(path).max(200),createdAt:time});
 const restoreResultPayloadSchema=restorePlanPayloadSchema;
 export function readRestoreResult(value:unknown):{planId:string;state:string;conflicts:string[];restored:string[];preRestoreCheckpointId:string|null}{
   const result=restoreResultPayloadSchema.parse(value);

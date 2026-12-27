@@ -1,12 +1,11 @@
 import {afterEach,expect,it,vi} from 'vitest';
 import Fastify from 'fastify';
-import {readFile,writeFile} from 'node:fs/promises';
+import {readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {workspaceOwnerScope} from '../packages/workspace/edit-journal.ts';
 import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
 import {registerWorkspaceRoutes} from '../apps/server/workspace-routes.ts';
-import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {Service} from '../packages/core/service.ts';
 import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import type {GitHubTools} from '../packages/workspace/github.ts';
@@ -15,7 +14,7 @@ import {gitProjectFixture} from './fixtures/git-project.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 import {z} from 'zod';
 
-afterEach(async()=>{vi.restoreAllMocks();__setCapabilityFlagForTests('workspace.checkpointsV1',undefined);__setCapabilityFlagForTests('workspace.restoreV1',undefined);__setCapabilityFlagForTests('workspace.provenanceV1',undefined);__setCapabilityFlagForTests('workspace.secretScanV1',undefined);});
+afterEach(()=>{vi.restoreAllMocks();});
 
 async function fixture(){
  const app=Fastify();
@@ -38,7 +37,6 @@ async function fixture(){
 }
 
 it.runIf(process.platform === 'win32')('save route captures current changed files as an explicit user save point and reports truthful coverage',async()=>{
- __setCapabilityFlagForTests('workspace.checkpointsV1',true);
  const f=await fixture();await writeFile(join(f.managed,'one.txt'),'changed\n');await writeFile(join(f.managed,'binary.dat'),Buffer.from([0,1]));
  const response=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/checkpoints/save',payload:{owner:f.owner,threadId:f.threadId,label:'My save point'}});
  expect(response.statusCode).toBe(200);
@@ -55,7 +53,6 @@ it.runIf(process.platform === 'win32')('save route captures current changed file
 },60000);
 
 it.runIf(process.platform === 'win32')('a panel discard restores the file and leaves its edit in a checkpoint',async()=>{
- __setCapabilityFlagForTests('workspace.checkpointsV1',true);
  const f=await fixture(),original=await readFile(join(f.managed,'one.txt'),'utf8');await writeFile(join(f.managed,'one.txt'),'unsaved work\n');
  const status=await f.projects.gitStatus(f.projectId,f.threadId);
  const response=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/actions',payload:{id:randomUUID(),type:'discard',threadId:f.threadId,payload:{paths:['one.txt'],revision:status.revision,expectedHead:status.head}}});
@@ -66,8 +63,21 @@ it.runIf(process.platform === 'win32')('a panel discard restores the file and le
  expect(list.json().items[0]).toMatchObject({provenance:{kind:'discard_backup'},capturedCount:1,retention:'AVAILABLE'});
 },60000);
 
+it.runIf(process.platform === 'win32')('a panel discard moves a file no checkpoint can hold to the Recycle Bin first',async()=>{
+ const f=await fixture(),original=await readFile(join(f.managed,'one.txt'),'utf8'),edited=Buffer.from([0,1,2]),binned:Buffer[]=[];
+ f.projects.options.trash=async path=>{binned.push(await readFile(path));await rm(path);};
+ await writeFile(join(f.managed,'one.txt'),edited);await writeFile(join(f.managed,'new.bin'),edited);
+ for(const path of ['one.txt','new.bin']){
+  const status=await f.projects.gitStatus(f.projectId,f.threadId);
+  const response=await f.app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/actions',payload:{id:randomUUID(),type:'discard',threadId:f.threadId,payload:{paths:[path],revision:status.revision,expectedHead:status.head}}});
+  expect(response.statusCode).toBe(200);
+ }
+ expect(binned).toEqual([edited,edited]);
+ expect((await readFile(join(f.managed,'one.txt'),'utf8')).trim()).toBe(original.trim());
+ expect((await f.projects.gitStatus(f.projectId,f.threadId)).files).toEqual([]);
+},60000);
+
 it.runIf(process.platform === 'win32')('push-scope preflight route omits commit subjects from the response and persisted record',async()=>{
- __setCapabilityFlagForTests('workspace.secretScanV1',true);
  const f=await fixture();
  const marker='SECRETSUBJ888',token='ghp_'+'B'.repeat(36);
  await writeFile(join(f.managed,'leak.txt'),'token = "'+token+'"\n');
@@ -91,7 +101,6 @@ it.runIf(process.platform === 'win32')('push-scope preflight route omits commit 
 },60000);
 
 it.runIf(process.platform === 'win32')('push-scope preflight scans merge resolutions but not already-inherited content',async()=>{
- __setCapabilityFlagForTests('workspace.secretScanV1',true);
  const f=await fixture();
  const inherited='ghp_'+'C'.repeat(36),resolution='ghp_'+'D'.repeat(36);
  const git=(...args:string[])=>execFileSync('git',['-C',f.managed,...args],{encoding:'utf8',windowsHide:true}).trim();

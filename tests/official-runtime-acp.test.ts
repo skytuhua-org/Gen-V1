@@ -129,10 +129,12 @@ describe('official Gemini CLI ACP runtime', () => {
     expect(selection).toBeGreaterThan(0); expect(selection).toBeLessThan(fake.messages.findIndex(message => message.method === 'session/prompt'));
     expect(events.some(event => event.type === 'input.processing')).toBe(false);
     const prompt = fake.messages.find(message => message.method === 'session/prompt');
-    fake.children[0].update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'first answer' } });
+    for (const text of ['first ', 'answer']) fake.children[0].update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
     fake.children[0].reply(prompt!, { stopReason: 'end_turn' });
     await vi.waitFor(() => expect(fake.messages.filter(message => message.method === 'session/prompt')).toHaveLength(2));
-    expect(events.find(event => event.type === 'assistant.message')?.inputIds).toEqual(['input-1']);
+    const answer = events.find(event => event.type === 'assistant.message');
+    expect(answer).toMatchObject({ content: 'first answer', inputIds: ['input-1'] });
+    expect(events.filter(event => event.type === 'assistant.delta').map(event => [event.messageId, event.delta])).toEqual([[answer?.messageId, 'first '], [answer?.messageId, 'answer']]);
     expect(events.some(event => event.type === 'settled')).toBe(false);
     const systemSettings = JSON.parse(await readFile(fake.calls[0].settings.env!.GEMINI_CLI_SYSTEM_SETTINGS_PATH, 'utf8'));
     expect(systemSettings.tools.core.length).toBeGreaterThan(0);
