@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState,type Ref} from 'react';
-import {ArrowUp,Check,ChevronDown,Image,LoaderCircle,MessageSquareMore,Plus,X} from 'lucide-react';
+import {ArrowUp,Check,LoaderCircle,Plus,X} from 'lucide-react';
 import type {ResourceGrant} from '../../../packages/contracts';
 import {PlanningQuestionSchema,type PlanningQuestionDefinition} from '../../../packages/contracts/planning-question';
 import {Markdown} from './Markdown';
@@ -8,17 +8,15 @@ import './planning-question.css';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 export type PlanningDetailKind='explain'|'examples';
 export type PlanningPending={optionId?:string;kind:PlanningDetailKind|'more-options'};
-export type PlanningQuestionProps=PlanningQuestionDefinition&{id:string;revision:number;title:string;prompt?:string;value:string;onChange:(value:string)=>void;resources:ResourceGrant[];onExplain?:(optionId:string,kind:PlanningDetailKind)=>Promise<void>;onMoreOptions?:()=>Promise<void>;onSubmit:()=>Promise<void>;busy?:boolean;error?:string;pending?:PlanningPending};
-export function PlanningAnswerReceipt({title,prompt,answer,state,transition=false,headingRef}:{title:string;prompt?:string;answer:string|null;state:'submitted'|'accepted';transition?:boolean;headingRef?:Ref<HTMLHeadingElement>}){
+export type PlanningQuestionProps=PlanningQuestionDefinition&{id:string;revision:number;title:string;prompt?:string;value:string;onChange:(value:string)=>void;resources:ResourceGrant[];onExplain?:(optionId:string,kind:PlanningDetailKind)=>Promise<void>;onMoreOptions?:()=>Promise<void>;onSubmit:()=>Promise<void>;onSkip?:()=>Promise<void>;busy?:boolean;error?:string;pending?:PlanningPending};
+export function PlanningAnswerReceipt({title,answer,state,transition=false,headingRef}:{title:string;answer:string|null;state:'submitted'|'accepted';transition?:boolean;headingRef?:Ref<HTMLHeadingElement>}){
   const selfRef=useRef<HTMLHeadingElement>(null),merged=(node:HTMLHeadingElement|null)=>{selfRef.current=node;if(typeof headingRef==='function')headingRef(node);else if(headingRef)headingRef.current=node;};
   useEffect(()=>{if(transition)selfRef.current?.setAttribute('data-enter','true');},[transition]);
   return <section className="planning-receipt" data-state={state} aria-label={title}>
-    <header className="planning-receipt-header"><Check className="planning-receipt-mark" size={14} aria-hidden="true"/><h3 ref={merged} tabIndex={-1}>{title}</h3><span className="planning-receipt-state" role="status">{state==='accepted'?'Answer accepted':'Submitted'}</span></header>
-    {prompt&&prompt.trim()&&prompt.trim()!==title.trim()&&<Markdown text={prompt}/>}
-    <p className="planning-receipt-answer">{answer&&answer.trim()?answer:'Response unavailable'}</p>
+    <header className="planning-receipt-header"><Check className="planning-receipt-mark" size={14} aria-hidden="true"/><h3 ref={merged} tabIndex={-1}>{title}</h3><span className="planning-receipt-answer">{answer&&answer.trim()?answer:'Response unavailable'}</span><span className="sr-only" role="status">{state==='accepted'?'Answer accepted':'Submitted'}</span></header>
   </section>;
 }
-export function PlanningQuestion({id,revision,title,prompt,options,allowCustom,value,onChange,resources,onExplain,onMoreOptions,onSubmit,busy=false,error,pending}:PlanningQuestionProps){
+export function PlanningQuestion({id,revision,title,prompt,options,allowCustom,value,onChange,resources,onExplain,onMoreOptions,onSubmit,onSkip,busy=false,error,pending}:PlanningQuestionProps){
   const group=useId(),customInput=useRef<HTMLInputElement>(null),composing=useRef(false),operation=useRef(false),submitting=useRef(false);
   const [expanded,setExpanded]=useState<Record<string,PlanningDetailKind|undefined>>({}),[custom,setCustom]=useState(false),[localPending,setLocalPending]=useState<PlanningPending|undefined>(undefined),[localError,setLocalError]=useState('');
   const priorRevision=useRef(revision),priorRequest=useRef(id);
@@ -48,14 +46,14 @@ export function PlanningQuestion({id,revision,title,prompt,options,allowCustom,v
   };
   const submit=async()=>{if(submitting.current||busy||composing.current)return;submitting.current=true;setLocalError('');try{await onSubmit();}catch(cause){setLocalError(errorMessage(cause, 'The choice could not be submitted. Try again.'));}finally{submitting.current=false;}};
   return <section className="planning-question" aria-label={title}>
-    <header className="planning-question-header"><h3>{title}</h3>{prompt&&<Markdown text={prompt}/>}</header>
+    <header className="planning-question-header"><span className="pending-dot"/><h3>{title}</h3>{prompt&&<Markdown text={prompt}/>}</header>
     <form onSubmit={event=>{event.preventDefault();void submit();}} onKeyDown={event=>{if(event.key==='Enter'&&(composing.current||event.nativeEvent.isComposing)){event.preventDefault();event.stopPropagation();}}}>
       <fieldset className="planning-options" disabled={busy}><legend className="sr-only">{title}</legend>
         {options.map(option=>{
           const detail=expanded[option.id],isPending=activePending?.optionId===option.id&&activePending.kind===detail,detailId=`${group}-${option.id}`;
           return <div className={`planning-option${value===option.id&&!customSelected?' is-selected':''}`} key={option.id}>
-            <label className="planning-option-choice"><input type="radio" name={group} value={option.id} aria-label={option.label} checked={!customSelected&&value===option.id} required={!customSelected} onChange={()=>select(option.id)}/><span><strong>{option.label}</strong>{option.description&&<small>{option.description}</small>}</span><Check className="planning-choice-check" size={15} aria-hidden="true"/></label>
-            <div className="planning-option-tools"><button type="button" aria-label={`Explain ${option.label}`} aria-expanded={detail==='explain'} aria-controls={detailId} disabled={busy||!option.explanation?.trim()&&(!onExplain||Boolean(activePending))} onClick={()=>reveal(option.id,'explain')}><MessageSquareMore size={12}/><span>Explain more</span><ChevronDown size={11}/></button><button type="button" aria-label={`Examples for ${option.label}`} aria-expanded={detail==='examples'} aria-controls={detailId} disabled={busy||!option.examples?.length&&(!onExplain||Boolean(activePending))} onClick={()=>reveal(option.id,'examples')}><Image size={12}/><span>Examples</span><ChevronDown size={11}/></button></div>
+            <label className="planning-option-choice"><input type="radio" name={group} value={option.id} aria-label={option.label} checked={!customSelected&&value===option.id} required={!customSelected} onChange={()=>select(option.id)}/><span><strong>{option.label}</strong>{option.description&&<small>{option.description}</small>}</span></label>
+            <div className="planning-option-tools"><button type="button" aria-label={`Explain ${option.label}`} aria-expanded={detail==='explain'} aria-controls={detailId} disabled={busy||!option.explanation?.trim()&&(!onExplain||Boolean(activePending))} onClick={()=>reveal(option.id,'explain')}>Explain</button><button type="button" aria-label={`Examples for ${option.label}`} aria-expanded={detail==='examples'} aria-controls={detailId} disabled={busy||!option.examples?.length&&(!onExplain||Boolean(activePending))} onClick={()=>reveal(option.id,'examples')}>Examples</button></div>
             <MotionRegion open={Boolean(detail)} id={detailId} className="planning-option-detail">
               {detail==='explain'&&option.explanation?<Markdown text={option.explanation}/>:detail==='examples'&&option.examples?.length?<div className="planning-examples">{option.examples.map((example,index)=><PlanningExample key={index} example={example} resources={resources} optionLabel={option.label}/>)}</div>:isPending?<p className="planning-question-pending" role="status"><LoaderCircle size={13} aria-hidden="true"/>{detail==='examples'?'Finding examples…':'Preparing an explanation…'}</p>:null}
             </MotionRegion>
@@ -64,7 +62,7 @@ export function PlanningQuestion({id,revision,title,prompt,options,allowCustom,v
         {allowCustom&&(customSelected?<div className="planning-custom-option"><label htmlFor={`${group}-custom`}>Your option</label><div><input ref={customInput} id={`${group}-custom`} type="text" value={value} maxLength={4000} required onChange={event=>onChange(event.target.value)} onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={()=>{composing.current=false;}}/><button type="button" className="icon-button" aria-label="Cancel custom option" onClick={()=>{setCustom(false);onChange('');}}><X size={14}/></button></div></div>:<button type="button" className="planning-add-custom" onClick={()=>{setCustom(true);onChange('');requestAnimationFrame(()=>customInput.current?.focus());}}><Plus size={13}/>Add my own option</button>)}
       </fieldset>
       {(error||localError)&&<p role="status" className="error-text planning-question-error">{error||localError}</p>}
-      <footer className="planning-question-actions">{onMoreOptions&&<button className="quiet" type="button" disabled={busy||Boolean(activePending)} onClick={()=>void request('more-options')}>{activePending?.kind==='more-options'?<LoaderCircle size={13} className="planning-pending-icon"/>:<Plus size={13}/>}<span>{activePending?.kind==='more-options'?'Finding more options…':'More options'}</span></button>}<button className="primary" disabled={busy||!value.trim()} type="submit">{busy?'Submitting…':'Continue'}<ArrowUp size={14}/></button></footer>
+      <footer className="planning-question-actions">{onMoreOptions&&<button className="quiet" type="button" disabled={busy||Boolean(activePending)} onClick={()=>void request('more-options')}>{activePending?.kind==='more-options'?<LoaderCircle size={13} className="planning-pending-icon"/>:<Plus size={13}/>}<span>{activePending?.kind==='more-options'?'Finding more options…':'Suggest more'}</span></button>}{onSkip&&<button className="quiet planning-skip" type="button" disabled={busy} onClick={()=>void onSkip()}>Skip</button>}<button className="primary" disabled={busy||!value.trim()} type="submit">{busy?'Submitting…':'Continue'}<ArrowUp size={14}/></button></footer>
     </form>
   </section>;
 }

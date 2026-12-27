@@ -373,6 +373,11 @@ export function Transcript({
             const conversationArtifacts = snapshot.artifacts.filter(item => item.threadId === panelThread?.id);
             const panelRequests = snapshot.requests.filter(item => visibleInputRequest(item, panelThread?.id));
             const panelOperations = snapshot.operations.filter(item => item.threadId === panelThread?.id);
+            const finishedOperations = panelOperations.filter(item => ['succeeded', 'failed', 'cancelled'].includes(item.status));
+            const failedOperations = finishedOperations.filter(item => item.status === 'failed').length;
+            const renderOperation = (operation: Snapshot['operations'][number]) => (
+              <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={panelThread} />
+            );
             const historyId = panelThread?.id ?? 'new';
             const present = new Set(panelMessages.map(message => message.id));
             const older = historyId === activeHistoryId
@@ -561,6 +566,12 @@ export function Transcript({
                     );
                   })}
                   {conversationArtifacts.filter(artifact => !allMessages.some(message => message.id === artifact.messageId)).map(renderConversationArtifact)}
+                  {finishedOperations.length > 3 ? (
+                    <details className="finished-operations">
+                      <summary>{finishedOperations.length} finished actions{failedOperations > 0 && `, ${failedOperations} failed`}</summary>
+                      {finishedOperations.map(renderOperation)}
+                    </details>
+                  ) : finishedOperations.map(renderOperation)}
                   {panelRequests.map(request => (
                     <InputDecision
                       key={request.presentation ? `${request.threadId}:${request.id}:planning` : `${request.id}:${request.revision}`}
@@ -569,9 +580,7 @@ export function Transcript({
                       refresh={refresh}
                     />
                   ))}
-                  {panelOperations.map(operation => (
-                    <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={panelThread} />
-                  ))}
+                  {panelOperations.filter(operation => !finishedOperations.includes(operation)).map(renderOperation)}
                   {isActivePanel && panelThread && <ControlConsentPanel threadId={panelThread.id} />}
                   {panelThread?.error && <p className="notice" role="status">{panelThread.error}</p>}
                 </div>

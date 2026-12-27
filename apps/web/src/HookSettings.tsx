@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Ban, ChevronRight, Plus } from 'lucide-react';
+import { AlertCircle, Ban, ChevronRight } from 'lucide-react';
 import { Modal } from '../../../packages/ui-shell/Modal';
 import { Select } from '../../../packages/ui-shell/Select';
 import { loadHooks, removeHook, saveHook, setHooksEnabled, testHook, type HookDraft } from './hooks-api.ts';
@@ -28,7 +28,7 @@ export function HookSettings() {
   const cardKeys = useRef(0);
   const editButtons = useRef(new Map<string, HTMLButtonElement | null>());
 
-  useEffect(() => { let alive = true; loadHooks().then(value => { if (!alive) return; setView(value); setCards(value.hooks.map(hook => ({ key: hook.id, draft: draftOf(hook), saved: hook, open: false, testing: false, saving: false, error: '' }))); }).catch(cause => alive && setError(String(cause))); return () => { alive = false; }; }, []);
+  useEffect(() => { let alive = true; loadHooks().then(value => { if (!alive) return; setView(value); setCards(value.hooks.map(hook => ({ key: hook.id, draft: draftOf(hook), saved: hook, open: false, testing: false, saving: false, error: '' }))); }).catch(() => alive && setError('Hooks could not be loaded.')); return () => { alive = false; }; }, []);
 
   const refresh = () => loadHooks().then(value => { setView(value); setCards(current => value.hooks.map(hook => { const open = current.find(card => card.saved?.id === hook.id && card.open && sameDraft(card.draft, draftOf(hook))); return { key: hook.id, draft: draftOf(hook), saved: hook, open: Boolean(open), testing: false, saving: false, error: '' }; })); });
   const patch = (key: string, update: Partial<CardState>) => setCards(current => current.map(card => card.key === key ? { ...card, ...update } : card));
@@ -78,12 +78,10 @@ export function HookSettings() {
   const saveDisabled = (card: CardState) => card.saving || !card.draft.command.trim() || !matcherOk(card.draft.matcher) || (card.saved ? sameDraft(card.draft, draftOf(card.saved)) : false);
 
   return <div className="hook-settings" data-enabled={view?.enabled !== false}>
-    {error && <p role="status" className="notice error-text">{error}</p>}
-    <section className="settings-row" data-setting-id="hooks-enabled"><div className="settings-row-copy"><h2>Hooks</h2><p>Run commands on your computer during agent events. Only add commands you trust.</p></div>
-      <div className="settings-row-control"><button type="button" role="switch" aria-label="Hooks" aria-checked={view?.enabled ?? false} disabled={!view || busy} className="settings-switch" onClick={() => toggleMaster(!(view?.enabled ?? false))}><span/></button></div></section>
-    {view && !view.enabled && <p className="hook-off-note" role="status">Hooks are off.</p>}
-    <div role="list" className="hook-list" data-setting-id="hooks-list">
-      {view && view.hooks.length === 0 && cards.every(card => card.saved) && <p className="settings-empty">No hooks yet.</p>}
+    <section className="settings-row" data-setting-id="hooks-enabled"><div className="settings-row-copy"><h2>Hooks</h2><p>Run your own commands when the agent does something.</p></div>
+      <div className="settings-row-control settings-inline-controls">{view && !view.enabled ? <span className="settings-state" role="status">Hooks are off.</span> : view && view.hooks.length === 0 && cards.every(card => card.saved) && <span className="settings-state">No hooks yet.</span>}<button type="button" className="secondary" disabled={!view} onClick={addHook}>Add hook</button><button type="button" role="switch" aria-label="Hooks" aria-checked={view?.enabled ?? false} disabled={!view || busy} className="settings-switch" onClick={() => toggleMaster(!(view?.enabled ?? false))}><span/></button></div></section>
+    {error && <p role="status" className="error-text">{error}</p>}
+    {cards.length > 0 && <div role="list" className="hook-list" data-setting-id="hooks-list">
       {cards.map(card => {
         const invalidMatcher = !matcherOk(card.draft.matcher);
         return <section role="listitem" key={card.key} className={`hook-card${card.open ? ' open' : ''}`} data-hook-id={card.saved?.id}>
@@ -97,7 +95,7 @@ export function HookSettings() {
             <label className="field">Event<Select aria-label="Event" value={card.draft.event} options={HOOK_EVENTS.map(event => ({ value: event, label: EVENT_LABELS[event] }))} onValueChange={event => patch(card.key, { draft: { ...card.draft, event: event as HookEvent } })}/></label>
             <label className="field">Name (optional)<input type="text" maxLength={80} value={card.draft.name} onChange={event => patch(card.key, { draft: { ...card.draft, name: event.target.value } })}/></label>
             {MATCHER_EVENTS.includes(card.draft.event) && <label className="field">Tool matcher<input type="text" placeholder="*" maxLength={200} value={card.draft.matcher} aria-invalid={invalidMatcher} onChange={event => patch(card.key, { draft: { ...card.draft, matcher: event.target.value } })}/>{invalidMatcher && <span className="error-text">Not a valid pattern.</span>}</label>}
-            <label className="field hook-command">Command<textarea rows={3} spellCheck={false} maxLength={4000} value={card.draft.command} onChange={event => { event.target.rows = Math.min(8, Math.max(3, event.target.value.split('\n').length)); patch(card.key, { draft: { ...card.draft, command: event.target.value } }); }}/><span className="field-help">Gets the event as JSON on standard input.{card.draft.event === 'PreToolUse' || card.draft.event === 'UserPromptSubmit' ? ' Exit 2 to block.' : ''}</span></label>
+            <label className="field hook-command">Command<textarea rows={3} spellCheck={false} maxLength={4000} value={card.draft.command} onChange={event => { event.target.rows = Math.min(8, Math.max(3, event.target.value.split('\n').length)); patch(card.key, { draft: { ...card.draft, command: event.target.value } }); }}/><span className="field-help">Runs on your computer. Only add commands you trust. Gets the event as JSON on standard input.{card.draft.event === 'PreToolUse' || card.draft.event === 'UserPromptSubmit' ? ' Exit 2 to block.' : ''}</span></label>
             <label className="field">Timeout (seconds)<input type="number" min={1} max={120} value={card.draft.timeoutSeconds} onChange={event => patch(card.key, { draft: { ...card.draft, timeoutSeconds: Math.max(1, Math.min(120, Number(event.target.value) || 30)) } })}/></label>
             {ON_ERROR_EVENTS.includes(card.draft.event) && <label className="field">If it fails<Select aria-label="If it fails" value={card.draft.onError} options={[{ value: 'continue', label: 'Continue' }, { value: 'block', label: 'Block' }]} onValueChange={onError => patch(card.key, { draft: { ...card.draft, onError: onError as Hook['onError'] } })}/></label>}
             {card.error && <p role="alert" className="error-text">{card.error}</p>}
@@ -117,8 +115,7 @@ export function HookSettings() {
           </div>}
         </section>;
       })}
-    </div>
-    <button type="button" className="secondary hook-add" disabled={!view} onClick={addHook}><Plus size={14} aria-hidden="true"/>Add hook</button>
+    </div>}
     <Modal open={confirmRemove !== null} title="Remove hook?" onClose={() => setConfirmRemove(null)} className="dialog">
       <p>{confirmRemove?.saved?.name || confirmRemove?.saved?.command.slice(0, 60)}</p>
       <footer className="dialog-actions"><button type="button" className="quiet" onClick={() => setConfirmRemove(null)}>Cancel</button><button type="button" className="primary" onClick={() => { if (confirmRemove) remove(confirmRemove); }}>Remove</button></footer>

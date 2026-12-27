@@ -14,10 +14,10 @@ The Gen V1 mark is a G built from halftone dots, followed by dotted lettering in
 - **Header, 48px.** `project / title` on the left. Buttons on the right: open a chat beside this one, open in a new window, side panel. On Windows this bar is also the title bar.
 - **Conversation, 760px by default.** User messages are bubbles; the agent writes plain text. Finished work folds into one line, "Worked for 2m". A running turn has one status line and one Stop button.
 - **More than one chat.** Up to three chats sit side by side, and any chat can move to its own window. A chat is open in one place at a time; clicking it in the list goes there. Stop acts on the chat that has focus, and the side panel follows the chat used last.
-- **Approvals.** The card says what will happen, whether it has full access, then Decline and Approve. Everything technical is under "Details". The thread list shows "Needs you" until it is answered.
+- **Questions and approvals.** One row each, joined in one list at the end of the conversation: what will happen on the left, the answer on the right. A question with up to five fixed answers shows them as buttons and one click answers it. Clicking an approval's title shows what it will change; a row only says more when it has full access. Finished actions are one plain line, and more than three fold into one. The thread list shows "Needs you" until it is answered.
 - **Message box.** Text, a `+` menu, the context ring, one model button and one Send or Stop button.
 - **Side panel.** Closed until opened. An empty panel shows "Open a surface": a centred list with one-letter keys that work while the panel has focus. Open surfaces are tabs.
-- **Settings.** General, Appearance, Accounts, Agent and About. Rare options sit under "Advanced". Changes save at once.
+- **Settings.** General, Appearance, Accounts, Agent and About. Every setting is one row: name on the left, its state and control beside it. Rows that belong together share one box. A long form (keyboard shortcuts, protected files, environment variables) stays one row until it is opened. Rare options sit under "Advanced". Changes save at once.
 - **Generated views.** One outer border and one header per view, as wide as the message box. Never nest scroll areas in the conversation. A removed view still opens, with its data.
 - Below 706px of work area the panel stacks under the chat. Below 700px of window width the sidebar becomes a drawer. Nothing scrolls sideways at 360px.
 
@@ -27,7 +27,8 @@ Generated applications are enabled as preview.
 
 - Dark is the default: black workspace, #0F0F0F surfaces, #1F1F1F selection, fine gray borders. Light uses the neutral equivalents. Respect a saved Light or System choice.
 - Color carries meaning only: project icons, status, charts and diffs. Always pair status color with a word.
-- Tokens live in `packages/ui-shell/tokens.css`. Insets: 16px content, 12px panels, 24px dialogs. Rows are 32, 36 or 44px for Compact, Comfortable and Touch.
+- Tokens live in `packages/ui-shell/tokens.css`. Insets: 16px content, 12px panels, 24px dialogs. Controls are 32, 36 or 44px for Compact (the default), Comfortable and Touch; inside a row they are 28px.
+- Compact first: one row per thing, with its label, state and button in that row. A card that holds a single decision, a badge that repeats a button and a heading that repeats the selected tab are all too much.
 - The selected row uses a neutral fill. Keyboard focus is always visible.
 - An empty panel uses `.panel-empty`: a short title, one sentence and at most the actions that fix it.
 

@@ -1,5 +1,5 @@
-.operation-execution-review { min-width: 0; margin-block: 12px; border-top: 1px solid var(--border); }
-.operation-execution-review > details { margin-block: 10px; }
+.operation-execution-review { min-width: 0; }
+.operation-execution-review > details { margin-block: 6px; }
 .operation-execution-review summary { cursor: pointer; color: var(--text); }
 .execution-review-content { display: grid; gap: 12px; margin-top: 12px; min-width: 0; overflow-wrap: anywhere; }
 .execution-review-content section { min-width: 0; }

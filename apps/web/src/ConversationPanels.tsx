@@ -1,4 +1,4 @@
-import {useLayoutEffect,useEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useEffect,useId,useRef,useState} from 'react';
 import {ArrowUp,Check,ChevronDown,CircleStop,X} from 'lucide-react';
 import type {InputRequest,Operation,Snapshot,Thread} from '../../../packages/contracts';
 import {command} from './api';
@@ -14,6 +14,13 @@ import {OperationExecutionReviewPanel} from './OperationExecutionReview';
 import type {SharedAgentComposers} from './agents-workspace/composer';
 
 export const visibleInputRequest = (item: InputRequest, threadId: string | undefined) => item.threadId === threadId && (item.status === 'pending' || (item.status === 'accepted' && Boolean(item.presentation)));
+/** A question with one short list of answers needs no form: each answer is a button. */
+export function singleChoice(schema: Record<string, unknown>): { name?: string; options: unknown[] } | null {
+  const properties = schema.properties as Record<string, { enum?: unknown }> | undefined, names = Object.keys(properties ?? {});
+  if (properties && (names.length !== 1 || !(Array.isArray(schema.required) && schema.required.includes(names[0])))) return null;
+  const options = properties ? properties[names[0]!]?.enum : schema.enum;
+  return Array.isArray(options) && options.length > 0 && options.length <= 5 ? { ...(properties ? { name: names[0]! } : {}), options } : null;
+}
 export function InputDecision({ request, refresh, snapshot }: { request: InputRequest; refresh: () => Promise<void>; snapshot:Snapshot }) {
   const [submitted, setSubmitted] = useState<{ threadId: string; id: string; revision: number; response: unknown } | null>(null);
   const [ackRefreshError, setAckRefreshError] = useState(false);
@@ -40,11 +47,11 @@ export function InputDecision({ request, refresh, snapshot }: { request: InputRe
     if (objectSchema) setValues(response as Record<string, unknown>); else setText(response);
     void journalWrite(key, { schema: JSON.stringify(request.responseSchema), response }).catch(() => setError('Your draft could not be saved. Answer before closing this thread.'));
   };
-  const respond = async (withdraw = false) => {
+  const respond = async (withdraw = false, answer?: { value: unknown }) => {
     setBusy(true); setError('');
     const version = journalGeneration(key);
     try {
-      const response = objectSchema ? values : text;
+      const response = answer ? answer.value : objectSchema ? values : text;
       if (!withdraw && !validateSchema(request.responseSchema, response, false)) throw new Error('Fill in the required fields and try again.');
       const result = await command(withdraw ? 'request.withdraw' : 'request.respond', { requestId: request.id, revision: request.revision, ...(!withdraw ? { response } : {}) }, request.threadId);
       // Command acknowledged — the pending body is now inert. Record the exact
@@ -74,20 +81,32 @@ export function InputDecision({ request, refresh, snapshot }: { request: InputRe
     };
     if (request.status === 'accepted') {
       const answer = answerFor(request.response);
-      return <div ref={root} className="decision"><PlanningAnswerReceipt title={request.title} prompt={request.prompt} answer={answer || null} state="accepted" transition={wasPending.current} headingRef={receiptHeading} /></div>;
+      return <div ref={root} className="decision is-done"><PlanningAnswerReceipt title={request.title} answer={answer || null} state="accepted" transition={wasPending.current} headingRef={receiptHeading} /></div>;
     }
     if (submitted && submitted.threadId === request.threadId && submitted.id === request.id) {
-      return <div ref={root} className="decision"><PlanningAnswerReceipt title={request.title} prompt={request.prompt} answer={answerFor(submitted.response)} state="submitted" transition headingRef={receiptHeading} />{ackRefreshError && <button className="quiet" type="button" onClick={() => { setAckRefreshError(false); void refresh().catch(() => setAckRefreshError(true)); }}>Refresh status</button>}</div>;
+      return <div ref={root} className="decision is-done"><PlanningAnswerReceipt title={request.title} answer={answerFor(submitted.response)} state="submitted" transition headingRef={receiptHeading} />{ackRefreshError && <button className="quiet" type="button" onClick={() => { setAckRefreshError(false); void refresh().catch(() => setAckRefreshError(true)); }}>Refresh status</button>}</div>;
     }
-    return <div ref={root} className="decision"><PlanningQuestion key={JSON.stringify(request.responseSchema)} id={request.id} revision={request.revision} title={request.title} prompt={request.prompt} {...request.presentation} value={typeof text==='string'?text:''} onChange={update} resources={snapshot.resources.filter(item=>item.threadId===request.threadId)} onExplain={(optionId,kind)=>detail(kind,optionId)} onMoreOptions={()=>detail('more-options')} onSubmit={()=>respond()} busy={busy||!ready} error={error||request.detailRequests?.find(detail=>detail.status==="failed")?.error} pending={request.detailRequests?.find(item=>item.status==='pending')} /><button className="quiet" disabled={busy||!ready} onClick={()=>void respond(true)}>Skip</button></div>;
+    return <div ref={root} className="decision is-open"><PlanningQuestion key={JSON.stringify(request.responseSchema)} id={request.id} revision={request.revision} title={request.title} prompt={request.prompt} {...request.presentation} value={typeof text==='string'?text:''} onChange={update} resources={snapshot.resources.filter(item=>item.threadId===request.threadId)} onExplain={(optionId,kind)=>detail(kind,optionId)} onMoreOptions={()=>detail('more-options')} onSubmit={()=>respond()} onSkip={()=>respond(true)} busy={busy||!ready} error={error||request.detailRequests?.find(detail=>detail.status==="failed")?.error} pending={request.detailRequests?.find(item=>item.status==='pending')} /></div>;
   }
-  return <section className="decision" aria-label={request.title}><header><span className="pending-dot" />{request.title}<span className="badge">Your input</span></header><Markdown text={request.prompt} /><form onSubmit={event => { event.preventDefault(); void respond(); }}><fieldset disabled={busy || !ready}>{objectSchema ? <SchemaFields schema={request.responseSchema} value={values} onChange={update} /> : <SchemaFields schema={{ type: 'object', properties: { response: { ...request.responseSchema, title: 'Response' } }, required: ['response'] }} value={{ response: text }} onChange={value => update(value.response)} />}</fieldset>{error && <p role="status" className="error-text">{error}</p>}<div className="decision-actions"><button type="button" className="quiet" disabled={busy || !ready} onClick={() => void respond(true)}>Skip</button><button className="primary" disabled={busy || !ready}>{busy ? 'Submitting…' : 'Continue'}<ArrowUp size={14} /></button></div></form></section>;
+  const skip = <button type="button" className="quiet" disabled={busy || !ready} onClick={() => void respond(true)}>Skip</button>;
+  const choice = singleChoice(request.responseSchema);
+  const picked = choice?.name ? values[choice.name] : text;
+  return <section className="decision is-open" aria-label={request.title}>
+    <div className="decision-row">
+      <span className="pending-dot" />
+      <div className="decision-title"><strong>{request.title}</strong>{request.prompt.trim() && request.prompt.trim() !== request.title.trim() && <Markdown text={request.prompt} />}</div>
+      {choice && <div className="decision-actions">{skip}{choice.options.map((option, index) => <button key={index} type="button" className={option === picked ? 'primary' : 'secondary'} disabled={busy || !ready} onClick={() => void respond(false, { value: choice.name ? { [choice.name]: option } : option })}>{display(option)}</button>)}</div>}
+    </div>
+    {!choice && <form onSubmit={event => { event.preventDefault(); void respond(); }}><fieldset disabled={busy || !ready}>{objectSchema ? <SchemaFields schema={request.responseSchema} value={values} onChange={update} /> : <SchemaFields schema={{ type: 'object', properties: { response: { ...request.responseSchema, title: 'Response' } }, required: ['response'] }} value={{ response: text }} onChange={value => update(value.response)} />}</fieldset><div className="decision-actions">{skip}<button className="primary" disabled={busy || !ready}>{busy ? 'Submitting…' : 'Continue'}<ArrowUp size={14} /></button></div></form>}
+    {error && <p role="status" className="error-text">{error}</p>}
+  </section>;
 }
 export function OperationDecision({ operation, refresh, owner }: { operation: Operation; refresh: () => Promise<void>; owner?: Thread }) {
   const observationKey = JSON.stringify([operation.status, operation.approved, owner?.id, owner?.runId ?? null, owner?.epoch, owner?.status, owner?.accountId ?? null, owner?.modelId ?? null, owner?.projectId ?? null, owner?.workspaceId ?? null]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [unresolved, setUnresolved] = useState(false);
+  const [open, setOpen] = useState(false), detailsId = useId();
   const [projectTrust, setProjectTrust] = useState<ProjectTrustReadiness>();
   const trustKey = JSON.stringify([operation.threadId, operation.id, operation.revision, observationKey, owner?.mode, owner?.kind, owner?.sideParentId ?? null]);
   const trustReady = operation.kind !== 'repository.test' || projectTrust?.key === trustKey && projectTrust.allowed;
@@ -100,12 +119,38 @@ export function OperationDecision({ operation, refresh, owner }: { operation: Op
   const transferPanel = transfer ? <div className="foreground-transfer" data-transfer-state={transfer.state}><strong>Continue in background</strong><p className="muted">{transfer.state === 'PENDING' ? <>The foreground wait ended. The original process is under background custody while you choose; without a choice it is stopped after one minute. Continuing never promises survival after Gen closes; the background deadline is {new Date(transfer.deadlineMs).toLocaleString()}.</> : transfer.state === 'CONTINUED' ? 'The process continues in the background. It does not survive Gen closing unless a separately approved supervisor is proven.' : transfer.state === 'TERMINATED' ? 'The process was asked to stop.' : transfer.state === 'SUPERSEDED' ? 'The process finished before a transfer choice was needed.' : 'Nobody chose in time, so the process was stopped.'}</p>{transfer.state === 'PENDING' && <div className="decision-actions"><button type="button" className="quiet" disabled={busy} onClick={() => void decideTransfer('terminate')}>Terminate process</button><button type="button" className="primary" disabled={busy} onClick={() => void decideTransfer('continue')}>Continue in background</button></div>}</div> : null;
   if (operation.status === 'succeeded' || operation.status === 'failed' || operation.status === 'cancelled') {
     const status = operation.status === 'succeeded' ? 'Succeeded' : operation.status === 'failed' ? 'Failed' : 'Cancelled';
-    return <section className="decision operation-outcome" data-operation-id={operation.id} data-operation-status={operation.status} aria-label="Operation outcome">{transferPanel}<details className="operation-receipt"><summary>
-      {operation.status === 'succeeded' ? <Check size={15} aria-hidden="true" /> : operation.status === 'failed' ? <X size={15} aria-hidden="true" /> : <CircleStop size={15} aria-hidden="true" />}
-      <span className="operation-outcome-status">{status}</span><span className="operation-outcome-caption">{caption}</span><ChevronDown size={14} className="operation-outcome-chevron" aria-hidden="true" />
+    return <section className="decision is-done operation-outcome" data-operation-id={operation.id} data-operation-status={operation.status} aria-label="Operation outcome">{transferPanel}<details className="operation-receipt"><summary>
+      {operation.status === 'succeeded' ? <Check size={14} aria-hidden="true" /> : operation.status === 'failed' ? <X size={14} aria-hidden="true" /> : <CircleStop size={14} aria-hidden="true" />}
+      <span className={operation.status === 'succeeded' ? 'sr-only' : 'operation-outcome-status'}>{status}</span><span className="operation-outcome-caption">{caption}</span><ChevronDown size={14} className="operation-outcome-chevron" aria-hidden="true" />
     </summary><div className="operation-receipt-evidence"><p>{caption}</p><OperationExecutionPolicy kind={operation.kind}/><details><summary>Changes and preconditions</summary><pre>{JSON.stringify({ description: operation.description, kind: operation.kind, args: operation.args, resources: operation.resourceIds, preconditions: operation.preconditions }, null, 2)}</pre></details>{operation.result !== undefined && <details><summary>Executor result</summary><pre>{display(operation.result)}</pre></details>}{operation.error && <p className="error-text">{operation.error}</p>}<ActionDetails threadId={operation.threadId} invocationId={`operation:${operation.id}@${operation.revision}`} observationKey={observationKey} /><OperationExecutionReviewPanel operation={operation} owner={owner} lazy /></div></details></section>;
   }
-  return <section className="decision" data-operation-id={operation.id} aria-label={approve ? 'Operation approval' : 'Operation outcome'}>{transferPanel}<header><span className="pending-dot" /><strong>{reconcile ? 'Check what happened' : caption}</strong><span className="badge">{approve ? 'Approval needed' : operation.status}</span></header>{reconcile && <p>{caption}</p>}<OperationExecutionPolicy kind={operation.kind}/>{approve && operation.kind === 'repository.test' && <OperationProjectTrust key={trustKey} operation={operation} owner={owner} ownerKey={trustKey} onReady={setProjectTrust}/>}{operation.kind === 'repository.test' && (operation.status === 'running' || operation.status === 'prepared' && operation.approved) && <OperationProjectTrustStatus key={trustKey} operation={operation} owner={owner} ownerKey={trustKey}/>}{operation.error && <p className="error-text">{operation.error}</p>}<details className="operation-details"><summary>Details</summary><details><summary>Changes and preconditions</summary><pre>{JSON.stringify({ description: operation.description, kind: operation.kind, args: operation.args, resources: operation.resourceIds, preconditions: operation.preconditions }, null, 2)}</pre></details>{operation.result !== undefined && <details><summary>Executor result</summary><pre>{display(operation.result)}</pre></details>}<ActionDetails threadId={operation.threadId} invocationId={`operation:${operation.id}@${operation.revision}`} observationKey={observationKey} /><OperationExecutionReviewPanel operation={operation} owner={owner} refreshToken={projectTrust}/></details>{reconcile && <p className="muted">{unresolved ? 'The result is still unknown. Inspect again, or mark it failed or cancelled to continue.' : 'It is unclear whether this finished. Inspecting only looks; it never runs it again.'}</p>}{error && <p role="status" className="error-text">{error}</p>}{(approve || reconcile) && <div className="decision-actions">{approve && <button className="quiet" aria-label="Decline operation" disabled={busy} onClick={() => void execute('operation.reject')}>Decline</button>}<button className={approve ? 'primary' : 'secondary'} aria-label={approve && !busy ? 'Approve operation' : undefined} disabled={busy || approve && !trustReady} onClick={() => void execute(reconcile ? 'operation.reconcile' : 'operation.approve')}>{busy ? 'Checking…' : reconcile ? 'Inspect outcome' : 'Approve'}</button>{reconcile && unresolved && <><button className="quiet" disabled={busy} onClick={() => void execute('operation.reconcile', 'cancelled')}>Mark outcome cancelled</button><button className="quiet" disabled={busy} onClick={() => void execute('operation.reconcile', 'failed')}>Mark outcome failed</button></>}</div>}</section>;
+  return <section className="decision is-open" data-operation-id={operation.id} aria-label={approve ? 'Operation approval' : 'Operation outcome'}>
+    {transferPanel}
+    <div className="decision-row">
+      <span className="pending-dot" data-running={operation.status === 'running'} />
+      <div className="decision-title">
+        <button type="button" aria-expanded={open} aria-controls={detailsId} onClick={() => setOpen(!open)}><strong>{caption}</strong><ChevronDown size={14} aria-hidden="true" /></button>
+        <OperationExecutionPolicy kind={operation.kind}/>
+        {reconcile && <p className="muted">{unresolved ? 'The result is still unknown. Inspect again, or mark it failed or cancelled to continue.' : 'It is unclear whether this finished. Inspecting only looks; it never runs it again.'}</p>}
+      </div>
+      {approve || reconcile ? <div className="decision-actions">
+        {approve && <button className="quiet" aria-label="Decline operation" disabled={busy} onClick={() => void execute('operation.reject')}>Decline</button>}
+        {reconcile && unresolved && <><button className="quiet" disabled={busy} onClick={() => void execute('operation.reconcile', 'cancelled')}>Mark outcome cancelled</button><button className="quiet" disabled={busy} onClick={() => void execute('operation.reconcile', 'failed')}>Mark outcome failed</button></>}
+        <button className={approve ? 'primary' : 'secondary'} aria-label={approve && !busy ? 'Approve operation' : undefined} disabled={busy || approve && !trustReady} onClick={() => void execute(reconcile ? 'operation.reconcile' : 'operation.approve')}>{busy ? 'Checking…' : reconcile ? 'Inspect outcome' : 'Approve'}</button>
+      </div> : <span className="muted">{operation.status === 'running' ? 'Running' : 'Approved'}</span>}
+    </div>
+    {approve && operation.kind === 'repository.test' && <OperationProjectTrust key={trustKey} operation={operation} owner={owner} ownerKey={trustKey} onReady={setProjectTrust}/>}
+    {operation.kind === 'repository.test' && (operation.status === 'running' || operation.status === 'prepared' && operation.approved) && <OperationProjectTrustStatus key={trustKey} operation={operation} owner={owner} ownerKey={trustKey}/>}
+    {operation.error && <p className="error-text">{operation.error}</p>}
+    {error && <p role="status" className="error-text">{error}</p>}
+    <div className="operation-details" id={detailsId} hidden={!open}>
+      <dl>{Object.entries(operation.args).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{Array.isArray(value) ? value.map(display).join('\n') : display(value)}</dd></div>)}</dl>
+      <details><summary>Changes and preconditions</summary><pre>{JSON.stringify({ description: operation.description, kind: operation.kind, args: operation.args, resources: operation.resourceIds, preconditions: operation.preconditions }, null, 2)}</pre></details>
+      {operation.result !== undefined && <details><summary>Executor result</summary><pre>{display(operation.result)}</pre></details>}
+      <ActionDetails threadId={operation.threadId} invocationId={`operation:${operation.id}@${operation.revision}`} observationKey={observationKey} />
+      <OperationExecutionReviewPanel operation={operation} owner={owner} refreshToken={projectTrust}/>
+    </div>
+  </section>;
 }
 
 

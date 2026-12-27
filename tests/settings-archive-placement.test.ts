@@ -29,10 +29,10 @@ const render = (data: Parameters<typeof SettingsView>[0]['data']) =>
   }));
 
 describe('archive empty state renders in place inside About', () => {
-  it('empty-0: dashed card with No archived threads, no count chip', () => {
+  it('empty-0: the row says None and nothing else', () => {
     const html = render(base);
-    expect(html).toContain('settings-empty-card');
-    expect(html).toContain('No archived threads.');
+    expect(html).toContain('None');
+    expect(html).not.toContain('settings-empty-card');
     expect(html).not.toContain('0 archived');
   });
   it('empty-but-count>0: unavailable copy in the card, chip kept', () => {
@@ -41,11 +41,11 @@ describe('archive empty state renders in place inside About', () => {
     expect(html).toContain('3 archived');
     expect(html).not.toContain('No archived threads.</p>');
   });
-  it('card renders inside the archive row group before Open-source notices', () => {
-    const html = render(base);
+  it('card renders inside the archive group before Open-source notices', () => {
+    const html = render({ ...base, counts: { ...base.counts, archivedThreads: 3 } });
     const cardAt = html.indexOf('settings-empty-card');
     const noticesAt = html.indexOf('data-setting-id="open-source-notices"');
-    const groupAt = html.indexOf('settings-row-group');
+    const groupAt = html.indexOf('settings-box');
     expect(groupAt).toBeGreaterThan(-1);
     expect(groupAt).toBeLessThan(cardAt);
     expect(cardAt).toBeLessThan(noticesAt);

@@ -15,10 +15,10 @@
 .sidebar .thread-list { display:flex; flex-direction:column; flex:1; min-height:0; padding-bottom:8px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; }
 .sidebar .thread-list::-webkit-scrollbar { display:none; }
 .sidebar .thread-list:focus-visible { outline:1px solid var(--ui-focus-ring); outline-offset:-1px; }
-.sidebar-thread-row { position:relative; flex:none; margin-bottom:2px; border-radius:8px; transition:background-color var(--ui-motion-hover) var(--ui-ease-move); }
+.sidebar-thread-row { position:relative; flex:none; margin-bottom:1px; border-radius:8px; transition:background-color var(--ui-motion-hover) var(--ui-ease-move); }
 .sidebar-thread-row:hover { background:var(--subtle); }
 .sidebar-thread-row.active { background:var(--selection-bg); transition-duration:var(--ui-motion-status); }
-.sidebar .thread-item { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:3px; width:100%; padding:7px 10px 8px; border-radius:inherit; text-align:left; }
+.sidebar .thread-item { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; gap:1px; width:100%; padding:5px 10px 6px; border-radius:inherit; text-align:left; }
 .sidebar .thread-item:active { transform:none; }
 .sidebar .thread-item:focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:-2px; }
 .thread-item-top { display:flex; align-items:center; gap:7px; min-width:0; height:16px; color:var(--muted); font-size:12px; line-height:16px; }

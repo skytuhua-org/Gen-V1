@@ -42,7 +42,7 @@ async function fixture(page: Page, options: { conflictOnce?: boolean; malformedO
 			body: `<html><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${fixtureRoot}/tests/e2e/settings-file-policy-fixture.tsx');</script></body></html>`,
 		}));
 	await page.goto("/settings-policy-check");
-	await expect(page.getByText("Protected files")).toBeVisible();
+	await expect(page.getByRole("region", { name: "Protected files" })).toBeVisible();
 	return policies;
 }
 

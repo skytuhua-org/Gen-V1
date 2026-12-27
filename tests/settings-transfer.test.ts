@@ -144,7 +144,7 @@ describe('parseSettingsFile issues and old settings file import', () => {
 
 describe('round trip and diff', () => {
   it('ignores an imported shortcut that collides with an unchanged current binding', () => {
-    const parsed = parseSettingsFile(file({ density: 'compact', keybindings: { newThread: 'ctrl+k' } } as never));
+    const parsed = parseSettingsFile(file({ density: 'touch', keybindings: { newThread: 'ctrl+k' } } as never));
     if (!parsed.ok) throw Error('parse failed');
     const diff = diffSettings({ theme: 'dark', preferences: DEFAULT_PREFERENCES }, parsed);
     expect(diff.changes.map(change => change.key)).toEqual(['density']);
@@ -170,7 +170,7 @@ describe('round trip and diff', () => {
     expect(diff.issues).toHaveLength(2);
   });
   it('build → parse → diff reproduces every changed portable key', () => {
-    const source = { ...DEFAULT_PREFERENCES, density: 'compact' as const, wordWrap: false, contrast: 'high' as const, diffColors: 'blue-orange' as const, notificationPreview: 'private' as const, keybindings: { ...DEFAULT_PREFERENCES.keybindings, search: 'Ctrl+Alt+K' } };
+    const source = { ...DEFAULT_PREFERENCES, density: 'touch' as const, wordWrap: false, contrast: 'high' as const, diffColors: 'blue-orange' as const, notificationPreview: 'private' as const, keybindings: { ...DEFAULT_PREFERENCES.keybindings, search: 'Ctrl+Alt+K' } };
     const text = buildSettingsFile({ theme: 'light', preferences: source, now: new Date('2026-11-22T00:00:00Z') });
     const parsed = parseSettingsFile(text);
     if (!parsed.ok) throw Error('parse failed');
@@ -182,7 +182,7 @@ describe('round trip and diff', () => {
     expect(patch.theme).toBe('light');
   });
   it('counts unchanged entries', () => {
-    const parsed = parseSettingsFile(file({ density: 'comfortable', wordWrap: true }));
+    const parsed = parseSettingsFile(file({ density: 'compact', wordWrap: true }));
     if (!parsed.ok) throw Error('parse failed');
     expect(diffSettings({ theme: 'dark', preferences: DEFAULT_PREFERENCES }, parsed).unchanged).toBe(3);
   });

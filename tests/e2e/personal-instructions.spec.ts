@@ -123,7 +123,7 @@ test('revert restores the stored text and the off switch dims the editor', async
   await expect(revert).toBeEnabled();
   await revert.click();
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
-  await expect(revert).toBeDisabled();
+  await expect(revert).toHaveCount(0);
   await page.getByRole('switch', {name: 'Use personal instructions', exact: true}).click();
   await expect(host.editor).toHaveAttribute('data-off', 'true');
   await expect(page.getByText('Off. Saved text is kept but not sent.')).toBeVisible();

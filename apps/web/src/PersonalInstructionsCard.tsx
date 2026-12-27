@@ -41,9 +41,9 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     }
     else loaded.current = {digest: next.digest, text: next.text};
   }, [desktop]);
-  useEffect(() => { void reload().catch(cause => setError(cause instanceof Error ? cause.message : 'Personal instructions unavailable')); }, [reload]);
+  useEffect(() => { void reload().catch(() => setError('Your instructions could not be loaded.')); }, [reload]);
   useEffect(() => {
-    const onFocus = () => void reload(true).catch(cause => setError(cause instanceof Error ? cause.message : 'Personal instructions unavailable'));
+    const onFocus = () => void reload(true).catch(() => setError('Your instructions could not be loaded.'));
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [reload]);
@@ -65,7 +65,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     } finally { setSaving(false); }
   };
 
-  return <section className="settings-card personal-instructions" data-setting-id="harness-personal-instructions">
+  return <section className="settings-box personal-instructions" data-setting-id="harness-personal-instructions">
     <div className="settings-row personal-instructions-head">
       <div className="settings-row-copy">
         <h2>Personal instructions</h2>
@@ -79,18 +79,18 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
       onChange={event => { setDraft(event.target.value); setSaved(false); }}
       onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 's') { event.preventDefault(); void save(); } }}/>
     {!enabled && <p className="personal-instructions-off">Off. Saved text is kept but not sent.</p>}
-    <div className="personal-instructions-footer">
+    {(dirty || over || desktop?.personalInstructions) && <div className="personal-instructions-footer">
       <span id="personal-instructions-counter" className={`personal-instructions-counter${over ? ' over' : bytes >= LIMIT * .9 ? ' warn' : ''}`} role="status" aria-live="polite">{bytes >= LIMIT * .9 && `${kb(bytes)} of ${kb(LIMIT)}${over ? ' · too long' : ''}`}</span>
       <span className="personal-instructions-actions">
-        {desktop?.personalInstructions && <><button type="button" className="secondary" onClick={() => void desktop.personalInstructions!('open').catch(cause => setError(String(cause)))}>Open file</button>
-        <button type="button" className="secondary" onClick={() => void desktop.personalInstructions!('reveal').catch(cause => setError(String(cause)))}>Show in folder</button></>}
-        <button type="button" className="secondary" disabled={!dirty || saving} onClick={() => { if (view) { loaded.current = {digest: view.digest, text: view.text}; setDraft(view.text); setConflict(false); } }}>Revert</button>
-        <button type="button" className="primary" disabled={!dirty || over || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
+        {desktop?.personalInstructions && <><button type="button" className="quiet" onClick={() => void desktop.personalInstructions!('open').catch(cause => setError(String(cause)))}>Open file</button>
+        <button type="button" className="quiet" onClick={() => void desktop.personalInstructions!('reveal').catch(cause => setError(String(cause)))}>Show in folder</button></>}
+        {(dirty || over) && <><button type="button" className="quiet" disabled={!dirty || saving} onClick={() => { if (view) { loaded.current = {digest: view.digest, text: view.text}; setDraft(view.text); setConflict(false); } }}>Revert</button>
+        <button type="button" className="primary" disabled={!dirty || over || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button></>}
       </span>
-    </div>
-    <p className="personal-instructions-status">
+    </div>}
+    {(error || saved) && <p className="personal-instructions-status">
       {error && <span id="personal-instructions-error" role="alert" className="error-text">{error}</span>}
       {saved && !error && <span className="personal-instructions-saved"><Check size={14}/> Saved</span>}
-    </p>
+    </p>}
   </section>;
 }

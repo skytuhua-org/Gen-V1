@@ -1,5 +1,4 @@
 import {useEffect,useRef,useState} from 'react';
-import {Globe} from 'lucide-react';
 import {ApiError,getNetworkProxy,removeNetworkProxy,saveNetworkProxy} from './api';
 import {settingsOperation} from './settings-operations';
 import type {NetworkProxyPublicState} from '../../../packages/contracts/network-proxy';
@@ -43,10 +42,8 @@ export function NetworkProxySettings(){
   catch(cause){if(!mounted.current)return;if(cause instanceof ApiError&&cause.code==='NETWORK_PROXY_CHANGED'){await load().catch(()=>{});}setProblem(cause instanceof Error?cause.message:'The proxy could not be removed.');}
   finally{if(mounted.current)setBusy(false);}
  };
- return <section className="settings-card network-proxy-card" aria-labelledby="network-proxy-heading">
-  <h2 id="network-proxy-heading"><Globe size={16} aria-hidden="true"/> Network proxy</h2>
-  <p className="settings-card-intro">Used for the browser, sign-in and model traffic.</p>
-  <p className="network-proxy-status" role="status">{notice||(loading?'Loading…':state?.url?'Configured':'Not configured')}</p>
+ return <section className="network-proxy-card" aria-labelledby="network-proxy-heading">
+  <div className="settings-row"><div className="settings-row-copy"><h2 id="network-proxy-heading">Network proxy</h2><p>For the browser, sign-in and model traffic.</p></div><div className="settings-inline-controls"><span className="settings-state" role="status">{notice||(loading?'Loading…':state?(state.url?'On':'Off'):'')}</span>{state&&!loading&&!editing&&<button type="button" className="secondary" disabled={busy} onClick={enter}>{state.url?'Change':'Set up'}</button>}</div></div>
   {problem&&<p className="error-text" role="alert">{problem}</p>}
   {state&&!loading&&<>
    {editing?<form autoComplete="off" onSubmit={event=>{event.preventDefault();void save();}}>
@@ -57,11 +54,7 @@ export function NetworkProxySettings(){
     {validation()&&<p className="error-text" role="status">{validation()}</p>}
     <div className="settings-inline-controls"><button className="primary" disabled={busy||!!validation()}>{busy?'Saving…':'Save proxy'}</button><button type="button" className="secondary" disabled={busy} onClick={cancel}>Cancel</button></div>
    </form>:<>
-    <div className="settings-card-row"><div><strong>{state.url??'No proxy configured'}</strong><p>{state.url?(state.hasCredentials?'Authenticated endpoint':'Endpoint')+(state.bypass.length?` · ${state.bypass.length} bypass ${state.bypass.length===1?'entry':'entries'}`:''):'Traffic connects directly.'}</p></div>
-     <button type="button" className="secondary" disabled={busy} onClick={enter}>{state.url?'Change proxy URL':'Configure proxy'}</button></div>
-    {state.hasCredentials&&<p className="muted">Credentials saved</p>}
-    <p className="muted">Local connections always bypass the proxy{state.mandatoryBypass.length?` (${state.mandatoryBypass.join(', ')})`:''}.</p>
-    {state.url&&(confirming?<div className="settings-inline-controls"><button className="secondary" disabled={busy} onClick={()=>void remove()}>Confirm removal</button><button type="button" className="secondary" disabled={busy} onClick={()=>setConfirming(false)}>Keep proxy</button></div>:<button type="button" className="secondary" disabled={busy} onClick={()=>setConfirming(true)}>Remove proxy</button>)}
+    {state.url&&<div className="settings-card-row"><div><strong>{state.url}</strong><p>{[state.hasCredentials&&'Credentials saved',state.bypass.length>0&&`${state.bypass.length} direct ${state.bypass.length===1?'address':'addresses'}`,'Local connections stay direct'].filter(Boolean).join(' · ')}</p></div>{confirming?<div className="settings-inline-controls"><button className="secondary" disabled={busy} onClick={()=>void remove()}>Confirm removal</button><button type="button" className="secondary" disabled={busy} onClick={()=>setConfirming(false)}>Keep proxy</button></div>:<button type="button" className="secondary" disabled={busy} onClick={()=>setConfirming(true)}>Remove proxy</button>}</div>}
    </>}
   </>}
  </section>;

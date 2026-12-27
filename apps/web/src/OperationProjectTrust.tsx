@@ -63,7 +63,7 @@ export function OperationProjectTrust({ operation, owner, ownerKey, onReady }: {
     {loading && <p role="status" className="muted">Reading the current project trust requirement…</p>}
     {error && <p role="status" className="error-text">Project trust could not be reviewed. {error}</p>}
     {actionError && <p role="status" className="error-text">{actionError}</p>}
-    {current && <><strong>{labels[current.current.decision]}</strong><p className="muted">Trust applies to these reviewed bytes. Each operation still requires its own approval.</p>
+    {current && <><strong>{labels[current.current.decision]}</strong>{current.current.decision !== 'trusted' && <p className="muted">Review the files before you approve.</p>}
       <div className="decision-actions"><button type="button" className="secondary" disabled={busy} onClick={() => { setActionError(''); setHostSelected(false); setOpen(true); }}>Review project trust</button>
         {current.current.decision === 'trusted' && <button type="button" className="quiet" disabled={busy} onClick={() => void act('revoke')}>Revoke project trust</button>}</div></>}
     <button type="button" className="quiet" disabled={loading || busy} onClick={() => void load()}>Reload project trust</button>

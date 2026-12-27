@@ -3,7 +3,7 @@ import {registerEditorHandoff} from './editor-handoff';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {notifyAccountAuthChanged,onAccountCatalogChanged,mergeAccountModels} from './account-api';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
-import { Check, MoreHorizontal, RotateCcw, Search } from 'lucide-react';
+import { Check, MoreHorizontal, RotateCcw, Search, ChevronRight } from 'lucide-react';
 import type { ModelInfo, Snapshot } from '../../../packages/contracts';
 import { getPreferences, DEFAULT_PREFERENCES, type UiPreferences } from '../../../packages/contracts/preferences';
 import { Select } from '../../../packages/ui-shell/Select';
@@ -107,6 +107,10 @@ function SpellcheckLanguageControl({ title, preferences, update, busy, desktop }
   const options = [{ value: '', label: 'Match system' }, ...[...labels].sort((a, b) => a.label.localeCompare(b.label)).map(({ tag, label }) => ({ value: tag, label: collisions.has(tag) ? `${label} (${tag})` : label }))];
   return <Select aria-label={title} disabled={busy} value={preferences.spellcheckLanguage ?? ''} onValueChange={next => void update({ spellcheckLanguage: next === '' ? null : next })} options={options}/>;
 }
+/** A long form stays one row until it is opened. */
+function SettingsFold({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
+  return <details className="settings-fold" data-setting-id={id}><summary><h2>{title}</h2><ChevronRight size={14} aria-hidden="true"/></summary>{children}</details>;
+}
 export interface SettingsActions {
   environmentSettings?: ReactNode;
   modelError: string; refresh: () => Promise<void>; loadModels: (refresh?: boolean, target?: AccountAuthTarget) => Promise<void>;
@@ -156,7 +160,6 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
       } finally { setRemoving(null); }
     });
   };
-  if (groups.length === 0) return <p className="settings-empty">None yet.</p>;
   return <>{groups.map(group => {
     const count = group.grants.length;
     const ownerCount = new Set(group.grants.map(grant => grant.threadId)).size;
@@ -169,10 +172,10 @@ function GrantResources({resources, busy, setBusy, setError, refresh}: {resource
     return <div key={group.key} ref={element => { if (element) rows.current.set(group.key, element); else rows.current.delete(group.key); }} className={`grant-row${removing === group.key ? ' removing' : ''}`}>
       <div className="grant-main">
         <strong>{group.label}{count > 1 && <span className="grant-count">×{count}</span>}</strong>
-        <span className="grant-owners" title={ownerLabel}>{ownerLabel}</span>
-        <span>{group.kind} · {group.writable ? 'Edits with approval' : 'Read only'}</span>
-        <code>{group.path}</code>
+        <span className="grant-path" title={`${group.path}
+Used in ${ownerLabel}`}>{group.path}</span>
       </div>
+      <span className="settings-state">{group.writable ? 'Edits with approval' : 'Read only'}</span>
       <ActionMenu label={`${group.label} options`} icon={<MoreHorizontal size={14} aria-hidden="true"/>} iconOnly open={menu === group.key} onOpenChange={open => setMenu(open ? group.key : null)} disabled={busy} items={items}/>
       {confirming === group.key && <div className="grant-confirm" role="group" aria-label={`Remove ${group.label}?`} onKeyDown={event => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); collapseConfirm(group.key); return; }
@@ -244,6 +247,7 @@ export function SettingsView({data, modelError, refresh, loadModels, addResource
     const frame = requestAnimationFrame(() => {
       const node = viewport.querySelector<HTMLElement>(`[data-setting-id="${CSS.escape(pendingTarget)}"]`);
       if (!node) { viewport.tabIndex = -1; viewport.focus(); setPendingTarget(null); return; }
+      for (let fold = node.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
       let focusTarget = [node, ...node.querySelectorAll<HTMLElement>(SETTINGS_FOCUSABLE)].find(element => element.matches(SETTINGS_FOCUSABLE) && isVisibleEnabledControl(element));
       if (!focusTarget) { node.tabIndex = -1; focusTarget = node; }
       const targetRect = focusTarget.getBoundingClientRect(), bounds = viewport.getBoundingClientRect();
@@ -298,7 +302,7 @@ export function SettingsView({data, modelError, refresh, loadModels, addResource
     if (preferenceRows[id]!.desktopOnly && !desktop) return null;
     return row(id, <PreferenceControl item={{id, title: rowTitle(id)}} preferences={preferences} update={update} busy={busy} disabled={disabled}/>, description);
   };
-  const advanced = (children: ReactNode) => <details className="settings-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary>Advanced</summary>{children}</details>;
+  const advanced = (children: ReactNode) => <details className="settings-advanced" open={advancedOpen} onToggle={event => setAdvancedOpen(event.currentTarget.open)}><summary>Advanced</summary><div className="settings-box">{children}</div></details>;
   const previewSound = async () => { const Audio = window.AudioContext; if (!Audio) return; const context = new Audio(); try { const tone = context.createOscillator(), gain = context.createGain(); tone.type = 'sine'; tone.frequency.value = 660; gain.gain.setValueAtTime(0, context.currentTime); gain.gain.linearRampToValueAtTime(preferences.notificationVolume * .12, context.currentTime + .025); gain.gain.exponentialRampToValueAtTime(.0001, context.currentTime + .25); tone.connect(gain).connect(context.destination); tone.start(); tone.stop(context.currentTime + .28); tone.onended = () => { void context.close(); }; } catch { await context.close(); } };
   const hours = preferences.notificationQuietHours;
   const projectDefaultRecords = <div className="settings-records">{Object.entries(preferences.projectModelDefaults).map(([key, entry]) => { const projectId = (() => { try { const parsed: unknown = JSON.parse(key); return Array.isArray(parsed) && typeof parsed[parsed.length - 1] === 'string' ? parsed[parsed.length - 1] as string : key; } catch { return key; } })(); const name = data.projects.find(project => project.id === projectId)?.name; return <div key={key} className="settings-record-line"><strong title={name ? undefined : key}>{name ?? <span className="muted" title={key}>{key}</span>}</strong><span>{entry.modelId} · {entry.thinkingLevel ?? 'Model default'}</span><button type="button" className="quiet" aria-label={`Remove project default for ${name ?? projectId}`} disabled={busy} onClick={() => { const next = { ...preferences.projectModelDefaults }; delete next[key]; void persist({ preferences: { projectModelDefaults: next } }); }}><RotateCcw size={13} aria-hidden="true"/></button></div>; })}</div>;
@@ -308,13 +312,13 @@ export function SettingsView({data, modelError, refresh, loadModels, addResource
     if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
     if (cancelShortcutCapture(event.target)) { event.preventDefault(); event.stopPropagation(); }
   }} onKeyDown={event => { if (searching && !event.nativeEvent.isComposing && matchesShortcut(event, chordFor('settings-clear-search'))) { event.preventDefault(); event.stopPropagation(); setQuery(''); } }}>
-    <aside className="settings-navigation"><label className="settings-search"><Search size={14}/><input type="search" aria-label="Search all settings" placeholder="Search settings" value={query} onChange={event => setQuery(event.target.value)}/></label>
+    <aside className="settings-navigation"><label className="settings-search"><Search size={14}/><input type="search" aria-label="Search all settings" placeholder="Search" value={query} onChange={event => setQuery(event.target.value)}/></label>
       <div className="settings-section-select"><Select aria-label="Settings section" value={section} options={SETTINGS_SECTIONS.map(([value, label]) => ({value, label}))} onValueChange={chooseSection}/></div>
       <nav ref={navigation} role="tablist" aria-orientation="vertical" aria-label="Settings sections" onKeyDown={event => { if (event.nativeEvent.isComposing) return; const intent = matchesShortcut(event, chordFor('settings-next-section')) ? 'next' : matchesShortcut(event, chordFor('settings-previous-section')) ? 'previous' : matchesShortcut(event, chordFor('settings-first-section')) ? 'first' : matchesShortcut(event, chordFor('settings-last-section')) ? 'last' : null; if (!intent) return; const buttons = [...event.currentTarget.querySelectorAll('button')], index = buttons.indexOf(document.activeElement as HTMLButtonElement); event.preventDefault(); const target = buttons[intent === 'first' ? 0 : intent === 'last' ? buttons.length - 1 : (index + (intent === 'next' ? 1 : -1) + buttons.length) % buttons.length]; if (!target) return; target.click(); target.focus(); }}>
         {SETTINGS_SECTIONS.map(([id, label]) => {const selectedTab = !searching && section === id, tabStop = searching ? id === 'general' : selectedTab;return <button type="button" role="tab" id={'settings-tab-' + id} aria-controls="settings-panel" aria-selected={selectedTab} tabIndex={tabStop ? 0 : -1} key={id} className={selectedTab ? 'selected' : ''} onClick={() => chooseSection(id)} aria-current={selectedTab ? 'page' : undefined}><span>{label}</span></button>;})}
       </nav>
     </aside>
-    <div ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><h1>{searching ? `Search results (${results.length})` : SETTINGS_SECTIONS.find(([id]) => id === section)![1]}</h1><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
+    <div ref={content} className="settings-content" aria-label="Settings content" role="tabpanel" id="settings-panel" aria-labelledby={'settings-tab-' + section}><div className="settings-page-heading"><h1 className="sr-only">{searching ? `Search results (${results.length})` : SETTINGS_SECTIONS.find(([id]) => id === section)![1]}</h1><span className="settings-save-state" data-state={busy ? 'saving' : saved ? 'saved' : 'idle'} role="status">{busy ? 'Saving…' : saved ? <><Check size={12}/>Saved</> : null}</span></div>
       {error && <p role="status" className="notice error-text">{error}</p>}
       {searching && <>
         <div className="settings-results">
@@ -325,10 +329,12 @@ export function SettingsView({data, modelError, refresh, loadModels, addResource
       <div style={{display: searching ? 'none' : 'contents'}}>
       {section === 'general' && <>
         {newTaskModelError && <p role="status" className="error-text">{newTaskModelError}</p>}
+        <div className="settings-box">
         {row('default-model', <div className="settings-inline-controls"><Select aria-label="Default model" disabled={busy || newTaskModels.length === 0} value={data.settings.modelId ?? ''} options={[{ value: '', label: 'Select model', disabled: true }, ...newTaskModels.map(model => ({ value: model.id, label: model.name }))]} onValueChange={modelId => void persist({ modelId })}/><button type="button" className="secondary" aria-label="Refresh models" disabled={busy} onClick={() => void refreshModels(true)}>Refresh</button></div>, 'For new threads.')}
         {preference('send-shortcut')}
         {preference('composer-spellcheck')}
         {preference('thread-notifications')}
+        </div>
         {advanced(<>
           {desktop && <StartupSettings/>}
           {desktop && preference('keep-awake-tasks', <span className={`settings-power-status settings-power-${powerState?.state ?? 'off'}`} role="status" aria-live="polite"><span className="settings-power-dot" aria-hidden="true"/>{powerLabel}</span>)}
@@ -340,29 +346,30 @@ export function SettingsView({data, modelError, refresh, loadModels, addResource
           {desktop && row('notification-quiet-hours', <button type="button" role="switch" className="settings-switch" aria-label="Quiet hours" aria-checked={hours.enabled} aria-disabled={busy || undefined} onClick={() => { if (!busy) void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } }); }}><span/></button>, 'No popups or sound during these hours.')}
           {desktop && hours.enabled && <div className="settings-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label></div>}
           <div className="settings-row-reveal" data-open={preferences.composerSpellcheck} inert={!preferences.composerSpellcheck}>{row('spellcheck-language', <SpellcheckLanguageControl title={rowTitle('spellcheck-language')} preferences={preferences} update={update} busy={busy} desktop={desktop}/>)}</div>
-          <h2 className="settings-subheading">Keyboard shortcuts</h2>
+          <SettingsFold title="Keyboard shortcuts">
           {EDITABLE_BINDINGS.map(({ preference: action, label }) => <Fragment key={action}>{row(`harness-keybinding-${action}`, <ShortcutInput action={action} label={label} value={keybindingsForPlatform[action]} bindings={keybindingsForPlatform} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/>)}</Fragment>)}
           <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={keybindingsForPlatform} exclude={EDITABLE_BINDINGS.map(binding => binding.preference)}/></div>
+          </SettingsFold>
         </>)}
       </>}
       {section === 'appearance' && <AppearanceSettings preferences={preferences} theme={data.settings.theme} busy={busy} save={(patch, theme) => persist({ preferences: patch, ...(theme ? { theme } : {}) })} advanced={advanced}/>}
       {section === 'agent' && <>
         <PersonalInstructionsCard enabled={preferences.personalInstructionsEnabled} update={patch => void update(patch)} desktop={desktop?.bridge}/>
-        <div className="settings-row-group">{row('project-overview', <button type="button" className="secondary" onClick={addResource}>Add</button>)}{grantRecords}</div>
+        <div className="settings-box">{row('project-overview', <div className="settings-inline-controls">{!data.resources.length && <span className="settings-state">None yet</span>}<button type="button" className="secondary" onClick={addResource}>Add</button></div>)}{data.resources.length > 0 && grantRecords}</div>
         <div data-setting-id="harness-skills"><SkillLibrary snapshot={data} refresh={guardedRefresh} busy={busy}/></div>
         <div data-setting-id="harness-integrations"><IntegrationSettings/></div>
         {advanced(<>
-          <AgentFileProtection projects={data.projects.map(project => ({id: `project:${project.id}`, label: project.name}))} busy={busy}/>
-          <div data-setting-id="harness-runtime">{environmentSettings ?? <p className="settings-card-intro">Environment variables are unavailable here.</p>}</div>
+          <SettingsFold id="agent-file-protection" title="Protected files"><AgentFileProtection projects={data.projects.map(project => ({id: `project:${project.id}`, label: project.name}))} busy={busy}/></SettingsFold>
+          <SettingsFold id="harness-runtime" title="Environment variables">{environmentSettings ?? <p className="settings-card-intro">Unavailable here.</p>}</SettingsFold>
           <HookSettings/>
           {preference('skill-learning-enabled', data.learning?.supported === false ? 'Unavailable.' : undefined, data.learning?.supported === false)}
           {hasProjectDefaults && <div className="settings-row-group">{row('project-model-defaults', null)}{projectDefaultRecords}</div>}
         </>)}
       </>}
       {section === 'about' && <>
-        <div data-setting-id="app-version"><p className="settings-version">Gen V1 {version} · {desktop ? 'Windows desktop' : 'Browser'}</p><UpdateControl/></div>
-        <div className="settings-row-group">{row('archive', data.counts.archivedThreads > 0 && <span className="settings-value">{data.counts.archivedThreads} archived</span>)}{archiveRecords}</div>
-        {row('open-source-notices', null, 'Gen V1 includes open-source software. The licenses are in THIRD_PARTY_NOTICES.md in the app folder.')}
+        <div className="settings-box" data-setting-id="app-version"><section className="settings-row"><div className="settings-row-copy"><h2>Version</h2></div><span className="settings-state">{version} · {desktop ? 'Windows app' : 'Browser'}</span></section><UpdateControl/></div>
+        <div className="settings-box">{row('archive', <span className="settings-state">{data.counts.archivedThreads > 0 ? `${data.counts.archivedThreads} archived` : 'None'}</span>)}{data.counts.archivedThreads > 0 && archiveRecords}
+        {row('open-source-notices', null, 'Gen V1 includes open-source software. The licenses are in THIRD_PARTY_NOTICES.md in the app folder.')}</div>
         {advanced(<section className="settings-row" data-setting-id="settings-transfer"><SettingsTransfer theme={data.settings.theme} preferences={preferences} persist={persist}/></section>)}
       </>}
       </div>

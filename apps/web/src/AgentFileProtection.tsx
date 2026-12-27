@@ -87,10 +87,8 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
   const discard=()=>{setDraft(baseline);setErrors([]);setConflict(false);setStatus('');};
   const reload=()=>{setWorking(true);void open(scope).then(opened=>{if(opened)setStatus('Latest rules loaded.');}).catch(cause=>{if(mounted.current)setStatus(messageOf(cause));}).finally(()=>{if(mounted.current)setWorking(false);});};
 
-  return <section className="settings-card afp" data-setting-id="agent-file-protection">
+  return <section className="afp" aria-label="Protected files">
     <div className="afp-panel" key={scope}>
-      <h2 className="afp-title">Protected files</h2>
-      <p>Files matching these patterns stay hidden from the agent.</p>
       <label className="field">Scope<Select aria-label="Rules scope" disabled={busy||working} value={scope} onValueChange={choose} options={scopes.map(({id,label})=>({value:id,label}))}/></label>
       {scope!=='global'&&<div className="afp-inherited"><h3>Inherited from all local projects</h3>{globalRules.length?<ul>{globalRules.map(rule=><li key={rule}><code>{rule}</code></li>)}</ul>:<p className="settings-empty">No default rules.</p>}</div>}
       <label className="field afp-editor">Deny rules (one pattern per line)<textarea ref={field} data-setting-id="agent-file-deny-rules" aria-describedby="afp-errors afp-hint" aria-invalid={errors.length>0} spellCheck={false} disabled={busy||working} value={draft} onChange={event=>setDraft(event.target.value)} placeholder={'.env\n.env.*\nsecrets/**\n*.pem'}/>

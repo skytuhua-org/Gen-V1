@@ -14,7 +14,7 @@ function AppearanceRow({ id, label, children }: { id: string; label: string; chi
 export function AppearanceSettings({ preferences, theme, busy, save, advanced }: { preferences: UiPreferences; theme: Theme; busy: boolean; save: (patch: Partial<UiPreferences>, theme?: Theme) => Promise<boolean>; advanced: (children: ReactNode) => ReactNode }) {
   const choices = (id: string, key: keyof UiPreferences, label: string, options: readonly (readonly [string, string])[]) => <AppearanceRow id={id} label={label}><Select aria-label={label} value={String(preferences[key])} disabled={busy} options={options.map(([value, text]) => ({ value, label: text }))} onValueChange={value => void save({ [key]: value })}/></AppearanceRow>;
   const toggle = (id: string, label: string, checked: boolean, patch: Partial<UiPreferences>) => <AppearanceRow id={id} label={label}><button type="button" role="switch" className="settings-switch" aria-label={label} aria-checked={checked} aria-disabled={busy || undefined} onClick={() => { if (!busy) void save(patch); }}><span/></button></AppearanceRow>;
-  return <div className="appearance-settings">
+  return <div className="appearance-settings"><div className="settings-box">
     <AppearanceRow id="appearance-theme" label="Theme"><Select aria-label="Theme" disabled={busy} value={theme} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'system', label: 'System' }]} onValueChange={value => void save({}, value as Theme)}/></AppearanceRow>
     <AppearanceRow id="appearance-appearanceAccent" label="Accent"><PickerGroup className="color-swatches" label="Accent" value={preferences.appearanceAccent} pending={busy}
       options={Object.entries(PROJECT_PALETTE).map(([name,color])=>({
@@ -22,7 +22,7 @@ export function AppearanceSettings({ preferences, theme, busy, save, advanced }:
         content:preferences.appearanceAccent === name && <Check size={12} aria-hidden="true"/>,
       }))} onChange={name=>void save({appearanceAccent:name as ProjectAccent})}/></AppearanceRow>
     {choices('appearance-density', 'density', 'Density', [['compact', 'Compact'], ['comfortable', 'Comfortable'], ['touch', 'Touch']])}
-    {choices('chat-width', 'chatWidth', 'Chat width', [['comfortable', 'Narrow (680 px)'], ['wide', 'Wide (760 px)'], ['full', 'Full width']])}
+    {choices('chat-width', 'chatWidth', 'Chat width', [['comfortable', 'Narrow (680 px)'], ['wide', 'Wide (760 px)'], ['full', 'Full width']])}</div>
     {advanced(<>
       {choices('appearance-motion', 'motion', 'Motion', [['system', 'System'], ['reduced', 'Reduced'], ['off', 'Off']])}
       {toggle('appearance-contrast', 'High contrast', preferences.contrast === 'high', { contrast: preferences.contrast === 'high' ? 'normal' : 'high' })}

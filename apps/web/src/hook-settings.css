@@ -1,6 +1,6 @@
 .hook-settings { min-width: 0; }
-.hook-off-note { color: var(--muted); font-size: 12px; margin: 4px 0 8px; }
-.hook-list { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 12px; }
+.hook-settings > .error-text { padding-bottom: 6px; font-size: 12px; }
+.hook-list { display: flex; flex-direction: column; margin: 0 0 6px; }
 .hook-card { border-bottom: 1px solid var(--border); padding: 4px 0; }
 .hook-settings[data-enabled="false"] .hook-card { opacity: .6; }
 .hook-card-head { display: flex; align-items: center; gap: 8px; min-height: 36px; flex-wrap: wrap; }
@@ -20,7 +20,6 @@
 .hook-test-line.hook-danger { color: var(--danger); }
 .hook-test-line.hook-warn { color: var(--warning-fg); }
 .hook-output { max-height: 160px; overflow: auto; margin: 2px 0 8px; padding: 8px; background: var(--subtle); border-radius: var(--control-radius, 6px); font-size: 11px; white-space: pre-wrap; }
-.hook-add { display: inline-flex; align-items: center; gap: 4px; }
 @media (max-width: 640px) { .hook-card-form { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) {
   .hook-edit .hook-chevron { transition: none; transform: none !important; }
