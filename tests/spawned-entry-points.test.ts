@@ -197,12 +197,10 @@ it('accepts the audit-named and indirectly constructed entries explicitly',()=>{
  const paths=new Set(typedInventory.entries.map(entry=>entry.path));
  for(const path of [
   'apps/server/main.ts',
-  'packages/core/windows-appcontainer-launcher.cs',
   'packages/integrations/promptfoo-provider.mjs',
   'packages/integrations/python-entry.py',
   'packages/runtime-login/index.ts',
   'packages/runtime-official/history-command.ts',
-  'packages/runtime/tool-program-worker-child.mjs',
  ])expect(paths.has(path),path).toBe(true);
 });
 
@@ -215,7 +213,6 @@ it('fails closed for an unregistered spawned entry',()=>{
 it('fails closed when an indirectly constructed entry is omitted',()=>{
  for(const path of [
   'apps/server/main.ts',
-  'packages/core/windows-appcontainer-launcher.cs',
   'packages/integrations/promptfoo-provider.mjs',
   'packages/integrations/python-entry.py',
   'packages/runtime-login/index.ts',

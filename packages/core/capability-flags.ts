@@ -63,17 +63,6 @@ const M08_FLAG_KEYS = [
 ] as const;
 type M08FlagKey = (typeof M08_FLAG_KEYS)[number];
 
-const M12_FLAG_KEYS = ['tools.jsReadProgramV1', 'tools.durableReplayExperimentV1', 'tools.pythonKernelV1'] as const;
-export type M12FlagKey = (typeof M12_FLAG_KEYS)[number];
-const M12_FLAG_DEFINITIONS = M12_FLAG_KEYS.map(key => ({ key, owner: 'm12', description: {
-  'tools.jsReadProgramV1': 'Bounded JavaScript read programs through the host tool authority.',
-  'tools.durableReplayExperimentV1': 'Receipt-only deterministic read-program replay experiment.',
-  'tools.pythonKernelV1': 'Owner-scoped Python kernels requiring an approved confined interpreter.',
-}[key] }));
-export function createToolProgramFlags(overrides?: Partial<Record<M12FlagKey, boolean>>): CapabilityFlags<M12FlagKey> {
-  return createCapabilityFlags<M12FlagKey>(M12_FLAG_DEFINITIONS, overrides);
-}
-
 const M04_CORE_FLAG_KEYS = ["context.compilerV1"] as const;
 type M04CoreFlagKey = (typeof M04_CORE_FLAG_KEYS)[number];
 
@@ -95,12 +84,6 @@ type M11FlagKey = (typeof M11_FLAG_KEYS)[number];
 // keeps its own key and its own proof; one core test never unlocks both.
 const M16_FLAG_KEYS = ["control.consentedBrowserV1", "control.selectedDesktopV1"] as const;
 type M16FlagKey = (typeof M16_FLAG_KEYS)[number];
-
-// M13 flag set: isolated extension worker lane. Activation requires an M03
-// approved backend with a PASS platform proof; the flag never re-labels a
-// trusted plug-in as isolated and never enables ambient Hermes plug-ins.
-const M13_FLAG_KEYS = ["plugins.isolatedV1"] as const;
-type M13FlagKey = (typeof M13_FLAG_KEYS)[number];
 
 // M17 flag set: paired-client remote access. Read synchronization and remote
 // input submission are separate release gates; each keeps its own key and
@@ -138,7 +121,7 @@ type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
 type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M11FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M11FlagKey | M16FlagKey | M17FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "control.consentedBrowserV1", owner: "m16", description: "Consented control of an explicitly selected browser tab; requires an approved driver and explicit per-session consent." },
@@ -146,7 +129,6 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "context.compilerV1", owner: "m04-core", description: "Host-issued immutable request preparation and measured context receipts." },
   { key: "memory.projectV1", owner: "m05", description: "Opt-in source-linked project memory; reviewed request integration required." },
   { key: "memory.externalRecallExperimentV1", owner: "m05", description: "Separate bounded external recall experiment; provider and egress consent required." },
-  ...M12_FLAG_DEFINITIONS,
   { key: "audit.effectsV1", owner: "m02", description: "Append-only tool-effect ledger and owner-fenced read models." },
   { key: "security.authorityV1", owner: "m02", description: "Single-use approvals and the pre-dispatch authority gate." },
   { key: "workspace.provenanceV1", owner: "m08", description: "Edit provenance journal: prepared markers and proven/process-window receipts." },
@@ -163,7 +145,6 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "context.autoCompactionV1", owner: "m04", description: "Cost-driven automatic compaction triggering; off until trigger custody and memory-preservation evidence pass." },
   { key: "tools.grantAwareSurfaceV1", owner: "m04", description: "Filter shipped host tool schemas by the resource grants present in the input; grant-bound tools without any matching grant can never execute." },
   { key: "context.precomputeExperimentV1", owner: "m04", description: "Experimental summary precomputation." },
-  { key: "plugins.isolatedV1", owner: "m13", description: "Isolated extension worker lane: leased registrations and lifecycle over private authenticated pipes; activation requires a proven M03 backend." },
   { key: "remote.readSyncV1", owner: "m17", description: "Paired-device read-only synchronization of public task/evidence projections over a configured authenticated TLS transport." },
   { key: "remote.submitInputV1", owner: "m17", description: "Paired-device input submission; reserved and denied until the M09 durable-input and M02 authority bindings are proven." },
   { key: "workspace.ciFixV1", owner: "m18", description: "Pull-request failure log excerpts and one-click fix-with-agent sends; off until host excerpt/redaction proof exists." },

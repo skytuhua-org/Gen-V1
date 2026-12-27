@@ -1,32 +1,8 @@
-import {afterEach,describe,expect,it} from 'vitest';
-import {sha256Hex as hash} from '../packages/core/hash.ts';
-import {mkdtemp,mkdir,readFile,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import Fastify from 'fastify';
+import {describe,expect,it} from 'vitest';
 import {trustedDesktopSubframe} from '../apps/desktop/window-policy.ts';
-import {registerPluginRoutes} from '../apps/server/plugin-routes.ts';
-import type {PluginManifest} from '../packages/plugins/contracts.ts';
-import {installPluginPackage,loadInstalledPlugins,removePlugin,type PluginRegistry} from '../packages/plugins/host.ts';
 
 const origin='http://127.0.0.1:4317',widget='http://localhost:4318';
 const frame='/plugins/sample-plugin/frame?session=session-123&theme=dark&workspace=overview&view=overview-map';
-const manifest:PluginManifest={id:'sample-plugin',name:'Sample',version:'1.0.0',apiVersion:1,compatibleGenVersions:'^0.6.5',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs',workspaces:[{id:'overview',title:'Overview',entryView:'overview-map'}]};
-const apps:ReturnType<typeof Fastify>[]=[];
-const registries:PluginRegistry[]=[];
-afterEach(async()=>{await Promise.all(apps.splice(0).map(app=>app.close()));await Promise.all(registries.splice(0).map(registry=>registry.close()));});
-
-async function installedWorkspace(){
-  const directory=await mkdtemp(join(tmpdir(),'gen-workspace-navigation-')),source=join(directory,'source'),root=join(directory,'plugins');
-  await mkdir(join(source,'frontend'),{recursive:true});await mkdir(join(source,'host'));
-  const files={'plugin.json':JSON.stringify(manifest),'frontend/index.html':'<html><head></head><body>Installed workspace</body></html>','host/main.mjs':'export default {activate(){return {operations:{},close:async()=>{}}}};'};
-  for(const [path,bytes]of Object.entries(files))await writeFile(join(source,path),bytes);
-  const inventory=JSON.stringify({version:1,files:Object.entries(files).map(([path,bytes])=>({path,bytes:Buffer.byteLength(bytes),sha256:hash(bytes)}))});
-  await writeFile(join(source,'plugin-files.json'),inventory);await installPluginPackage(source,root,hash(inventory),'0.6.5');
-  const registry=await loadInstalledPlugins(root,'0.6.5');registries.push(registry);
-  const app=Fastify();apps.push(app);registerPluginRoutes(app,registry,origin,undefined,undefined,undefined,undefined,()=>true);
-  return {app,root};
-}
 
 describe('native installed workspace navigation',()=>{
   it.each([
@@ -78,32 +54,5 @@ describe('native installed workspace navigation',()=>{
   it.each(['/../sample-plugin/frame?','/%2e%2e/sample-plugin/frame?','\\frame?'])('rejects a normalized conversation path too: %s',path=>{
     const conversation=frame.replace('&workspace=overview&view=overview-map','');
     expect(trustedDesktopSubframe(origin+conversation.replace('/frame?',path),widget)).toBe(false);
-  });
-
-  it('serves a declared workspace only while its owning plug-in remains installed',async()=>{
-    const {app,root}=await installedWorkspace();
-    expect(trustedDesktopSubframe(origin+frame,widget)).toBe(false);
-    const response=await app.inject(frame);
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toContain('Installed workspace');
-    expect(response.headers['content-security-policy']).toContain('sandbox allow-scripts');
-    expect(response.headers['content-security-policy']).toContain("connect-src 'none'");
-    expect(response.headers['content-security-policy']).toContain("frame-src 'none'");
-    for(const path of [frame.replace('overview-map','wrong-view'),frame.replace('workspace=overview','workspace=other'),frame+'&scopeId=project&surfaceId=plan']){
-      expect((await app.inject(path)).statusCode,path).toBe(403);
-    }
-    expect((await app.inject(frame.replace('sample-plugin','other-plugin'))).statusCode).toBe(404);
-    await removePlugin(root,manifest.id);
-    const revoked=await app.inject(frame);
-    expect(revoked.statusCode).toBe(503);expect(revoked.body).not.toContain('Installed workspace');
-  });
-
-  it.each(['version','digest'])('refuses workspace bytes after the active install %s changes',async key=>{
-    const {app,root}=await installedWorkspace();
-    const index=JSON.parse(await readFile(join(root,'active.json'),'utf8'));
-    index.plugins[0][key]=key==='version'?'1.0.1':'0'.repeat(64);
-    await writeFile(join(root,'active.json'),JSON.stringify(index));
-    const response=await app.inject(frame);
-    expect(response.statusCode).toBe(503);expect(response.body).not.toContain('Installed workspace');
   });
 });

@@ -25,7 +25,6 @@
       "packages/capabilities",
       "packages/integrations",
       "packages/plugins",
-      "packages/research",
       "packages/runtime-hermes",
       "packages/runtime-official",
       "packages/runtime-pi",

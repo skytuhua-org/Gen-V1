@@ -1,6 +1,6 @@
 # Gen plug-in API v1
 
-Gen keeps its conversation workspace, navigation, settings, composer, generative catalog and native windows. An optional plug-in contributes views through this API. The harness builds and opens with no plug-in installed.
+Gen keeps its conversation workspace, navigation, settings, composer, generative catalog and native windows. Installed plug-ins can supply host modules and personal skill metadata. The harness builds and opens with no plug-in installed.
 
 The first release of this API requires Gen **0.6.4**. Older installations need an initial application upgrade. A package must declare the actual Gen versions it supports; the host rejects incompatible API and version declarations.
 
@@ -46,7 +46,7 @@ Two optional fields extend the strict manifest. `workspaces` declares contribute
 }
 ```
 
-The displayed lengths and digests are placeholders: compute them from the finished package. The trusted installation digest is the SHA-256 of **the raw `plugin-files.json` bytes**, not a hash of reserialized JSON. Inventory verification rejects undeclared files, changed bytes, links, traversal and oversized payloads before activation or asset serving.
+The displayed lengths and digests are placeholders: compute them from the finished package. The trusted installation digest is the SHA-256 of **the raw `plugin-files.json` bytes**, not a hash of reserialized JSON. Inventory verification rejects undeclared files, changed bytes, links, traversal and oversized payloads before activation.
 
 ## Install, inspect and remove
 
@@ -62,7 +62,7 @@ Obtain the expected digest through the trusted package handoff. Calculating a ne
 
 The default Windows registry lives at `%LOCALAPPDATA%/GenV1/plugins`. `HARNESS_PLUGIN_DIR` selects an explicit alternative. Installed versions are immutable at `<root>/<id>/<version>`; activation is recorded separately. Persistent private data belongs at `<root>/data/<id>`, outside the application installation directory. The host supplies that directory to the plug-in.
 
-Removal deactivates the plug-in and retains installed versions and data. Restart Gen to refresh navigation. Application updates preserve this separate directory and reverify the current active inventory before installation. An incompatible or unverifiable installed package prevents an unsafe update.
+Removal deactivates the plug-in and retains installed versions and data. Restart Gen to refresh installed plug-ins. Application updates preserve this separate directory and reverify the current active inventory before installation. An incompatible or unverifiable installed package prevents an unsafe update.
 
 ## Host implementation
 
@@ -94,112 +94,14 @@ The functions in this example are implementation responsibilities. The host cont
 
 Each operation must validate authorization, input identity and size before effects. Preserve stable request identities and uncertain outcomes; do not silently replay a timed-out action. Read protected configuration and credentials from the plug-in's external private storage. Return bounded, credential-free JSON. An unavailable operation must reject clearly. Implement `isBusy` and `close` so normal shutdown and update readiness can be assessed honestly.
 
-## Frontend registration and shared presentation
-
-The frontend runs in an opaque-origin frame inside the existing shell. It has no personal desktop bridge or network access. Gen loads its public `GenPluginUI` runtime before the package's frontend script. Bundle against the shared React exports in that runtime so components use the same React instance.
-
-`GenPluginUI` supplies `React`, `ReactDOM`, `ReactDOMClient`, `JSXRuntime`, `ComposerView`, `ArtifactFrame`, `ArtifactPresentation`, `Markdown` and `FloatingWindow`. Reuse these presentation components; keep state, actions and authorization in the plug-in adapter. Do not mount personal composer, artifact, credential or runtime controllers.
-
-Register contributions with `GenPluginUI.registerPlugin(manifest, registration)`:
-
-```ts
-interface PluginRegistration {
-  navigation: {id: string; title: string}[];
-  conversation: ConversationAdapter;
-  panels?: {id: string; title: string}[];
-  windowBehavior?: {surfaceId: string; detachable: boolean}[];
-  workspaces?: PluginWorkspaceContribution[];
-}
-```
-
-`registerPlugin` returns a disposer. Registration must match the installed plug-in identity. Window declarations request behavior; the trusted host still authorizes every native operation.
-
-Native window detachment is available in the desktop app; `window.capabilities`
-reports `{available: true}` there and an explicit reason in browser sessions.
-Typed window references, existing-child recovery and saved layouts remain
-intact; declarations do not bypass host authorization. New windows and child
-returns still require current host authorization and successful draft flushing.
-
-The adapter is explicit:
-
-```ts
-interface ConversationRef {
-  pluginId: string;
-  scopeId: string;
-  conversationId: string;
-}
-
-interface ConversationAdapter {
-  load(ref: ConversationRef, signal: AbortSignal): Promise<ConversationView>;
-  send(ref: ConversationRef, input: MessageInput, signal: AbortSignal): Promise<unknown>;
-  submitArtifactAction(ref: ConversationRef, input: ArtifactActionInput, signal: AbortSignal): Promise<unknown>;
-  cancel(ref: ConversationRef, signal: AbortSignal): Promise<unknown>;
-}
-```
-
-`ConversationView` includes source messages and explicit `send`, `submitArtifactAction` and `cancel` capabilities. A capability is `{available: true}` or `{available: false, reason: string}`. Disabled, expired and unavailable capabilities must remain disabled with the real reason. A local draft is not delivery, and selecting a plug-in must never borrow a personal runtime or account.
-
-Use `GenPluginUI.pluginRequest(operation, input, signal?)` for host calls. The parent verifies the frame source, session and plug-in identity, then dispatches only the registered plug-in operation. Never send credentials, cookies, CSRF tokens, arbitrary destination URLs or personal commands over this bridge.
-
-The runtime's journal helpers call the plug-in's `state.read` and `state.write` operations; implement these against its own durable storage if used. Register editor handoffs and await journal writes before calling `pluginReady()`. Native child windows remain hidden until recovery completes. Flush failures retain the working window and defer installation.
-
-The frame client exports the helpers a plug-in uses directly:
-
-- `pluginReady()` announces a loaded frame to the host. Call it after registering editor handoffs and awaiting journal writes.
-- `pluginFlush()` runs every registered editor guard, awaits outstanding journal writes and close-blocking requests, and rejects while a draft intent remains unsaved. `prepareEditorHandoff` and `journalFlush` are aliases of it.
-- `registerEditorHandoff(id, guard)` registers an async save guard run by every flush and returns a disposer.
-- `journalRead(key)` reads through the plug-in's `state.read` operation. `journalReadRetainingIntent(key)` returns a pending local intent's value when one exists instead of the stored record.
-- `journalLocalIntent(key)` returns the pending unsaved intent for a key (`{value, pending, identity}`) or `undefined`.
-- `journalWrite(key, value)` records a local intent and serializes one `state.write` request per key, resolving when that write settles. `retryJournalWrites()` retries each outstanding local intent.
-- `journalSubscribe(key, listener)` calls the listener when the host reports changed plug-in state and returns a disposer.
-- `pluginPresentation()` reads the host-owned presentation record (`{introDismissed}`) and `onPluginPresentation(listener)` observes it; `presentation.set` writes it.
-- `onPluginSurfaceFocus(listener)` is called with the `PluginSurface` the host asks this plug-in to focus and returns a disposer.
-
-Saved identities must include the plug-in and scope. Preserve source-origin caches and uncertain request records. Any cross-profile import must be explicit and additive, with conflicts retained for review; do not silently combine unrelated drafts.
-
-## Native windows
-
-Public native references contain no service-specific identity:
-
-```ts
-interface PluginSurface {
-  kind: 'plugin';
-  pluginId: string;
-  scopeId: string;
-  surfaceId: string;
-  resourceId?: string;
-}
-```
-
-Validate the complete reference against current authority in `validateSurface`. Opening, recovery, ready and return paths must preserve native sender, exact origin and window ownership checks. A browser-supplied URL never chooses the native destination.
-
-The frame bridge provides bounded `window.capabilities`, `window.list`, `window.detach`, `window.reattach` and `presentation.set` operations. `presentation.set` records only that plug-in's scoped UI preference (currently its intro-dismissed flag); the host answers these itself rather than dispatching over plug-in RPC. Availability comes from the actual native owner; browser builds do not fabricate native support. Lists are limited to the owning plug-in. Keep one editor for a given reference, flush before transfer, and yield the embedded task body while its native child owns that state.
-
 ## Optional workspaces in Gen 0.6.5
 
 SDK package 1.1.0 adds optional `workspaces` metadata while keeping API version 1.
-Each contribution declares an ID, title and registered `entryView`; the verified
-host admits only that installed tuple. Use `compatibleGenVersions: ">=0.6.5 <0.7.0"`
+Each contribution declares an ID, title and registered `entryView`; these declarations remain valid package metadata. Use `compatibleGenVersions: ">=0.6.5 <0.7.0"`
 when consuming this extension. Gen's built-in workspaces remain available when
 the plug-in is absent or removed. No private preset belongs in the public shell.
 
-The opaque shared runtime exports `WorkspaceSplitLayout`, pure `splitWorkspace`
-helpers and the data/callback-only `InboxView`. The personal Inbox hook, personal
-Store, account commands and desktop bridge are not exported. A plug-in journals
-its own layout and supplies its own authorized records/actions.
-
-`isPluginActive` and `onPluginVisibility` report verified parent visibility;
-`projectColor` and `onPluginAppearance` provide only that plug-in's scoped color
-preferences. Hidden frames should pause observation work. Multiple retained entry
-views that share a draft key must yield their editor while inactive and recover
-canonical saved state on activation, or implement an equivalent conflict-aware
-single-writer protocol. A flush alone cannot refresh a stale retained editor.
-
-Workspace contributions follow the same window rules as conversation surfaces:
-desktop detachment is available subject to current host authorization and
-surface-identity validation, and browser sessions report the explicit
-unavailable reason. Existing typed references and guarded child return are
-preserved; a workspace contribution does not bypass either.
+The desktop still verifies saved surface identities with the installed host. The shell does not serve package frontends or expose a browser RPC bridge.
 
 ## Verification boundaries
 

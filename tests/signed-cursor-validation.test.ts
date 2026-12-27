@@ -1,15 +1,7 @@
 import {expect,it} from 'vitest';
 import {syncCursorV1Schema} from '../packages/contracts/paired-device.ts';
-import {parseResearchCursorPayload} from '../packages/research/repository.ts';
 
 const hash=(letter:string)=>letter.repeat(64);
-
-it('accepts canonical research cursor payloads and rejects malformed or foreign evidence',()=>{
- const binding=hash('d'),after=hash('e')+':source-1';
- expect(parseResearchCursorPayload({binding,after})).toEqual({binding,after});
- for(const value of [{binding,after,foreign:true},{binding:'bad',after},{binding,after:'bad'},{binding,after:2},null])
-  expect(parseResearchCursorPayload(value)).toBeNull();
-});
 
 it('validates the exact sync cursor schema before key lookup or arithmetic',()=>{
  const cursor={owner:'grant-1',deviceGrantGeneration:1,filterDigest:hash('f'),schemaVersion:1,snapshotUpperSeq:10,afterSeq:4,keyId:'0123456789abcdef'};

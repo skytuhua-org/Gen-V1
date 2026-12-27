@@ -62,38 +62,23 @@ describe('reviewed public source allowlist',()=>{
     for(const path of ['../apps/server/main.ts','apps/server/../server/main.ts','./apps/server/main.ts','apps//server/main.ts','/apps/server/main.ts','C:/apps/server/main.ts','apps/server/main.ts:stream','apps/server/%2e%2e/main.ts'])expect(publicSourceAllowed(path),path).toBe(false);
   });
   it('preserves the current personal runtime and guarded host inputs by exact name',()=>{
-    for(const path of ['apps/server/main.ts','apps/server/desktop-controls.ts','apps/server/plugin-routes.ts','packages/runtime-hermes/task-pool.ts','packages/integrations/index.ts','packages/core/linux-path-guard.ts','packages/core/linux-path-guard.py','packages/core/windows-path-guard.ps1','packages/core/windows-path-guard.cs','packages/capabilities/sqlite-worker.mjs','packages/runtime-hermes/worker.py','packages/plugins/host.ts'])expect(publicRuntimeSourceAllowed(path),path).toBe(true);
+    for(const path of ['apps/server/main.ts','apps/server/desktop-controls.ts','packages/runtime-hermes/task-pool.ts','packages/integrations/index.ts','packages/core/linux-path-guard.ts','packages/core/linux-path-guard.py','packages/core/windows-path-guard.ps1','packages/core/windows-path-guard.cs','packages/capabilities/sqlite-worker.mjs','packages/runtime-hermes/worker.py','packages/plugins/host.ts'])expect(publicRuntimeSourceAllowed(path),path).toBe(true);
     expect(publicSourceAllowed('apps/web/src/App.tsx')).toBe(true);
     expect(publicRuntimeSourceAllowed('apps/web/src/App.tsx')).toBe(false);
   });
-  it('admits the reviewed program runtime and its non-static worker assets by exact name',()=>{
-    for(const path of [
-      'apps/server/tool-program-routes.ts',
-      'packages/contracts/tool-program.ts','packages/contracts/tool-results.ts',
-      'packages/core/linux-file-read.ts','packages/core/python-kernels.ts','packages/core/python-program-provider.ts',
-      'packages/core/tool-disclosure.ts','packages/core/tool-program-host.ts','packages/core/tool-program-tools.ts',
-      'packages/core/tool-programs.ts','packages/core/tool-results.ts',
-      'packages/runtime/python-confinement.py','packages/runtime/python-program-supervisor.py',
-      'packages/runtime/python-program-worker.py','packages/runtime/python-program-worker.ts',
-      'packages/runtime/tool-program-worker-child.mjs','packages/runtime/tool-program-worker.ts',
-    ]){
-      expect(publicSourceAllowed(path),path).toBe(true);
-      expect(publicRuntimeSourceAllowed(path),path).toBe(true);
-      expect(runtimeSourceAllowed(path),path).toBe(true);
-    }
-    for(const path of ['packages/runtime/python-unreviewed-worker.py','packages/runtime/tool-program-unreviewed-child.mjs']){
+  it('admits the bounded read helper and rejects unreviewed runtime assets',()=>{
+    const helper='packages/core/linux-file-read.ts';
+    expect(publicSourceAllowed(helper)).toBe(true);
+    expect(publicRuntimeSourceAllowed(helper)).toBe(true);
+    expect(runtimeSourceAllowed(helper)).toBe(true);
+    for(const path of ['packages/runtime/python-unreviewed-worker.py','packages/runtime/unreviewed-child.mjs']){
       expect(publicSourceAllowed(path),path).toBe(false);expect(publicRuntimeSourceAllowed(path),path).toBe(false);
     }
   });
-  it('admits the reviewed program verification inputs only as public source',()=>{
+  it('admits the tokenizer review and bounded read test only as public source',()=>{
     for(const path of [
       'docs/implementation/v3/m12-artifacts/tokenizer-dependency-review.json',
-      'tests/fixtures/tool-program-benchmark-v3.ts','tests/fixtures/tool-program-crash-death-v3.ts','tests/fixtures/tool-program-crash-v3.mts','tests/fixtures/tool-program-replay-harness-v3.ts',
-      'tests/linux-bound-read-v3.test.ts','tests/python-kernel-v3.test.ts','tests/python-program-backend-v3.test.ts','tests/python-program-integration-v3.test.ts',
-      'tests/tool-program-authority-v3.test.ts','tests/tool-program-backend-v3.test.ts','tests/tool-program-benchmark-v3.test.ts',
-      'tests/tool-program-diagnostics-v3.test.ts','tests/tool-program-input-budget-v3.test.ts','tests/tool-program-integration-v3.test.ts',
-      'tests/tool-program-prerequisites-v3.test.ts','tests/tool-program-recovery-v3.test.ts','tests/tool-program-replay-v3.test.ts',
-      'tests/tool-program-transport-v3.test.ts','tests/tool-program-v3.test.ts',
+      'tests/linux-bound-read-v3.test.ts',
     ]){
       expect(publicSourceAllowed(path),path).toBe(true);
       expect(publicRuntimeSourceAllowed(path),path).toBe(false);

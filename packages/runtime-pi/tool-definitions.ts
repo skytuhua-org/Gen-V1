@@ -6,7 +6,6 @@ import { HarnessError } from "../contracts/index.ts";
 import type { PiSdk } from "./sdk.ts";
 import { PRESENTATION_POLICY, presentationPolicy } from "./presentation-policy.ts";
 import {PLANNING_TOOLS} from '../core/planning-tools.ts';
-import {selectProgramTools, programResultFailed} from '../core/tool-program-tools.ts';
 import {SKILL_LEARNING_POLICY, skillLearningPolicy} from '../core/learning-context.ts';
 import {modelOnlySystemPrompt,type ModelPurpose} from '../runtime/model-only.ts';
 
@@ -64,7 +63,7 @@ const planningChildTools = new Set<string>(PLANNING_CHILD_TOOL_NAMES);
 
 export interface HostToolCapabilities { profile?: 'full' | 'planning_child' | 'side' }
 
-export function createHostTools(domain: readonly ToolMetadata[], call: (toolCallId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>, programTools: readonly ToolMetadata[] = [], capabilities: HostToolCapabilities = {}): ToolDefinition[] {
+export function createHostTools(domain: readonly ToolMetadata[], call: (toolCallId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>, capabilities: HostToolCapabilities = {}): ToolDefinition[] {
   const planningChild = capabilities.profile === 'planning_child';
   // Omitted capabilities preserve the legacy cross-runtime catalog; Pi passes an explicit authority profile.
   const explicitFull = capabilities.profile === 'full';
@@ -73,7 +72,7 @@ export function createHostTools(domain: readonly ToolMetadata[], call: (toolCall
     ? [SIDE_TASK_FINISH]
     : planningChild
     ? [...planningTools, TASK_FINISH, ...SKILL_TOOLS.filter(tool => planningChildTools.has(tool.name)), ...domain.filter(tool => planningChildTools.has(tool.name))]
-    : [...UI_TOOLS, ...planningTools, TASK_FINISH, OPERATION_EXECUTE, TASK_MEMORY,...SKILL_TOOLS, REPOSITORY_MAP, ...domain, ...selectProgramTools(programTools)];
+    : [...UI_TOOLS, ...planningTools, TASK_FINISH, OPERATION_EXECUTE, TASK_MEMORY,...SKILL_TOOLS, REPOSITORY_MAP, ...domain];
   const seen = new Set<string>();
   return metadata.map(tool => {
     if (!/^[a-z][a-z0-9_]*$/.test(tool.name) || ["bash", "powershell", "read", "write", "edit", "find", "grep", "ls", "codemode", "tool_search"].includes(tool.name) || seen.has(tool.name)) throw new HarnessError("PI_TOOL_POLICY", "Invalid or duplicate host tool metadata.");
@@ -87,7 +86,7 @@ export function createHostTools(domain: readonly ToolMetadata[], call: (toolCall
       async execute(toolCallId, args, signal) {
         if (signal?.aborted) throw new Error("Pi tool call aborted.");
         const value = await call(toolCallId, tool.name, args as Record<string, unknown>, signal);
-        return { content: [{ type: "text" as const, text: JSON.stringify(value ?? null) }], details: value ?? null, ...(programResultFailed(tool.name, value) ? { isError: true } : {}) };
+        return { content: [{ type: "text" as const, text: JSON.stringify(value ?? null) }], details: value ?? null };
       },
     };
   });

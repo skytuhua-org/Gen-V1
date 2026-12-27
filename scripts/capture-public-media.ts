@@ -51,7 +51,6 @@ async function open(page:Page,theme:'dark'|'light',withPlan=false){
  const value=snapshot(theme,withPlan);await serveTaskFixture(page,value);
  // Later routes take precedence over the shared task fixture.
  await page.route(url=>url.pathname==='/api/models',route=>route.fulfill({json:{models}}));
- await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
  await page.route('**/api/threads/*/messages?*',route=>{const id=decodeURIComponent(new URL(route.request().url()).pathname.split('/')[3]);return route.fulfill({json:{messages:value.messages.filter(message=>message.threadId===id),truncated:0}});});
  await page.route('**/api/integrations',route=>route.fulfill({json:{integrations:[]}}));
  await page.route('**/api/skills/**',route=>route.fulfill({json:decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop()??'')==='verify-release'?detail:{...detail,skill:{...skill,name:'trace-retry-budget'}}}));

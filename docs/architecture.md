@@ -23,7 +23,7 @@ flowchart TD
 
 [apps/server/host.ts](../apps/server/host.ts) acquires the profile lease, starts both loopback origins and recovers durable state. [apps/server/hermes-service.ts](../apps/server/hermes-service.ts) selects the production Hermes composition. Tests and embedders can inject a runtime without changing that default.
 
-Two boundaries sit beside that flow. An installed plug-in's frontend runs in its own opaque frame behind a source-checked, data-only bridge and never receives a personal bridge; its host entry is trusted Node code that runs inside the backend process (see [SECURITY.md](../SECURITY.md) and [the plug-in API](plugin-api.md)). Project work — git storage, code review, selective commits, checkpoints and the terminal — runs through `packages/workspace` under the same host authority and resource grants as every other tool.
+An installed plug-in's host entry is trusted Node code that runs inside the backend process (see [SECURITY.md](../SECURITY.md) and [the plug-in API](plugin-api.md)). Project work — git storage, code review, selective commits, checkpoints and the terminal — runs through `packages/workspace` under the same host authority and resource grants as every other tool.
 
 ## Module map
 
@@ -36,9 +36,8 @@ Two boundaries sit beside that flow. An installed plug-in's frontend runs in its
 | [packages/desktop-contract](../packages/desktop-contract) | Typed desktop surface and layout references exchanged between the host and the Electron shell |
 | [packages/core](../packages/core) | Commands, run ownership, tools, actions, approvals and projections, plus capability flags, context compilation, project memory and verification gates |
 | [packages/capabilities](../packages/capabilities) | Domain tools over admitted resources (repository read/status/diff/log, file replacement, repository tests, SQLite and PDF) with prepared operations and reconciliation |
-| [packages/workspace](../packages/workspace) | Project working copies: git storage and branch operations, code review, selective commits, checkpoints, edit journals, the terminal and project search |
+| [packages/workspace](../packages/workspace) | Project working copies: git storage and branch operations, code review, selective commits, checkpoints, edit journals and the terminal |
 | [packages/storage](../packages/storage) | SQLite transactions, command receipts and workspace event sequence |
-| [packages/research](../packages/research) | Research source capture and passage repository, constructed by `packages/core` |
 | [packages/skill-catalog](../packages/skill-catalog) | Skill catalog repository, filesystem and harness adapters, and per-file custody hashes for saved skills |
 | [packages/skill-invocation](../packages/skill-invocation) | Skill reference binding and admitted materialization; exercised by the skill-invocation and skill-materialize tests and not yet constructed by the host |
 | [packages/runtime-hermes](../packages/runtime-hermes) | Python transport, source skill library and authenticated native-model broker |
@@ -46,7 +45,7 @@ Two boundaries sit beside that flow. An installed plug-in's frontend runs in its
 | [packages/runtime-pi](../packages/runtime-pi) | Pi subscription authentication, model selection and owned worker execution |
 | [packages/runtime-official](../packages/runtime-official) | Published Claude/Gemini/Cursor runtime protocols and session validation |
 | [packages/runtime-login](../packages/runtime-login) | The `pnpm agent:login` command: provider sign-in and account creation outside the desktop console |
-| [packages/plugins](../packages/plugins) | Plug-in manifests, verified package installation, host loading and the sandboxed frame protocol |
+| [packages/plugins](../packages/plugins) | Plug-in manifests, verified package installation, host loading and desktop surface validation |
 | [packages/integrations](../packages/integrations) | MCP integration host over stdio transports, Context7 execution, secret references and status manifests |
 | [packages/ui-catalog](../packages/ui-catalog) | Trusted components, schemas, composition examples and renderer definitions |
 | [packages/ui-shell](../packages/ui-shell) | Shared React presentation components and layout helpers: chat view, overlays, menus, docks, focus retention and design tokens |
@@ -100,78 +99,6 @@ Trusted task views use catalog schemas, versioned data bindings and declared act
 Generated apps are enabled after actual-host isolation, checkpoint, reload, continuation and responsiveness checks. A one-use mount ticket identifies the trusted receiver on a separate loopback origin. That receiver creates an opaque-origin worker for model JavaScript. Only validated, bounded DOM snapshots and bridge messages reach the receiver; host messages check source, token, artifact, mount and schemas.
 
 The controller terminates an unresponsive worker through a watchdog. This is application isolation, not a hard operating-system memory quota. Approved project tests and native runtimes still execute with local-user privileges.
-
-## Experimental bounded tool programs
-
-M12 adds a host-owned execution lane through `ToolProgramHost`, `ToolPrograms` and
-`PythonKernels`. Its three finite capability keys are `tools.jsReadProgramV1`,
-`tools.durableReplayExperimentV1` and `tools.pythonKernelV1`. Each defaults to
-false. Trusted Service composition must supply the selected tested backend and,
-for Python, an explicitly approved interpreter and M03 execution profile. Model
-arguments, plugins and UI preferences cannot activate these capabilities.
-
-Programs bind the complete thread/run/epoch/project/workspace/account owner,
-source and runtime fingerprints, and disclosed host tool definitions. Nested
-calls acquire a durable identity before dispatch and pass through M02 authority
-and the effect ledger. Only host-classified reads are eligible. Four admitted
-reads and 64 issued calls are the per-program ceilings; concurrent programs for
-one exact owner are rejected. Private arguments, source text and intermediate
-results stay in scoped Store entities. Model output contains the explicitly
-requested aggregate and authorized references, with a 256 KiB total envelope
-cap. Authenticated range inspection rechecks the original grants.
-
-Input references are unique, with at most 64 per program. Before backend
-dispatch, the host bounds the complete serialized `inputs` array to 4 MiB,
-100,000 JSON nodes and depth 64, including the outer array. Values are read
-sequentially and checked before retention; exact serialization accounts for
-text escaping and array framing. The host may inspect one additional bounded
-private source while checking admission. These are retained-data limits, not
-a process-memory ceiling. Current owner, grants and input access remain
-required on every read.
-
-The JavaScript backend uses the existing pinned QuickJS WASM dependency inside
-a dedicated worker. Guest code has no ambient Node, filesystem, network,
-process, module loader or credentials. A checked 128 MiB WASM linear-memory
-maximum constrains guest allocations. Trusted Node wrapper memory is outside
-that limit and has no claimed aggregate 128 MiB ceiling. The independent host
-deadline terminates and joins an unresponsive worker.
-
-Python uses an installed, content-pinned interpreter, an approved private
-working directory, bubblewrap filesystem/process namespaces and a syscall
-allowlist. The interpreter has a hard 128 MiB address-space ceiling. A separate
-trusted supervisor proves the guest is stopped before completing each cell;
-guest result frames cannot disable the watchdog while code continues running.
-Successful cells retain variables only in the live owned process. Stop,
-cancellation, failed cells and host recovery invalidate that state. Reset
-advances the generation before accepting another cell and never replays prior
-cells or reverses files and remote effects. Retained data in the private
-working directory is accounted before each cell launches and again after the
-supervisor proves the guest stopped, before a result is accepted: logical file
-length and allocated bytes each have a separate inclusive 64 MiB ceiling, and
-missing or invalid accounting refuses. An overage refuses the cell, or fails it
-and requires a kernel reset, without deleting retained files. This bounds
-accepted retained state only; it is not a hard filesystem quota, and transient
-disk use while a cell runs is not bounded. Aggregate process-tree memory is not
-claimed.
-
-Durable JavaScript replay is a separate experiment. Deterministic seed/clock,
-issued identities/counts and delivery order are committed before values reach
-the guest. Completed reads replay by private receipt. Changed source, runtime,
-definitions, arguments, ordering or deadline fail with an exact incompatibility;
-an admitted read without a committed outcome remains uncertain and is not
-redispatched. Python cells never replay. The 30-second execution deadline stops
-guest execution and new admission; a wedged host filesystem read may still need
-cleanup after that deadline. RPC completion and host I/O teardown have no
-separate hard deadline claim.
-
-Program cards show state, language, permitted tools, elapsed time, calls and
-output cap. Their call graphs expose metadata and explicit retained-result
-inspection. Kernel cards distinguish Stop from Reset and display generation
-and retained-state status. Rollback uses `Service.disableToolPrograms()` to stop
-admission, cancel owned workers and invalidate kernel generations while
-retaining receipts. Views are reconstructed from records, never by executing
-old source. [M12 verification](implementation/v3/M12-handoff.md) records actual
-contract/runtime/platform outcomes and remaining activation gates.
 
 ## Native desktop and recovery
 

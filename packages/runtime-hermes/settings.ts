@@ -814,7 +814,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const hasActiveSkills=skills.some(skill=>skill.enabled&&skill.state==='active'&&!skill.migrationError);
  const profile=input?.toolProfile;
  const readOnly=thread?.mode==='plan'||Boolean(thread?.sideParentId)||thread?.kind==='delegate'||profile==='planning_child'||profile==='side';
- const tools=createHostTools(await loadDomainTools(),async()=>{throw new HarnessError('CAPABILITY_DENIED','Tool metadata cannot execute a capability.');},[],{profile}).filter(tool=>!['skills_list','skill_view','skill_manage'].includes(tool.name));
+ const tools=createHostTools(await loadDomainTools(),async()=>{throw new HarnessError('CAPABILITY_DENIED','Tool metadata cannot execute a capability.');},{profile}).filter(tool=>!['skills_list','skill_view','skill_manage'].includes(tool.name));
  const hostTools:NonNullable<HermesSettings['hostTools']>=tools.map(({name,description,parameters})=>({name:name==='session_search'?'harness_session_search':name,description,parameters:parameters as Record<string,unknown>}));
  const modules=options?.promptModules===true?currentPromptModules(store,input,hostTools):undefined;
  const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true);

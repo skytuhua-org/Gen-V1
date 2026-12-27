@@ -215,9 +215,7 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
   mkdirSync(join(root,'scripts'));
   mkdirSync(join(root,'bin'));
   copyFileSync(new URL('../scripts/build.mjs',import.meta.url),join(root,'scripts','build.mjs'));
-  for(const name of ['build-widgets','build-plugin-worker']){
-   writeFileSync(join(root,'scripts',name+'.mjs'),`import {writeFileSync} from 'node:fs';writeFileSync('${name}.node-path',process.execPath);`);
-  }
+  writeFileSync(join(root,'scripts','build-widgets.mjs'),`import {writeFileSync} from 'node:fs';writeFileSync('build-widgets.node-path',process.execPath);`);
   mkdirSync(join(root,'node_modules/vite/bin'),{recursive:true});
   writeFileSync(join(root,'node_modules/vite/bin/vite.js'),`import {writeFileSync} from 'node:fs';writeFileSync('vite.node-path',process.execPath);`);
   for(const name of ['node','pnpm']){
@@ -226,7 +224,7 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
    chmodSync(file,0o755);
   }
   expect(()=>execFileSync(process.execPath,['scripts/build.mjs'],{cwd:root,env:{...process.env,PATH:join(root,'bin')},stdio:'pipe'})).not.toThrow();
-  for(const name of ['build-widgets','build-plugin-worker','vite']){
+  for(const name of ['build-widgets','vite']){
    expect(readFileSync(join(root,name+'.node-path'),'utf8')).toBe(process.execPath);
   }
  }finally{
@@ -365,7 +363,7 @@ describe('desktop supply-chain provenance manifest',()=>{
    await expect(assertPackagedNativeArtifacts(root,evidence)).resolves.toBeUndefined();
    await writeFile(join(root,...REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS[1].split('/')),'changed');
    await expect(assertPackagedNativeArtifacts(root,evidence)).rejects.toThrow(/differs from supply-chain evidence/);
-   const missing=fixture(artifacts.slice(0,2));
+   const missing=fixture(artifacts.slice(0,-1));
    await expect(assertPackagedNativeArtifacts(root,missing)).rejects.toThrow(/missing native artifact/);
   }finally{await rm(root,{recursive:true,force:true,maxRetries:5});}
  });

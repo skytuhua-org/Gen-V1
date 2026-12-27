@@ -1,14 +1,11 @@
 import {describe, expect, it} from 'vitest';
-import {diagnosticObservationV1Schema, renamePlanV1Schema} from '../packages/contracts/code-intelligence.ts';
 import {executionProfileV1Schema, packageScreeningV1Schema, projectTrustV1Schema} from '../packages/contracts/execution-profile.ts';
 import {benchmarkRecordSchema, commandEvidenceSchema} from '../packages/contracts/implementation-evidence.ts';
 import {manualEditSaveResponseV1} from '../packages/contracts/manual-edit.ts';
 import {modelRequestObservationV1Schema, warmTransportKeySchema} from '../packages/contracts/model-request.ts';
 import {operationExecutionTargetSchema} from '../packages/contracts/operation-execution-review.ts';
 import {memoryActionSchema, memoryMutationResultSchema, memoryRecallV1Schema, memorySourceRefV1Schema, memoryUsageReportSchema, projectMemoryViewSchema} from '../packages/contracts/project-memory.ts';
-import {researchPassageSchema} from '../packages/contracts/research.ts';
 import {selectedSourceV1Schema} from '../packages/contracts/source-selection.ts';
-import {programJournalV1Schema, pythonKernelV1Schema, toolProgramV1Schema} from '../packages/contracts/tool-program.ts';
 import {editReceiptV1Schema, selectiveCommitV1Schema} from '../packages/contracts/workspace-checkpoints.ts';
 import {gitSyncResultSchema} from '../packages/contracts/workspace-sync.ts';
 import {splitWorkspaceLayoutSchema} from '../packages/contracts/split-workspace.ts';
@@ -42,14 +39,6 @@ function expectSafeInteger(schema: any, kind: 'nonnegative' | 'positive' | 'sign
 }
 
 describe('JSON numeric evidence exactness', () => {
-  it('bounds code-intelligence positions and document versions', () => {
-    expectSafeInteger(diagnosticObservationV1Schema.shape.documentVersion, 'nonnegative');
-    const diagnostic = element(diagnosticObservationV1Schema.shape.diagnostics);
-    expectSafeInteger(diagnostic.shape.range.shape.start.shape.line, 'nonnegative');
-    expectSafeInteger(diagnostic.shape.range.shape.start.shape.character, 'nonnegative');
-    expectSafeInteger(element(renamePlanV1Schema.shape.sourceVersions).shape.documentVersion, 'nonnegative');
-  });
-
   it('bounds execution profile revisions and cache age', () => {
     expectSafeInteger(projectTrustV1Schema.shape.revision, 'positive');
     expectSafeInteger(executionProfileV1Schema.shape.version, 'positive');
@@ -95,11 +84,7 @@ describe('JSON numeric evidence exactness', () => {
     expectSafeInteger(memoryUsageReportSchema.shape.retrieval.shape.injectedBytes, 'nonnegative');
   });
 
-  it('bounds research passage and source-selection positions', () => {
-    expectSafeInteger(researchPassageSchema.shape.revision, 'positive');
-    expectSafeInteger(researchPassageSchema.shape.start, 'nonnegative');
-    expectSafeInteger(researchPassageSchema.shape.end, 'positive');
-
+  it('bounds source-selection positions', () => {
     const diffLocator = unionOption(selectedSourceV1Schema, 'kind', 'DIFF_HUNK');
     expectSafeInteger(unionOption(diffLocator.shape.comparison, 'kind', 'pull-request').shape.number, 'positive');
     const message = unionOption(selectedSourceV1Schema, 'kind', 'MESSAGE');
@@ -110,18 +95,6 @@ describe('JSON numeric evidence exactness', () => {
       expectSafeInteger(range.shape.startLine, 'positive');
       expectSafeInteger(range.shape.endLine, 'positive');
     }
-  });
-
-  it('bounds tool-program clocks and kernel generations', () => {
-    expectSafeInteger(toolProgramV1Schema.shape.createdAt, 'nonnegative');
-    expectSafeInteger(toolProgramV1Schema.shape.startedAt, 'nonnegative');
-    expectSafeInteger(toolProgramV1Schema.shape.deadlineAt, 'nonnegative');
-    expectSafeInteger(toolProgramV1Schema.shape.elapsedMs, 'nonnegative');
-    expectSafeInteger(programJournalV1Schema.shape.startClock, 'nonnegative');
-    expectSafeInteger(programJournalV1Schema.shape.deadlineAt, 'nonnegative');
-    expectSafeInteger(element(programJournalV1Schema.shape.deliveries).shape.clock, 'nonnegative');
-    expectSafeInteger(pythonKernelV1Schema.shape.generation, 'positive');
-    expectSafeInteger(pythonKernelV1Schema.shape.updatedAt, 'nonnegative');
   });
 
   it('bounds checkpoint, sync and split-workspace counters', () => {

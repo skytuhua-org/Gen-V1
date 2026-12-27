@@ -36,7 +36,6 @@ async function host(page:Page,legacyTitle?:string){
    if(path.endsWith('/git/stashes'))return route.fulfill({json:{stashRevision:'c'.repeat(64),entries:[],total:0,gitWrite:false}});
    if(path.endsWith('/git'))return route.fulfill({json:{head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[{path:'capture.txt',added:4,removed:2,index:' ',worktree:'M',staged:false}],diff:'Live same-owner diff',stagedDiff:'',truncated:false,gitWrite:false}});
    if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false,bindingId:workingCopy.id}});
-   if(path.endsWith('/intelligence/capability'))return shellRoute(route,snapshot,false);
    if(path.endsWith('/file/edit-capability'))return route.fulfill({json:{available:false,checkpoints:false}});
    if(path.endsWith('/file/github-link'))return route.fulfill({json:{state:'unavailable',reason:'no-origin'}});
    if(path.endsWith('/file'))return route.fulfill({json:{text:'Synthetic integration file preview',binary:false,sha256:'a'.repeat(64),bindingId:workingCopy.id}});
@@ -47,9 +46,8 @@ async function host(page:Page,legacyTitle?:string){
    return route.fulfill({json:{id:body.terminalId,projectId:body.projectId,threadId:body.threadId,output,start:0,cursor:output.length,exited:true,exitCode:1}});
   }
   if(path==='/api/commands')commands.push(route.request().postDataJSON());
-  const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/shell/navigation','/api/shell/settings','/api/shell/archive','/api/shell/resources','/api/plugins','/api/skills/available','/api/environment','/api/integrations','/api/commands','/api/split-workspace/profiles'];
-  const programView=route.request().method()==='GET'&&!url.search&&snapshot.threads.some(thread=>path===`/api/threads/${encodeURIComponent(thread.id)}/tool-programs`);
-  if(programView||allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
+  const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/shell/navigation','/api/shell/settings','/api/shell/archive','/api/shell/resources','/api/skills/available','/api/environment','/api/integrations','/api/commands','/api/split-workspace/profiles'];
+  if(allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
   unexpected.push(path);return route.abort('blockedbyclient');
  });
  await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();

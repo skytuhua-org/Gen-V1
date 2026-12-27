@@ -2,13 +2,9 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { z } from 'zod';
-import { Store, digest } from '../packages/storage/store.ts';
+import { Store } from '../packages/storage/store.ts';
 import { createRepositoryMapReader } from '../packages/core/repository-map-host.ts';
-import { ToolDisclosure } from '../packages/core/tool-disclosure.ts';
-import { ToolAuthority } from '../packages/core/tool-authority.ts';
 import { ToolEffectReadModels } from '../packages/core/tool-effect-read-models.ts';
-import { toolSchemas } from '../packages/capabilities/schemas.ts';
 import type { ToolEffectRecord } from '../packages/contracts/tool-effects.ts';
 
 const cleanup: (() => void)[] = [];
@@ -24,14 +20,6 @@ it('rejects malformed resource rows before repository-map custody decisions', as
   const store = state();
   store.internal('fixture', 'thread', () => store.put('resource', 'project', 'thread', { id: 'project', threadId: 'thread', kind: 'project', path: 'C:/project', label: 'Project', writable: 'yes', createdAt: '2026-01-01T00:00:00Z' }));
   await expect(createRepositoryMapReader().read({ store, ctx: { threadId: 'thread', runId: 'run', epoch: 1 }, signal: new AbortController().signal, owner: () => ({ id: 'thread', runId: 'run', epoch: 1, status: 'working' }) as never }, { resourceId: 'project', paths: ['index.ts'] }, value => value)).rejects.toMatchObject({ code: 'TOOL_AUTHORITY_STORE_INVALID' });
-});
-
-it('rejects malformed disclosure records before program tool authority use', () => {
-  const store = state(), parameters = z.toJSONSchema(toolSchemas.repository_read) as Record<string, unknown>;
-  const authority = new ToolAuthority([{ id: 'repository_read', version: 1, schemaDigest: digest(parameters), risk: 'READ', replayClass: 'READ_RETRYABLE', allowedRoles: ['run'], executorBinding: 'read', approval: 'none' }]);
-  const disclosure = new ToolDisclosure(store, authority, { currentOwner: () => owner });
-  store.internal('corrupt', 'thread', () => store.put('programToolDisclosure', digest(owner), 'thread', { version: 1, owner: 'corrupt', definitions: {} }));
-  expect(() => disclosure.require(owner, 'repository_read')).toThrow(expect.objectContaining({ code: 'TOOL_AUTHORITY_STORE_INVALID' }));
 });
 
 it('rejects malformed tool-effect evidence before read-model exposure', () => {

@@ -1,76 +1,44 @@
-import {afterEach, expect, it} from 'vitest';
+import {expect, it} from 'vitest';
+import {Store} from '../packages/storage/store.ts';
 import {serverTestApp} from './fixtures/server-test-app.ts';
-import {Service} from '../packages/core/service.ts';
-import type {RuntimeAdapter} from '../packages/contracts/index.ts';
-import {digest, Store} from '../packages/storage/store.ts';
-import {abcHash, command, context, researchFixture, textSource} from './research-fixture.ts';
-import {currentResearchGrant} from '../packages/research/capture.ts';
-
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {for (const close of cleanups.splice(0).reverse()) await close();});
-const runtime: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
 
 it('rejects retired research commands without writing records or replaying old receipts', async () => {
-  const f = await researchFixture();
-  const { app, service, headers } = await serverTestApp('research-http-', { existingStore: f, runtime, removeRoot: 'guarded' });
-  const c = textSource(), seq = f.store.sequence;
+  const command = (id: string, type: string, payload: Record<string, unknown>) => ({id, type: 'research.' + type, threadId: 'thread-a', payload: {authority: {kind: 'personal'}, threadId: 'thread-a', projectId: 'project-a', ...payload}});
+  const { app, service, headers, store } = await serverTestApp('research-http-', { removeRoot: 'guarded' });
+  const stamp = '2026-01-01T00:00:00Z';
+  store.internal('fixture', 'thread-a', () => store.put('thread', 'thread-a', 'thread-a', {
+    id: 'thread-a', projectId: 'project-a', title: 'Research', projectName: 'Project A', status: 'ready',
+    createdAt: stamp, updatedAt: stamp, epoch: 0, runId: null, modelId: null, sessionPath: null,
+  }));
+  const c = command('capture', 'source.capture', {sourceId: 'source-a', expectedRevision: 0, title: 'Source A', input: {kind: 'text', text: 'abc'}}), seq = store.sequence;
   await expect(service.command(c)).rejects.toMatchObject({code: 'UNKNOWN_COMMAND'});
   for (const type of ['source.bookmark', 'document.save']) {
     await expect(service.command(command('retired-' + type, type, {}))).rejects.toMatchObject({code: 'UNKNOWN_COMMAND'});
   }
-  expect(f.store.sequence).toBe(seq);
-  expect(f.store.all('researchSource')).toEqual([]);
-  f.store.command(c, () => ({sourceId: 'old', revision: 1}));
+  expect(store.sequence).toBe(seq);
+  expect(store.all('researchSource')).toEqual([]);
+  store.command(c, () => ({sourceId: 'old', revision: 1}));
   await expect(service.command(c)).rejects.toMatchObject({code: 'UNKNOWN_COMMAND'});
 
   expect((await app.inject({method: 'POST', url: '/api/research/commands', headers, payload: c})).statusCode).toBe(404);
   expect((await app.inject({method: 'POST', url: '/api/commands', headers, payload: c})).statusCode).not.toBe(200);
 });
 
-it('reads stored source and document revisions after restart without invoking a writer', async () => {
-  const f = await researchFixture(); cleanups.push(f.close);
-  const prefix = digest(context) + ':', materialId = prefix + abcHash;
-  const ref = {sourceId: 'source-a', revision: 1, sha256: abcHash, start: 0, end: 3};
-  const source = {...context, id: 'source-a', revision: 1, title: 'Source', identity: {kind: 'text'}, status: 'captured', capturedAt: '2026-01-01T00:00:00Z', sha256: abcHash, bytes: 3, materialId};
-  const document = {...context, id: 'doc-a', revision: 1, kind: 'findings', title: 'Findings', body: '\ufeffEvidence\r\n', sha256: '525a7ae5682b84c6300c86f3b629308fd5ca6914cb9e825374fd11378a2b8233', savedAt: '2026-01-01T00:00:00Z', citations: [ref]};
-  const {body: _body, citations: _citations, ...head} = document;
-  f.store.internal('legacy-fixture', null, () => {
-    f.store.put('researchMaterial', materialId, context.threadId, {base64: 'YWJj'});
-    f.store.put('researchSource', prefix + 'source-a', context.threadId, source);
-    f.store.put('researchSourceVersion', prefix + 'source-a@1', context.threadId, source);
-    f.store.put('researchDocument', prefix + 'doc-a', context.threadId, head);
-    f.store.put('researchDocumentVersion', prefix + 'doc-a@1', context.threadId, document);
+it('opens old profiles without interpreting or rewriting retired entity rows', async () => {
+  const kinds = ['researchSource', 'researchDocument', 'codeIntelligenceObservation', 'codeIntelligencePreviewOperation',
+    'toolProgram', 'toolProgramPrivate', 'toolProgramRequest', 'programToolDisclosure', 'programJournal', 'nestedCall', 'pythonKernel', 'privateToolResult', 'privateToolResultAccess'];
+  const body = '{ "legacy": true, "revision": 1 }';
+  const {store} = await serverTestApp('legacy-entities-', {
+    removeRoot: 'guarded', recover: true,
+    storePath(root) {
+      const old = new Store(root);
+      try {
+        const insert = old.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)');
+        for (const kind of kinds) insert.run(kind, 'old', 'thread-a', body);
+      } finally { old.close(); }
+      return root;
+    },
   });
-  f.store.close(); const store = new Store(f.store.dataDir); cleanups.push(async () => store.close());
-  const service = new Service(store, runtime); cleanups.push(async () => service.dispose());
-  const sequence = store.sequence;
-  expect(service.research.source(context, 'source-a', 1)).toMatchObject({sha256: abcHash, bytes: 3});
-  expect(service.research.passage(context, ref)).toEqual({text: 'abc', sourceRevision: 1, status: 'current-capture'});
-  expect(service.research.document(context, 'doc-a', 1)).toMatchObject({body: '\ufeffEvidence\r\n', citations: [{...ref, status: 'current-capture', liveStatus: 'unverified'}]});
-  expect(service.research.list(context, {kind: 'documents'}).items).toHaveLength(1);
-  expect(store.sequence).toBe(sequence);
-  expect(() => service.research.source({...context, threadId: 'other'}, 'source-a')).toThrow();
-  expect(() => service.research.list(context, {kind: 'sources', cursor: Buffer.from('{}').toString('base64url') + '.' + '\u00e9'.repeat(43)})).toThrow(expect.objectContaining({code: 'INVALID_CURSOR'}));
-  store.internal('legacy-head-update', null, () => store.put('researchSource', prefix + 'source-a', context.threadId, {...source, revision: 2}));
-  expect(service.research.passage(context, ref).status).toBe('stale');
-  expect(service.research.document(context, 'doc-a').citations[0].status).toBe('stale');
-  store.internal('legacy-corruption', null, () => store.put('researchMaterial', materialId, context.threadId, {base64: 'eHl6'}));
-  expect(() => service.research.passage(context, ref)).toThrow(expect.objectContaining({code: 'SOURCE_CHANGED'}));
-  const file = {...source, identity: {kind: 'file', resourceId: f.grant.id, grantBinding: digest(f.grant), dev: f.grant.identity!.dev, ino: f.grant.identity!.ino}};
-  store.internal('legacy-file', null, () => {
-    store.put('researchMaterial', materialId, context.threadId, {base64: 'YWJj'});
-    store.put('researchSource', prefix + 'source-a', context.threadId, file);
-    store.put('researchSourceVersion', prefix + 'source-a@1', context.threadId, file);
-  });
-  expect(service.research.passage(context, ref).text).toBe('abc');
-  store.internal('revoke-grant', null, () => store.put('resource', f.grant.id, context.threadId, {...f.grant, path: f.grant.path + '.changed'}));
-  expect(() => service.research.passage(context, ref)).toThrow(expect.objectContaining({code: 'CAPABILITY_DENIED'}));
-  expect(service.research.document(context, 'doc-a').citations[0].status).toBe('unavailable');
-});
-
-it('fails closed when research resource evidence contradicts SQL custody', async () => {
-  const f = await researchFixture(); cleanups.push(f.close);
-  expect(currentResearchGrant(f.store, context, f.grant.id)).toEqual(f.grant);
-  f.store.internal('fixture.foreign-resource-custody', 'foreign-thread', () => f.store.put('resource', f.grant.id, 'foreign-thread', f.grant));
-  expect(() => currentResearchGrant(f.store, context, f.grant.id)).toThrow(expect.objectContaining({code: 'RESEARCH_STORE_INVALID'}));
+  const row = store.db.prepare("SELECT thread_id,body FROM entities WHERE kind=? AND id='old'");
+  for (const kind of kinds) expect(row.get(kind), kind).toEqual({thread_id: 'thread-a', body});
 });

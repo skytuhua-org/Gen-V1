@@ -5,13 +5,12 @@ import {planDataId,PLANNING_PROVENANCE} from '../../packages/contracts/planning'
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 
 const fixtureModule='/@fs/'+encodeURI(resolve(import.meta.dirname,'workspace-app-fixture.tsx').replaceAll('\\','/'));
-async function fixture(page:Page,stablePlugins=false){
+async function fixture(page:Page){
  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Authored cleanup fixture'}}}});
  snapshot.artifacts=[];snapshot.userStates=[];snapshot.settings.theme='dark';snapshot.threads[0]={...snapshot.threads[0],title:'Original conversation',projectId:'project',projectName:'Original project'};
  snapshot.messages=[{id:'owner-message',threadId:'task-thread',role:'user',content:'Keep this original conversation readable while project details and live usage are expanded. '.repeat(3),runId:null,createdAt:'2026-11-04'}];
  snapshot.usage['task-thread']={inputTokens:1200,outputTokens:80,contextTokens:3000,contextWindow:100000,cost:0.002,activity:'idle',sessionPercent:null,weeklyPercent:null};
  const host=await serveTaskFixture(page,snapshot);
- if(stablePlugins)await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[],extensions:[]}}));
  await page.route('**/api/workspace',route=>route.fulfill({json:{projects:[{id:'project',name:'Original project',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00.000Z'}],state:{version:1,revision:0,activeCanvasId:'main',canvases:[createWorkspaceCanvas('workspace','Workspace','main')],profiles:[],disabledKinds:[],integrations:{}}}}));
  await page.route('**/api/projects/project/context?*',route=>route.fulfill({json:{project:{id:'project',name:'Original project',authority:{kind:'local'},createdAt:'2026-11-04'},threadId:'task-thread',machineName:'Fixture',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:null,removed:null,files:null},lineage:[{id:'previous',title:'Previous agent',status:'ready'}],scripts:[],capabilities:{git:false,terminal:false,pullRequests:false}}}));
  await page.route('**/compact-tools-check',route=>route.fulfill({contentType:'text/html',body:`<html><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${fixtureModule}');</script></html>`}));
@@ -84,7 +83,7 @@ test('minimized tools leave the first message and composer clear without reservi
 
 test('compact workspace chrome keeps one 36px row with keyboard-safe icon actions',async({page})=>{
  await page.setViewportSize({width:390,height:760});
- await fixture(page,true);
+ await fixture(page);
  const row=page.locator('.workspace-switcher'),navigation=page.getByRole('button',{name:'Open navigation',exact:true}),workspace=page.getByRole('button',{name:'Workspace',exact:true}),allAgents=page.getByRole('button',{name:'All Agents',exact:true}),overview=page.getByRole('button',{name:'Expand Project overview',exact:true}),layouts=page.getByRole('button',{name:'Layouts',exact:true}),panel=page.getByRole('button',{name:'Open workspace panel',exact:true});
  for(const control of [navigation,workspace,allAgents,overview,layouts,panel])await expect(control).toBeVisible();
  const rowBox=(await row.boundingBox())!;

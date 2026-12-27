@@ -22,7 +22,6 @@ const forceRerunTriggers = [
   "**/packages/capabilities/pdf-worker.ts",
   "**/packages/capabilities/sqlite-worker.mjs",
   "**/packages/core/trusted-module-resolution-preload.ts",
-  "**/packages/core/windows-appcontainer-launcher.cs",
   "**/packages/core/windows-path-guard.cs",
   "**/packages/integrations/promptfoo-provider.mjs",
   "**/packages/runtime-hermes/acp-server.ts",
@@ -30,7 +29,6 @@ const forceRerunTriggers = [
   "**/packages/runtime-official/cursor-worker.ts",
   "**/packages/runtime-official/history-command.ts",
   "**/packages/runtime-pi/worker.ts",
-  "**/packages/runtime/tool-program-worker-child.mjs",
 ];
 
 export default defineConfig({

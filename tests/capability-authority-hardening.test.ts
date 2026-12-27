@@ -1,6 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import {
   assertDiffPatchAllowed,
   enabledDomainTools,
@@ -15,7 +13,7 @@ afterEach(() => {
   __setCapabilityFlagForTests('workspace.dependencyCheckV1', undefined);
 });
 
-describe('T07 capability authority, MySQL streaming, and process transfer hardening', () => {
+describe('T07 capability authority and process transfer hardening', () => {
   it('blocks denied files across binary, rename, copy, mode-only, and quoted diff headers', () => {
     const deny = (p: string) => p === '.env' || p.startsWith('secrets/') || p === 'dir/my secret.bin';
     const ctx = { denyFilePath: deny };
@@ -104,12 +102,6 @@ describe('T07 capability authority, MySQL streaming, and process transfer harden
     expect(enabledDomainTools().some(t => t.name === 'dependency_check_read')).toBe(true);
     const onDiscovery = await discoverCapabilities({ query: 'dependency_check_read' });
     expect(onDiscovery.domainTools.some(t => t.name === 'dependency_check_read')).toBe(true);
-  });
-
-  it('uses connection.query for empty parameter arrays in MySQL streamQuery', () => {
-    const source = readFileSync(resolve('packages/capabilities/database-mysql.ts'), 'utf8');
-    const streamSection = source.slice(source.indexOf('private streamQuery('), source.indexOf('async schema('));
-    expect(streamSection).toContain('values.length ? session.connection.execute.bind(session.connection) : session.connection.query.bind(session.connection)');
   });
 
   it('cancels the owned child when the signal aborts during execution', async () => {

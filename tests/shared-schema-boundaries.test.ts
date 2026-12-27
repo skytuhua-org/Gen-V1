@@ -1,14 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { PlanningQuestionSchema } from '../packages/contracts/planning-question.ts';
-import {
-  researchAuthoritySchema,
-  researchContextSchema,
-  researchHashSchema,
-  researchPageSchema,
-  researchPassageSchema,
-  RESEARCH_PASSAGE_BYTES,
-  RESEARCH_SOURCE_BYTES,
-} from '../packages/contracts/research.ts';
 import { IMAGE_COMPARE_SCHEMAS } from '../packages/ui-catalog/image-compare.ts';
 
 const option = (id: string, extra: Record<string, unknown> = {}) => ({ id, label: 'Label ' + id, ...extra });
@@ -67,74 +58,6 @@ describe('PlanningQuestionSchema', () => {
   it('defaults allowCustom to absent and accepts it', () => {
     expect(PlanningQuestionSchema.parse({ options: [option('a')] })).not.toHaveProperty('allowCustom');
     expect(PlanningQuestionSchema.parse({ options: [option('a')], allowCustom: true }).allowCustom).toBe(true);
-  });
-});
-
-const hash = 'a'.repeat(64);
-
-describe('research contract schemas', () => {
-  it('defines the documented byte budgets', () => {
-    expect(RESEARCH_SOURCE_BYTES).toBe(4 * 1024 * 1024);
-    expect(RESEARCH_PASSAGE_BYTES).toBe(64 * 1024);
-  });
-  it('accepts only lowercase 64-hex hashes', () => {
-    expect(researchHashSchema.safeParse(hash).success).toBe(true);
-    for (const bad of ['', 'A' + hash.slice(1), hash.slice(0, 63), hash + 'f', 'g' + hash.slice(1)]) {
-      expect(researchHashSchema.safeParse(bad).success).toBe(false);
-    }
-  });
-  it('distinguishes personal and company authority', () => {
-    expect(researchAuthoritySchema.parse({ kind: 'personal' })).toEqual({ kind: 'personal' });
-    expect(researchAuthoritySchema.parse({ kind: 'company', companyId: 'acme-1' })).toEqual({ kind: 'company', companyId: 'acme-1' });
-    expect(researchAuthoritySchema.safeParse({ kind: 'company' }).success).toBe(false);
-    expect(researchAuthoritySchema.safeParse({ kind: 'other' }).success).toBe(false);
-    expect(researchAuthoritySchema.safeParse({ kind: 'personal', companyId: 'x' }).success).toBe(false);
-  });
-  it('validates a research context with a nullable project', () => {
-    const ctx = { authority: { kind: 'personal' }, threadId: 't1', projectId: null };
-    expect(researchContextSchema.parse(ctx)).toEqual(ctx);
-    expect(researchContextSchema.safeParse({ ...ctx, projectId: 'p_1' }).success).toBe(true);
-    for (const key of ['authority', 'threadId', 'projectId']) {
-      const rest = { ...ctx } as Record<string, unknown>;
-      delete rest[key];
-      expect(researchContextSchema.safeParse(rest).success).toBe(false);
-    }
-    expect(researchContextSchema.safeParse({ ...ctx, extra: 1 }).success).toBe(false);
-    expect(researchContextSchema.safeParse({ ...ctx, threadId: 'bad id!' }).success).toBe(false);
-  });
-  it('accepts a bounded half-open passage and rejects degenerate or oversized ranges', () => {
-    const base = { sourceId: 's1', revision: 1, sha256: hash, start: 0, end: 1 };
-    expect(researchPassageSchema.parse(base)).toEqual(base);
-    expect(researchPassageSchema.safeParse({ ...base, end: RESEARCH_PASSAGE_BYTES }).success).toBe(true);
-    for (const patch of [
-      { start: 5, end: 5 },
-      { start: 5, end: 4 },
-      { start: -1 },
-      { end: 0 },
-      { end: RESEARCH_PASSAGE_BYTES + 1 },
-      { revision: 0 },
-      { revision: 1.5 },
-      { start: 0.5 },
-      { sha256: 'xyz' },
-      { extra: 1 },
-    ]) {
-      expect(researchPassageSchema.safeParse({ ...base, ...patch }).success).toBe(false);
-    }
-  });
-  it('validates page queries with a bounded limit and cursor', () => {
-    expect(researchPageSchema.parse({ kind: 'sources' })).toEqual({ kind: 'sources' });
-    expect(researchPageSchema.parse({ kind: 'documents', limit: 100, cursor: 'abc' })).toMatchObject({ limit: 100 });
-    for (const value of [
-      { kind: 'other' },
-      { kind: 'sources', limit: 0 },
-      { kind: 'sources', limit: 101 },
-      { kind: 'sources', limit: 2.5 },
-      { kind: 'sources', cursor: 'x'.repeat(2049) },
-      { kind: 'sources', extra: 1 },
-    ]) {
-      expect(researchPageSchema.safeParse(value).success).toBe(false);
-    }
-    expect(researchPageSchema.safeParse({ kind: 'sources', cursor: 'x'.repeat(2048) }).success).toBe(true);
   });
 });
 

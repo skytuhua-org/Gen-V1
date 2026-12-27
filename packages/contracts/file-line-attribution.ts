@@ -1,6 +1,15 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
-import { projectSearchPathSchema, projectSearchIdSchema } from './project-search.ts';
+
+const unicode = z.string().refine(value => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new TextEncoder().encode(value)) === value, 'Use valid Unicode.');
+const threadIdSchema = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
+const hostFiles = new Set(['harness.sqlite', 'harness.sqlite-wal', 'harness.sqlite-shm', '.host-lease.sqlite', '.host-lease.sqlite-wal', '.host-lease.sqlite-shm']);
+/** Storage location checks also run against the live host before traversal/read. */
+const pathSchema = unicode.refine(value =>
+  new TextEncoder().encode(value).byteLength <= 1024 && !/[\\:\0]/.test(value) && value.split('/').every(part =>
+    part.length > 0 && part !== '.' && part !== '..' && !/[. ]$/.test(part) &&
+    !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part) &&
+    part.toLowerCase() !== '.git' && part.toLowerCase() !== '.harness-directory-guard' && !hostFiles.has(part.toLowerCase())), 'Choose an ordinary project-relative path.');
 
 /** Read-only contracts. These identifiers do not authorize Git or file writes. */
 export const LINE_ATTRIBUTION_LIMITS = {
@@ -33,8 +42,8 @@ const lineAttributionProofSchema = z.string().regex(/^v1\.[A-Za-z0-9_-]{43}$/);
 const sha1Hex = z.string().regex(/^[0-9a-f]{40}$/);
 
 export const lineAttributionRequestSchema = z.strictObject({
-  threadId: projectSearchIdSchema.optional(),
-  path: projectSearchPathSchema,
+  threadId: threadIdSchema.optional(),
+  path: pathSchema,
   previewSha256: Sha256Hex,
   previewProof: lineAttributionProofSchema,
   line: z.number().int().min(1).max(LINE_ATTRIBUTION_LIMITS.lines),

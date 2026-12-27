@@ -9,15 +9,8 @@ import { contextResultReadArgs } from '../packages/core/context-result-tool.ts';
 import { openContextResultCustody } from '../packages/core/context-result-custody.ts';
 import { EnvironmentSettings } from '../packages/core/environment-settings.ts';
 import { SplitWorkspaceRepository } from '../packages/core/split-workspace.ts';
-import { Store, digest } from '../packages/storage/store.ts';
-import { ToolAuthority, buildToolRegistry } from '../packages/core/tool-authority.ts';
-import { ToolEffectLedger, createToolEffectFlags } from '../packages/core/tool-effects.ts';
-import { ToolProgramHost } from '../packages/core/tool-program-host.ts';
-import { programArguments, programResultArguments } from '../packages/core/tool-program-tools.ts';
-import { windowsAccessRightsSchema } from '../packages/core/windows-appcontainer-approval-host.ts';
+import { Store } from '../packages/storage/store.ts';
 import { PullComparisonSchema, RemoteComparisonSchema } from '../packages/workspace/code-review.ts';
-import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
-import { openToolProgramFixture, syntheticToolProgramExecutor, toolProgramTestOwner as owner } from './fixtures/tool-program-fixture.ts';
 
 const maximum = Number.MAX_SAFE_INTEGER;
 const unsafe = maximum + 2; // MAX_SAFE_INTEGER + 1 rounds back to MAX_SAFE_INTEGER.
@@ -58,12 +51,10 @@ describe('service numeric evidence boundaries', () => {
     expect(publishOperationV1Schema.safeParse({ ...operation, result: { ...operation.result, number: unsafe } }).success).toBe(false);
   });
 
-  it('requires exactly representable retained-result and program-result ranges', () => {
+  it('requires exactly representable retained-result ranges', () => {
     const handle = '00000000-0000-4000-8000-000000000000';
     expect(contextResultReadArgs.safeParse({ handle, offset: maximum, length: 1 }).success).toBe(true);
     expect(contextResultReadArgs.safeParse({ handle, offset: unsafe, length: 1 }).success).toBe(false);
-    expect(programResultArguments.safeParse({ programId: 'program', resultRef: 'result', offset: maximum }).success).toBe(true);
-    expect(programResultArguments.safeParse({ programId: 'program', resultRef: 'result', offset: unsafe }).success).toBe(false);
   });
 
   it('requires exactly representable pull-request numeric evidence', () => {
@@ -81,13 +72,6 @@ describe('service numeric evidence boundaries', () => {
     expect(RemoteComparisonSchema.safeParse(remote).success).toBe(true);
     expect(RemoteComparisonSchema.safeParse({ ...remote, files: [{ ...remote.files[0], additions: unsafe }] }).success).toBe(false);
     expect(RemoteComparisonSchema.safeParse({ ...remote, files: [{ ...remote.files[0], deletions: unsafe }] }).success).toBe(false);
-  });
-
-  it('accepts both canonical Windows access-mask encodings but rejects wraparound evidence', () => {
-    expect(windowsAccessRightsSchema.safeParse(-0x80000000).success).toBe(true);
-    expect(windowsAccessRightsSchema.safeParse(0xffffffff).success).toBe(true);
-    expect(windowsAccessRightsSchema.safeParse(-0x80000001).success).toBe(false);
-    expect(windowsAccessRightsSchema.safeParse(0x100000000).success).toBe(false);
   });
 
   it('rejects unsafe durable environment revisions', async () => {
@@ -128,34 +112,5 @@ describe('service numeric evidence boundaries', () => {
       expiresAtMs: unsafe, operation: 'read-result-range' as const,
     };
     await expect(storage.put(handle, Buffer.from('x'), record)).rejects.toThrow();
-  });
-
-  it('rejects unsafe durable program usage evidence before replaying a request', async () => {
-    const f = openToolProgramFixture(async () => 1, 'gen-service-program-', cleanup => cleanups.push(cleanup));
-    const executor = syntheticToolProgramExecutor(async () => 1);
-    const effects = new ToolEffectLedger(
-      f.store,
-      new ToolAuthority(buildToolRegistry()),
-      createToolEffectFlags({ 'audit.effectsV1': true, 'security.authorityV1': true }),
-      testEffectAuthenticator(),
-    );
-    const host = new ToolProgramHost(f.store, {
-      authority: new ToolAuthority(buildToolRegistry()), effects, currentOwner: () => owner,
-      retainedOwner: () => {}, executeRead: (_call, _owner, _signal) => Promise.resolve(null),
-    }, { flags: { 'tools.jsReadProgramV1': true }, javascript: executor });
-    cleanups.unshift(async () => host.close());
-
-    const input = { commandId: 'replayed-program', source: 'return 1', allowedTools: [], requestedAggregate: 'one' };
-    const args = programArguments.parse(input);
-    const key = digest({ owner, commandId: input.commandId });
-    const commitment = digest({ name: 'tool_program', args });
-    const result = {
-      programId: 'program', state: 'SUCCEEDED' as const, resultRef: null, sourceRefs: [], aggregate: 1, error: null,
-      usage: { nestedCalls: 0, elapsedMs: unsafe, visibleBytes: 1 },
-    };
-    f.store.internal('fixture.unsafe-program-request', owner.threadId, () => {
-      f.store.put('toolProgramRequest', key, owner.threadId, { owner, commitment, state: 'FINISHED', result });
-    });
-    await expect(host.tool({ name: 'tool_program', args: input }, owner)).rejects.toMatchObject({ code: 'PROGRAM_STORE_INVALID' });
   });
 });
