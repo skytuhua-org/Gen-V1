@@ -793,14 +793,15 @@ it('projects parser-approved deltas into one stable assistant message before set
   expect(final).toHaveLength(1);expect(final[0]).toMatchObject({messageId:deltas[0].messageId,content:'Hello'});
  }finally{await f.runtime.dispose();}
 });
-it('finishes a streamed text that repeats the one before it under its own ID',async()=>{
+it('keeps a streamed text that repeats the one before it apart from the next one',async()=>{
  const f=await fixture();try{
   await f.runtime.start(run());
-  for(let turn=0;turn<2;turn++){f.event('assistant_delta',{args:['Do']});f.event('assistant_delta',{args:['ne']});f.event('assistant',{args:['Done']});}
-  f.event('assistant_delta',{args:['Next']});await f.settle({text:'Next'});
-  const ids=f.events.filter(event=>event.type==='assistant.message').map(event=>event.messageId);
-  expect(f.events.filter(event=>event.type==='assistant.message').map(event=>event.content)).toEqual(['Done','Done','Next']);expect(new Set(ids).size).toBe(3);
-  expect(f.events.filter(event=>event.type==='assistant.delta').map(event=>event.messageId)).toEqual([ids[0],ids[0],ids[1],ids[1],ids[2]]);
+  f.event('assistant_delta',{args:['Checking.']});f.event('assistant',{args:['Checking.']});f.event('tool_start');
+  f.event('assistant_delta',{args:['Checking.']});f.event('tool_start');
+  f.event('assistant_delta',{args:['Checking.']});await f.settle({text:'Checking.'});
+  const ids=f.events.filter(event=>event.type==='assistant.delta').map(event=>event.messageId);
+  expect(new Set(ids).size).toBe(3);
+  expect(f.events.filter(event=>event.type==='assistant.message').map(event=>event.messageId)).toEqual([ids[0],ids[2]]);
  }finally{await f.runtime.dispose();}
 });
 it('keeps all durable IDs attached to one original steering ticket and expands withdrawn batches',async()=>{

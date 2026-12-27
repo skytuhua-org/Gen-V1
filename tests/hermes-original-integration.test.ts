@@ -48,7 +48,7 @@ it('runs original Python and ACP through the native broker, persists a skill and
   prompts.push(input.prompt);completions++;
   const document='---\nname: integrated-source\ndescription: Verify original source across the full host transport.\nmetadata:\n  retained: true\n---\n\n# Source integration\n\nVerify the real engine before claiming acceptance.\n';
   const call=(name:string,args:unknown)=>'<tool_call>'+JSON.stringify({id:'proof-'+completions,type:'function',function:{name,arguments:JSON.stringify(args)}})+'</tool_call>';
-  const content=completions===1?call('skill_manage',{operations:[{action:'create',name:'integrated-source',content:document}]}):completions===2?'Reading the granted file.'+call('tool_call',{calls:[{name:'text_import',arguments:{resourceId}}]}):completions===3?call('tool_call',{calls:[{name:'task_finish',arguments:{outcome:'The scripted source integration completed.',evidence:[]}}]}):'The original source completed the scripted transport.';
+  const content=completions===1?call('skill_manage',{operations:[{action:'create',name:'integrated-source',content:document}]}):completions===2?'Reading the granted file.'+call('tool_call',{calls:[{name:'text_import',arguments:{resourceId}}]}):completions===3?'Reading the granted file.'+call('tool_call',{calls:[{name:'task_finish',arguments:{outcome:'The scripted source integration completed.',evidence:[]}}]}):'The original source completed the scripted transport.';
   callbacks.onEvent({...input,type:'input.processing',inputIds:input.inputIds??[input.inputId]});for(let at=0;at<content.length;at+=9)callbacks.onEvent({...input,type:'assistant.delta',messageId:'native',delta:content.slice(at,at+9)});callbacks.onEvent({...input,type:'assistant.message',content});callbacks.onEvent({...input,type:'usage',usage:{inputTokens:100,outputTokens:20,contextTokens:120,contextWindow:200000,cost:null}});callbacks.onEvent({...input,type:'settled'});
  },followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};};
  store.internal('fixture.settings',null,()=>store.put('settings','global',null,{theme:'dark',modelId:null,preferences:{learningEnabled:false}}));
@@ -66,8 +66,8 @@ it('runs original Python and ACP through the native broker, persists a skill and
   expect(store.get<{enteredRuntime:boolean;status:string}>('outbox','source-input-proof')).toMatchObject({enteredRuntime:true,status:'handled'});
   // Text shows up while the model writes. Tool calls in the same stream never do.
   expect(store.eventsAfter(0).some(event=>event.type==='runtime.assistant.delta')).toBe(false);
-  expect([...streamed.values()].map(value=>value.trim())).toEqual(['Reading the granted file.','The original source completed the scripted transport.']);
-  expect(store.snapshot().messages.filter(message=>message.role==='assistant').map(message=>[message.id,message.content])).toEqual([...streamed].map(([id,value])=>[id,value.trim()]));
+  expect([...streamed.values()].map(value=>value.trim())).toEqual(['Reading the granted file.','Reading the granted file.','The original source completed the scripted transport.']);
+  expect(store.snapshot().messages.filter(message=>message.role==='assistant').map(message=>[message.id,message.content.trim()])).toEqual([...streamed].map(([id,value])=>[id,value.trim()]));
   const detail=await library.view('integrated-source',{includeInactive:true});expect(detail.content).toContain('Verify the real engine');expect(detail.document).toContain('retained: true');
   expect(detail.skill.managed).toBe(false);expect(store.snapshot().messages.filter(message=>message.content==='The original source completed the scripted transport.')).toHaveLength(1);
   await service.command({id:'source-next-turn',threadId:thread.id,type:'message.send',payload:{content:'Continue the same conversation using its existing evidence.',modelId:'openai/source-proof'}});

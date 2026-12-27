@@ -14,6 +14,7 @@ import {HermesSourceLibrary} from '../packages/runtime-hermes/library.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {CheckpointService,type StoredCheckpoint} from '../packages/workspace/checkpoints.ts';
 import {workspaceOwnerScope} from '../packages/workspace/edit-journal.ts';
+import {readRestorePlan,readRestoreResult} from '../apps/web/src/file-checkpoint-api.ts';
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{__setCapabilityFlagForTests('workspace.provenanceV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
 async function fixture(useHermes=false){
@@ -163,7 +164,8 @@ it.runIf(process.platform==='win32').each(['workspace',null])('keeps the old fil
  expect(saved).toMatchObject({label:'Before editing App.tsx',provenance:{kind:'guarded_write',operationId:op.id},files:[{path:'App.tsx',digest:sha256Hex('before')}]});
  expect(saved!.scope).toEqual(workspaceOwnerScope('project',thread.id,x.store.get<{id:string;path:string}>('workspaceBinding',workspaceId??'')??undefined));
  const plan=await checkpoints.planRestore(saved!.scope,{checkpointId:saved!.id,root,selectedPaths:['App.tsx'],approvalId:'approval'});
- expect(await checkpoints.applyRestore(saved!.scope,{planId:plan.id,approvalId:'approval',root})).toMatchObject({state:'APPLIED'});
+ expect(readRestorePlan(plan)).toMatchObject({planId:plan.id,selectedPaths:['App.tsx']});
+ expect(readRestoreResult(await checkpoints.applyRestore(saved!.scope,{planId:plan.id,approvalId:'approval',root}))).toMatchObject({state:'APPLIED',restored:['App.tsx']});
  expect(await readFile(path,'utf8')).toBe('before');
 });
 it('fails closed on malformed operation approval evidence',async()=>{

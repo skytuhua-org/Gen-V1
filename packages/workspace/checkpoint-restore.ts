@@ -118,7 +118,7 @@ export class CheckpointRestoreService {
       owner: scope,
       root: input.root,
       paths: plan.selectedPaths,
-      label: `Before restore of ${checkpoint.id}`,
+      label: `Before restoring ${plan.selectedPaths.length === 1 ? plan.selectedPaths[0] : `${plan.selectedPaths.length} files`}`,
       provenance: { kind: "restore_backup", operationId: plan.id },
       signal,
     });

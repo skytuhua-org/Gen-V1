@@ -8,7 +8,9 @@
 .file-checkpoints button:disabled { color:var(--muted); cursor:not-allowed; }
 .file-checkpoints :is(button,input,[tabindex="0"],summary):focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:2px; }
 .file-checkpoints-history { padding:16px; overflow-wrap:anywhere; }
-.file-checkpoints-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.file-checkpoints-heading { display:flex; align-items:center; gap:8px; }
+.file-checkpoints-heading h3 { flex:1; min-width:0; }
+.file-checkpoints-heading>.file-checkpoints-back.file-checkpoints-back { margin-bottom:0; }
 .file-checkpoints h3 { margin:0; font-size:14px; font-weight:600; line-height:1.4; }
 .file-checkpoints-caption { max-width:64ch; margin:6px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }
 .file-checkpoints-note { margin:0; color:var(--muted); font-size:12px; line-height:1.5; }
@@ -22,11 +24,10 @@
 .file-checkpoints-list { list-style:none; padding:0; margin:0; }
 .file-checkpoints-entries { margin-top:16px; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
 .file-checkpoints-entries>li+li { border-top:1px solid var(--border); }
-.file-checkpoints button.file-checkpoints-entry { width:100%; justify-content:flex-start; align-items:flex-start; gap:10px; padding:10px 12px; border:0; border-radius:0; background:transparent; text-align:left; }
-.file-checkpoints-entry>svg { flex:none; margin-top:2px; color:var(--muted); }
-.file-checkpoints-entry>span:first-of-type { display:grid; gap:2px; min-width:0; flex:1; }
-.file-checkpoints-entry strong { font-weight:550; }
-.file-checkpoints-entry small { color:var(--muted); font-size:12px; }
+.file-checkpoints button.file-checkpoints-entry { width:100%; justify-content:flex-start; align-items:center; gap:10px; padding:10px 12px; border:0; border-radius:0; background:transparent; text-align:left; }
+.file-checkpoints-entry>svg { flex:none; color:var(--muted); }
+.file-checkpoints-entry strong { flex:1; min-width:0; overflow:hidden; font-weight:550; text-overflow:ellipsis; white-space:nowrap; }
+.file-checkpoints-entry small { flex:none; color:var(--muted); font-size:12px; }
 .file-checkpoints-entry-action { display:inline-flex; align-items:center; gap:2px; flex:none; align-self:center; color:var(--muted); font-size:12px; }
 .file-checkpoints-back.file-checkpoints-back { min-height:28px; margin:0 0 12px -6px; padding:4px 8px 4px 4px; background:transparent; border-color:transparent; color:var(--muted); font-size:12px; }
 .file-checkpoints-meta { margin:4px 0 0; color:var(--muted); font-size:12px; line-height:1.5; }

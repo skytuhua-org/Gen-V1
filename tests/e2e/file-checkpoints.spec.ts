@@ -8,7 +8,7 @@ for(const width of [1440,1024,768])test(`History and existing diff review fit ${
  await page.setViewportSize({width,height:1000});await page.goto('/file-checkpoints');
  await expect(page.getByRole('heading',{name:'File checkpoints',exact:true})).toBeVisible();
  await expect(page.locator('time').first()).toHaveAttribute('datetime','2026-11-10T18:42:00Z');
- await expect(page.locator('.file-checkpoints')).toContainText('2 captured files');
+ await expect(page.locator('.file-checkpoints')).toContainText('2 files');
  await page.screenshot({path:testInfo.outputPath(`5-after-${width}.png`),fullPage:true});
  await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
  await expect(page.getByRole('button',{name:'Back to History'})).toBeFocused();

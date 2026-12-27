@@ -250,6 +250,8 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
    }
    if(event.event==='assistant'&&!owner.maintenance&&event.ctx?.phase!=='background_review'&&Array.isArray(data.args)&&typeof data.args[0]==='string')assistant(owner,data.args[0]);
    if(event.event==='assistant_delta'&&!options.readOnly&&!owner.maintenance&&event.ctx?.phase!=='background_review'&&Array.isArray(data.args)&&typeof data.args[0]==='string'&&data.args[0]){owner.streamMessageId??=randomUUID();emit(owner,'assistant.delta',{messageId:owner.streamMessageId,delta:data.args[0]});}
+   // The engine drops the final event of a text that repeats the one before a tool call.
+   if(event.event==='tool_start')owner.streamMessageId=undefined;
    if(event.event==='tool_start'||event.event==='tool_complete')emit(owner,'activity',{message:event.event==='tool_start'?'Hermes is running a host tool.':'Hermes finished a host tool.'});
    if(event.event==='write_hook'&&data.diagnostic)emit(owner,'write.hook',{diagnostic:data.diagnostic});
    if(event.event==='foreground_settled'){
