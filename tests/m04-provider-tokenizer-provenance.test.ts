@@ -93,7 +93,7 @@ describe('M04 Q08/Q10 provider and tokenizer measurement provenance', () => {
         start: input => engine.start(input),
         followUp: input => engine.followUp(input),
         cancel: ctx => engine.cancel(ctx),
-        compact: (ctx, path, modelId, accountId, checkpoint, expected) => engine.compact(ctx, path, modelId, accountId, checkpoint, expected),
+        compact: (ctx, path, modelId, accountId, expected) => engine.compact(ctx, path, modelId, accountId, expected),
         history: (path, account) => engine.history(path, account),
         dispose: () => engine.dispose(),
       };

@@ -6,7 +6,6 @@ import {deferred} from './fixtures/deferred.ts';
 import type {DriverContext} from '../packages/runtime-official/internal.ts';
 import {createRuntime} from '../packages/runtime/index.ts';
 import {createOfficialRuntime} from '../packages/runtime-official/index.ts';
-import {openManifest} from '../packages/runtime-official/manifest.ts';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -39,7 +38,7 @@ it('discovers loopback models and completes with wire memory and zero monetary c
  await expect(discoverLocalOpenAiModels(env)).resolves.toEqual([{id:'local-openai/model.gguf',provider:'local-openai',name:'Local model.gguf'}]);
  const events:[string,Record<string,unknown>|undefined][]=[];let observedCount=0;
  const context:DriverContext={
-  dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'context memory',modelOnly:true,purpose:'memory-extraction',
+  dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'context memory',modelOnly:true,purpose:'context-auxiliary',
   current:()=>true,event:(type,value)=>events.push([type,value]),observed:async()=>{observedCount++;return ['input-a'];},inputIds:()=>['input-a'],own:()=>{},ready:()=>{},
  };
  const driver=await openLocalOpenAi(context,'model.gguf',env);
@@ -47,8 +46,8 @@ it('discovers loopback models and completes with wire memory and zero monetary c
  await vi.waitFor(()=>expect(events.some(([type])=>type==='settled')).toBe(true),{timeout:2000,interval:10});
  expect(observedCount).toBe(1);
  expect(bodies).toHaveLength(1);
- expect(bodies[0]).toMatchObject({model:'model.gguf',stream:false,temperature:0,max_tokens:64,response_format:{json_schema:{schema:{items:{properties:{sourceRefs:{items:{type:'string',maxLength:8}}}}}}}});
- expect(JSON.stringify(bodies[0].response_format)).not.toContain('ownerThreadId');
+ expect(bodies[0]).toMatchObject({model:'model.gguf',stream:false,temperature:0,max_tokens:64});
+ expect(bodies[0]).not.toHaveProperty('response_format');
  expect(bodies[0].messages).toEqual([{role:'system',content:expect.stringContaining('JSON')},{role:'system',content:'wire memory'},{role:'user',content:'extract evidence'}]);
  expect(events.find(([type])=>type==='assistant.message')?.[1]).toMatchObject({content:'{"ok":true}',inputIds:['input-a']});
  expect(events.find(([type])=>type==='usage')?.[1]).toMatchObject({usage:{inputTokens:11,outputTokens:3,contextTokens:14,cost:0,activity:'idle'}});
@@ -59,7 +58,7 @@ it('discovers loopback models and completes with wire memory and zero monetary c
 it.each([
  { purpose: undefined, configured: undefined, expected: 2048 },
  { purpose: undefined, configured: '16384', expected: 16384 },
- { purpose: 'memory-extraction', configured: '512', expected: 512 },
+ { purpose: 'composer-enhance', configured: '512', expected: 512 },
  { purpose: 'prediction', configured: '512', expected: 64 },
  { purpose: 'prediction', configured: '12', expected: 12 },
 ] as const)('sends $expected output tokens for purpose=$purpose and limit=$configured', async ({purpose,configured,expected}) => {
@@ -146,7 +145,7 @@ it.each(['oversize', 'deadline', 'stop'] as const)('bounds the local completion 
  let settled: boolean | undefined;
  const errors: unknown[] = [];
  const context: DriverContext = {
-   dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',modelOnly:true,purpose:'memory-extraction',
+   dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',modelOnly:true,purpose:'context-auxiliary',
    current:()=>true, event(type,value) {
      if (type === 'error') errors.push(value?.message);
      if (type === 'settled') settled = Boolean(value?.aborted);
@@ -174,7 +173,7 @@ it('classifies malformed completion JSON instead of leaking a raw parser failure
  const env={GEN_LOCAL_OPENAI_BASE_URL:base} as NodeJS.ProcessEnv;
  const events:[string,Record<string,unknown>|undefined][]=[];let observedCount=0;
  const context:DriverContext={
-  dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',modelOnly:true,purpose:'memory-extraction',
+  dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,memory:'',modelOnly:true,purpose:'context-auxiliary',
   current:()=>true,event:(type,value)=>events.push([type,value]),observed:async()=>{observedCount++;return ['input-a'];},inputIds:()=>['input-a'],own:()=>{},ready:()=>{},
  };
  const driver=await openLocalOpenAi(context,'model.gguf',env);
@@ -184,20 +183,6 @@ it('classifies malformed completion JSON instead of leaking a raw parser failure
  expect(events.find(([type])=>type==='error')?.[1]?.message).toBe('The local model endpoint returned unreadable JSON.');
  expect(events.some(([,value])=>String(value?.message??'').includes('Unexpected token'))).toBe(false);
  await driver.close();
-});
-
-it('persists the required host checkpoint before the stateless local compaction boundary',async()=>{
- const base=await endpoint(()=>[200,{data:[{id:'model.gguf'}]}]),previous=process.env.GEN_LOCAL_OPENAI_BASE_URL;process.env.GEN_LOCAL_OPENAI_BASE_URL=base;
- const dataDir=await mkdtemp(join(tmpdir(),'official-local-checkpoint-')),events:[string,unknown][]=[],requests:unknown[]=[];
- const runtime=createRuntime({dataDir});
- runtime.configure({onEvent:event=>events.push([event.type,event]),onTool:async()=>null,onMemoryCheckpoint:async request=>{requests.push(request);return {apiVersion:2,requestId:request.requestId,checkpointId:'checkpoint',digest:'a'.repeat(64),persisted:true};}});
- const requirement={apiVersion:2 as const,required:true as const},input={threadId:'thread',runId:'run',epoch:1,modelId:'local-openai/model.gguf',inputId:'',prompt:'',resources:[],sessionPath:null,memoryCheckpoint:requirement},sessionPath=(await openManifest(dataDir,'local-openai','thread',null)).path;
- try{
-  await runtime.compact(input,sessionPath,input.modelId,null,requirement);
-  expect(requests).toEqual([expect.objectContaining({apiVersion:2,adapterId:'local-openai',ctx:{threadId:'thread',runId:'run',epoch:1},sessionPath:expect.stringContaining('session.json'),modelId:input.modelId,accountId:null,reason:'manual'})]);
-  await vi.waitFor(()=>expect(events.map(([type])=>type)).toEqual(expect.arrayContaining(['compaction.start','compaction.end','settled'])),{timeout:5000,interval:10});
-  expect(events.find(([type])=>type==='compaction.start')?.[1]).toMatchObject({runId:'run'});
- }finally{await runtime.dispose();await rm(dataDir,{recursive:true,force:true});if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;}
 });
 
 it('settles stateless local compaction after a prior settled foreground run',async()=>{
@@ -211,18 +196,6 @@ it('settles stateless local compaction after a prior settled foreground run',asy
   const sessionPath=(events.find(([type])=>type==='session')?.[1] as {sessionPath?:string}).sessionPath!;
   await runtime.compact({threadId:'thread',runId:'run-2',epoch:2},sessionPath,input.modelId,null);
   await vi.waitFor(()=>expect(events.some(([type,event])=>type==='settled'&&(event as {runId?:string}).runId==='run-2')).toBe(true),{timeout:5000,interval:10});
- }finally{await runtime.dispose();await rm(dataDir,{recursive:true,force:true});if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;}
-});
-
-it('does not enter the local compaction boundary when checkpoint persistence rejects',async()=>{
- const base=await endpoint(()=>[200,{data:[{id:'model.gguf'}]}]),previous=process.env.GEN_LOCAL_OPENAI_BASE_URL;process.env.GEN_LOCAL_OPENAI_BASE_URL=base;
- const dataDir=await mkdtemp(join(tmpdir(),'official-local-checkpoint-failure-')),events:string[]=[];
- const runtime=createRuntime({dataDir});
- runtime.configure({onEvent:event=>events.push(event.type),onTool:async()=>null,onMemoryCheckpoint:async()=>{throw Error('Synthetic persistence rejection');}});
- const requirement={apiVersion:2 as const,required:true as const},input={threadId:'thread',runId:'run',epoch:1,modelId:'local-openai/model.gguf',inputId:'',prompt:'',resources:[],sessionPath:null,memoryCheckpoint:requirement};
- try{
-  await expect(runtime.compact(input,(await openManifest(dataDir,'local-openai','thread',null)).path,input.modelId,null,requirement)).rejects.toThrow('Synthetic persistence rejection');
-  expect(events).not.toContain('compaction.start');expect(events).not.toContain('compaction.end');
  }finally{await runtime.dispose();await rm(dataDir,{recursive:true,force:true});if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;}
 });
 

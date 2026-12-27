@@ -227,13 +227,6 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: python -I -S -B tests/hermes_source_worker.py -v
 
-      - name: Verify native memory checkpoint ordering and failure isolation
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: |
-          python -B tests/memory_native_checkpoint_v3.py -v
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -B tests/memory_native_checkpoint_worker_v3.py -v
-
   # Four literal jobs, not a matrix: GitHub reports a skipped matrix job under its
   # unexpanded name, so the required "Tests (shard N/4)" checks would never report on PRs.
   test-1:
@@ -548,7 +541,7 @@ jobs:
       - name: Build web application
         run: pnpm build
 
-      - name: Exercise project memory and affected context browser flows
+      - name: Exercise the required browser flows
         # The gate membership lives in scripts/browser-suites.ts lane
         # classification, so this required check can never drift from the
         # registry; newly gated suites join it automatically.
@@ -567,7 +560,6 @@ jobs:
             test-results/browser/**/artifacts/**/trace.zip
             test-results/browser/**/artifacts/**/host-observations.json
             test-results/browser/**/artifacts/**/verification-host-observations.json
-            test-results/browser/**/artifacts/**/memory-host-observations.json
 
   installed-memory:
     name: Installed desktop memory retention and opt-in
@@ -649,7 +641,7 @@ jobs:
       - name: Package the production Windows installer
         run: pnpm desktop:package --output-root .harness-installed-package
 
-      - name: Verify installed default-off retention and separate enabled opt-in
+      - name: Verify installed conversation and thread note retention
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_single_install == false }}
         run: |
           $ErrorActionPreference = 'Stop'
@@ -657,7 +649,7 @@ jobs:
           $release = Join-Path $PWD ('.harness-installed-package/desktop-release-' + $version)
           $setup = (Resolve-Path -LiteralPath (Join-Path $release ('Gen-V1-Setup-' + $version + '-win-x64.exe'))).Path
           $unpacked = (Resolve-Path -LiteralPath (Join-Path $release 'win-unpacked')).Path
-          $verifyArgs = @('exec', 'tsx', 'scripts/verify-installed-desktop.ts', $setup, $unpacked, '--project-memory-retention', '--project-memory-enabled')
+          $verifyArgs = @('exec', 'tsx', 'scripts/verify-installed-desktop.ts', $setup, $unpacked, '--memory-retention')
           Write-Output ('HARNESS_INSTALLED_VERIFY_ARGV=' + (@{executable='pnpm'; args=$verifyArgs} | ConvertTo-Json -Compress))
           & pnpm @verifyArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -692,10 +684,6 @@ jobs:
             .harness-desktop-installed/run-*/verification.json
             .harness-desktop-installed/run-*/m16-identity-receipt.json
             .harness-desktop-installed/run-*/*.png
-            .harness-desktop-installed/run-*/installed-memory-redacted-export.json
-            .harness-desktop-installed/run-*/enabled-memory/owner.json
-            .harness-desktop-installed/run-*/enabled-memory/*.png
-            .harness-desktop-installed/run-*/enabled-memory/installed-memory-redacted-export.json
             .harness-desktop-installed/run-*/scenario-*.json
             .harness-desktop-installed/run-*/flag-free/owner.json
             .harness-desktop-installed/run-*/flag-free/*.png

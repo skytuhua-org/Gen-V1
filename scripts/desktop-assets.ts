@@ -72,7 +72,7 @@ export const REQUIRED_RUNTIME_FILES=[
  'host/third-party/t3code/LICENSE',
  'host/third-party/hermes-agent/LICENSE',
  'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE','host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE',
- 'host/packages/runtime-hermes/worker.py','host/packages/runtime-hermes/memory_checkpoint.py','host/packages/runtime-hermes/acp-server.ts',
+ 'host/packages/runtime-hermes/worker.py','host/packages/runtime-hermes/acp-server.ts',
  'host/packages/runtime-hermes/context_capture.py','host/packages/runtime-hermes/context.ts',
  'host/packages/runtime-hermes/context-budget.ts',
  'host/packages/runtime-hermes/compaction_protection.py',

@@ -61,4 +61,3 @@ jobs:
             test-results/browser/**/artifacts/**/trace.zip
             test-results/browser/**/artifacts/**/host-observations.json
             test-results/browser/**/artifacts/**/verification-host-observations.json
-            test-results/browser/**/artifacts/**/memory-host-observations.json

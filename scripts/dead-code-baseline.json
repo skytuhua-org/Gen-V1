@@ -19,13 +19,8 @@
     "exports|apps/web/src/journal.ts|journalEntries"
   ],
   "host-contracts-without-a-front-end-reader": [
-    "exports|packages/contracts/paired-device.ts|devicePairingChallengeResponseSchema",
-    "exports|packages/contracts/paired-device.ts|deviceSurfaceSchema",
     "exports|packages/plugins/contracts.ts|pluginWorkspacesSchema",
     "types|packages/contracts/integrations.ts|PonytailMode",
-    "types|packages/contracts/paired-device.ts|DeviceSurface",
-    "types|packages/contracts/paired-device.ts|DeviceSurfacePending",
-    "types|packages/contracts/paired-device.ts|DeviceSurfaceRow",
     "types|packages/contracts/workspace.ts|PanelBounds",
     "types|packages/plugins/contracts.ts|ConversationAdapter"
   ]

@@ -12,7 +12,6 @@ const automaticWorkflows=[
   ['CodeQL','codeql.yml'],
   ['Docs links','docs-links.yml'],
   ['M01 M02 M03 integration audit','m01-m03-audit.yml'],
-  ['M05 bounded purge qualification','m05-purge-qualification.yml'],
 ] as const;
 const makeRun=()=>({id:501,name:'CI',path:'.github/workflows/ci.yml',event:'pull_request',status:'queued',head_sha:oldSha,head_branch:'stack/feature',repository:{id:71},head_repository:{id:72},pull_requests:[{number:42,base:{repo:{id:71}},head:{repo:{id:72},ref:'stack/feature',sha:oldSha}}]});
 const makePull=()=>({number:42,state:'open',draft:true as boolean|undefined,base:{ref:'stack/base',repo:{id:71}},head:{repo:{id:72},ref:'stack/feature',sha:oldSha}});
@@ -69,7 +68,7 @@ async function execute(options:Options={}){
 it.each(['draft','closed','superseded'])('cancels a proven %s PR run from a stacked base',async reason=>{
   const pull=makePull();if(reason==='closed'){pull.state='closed';pull.draft=false;}if(reason==='superseded'){pull.draft=false;pull.head.sha=newSha;}
   const result=await execute({pull});expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
-  expect(result.requests.map(request=>request.method)).toEqual([...Array.from({length:10},()=>'list'),'run','pull','run','pull','cancel']);
+  expect(result.requests.map(request=>request.method)).toEqual([...Array.from({length:automaticWorkflows.length*2},()=>'list'),'run','pull','run','pull','cancel']);
 });
 it.each(automaticWorkflows)('cancels a proven draft run for %s',async(name,file)=>{
   const run=makeRun();run.name=name;run.path='.github/workflows/'+file;
@@ -84,11 +83,11 @@ it.each(automaticWorkflows)('cancels a proven closed run for %s',async(name,file
 });
 it('discovers workflow lanes concurrently within the fixed sweep timeout',async()=>{
   const result=await execute();
-  expect(result.listMaxConcurrent).toBe(10);
+  expect(result.listMaxConcurrent).toBe(automaticWorkflows.length*2);
 });
 it('interleaves workflow lanes before spending the candidate budget',async()=>{
   const queued=Array.from({length:100},(_,index)=>({...makeRun(),id:1000+index}));
-  const purge=makeRun();purge.id=2000;purge.name='M05 bounded purge qualification';purge.path='.github/workflows/m05-purge-qualification.yml';queued.push(purge);
+  const docs=makeRun();docs.id=2000;docs.name='Docs links';docs.path='.github/workflows/docs-links.yml';queued.push(docs);
   const result=await execute({queued});
   expect(result.cancelled).toContain(2000);expect(result.result.checked).toBe(100);
 });
@@ -247,7 +246,7 @@ it.each(['push','schedule','workflow_dispatch'])('paginates the %s discovery bef
   expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'queued',page:1,per_page:100});
   expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'queued',page:2,per_page:100});
   expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'in_progress',page:1,per_page:100});
-  expect(result.requests.filter(request=>request.method==='list')).toHaveLength(11);
+  expect(result.requests.filter(request=>request.method==='list')).toHaveLength(automaticWorkflows.length*2+1);
   expect(result.cancelled).toHaveLength(100);expect(new Set(result.cancelled).size).toBe(100);expect(result.result.checked).toBe(100);expect(result.result.limited).toBe(true);
 });
 it('reports a truncated discovery without reading an unbounded backlog',async()=>{
@@ -255,7 +254,7 @@ it('reports a truncated discovery without reading an unbounded backlog',async()=
   const pull=makePull();pull.draft=false;
   const result=await execute({queued,pull});
   const lists=result.requests.filter(request=>request.method==='list');
-  expect(lists).toHaveLength(19);expect(lists.every(request=>request.page!<=10)).toBe(true);
+  expect(lists).toHaveLength(automaticWorkflows.length*2+9);expect(lists.every(request=>request.page!<=10)).toBe(true);
   expect(result.result.checked).toBe(100);expect(result.result.limited).toBe(true);expect(result.cancelled).toEqual([]);
 });
 it.each([404,403])('preserves a run when commit proof lookup fails with HTTP %s',async commitStatus=>{

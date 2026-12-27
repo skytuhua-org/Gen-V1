@@ -169,8 +169,8 @@ describe('hostSystemPrompt',()=>{
  });
  it('uses the compact authority-matching child system prompt only for the planning-child profile',()=>{
   const sdk={createExtensionRuntime:()=>({})} as never;
-  expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'planning_child').getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
-  expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'side').getSystemPrompt()).toBe(SIDE_SYSTEM_PROMPT);
+  expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,'planning_child').getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
+  expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,'side').getSystemPrompt()).toBe(SIDE_SYSTEM_PROMPT);
   expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
   expect(profileSystemPrompt('planning_child','remember this')).toContain('remember this');
   expect(profileSystemPrompt('side','remember this')).toContain('Saved thread notes');

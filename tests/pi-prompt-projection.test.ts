@@ -38,7 +38,7 @@ it('extracts the exact semantic JSON body inside the backward-compatible envelop
 });
 
 type Cancellation = 'before-dispatch' | 'after-dispatch';
-type EphemeralPurpose = 'prediction' | 'memory-extraction' | 'composer-enhance' | 'context-auxiliary';
+type EphemeralPurpose = 'prediction' | 'composer-enhance' | 'context-auxiliary';
 async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation, transportSessionId?: string, purpose?: EphemeralPurpose, sharedDataDir?: string) {
   vi.resetModules();
   const sdk = await import('@earendil-works/pi-coding-agent');
@@ -150,7 +150,7 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       await vi.waitFor(() => expect(requests).toHaveLength(1));
       const requested = { ...input, inputId: 'denied-follow-up', inputIds: ['denied-follow-up'] };
       await expect(runtime.followUp({ ...requested, epoch: input.epoch + 1 })).rejects.toMatchObject({ code: 'PI_STALE_RUN' });
-      await expect(runtime.followUp({ ...requested, accountId: 'other-account' })).rejects.toMatchObject({ code: 'MEMORY_CHECKPOINT_OWNER' });
+      await expect(runtime.followUp({ ...requested, accountId: 'other-account' })).rejects.toMatchObject({ code: 'RUNTIME_ACCOUNT_MISMATCH' });
       await runtime.followUp({ ...input, inputId: 'queued-before-cancel', inputIds: ['queued-before-cancel'] });
       await runtime.cancel(input);
       expect(events.filter(event => event.type === 'input.processing').map(event => event.inputIds)).toEqual([input.inputIds]);
@@ -224,7 +224,7 @@ it('uses an explicit host transport session as provider cache affinity', async (
 it('uses host transport identity for ephemeral model-only sessions', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-ephemeral-transport-'));
   try {
-    for (const purpose of ['prediction', 'composer-enhance', 'memory-extraction', 'context-auxiliary'] as const) {
+    for (const purpose of ['prediction', 'composer-enhance', 'context-auxiliary'] as const) {
       const id = purpose + '-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
       const manager = await openTaskSession(dataDir, { threadId: 'thread-' + purpose, sessionPath: null, transportSessionId: id }, purpose);
       expect(manager.getSessionId()).toBe(id);

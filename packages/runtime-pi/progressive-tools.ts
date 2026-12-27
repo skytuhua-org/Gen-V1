@@ -1,7 +1,6 @@
 import type { SettingsManager, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ModelPurpose } from "../runtime/model-only.ts";
 import { createHostResourceLoader, type HostToolCapabilities } from "./tool-definitions.ts";
-import type { PiCheckpointOptions } from "./memory-checkpoint.ts";
 import type { PiSdk } from "./sdk.ts";
 
 const deferredReads = new Set(["repository_map", "repository_status", "repository_log", "database_inspect", "pdf_inspect"]);
@@ -38,11 +37,10 @@ export async function createProgressiveHostResourceLoader(
   memory?: string,
   modelOnly = false,
   purpose?: ModelPurpose,
-  checkpoint?: PiCheckpointOptions,
   personal?: { text: string; digest: string },
   profile: HostToolCapabilities['profile'] = 'full',
 ) {
-  const base = createHostResourceLoader(sdk, memory, modelOnly, purpose, checkpoint, personal, profile);
+  const base = createHostResourceLoader(sdk, memory, modelOnly, purpose, personal, profile);
   const loader = new sdk.DefaultResourceLoader({
     cwd, agentDir, settingsManager,
     extensionFactories: [sdk.createToolSearchExtension()],

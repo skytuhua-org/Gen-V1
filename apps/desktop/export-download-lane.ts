@@ -12,7 +12,7 @@ export interface ExportOwner {
   isCurrent(): boolean;
 }
 export type Dialog = {title: string; filters: {name: string; extensions: string[]}[]; properties: ('showHiddenFiles' | 'createDirectory' | 'treatPackageAsDirectory' | 'showOverwriteConfirmation' | 'dontAddToRecent')[]};
-export interface ExportPermit {
+interface ExportPermit {
   owner: ExportOwner;
   frame: WebFrameMain;
   origin: string;
@@ -25,11 +25,7 @@ export interface ExportPermit {
   dialog: Dialog;
   finish(error?: Error, status?: string): void;
   done(event: unknown, state: string): void;
-  updated?(event: unknown, state: string): void;
 }
-/** Permits owned by sibling export policies that share this session listener. */
-export type DownloadPermit = ExportPermit;
-
 function exportOwnerCurrent(entry: Pick<ExportPermit, 'owner' | 'frame'>): boolean {
   try {
     const {owner, frame} = entry, contents = owner.contents;
@@ -45,7 +41,7 @@ export function surfaceIsMain(surface: DesktopSurface): boolean {
  * will-download listener admits only the exact owned event matching its permit's
  * contents, frame, origin, URL chain and filename, then consumes the permit before
  * any native callback so no second event can reuse it. */
-export function attachExportDownloadGuard<Permit extends ExportPermit>(
+function attachExportDownloadGuard<Permit extends ExportPermit>(
   session: Session,
   lookup: (contents: WebContents) => Permit | undefined,
   error: (reason: string) => Error,
@@ -70,7 +66,7 @@ export function attachExportDownloadGuard<Permit extends ExportPermit>(
       if (refusal) {entry.refusal = refusal; event.preventDefault(); return;}
       // Consume before native callbacks. No second event can reuse the permit.
       entry.admitted = true; entry.item = item; clearTimeout(entry.timer); entry.url = '';
-      item.once('done', entry.done); if (entry.updated) item.on('updated', entry.updated);
+      item.once('done', entry.done);
       entry.timer = setTimeout(() => entry.finish(error('the native save did not complete within five minutes.')), SAVE_MS);
       item.setSaveDialogOptions({...entry.dialog, defaultPath: entry.receipt.filename});
     } catch {event.preventDefault(); entry.finish(error('native download admission failed.'));}
@@ -80,7 +76,7 @@ export function attachExportDownloadGuard<Permit extends ExportPermit>(
 /** Shared export flow: validate ownership, admit one bounded download through the
  * guard, drive it from fixed code in the lane's isolated world, and settle exactly
  * once on save completion, cancellation, navigation or window loss. */
-export function runExportDownload<Prepared extends {content: string; filename: string; bytes: number; sha256: string}, Result>(
+function runExportDownload<Prepared extends {content: string; filename: string; bytes: number; sha256: string}, Result>(
   owner: ExportOwner,
   prepared: Prepared,
   config: {
@@ -96,7 +92,6 @@ export function runExportDownload<Prepared extends {content: string; filename: s
     pendingDelete(contents: WebContents): void;
     pendingSize(): number;
     verifyDone(entry: ExportPermit, prepared: Prepared, state: string, finish: (error?: Error, status?: string) => void): void;
-    updated?(entry: ExportPermit, prepared: Prepared, state: string): void;
   },
 ): Promise<Result> {
   const frame = owner.contents.mainFrame, error = config.error;
@@ -122,7 +117,7 @@ export function runExportDownload<Prepared extends {content: string; filename: s
         releasePending();
         clearTimeout(entry.timer); config.pendingDelete(owner.contents); entry.url = '';
         owner.contents.removeListener('did-start-navigation', navigation); owner.contents.removeListener('destroyed', destroyed);
-        if (entry.item) {entry.item.removeListener('done', entry.done); if (entry.updated) entry.item.removeListener('updated', entry.updated); if (cause) {try {entry.item.cancel();} catch { /* The failed request stays failed if the native item already closed. */ }}}
+        if (entry.item) {entry.item.removeListener('done', entry.done); if (cause) {try {entry.item.cancel();} catch { /* The failed request stays failed if the native item already closed. */ }}}
         if (cause) reject(cause); else resolve({...entry.receipt, status} as unknown as Result);
       },
       done(_event, state) {
@@ -131,7 +126,6 @@ export function runExportDownload<Prepared extends {content: string; filename: s
         config.verifyDone(entry, prepared, state, (cause, status) => entry.finish(cause, status));
       },
     };
-    if (config.updated) entry.updated = (_event, state) => config.updated!(entry, prepared, state);
     config.pendingSet(entry);
     owner.contents.on('did-start-navigation', navigation); owner.contents.once('destroyed', destroyed);
     // Fixed code and main-created bytes only; no custom isolated-world origin.
@@ -146,9 +140,7 @@ export function runExportDownload<Prepared extends {content: string; filename: s
 /** Lane factory for exports whose completion check is the simple byte-count
  *  verification. Owns the pending-permit map, the once-per-session guard wiring
  *  and the shared verifyDone so each lane only supplies its validation and fixed
- *  policy constants. When a host policy is passed in, its single will-download
- *  listener serves both permit maps - two listeners on one session would each
- *  deny the other's owned download. */
+ *  policy constants. */
 export function createSimpleExportLane<Prepared extends {content: string; filename: string; bytes: number; sha256: string}, Result>(policy: {
   error: (reason: string) => Error;
   world: number;
@@ -156,16 +148,13 @@ export function createSimpleExportLane<Prepared extends {content: string; filena
   urlPrefix: string;
   dialog: Dialog;
   ownsSurface(owner: ExportOwner, prepared: Prepared): boolean;
-  host?: {guard(session: Session): void; attach(source: Map<WebContents, DownloadPermit>): void};
 }) {
   const error = policy.error, guarded = new WeakSet<Session>(), pending = new Map<WebContents, ExportPermit>();
-  policy.host?.attach(pending);
-  function ownGuard(session: Session) {
+  function guard(session: Session) {
     if (guarded.has(session)) return;
     guarded.add(session);
     attachExportDownloadGuard(session, contents => pending.get(contents), error);
   }
-  const guard = (session: Session) => (policy.host ? policy.host.guard : ownGuard)(session);
   function run(owner: ExportOwner, prepared: Prepared): Promise<Result> {
     return runExportDownload<Prepared, Result>(owner, prepared, {
       world: policy.world,

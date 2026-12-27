@@ -24,15 +24,10 @@ import {AttentionRepository} from '../../packages/core/attention.ts';
 import {registerSkillCatalogRoutes} from './skill-catalog-routes.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import type {SkillCatalogRepository} from '../../packages/skill-catalog/repository.ts';
-import {registerShellReadRoutes} from './shell-read-routes.ts';
-import {registerConversationReadRoutes} from './conversation-read-routes.ts';
+import {readPersonalInstructions} from '../../packages/core/personal-instructions.ts';
 import {registerToolEffectReadRoutes} from './tool-effect-read-routes.ts';
-import {DevicePairingHost, registerDevicePairingRoutes} from './device-pairing.ts';
-import {ReadSyncHost} from '../../packages/core/read-sync.ts';
-import {registerProjectMemoryRoutes} from './project-memory-routes.ts';
 import {registerOperationProjectTrustRoutes} from './operation-project-trust-routes.ts';
 import {registerOperationExecutionReviewRoutes} from './operation-execution-review-routes.ts';
-import {ConversationReadModels} from '../../packages/core/conversation-read-models.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
 import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,messageContentIncludes,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
 import {registeredCapabilityFlags} from '../../packages/core/capability-flags.ts';
@@ -257,7 +252,6 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   registerAccountAuthRoutes(app,service);
   registerWorkspaceRoutes(app,service);
-  registerProjectMemoryRoutes(app,()=>service.projectMemory,service);
   registerOperationProjectTrustRoutes(app,service);
   registerOperationExecutionReviewRoutes(app,service);
   // Keep desktop notifications current even between delivery polls.
@@ -265,18 +259,14 @@ export async function buildServer(service: Service, options: ServerOptions) {
   attention.read();
   const stopAttention = attention.watch();
   app.addHook('onClose', async () => { stopAttention(); });
-  registerShellReadRoutes(app,service.store);
-  const conversationReads=new ConversationReadModels(service.store);
-  registerConversationReadRoutes(app,conversationReads);
+  app.get('/api/personal-instructions', async request => {
+    const query = z.strictObject({desktop: z.enum(['true','false']).optional()}).parse(request.query);
+    const view = await readPersonalInstructions(service.store.dataDir);
+    return query.desktop === 'true' ? view : {...view, path: undefined};
+  });
   const toolEffectReads=new ToolEffectReadModels(service.store);
   registerToolEffectReadRoutes(app,toolEffectReads);
-  // M17: host-side pairing management on the session/CSRF API. The
-  // device-facing remote surface is never mounted here — it exists only under
-  // an explicit configured authenticated TLS transport (S01/D07).
-  const remoteCommands={command:(command:import('../../packages/contracts/index.ts').HostCommand)=>service.command(command),durableInputAvailable:()=>service.remoteDurableInputAvailable(),exactOperationApprovalAvailable:()=>service.remoteExactOperationApprovalAvailable()};
-  const pairingHost=new DevicePairingHost(service.store,{submitInputAvailable:()=>service.remoteDurableInputAvailable()&&service.remoteExactOperationApprovalAvailable()});
-  registerDevicePairingRoutes(app,pairingHost,new ReadSyncHost(service.store,{},remoteCommands));
-  app.addHook('onClose',async()=>{conversationReads.dispose();toolEffectReads.dispose();});
+  app.addHook('onClose',async()=>{toolEffectReads.dispose();});
   registerSkillCatalogRoutes(app,options.skillCatalog??createPersonalSkillCatalog(service.store));
   const skillRead=z.strictObject({path:z.string().min(1).max(1024).optional(),revision:z.coerce.number().int().positive().optional(),versionOffset:z.coerce.number().int().nonnegative().optional(),includeInactive:z.enum(['true','false']).optional()});
   app.get<{Params:{name:string}}>('/api/skills/:name',async(request,reply)=>{reply.header('Cache-Control','no-store');const args=skillRead.parse(request.query);return service.skillDetail(request.params.name,{...args,includeInactive:args.includeInactive==='true'});});

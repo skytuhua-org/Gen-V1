@@ -118,7 +118,7 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
   let emittedText = false;
   const pending = new Set<string>();
   const usageCapture = onAttemptUsage && createClaudeUsageCapture(onAttemptUsage,
-    context.purpose === 'prediction' ? 'prediction' : context.purpose === 'memory-extraction' ? 'memory' : context.purpose ? 'unknown' : 'foreground');
+    context.purpose === 'prediction' ? 'prediction' : context.purpose ? 'unknown' : 'foreground');
   let usageWireUuid: string | undefined;
   let failureDetail = '';
   let compact: { boundary: boolean; resolve: () => void; reject: (error: Error) => void } | undefined;

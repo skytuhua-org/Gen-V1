@@ -365,7 +365,7 @@ export class Store {
   }
   get sequence(): number { this.reconcileIfNeeded(); return Number((this.statements.sequence.get() as { seq: number }).seq); }
   /** Oldest retained event seq; consumers holding a lower cursor have lost the
-   * gap (read-sync resyncs against this floor). */
+   * gap. */
   retentionFloor(): number {
     return (this.db.prepare("SELECT COALESCE(MIN(seq),0) AS floor FROM events").get() as { floor: number }).floor;
   }

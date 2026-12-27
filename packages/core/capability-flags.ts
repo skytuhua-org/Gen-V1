@@ -65,8 +65,6 @@ type M08FlagKey = (typeof M08_FLAG_KEYS)[number];
 const M04_CORE_FLAG_KEYS = ["context.compilerV1"] as const;
 type M04CoreFlagKey = (typeof M04_CORE_FLAG_KEYS)[number];
 
-const M05_FLAG_KEYS = ["memory.projectV1", "memory.externalRecallExperimentV1"] as const;
-type M05FlagKey = (typeof M05_FLAG_KEYS)[number];
 
 // M11 flag set: model transport. Instrumentation ships on; the optimizer
 // surfaces each stay behind its own key until paired cold/repeated evidence,
@@ -84,11 +82,6 @@ type M11FlagKey = (typeof M11_FLAG_KEYS)[number];
 const M16_FLAG_KEYS = ["control.consentedBrowserV1", "control.selectedDesktopV1"] as const;
 type M16FlagKey = (typeof M16_FLAG_KEYS)[number];
 
-// M17 flag set: paired-client remote access. Read synchronization and remote
-// input submission are separate release gates; each keeps its own key and
-// proof — one passing core test never unlocks the other.
-const M17_FLAG_KEYS = ["remote.readSyncV1", "remote.submitInputV1"] as const;
-type M17FlagKey = (typeof M17_FLAG_KEYS)[number];
 
 // M18 flag set: CI failure log excerpts and one-click fix-with-agent sends.
 // Off until the host excerpt/redaction proof and the quoted-data send path
@@ -113,14 +106,12 @@ type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
 type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M11FlagKey | M16FlagKey | M17FlagKey | M18FlagKey | SecretScanFlagKey | DataFlagKey | MediaFlagKey;
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M11FlagKey | M16FlagKey | M18FlagKey | SecretScanFlagKey | DataFlagKey | MediaFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "control.consentedBrowserV1", owner: "m16", description: "Consented control of an explicitly selected browser tab; requires an approved driver and explicit per-session consent." },
   { key: "control.selectedDesktopV1", owner: "m16", description: "Consented control of an explicitly selected desktop application; requires an approved driver and explicit per-session consent." },
   { key: "context.compilerV1", owner: "m04-core", description: "Host-issued immutable request preparation and measured context receipts." },
-  { key: "memory.projectV1", owner: "m05", description: "Opt-in source-linked project memory; reviewed request integration required." },
-  { key: "memory.externalRecallExperimentV1", owner: "m05", description: "Separate bounded external recall experiment; provider and egress consent required." },
   { key: "audit.effectsV1", owner: "m02", description: "Append-only tool-effect ledger and owner-fenced read models." },
   { key: "security.authorityV1", owner: "m02", description: "Single-use approvals and the pre-dispatch authority gate." },
   { key: "workspace.provenanceV1", owner: "m08", description: "Edit provenance journal: prepared markers and proven/process-window receipts." },
@@ -136,8 +127,6 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "context.autoCompactionV1", owner: "m04", description: "Cost-driven automatic compaction triggering; off until trigger custody and memory-preservation evidence pass." },
   { key: "tools.grantAwareSurfaceV1", owner: "m04", description: "Filter shipped host tool schemas by the resource grants present in the input; grant-bound tools without any matching grant can never execute." },
   { key: "context.precomputeExperimentV1", owner: "m04", description: "Experimental summary precomputation." },
-  { key: "remote.readSyncV1", owner: "m17", description: "Paired-device read-only synchronization of public task/evidence projections over a configured authenticated TLS transport." },
-  { key: "remote.submitInputV1", owner: "m17", description: "Paired-device input submission; reserved and denied until the M09 durable-input and M02 authority bindings are proven." },
   { key: "workspace.ciFixV1", owner: "m18", description: "Pull-request failure log excerpts and one-click fix-with-agent sends; off until host excerpt/redaction proof exists." },
   { key: "data.databaseBrowserV1", owner: "data", description: "Database connections, schema browser, read-only queries and approved writes." },
   { key: "media.imageGenerationV1", owner: "media", description: "Image generation in threads over the signed-in ChatGPT/Codex subscription; off until the provider call path and tool gating are proven." },

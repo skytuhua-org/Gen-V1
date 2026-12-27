@@ -103,13 +103,13 @@ describe('M16 hosted installed identity verification',()=>{
   expect(M16_BROWSER_SCENARIO_REVIEW.prerequisites).toEqual(expect.arrayContaining(['control-flag-activation','live-driver-registration','independent-stop']));
  });
 
- it('accepts all six owned launches while requiring only the flag-free identity callbacks',()=>{
+ it('accepts all four owned launches while requiring only the flag-free identity callbacks',()=>{
   const combined=receipt();
-  combined.launches=['default-off','default-off','enabled','enabled',null,null].map(memoryMode=>({passed:true,verifiedOwner:true,memoryMode}));
+  combined.launches=['retention','retention',null,null].map(memoryMode=>({passed:true,verifiedOwner:true,memoryMode}));
   expect(()=>assertM16IdentityVerificationReceipt(combined,electron,true)).not.toThrow();
-  expect(()=>assertM16IdentityVerificationReceipt(receipt(),electron,true)).toThrow(/exactly six/);
+  expect(()=>assertM16IdentityVerificationReceipt(receipt(),electron,true)).toThrow(/exactly four/);
   const launches=combined.launches as Record<string,unknown>[];
-  launches[5]!.memoryMode='enabled';
+  launches[3]!.memoryMode='retention';
   expect(()=>assertM16IdentityVerificationReceipt(combined,electron,true)).toThrow(/expected memory mode/);
  });
 
@@ -122,7 +122,7 @@ describe('M16 hosted installed identity verification',()=>{
   expect(step).toContain('scripts/m16-installed-identity.ts');
   expect(step).toContain("if ($env:INSTALLED_SINGLE_INSTALL -eq 'true') { $verifyArgs += '--single-install-acceptance' }");
   expect(step).not.toMatch(/^        if:/m);
-  expect(step).not.toContain('--project-memory');
+  expect(step).not.toContain('--memory-retention');
   expect(workflow).toContain('.harness-desktop-installed/run-*/m16-identity-receipt.json');
  });
 });

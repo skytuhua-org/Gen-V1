@@ -6,7 +6,7 @@ const isoDate = z.iso.datetime({ offset: true }).max(64);
 const nonNegativeInt = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const nullableNonNegativeInt = nonNegativeInt.nullable();
 
-export const taskStatusSchema = z.enum([
+const taskStatusSchema = z.enum([
   'ready',
   'working',
   'awaiting_input',

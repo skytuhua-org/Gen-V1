@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { HarnessError, type RunContext, type RuntimeCallbacks, type RuntimeEvent } from "../contracts/index.ts";
-import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../contracts/memory-checkpoint.ts';
-import {MEMORY_CHECKPOINT_TIMEOUT_MS,validateMemoryCheckpointAck} from '../runtime/memory-checkpoint.ts';
 
 export interface ToolRequest { type: "tool.call"; requestId: string; ctx: RunContext; toolCallId: string; name: string; args: Record<string, unknown> }
 export interface ToolReply { type: "tool.result"; requestId: string; ctx: RunContext; toolCallId: string; value?: unknown; error?: string }
@@ -10,7 +8,7 @@ interface WorkerResponseMessage { type: "response"; requestId: string; value?: u
 interface WorkerReadyMessage { type: "ready"; ctx: RunContext; tools: string[] }
 interface WorkerEventMessage { type: "event"; ctx: RunContext; event: RuntimeEvent }
 interface WorkerAttemptUsageMessage { type: "usage.attempt"; ctx: RunContext; attemptUsage: unknown }
-export type WorkerHostMessage = WorkerResponseMessage | WorkerReadyMessage | WorkerEventMessage | WorkerAttemptUsageMessage | CheckpointRequest | ToolRequest;
+export type WorkerHostMessage = WorkerResponseMessage | WorkerReadyMessage | WorkerEventMessage | WorkerAttemptUsageMessage | ToolRequest;
 
 type UnknownRecord = Record<string, unknown>;
 const asRecord = (value: unknown): UnknownRecord | null =>
@@ -28,14 +26,6 @@ const isRunContext = (value: unknown): value is RunContext => {
 const isRuntimeEvent = (value: unknown): value is RuntimeEvent => {
   const record = asRecord(value);
   return !!record && typeof record.type === "string" && record.type.length > 0 && hasContextFields(record);
-};
-const isCheckpointRequestPayload = (value: unknown): value is MemoryCheckpointRequestV1 => {
-  const record = asRecord(value);
-  return !!record && record.apiVersion === 2 && typeof record.requestId === "string" && record.requestId.length > 0 &&
-    (record.adapterId === "pi" || record.adapterId === "hermes") && isRunContext(record.ctx) &&
-    typeof record.sessionPath === "string" && typeof record.modelId === "string" && record.modelId.length > 0 &&
-    (record.accountId === null || typeof record.accountId === "string") &&
-    (record.reason === "manual" || record.reason === "threshold" || record.reason === "overflow" || record.reason === "automatic");
 };
 const isToolRequest = (value: unknown): value is ToolRequest => {
   const record = asRecord(value);
@@ -68,9 +58,6 @@ export function parseWorkerHostMessage(value: unknown): WorkerHostMessage | null
     case "usage.attempt":
       if (!isRunContext(record.ctx)) return null;
       return { type: "usage.attempt", ctx: record.ctx, attemptUsage: record.attemptUsage };
-    case "memory.checkpoint":
-      if (!isCheckpointRequestPayload(record.request)) return null;
-      return { type: "memory.checkpoint", request: record.request };
     case "tool.call":
       return isToolRequest(record) ? record : null;
     default:
@@ -119,30 +106,4 @@ export class ToolBridge {
     for (const pending of this.pending.values()) { pending.cleanup(); pending.reject(new Error("Pi worker disconnected; tool outcome is unavailable.")); }
     this.pending.clear();
   }
-}
-
-export interface CheckpointRequest {type:'memory.checkpoint';request:MemoryCheckpointRequestV1}
-export interface CheckpointReply {type:'memory.checkpoint.result';requestId:string;ctx:RunContext;value?:unknown;error?:string}
-
-/** One bounded native attempt, with replies isolated from the model tool channel. */
-export class CheckpointBridge {
- private pending?:{request:MemoryCheckpointRequestV1;resolve:(value:MemoryCheckpointAckV1)=>void;reject:(error:Error)=>void;cleanup:()=>void};
- private closed=false;
- constructor(private readonly ctx:RunContext,private readonly send:(value:CheckpointRequest)=>void,private readonly timeoutMs=MEMORY_CHECKPOINT_TIMEOUT_MS){}
- call(request:MemoryCheckpointRequestV1,signal?:AbortSignal):Promise<MemoryCheckpointAckV1>{
-  if(this.closed||signal?.aborted||this.pending||!sameContext(request.ctx,this.ctx))return Promise.reject(new HarnessError('MEMORY_CHECKPOINT_BLOCKED','The native checkpoint has no current attempt authority.'));
-  return new Promise((resolve,reject)=>{
-   const abort=()=>{if(this.pending?.request.requestId!==request.requestId)return;this.pending=undefined;cleanup();reject(new HarnessError('MEMORY_CHECKPOINT_BLOCKED','The native checkpoint was cancelled or timed out.'));};
-   const timer=setTimeout(abort,this.timeoutMs);timer.unref?.();
-   const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);};
-   this.pending={request,resolve,reject,cleanup};signal?.addEventListener('abort',abort,{once:true});
-   try{this.send({type:'memory.checkpoint',request});}catch{abort();}
-  });
- }
- receive(reply:CheckpointReply):void{
-  const pending=this.pending;if(!pending||reply.type!=='memory.checkpoint.result'||!sameContext(reply.ctx,this.ctx)||reply.requestId!==pending.request.requestId)return;
-  this.pending=undefined;pending.cleanup();
-  try{if(reply.error)throw new HarnessError('MEMORY_CHECKPOINT_BLOCKED','Required checkpoint persistence failed.');pending.resolve(validateMemoryCheckpointAck(reply.value,pending.request));}catch(error){pending.reject(error instanceof Error?error:new Error('Invalid checkpoint receipt.'));}
- }
- close():void{this.closed=true;const pending=this.pending;this.pending=undefined;if(pending){pending.cleanup();pending.reject(new HarnessError('MEMORY_CHECKPOINT_BLOCKED','The native checkpoint owner disconnected.'));}}
 }

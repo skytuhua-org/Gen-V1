@@ -1,11 +1,19 @@
-import type {Snapshot, Thread} from '../../../packages/contracts';
-import {threadNavigationRevision, type ShellSettingsReadModel, type ThreadNavigationRow} from '../../../packages/contracts/shell-read-models';
+import type {ResourceGrant, Snapshot, Thread} from '../../../packages/contracts';
+import {threadNavigationRevision, type ThreadNavigationRow} from '../../../packages/contracts/shell-read-models';
 
 /** Complete presentation metadata. Bodies and transfer references have separate owners. */
-export type SettingsData = Omit<ShellSettingsReadModel, 'resourcePage' | 'learning'> & {
-  learning?: ShellSettingsReadModel['learning'];
+export interface SettingsData {
+  sequence: number;
+  settings: Snapshot['settings'];
+  accounts: NonNullable<Snapshot['accounts']>;
+  skills: NonNullable<Snapshot['skills']>;
+  skillProposals: NonNullable<Snapshot['skillProposals']>;
+  learning?: Snapshot['learning'];
+  projects: {id: string; name: string}[];
+  resources: (Pick<ResourceGrant, 'id' | 'threadId' | 'kind' | 'label' | 'writable' | 'path'> & {threadTitle?: string})[];
+  counts: {threads: number; archivedThreads: number; artifacts: number; resources: number; uncertainOperations: number};
   archivedThreads: ThreadNavigationRow[];
-};
+}
 const navigationRow = (thread: Thread): ThreadNavigationRow => {const {id,title,projectId,projectName,createdAt,updatedAt,status,runId,kind,parentThreadId,presentation,workspaceId,modelId,thinkingLevel}=thread;return {id,title,projectId,projectName,createdAt,updatedAt,status,runId,kind,parentThreadId,presentation,workspaceId,modelId,thinkingLevel,threadRevision:threadNavigationRevision(thread)};};
 
 /** Existing conversation callers already own these records; never fetch a Snapshot here. */

@@ -4,7 +4,6 @@ import {benchmarkRecordSchema, commandEvidenceSchema} from '../packages/contract
 import {manualEditSaveResponseV1} from '../packages/contracts/manual-edit.ts';
 import {modelRequestObservationV1Schema, warmTransportKeySchema} from '../packages/contracts/model-request.ts';
 import {operationExecutionTargetSchema} from '../packages/contracts/operation-execution-review.ts';
-import {memoryActionSchema, memoryMutationResultSchema, memoryRecallV1Schema, memorySourceRefV1Schema, memoryUsageReportSchema, projectMemoryViewSchema} from '../packages/contracts/project-memory.ts';
 import {selectedSourceV1Schema} from '../packages/contracts/source-selection.ts';
 import {editReceiptV1Schema} from '../packages/contracts/workspace-checkpoints.ts';
 import {gitSyncResultSchema} from '../packages/contracts/workspace-sync.ts';
@@ -63,24 +62,6 @@ describe('JSON numeric evidence exactness', () => {
     for (const key of ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens'] as const)
       expectSafeInteger(modelRequestObservationV1Schema.shape.usage.shape[key], 'nonnegative');
     expectSafeInteger(warmTransportKeySchema.shape.profileGeneration, 'nonnegative');
-  });
-
-  it('bounds project-memory revisions and measured counters', () => {
-    expectSafeInteger(memorySourceRefV1Schema.shape.capturedSeq, 'nonnegative');
-    expectSafeInteger(memoryRecallV1Schema.shape.contextGeneration, 'nonnegative');
-    const score = element(memoryRecallV1Schema.shape.scores);
-    expectSafeInteger(score.shape.projectOverlap, 'nonnegative');
-    expectSafeInteger(score.shape.symbolOverlap, 'nonnegative');
-    expectSafeInteger(projectMemoryViewSchema.shape.configRevision, 'nonnegative');
-    expectSafeInteger(unionOption(memoryActionSchema, 'action', 'configure').shape.baseRevision, 'nonnegative');
-    expectSafeInteger(memoryMutationResultSchema.shape.eventSeq, 'nonnegative');
-    expectSafeInteger(memoryMutationResultSchema.shape.result.shape.revision, 'nonnegative');
-    expectSafeInteger(memoryUsageReportSchema.shape.extraction.shape.modelCalls, 'nonnegative');
-    expectSafeInteger(memoryUsageReportSchema.shape.extraction.shape.inputTokens, 'nonnegative');
-    expectSafeInteger(memoryUsageReportSchema.shape.extraction.shape.outputTokens, 'nonnegative');
-    expectSafeInteger(memoryUsageReportSchema.shape.extraction.shape.pending, 'nonnegative');
-    expectSafeInteger(memoryUsageReportSchema.shape.retrieval.shape.requests, 'nonnegative');
-    expectSafeInteger(memoryUsageReportSchema.shape.retrieval.shape.injectedBytes, 'nonnegative');
   });
 
   it('bounds source-selection positions', () => {

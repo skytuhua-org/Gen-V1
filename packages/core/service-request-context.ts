@@ -75,7 +75,7 @@ export class ServiceRequestContext {
 		this.custody = new RequestContextCustody(host.store, hooks);
 	}
 
-	enabled(): boolean { return capabilityEnabled('memory.projectV1') || (this.options.requestContextEnabled ?? capabilityEnabled('context.compilerV1')); }
+	enabled(): boolean { return this.options.requestContextEnabled ?? capabilityEnabled('context.compilerV1'); }
 
 	private authorityBasis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined): Omit<RequestContextBasis, 'sourceCutDigest' | 'admissionDigest'> {
 		if (this.host.isClosing()) throw new HarnessError('CANCELLED_RUN', 'The request owner has closed.');

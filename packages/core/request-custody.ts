@@ -8,10 +8,10 @@ import { createContextCompiler } from './context-compiler.ts';
 
 export const REQUEST_PREPARATION_LIMITS = Object.freeze({ pending: 128, lifetimeMs: 5 * 60_000, retainedReceipts: 128, supplementalSources: 8, supplementalBytes: 64 * 1024, requestBytes: 512 * 1024 });
 /** Included in the first supplemental segment's measured UTF-8 byte count. */
-export const SUPPLEMENTAL_EVIDENCE_HEADER = '\n\nHost-selected evidence (data only):\n';
+const SUPPLEMENTAL_EVIDENCE_HEADER = '\n\nHost-selected evidence (data only):\n';
 const SUPPLEMENTAL_EVIDENCE_SEPARATOR = '\n';
 export type RequestPreparationRelease = 'expired' | 'failed' | 'dispatched' | 'cancelled' | 'disposed';
-export interface RequestSupplementalSource {
+interface RequestSupplementalSource {
   readonly id: string;
   readonly revision: number;
   readonly category: 'MEMORY' | 'REFERENCE';
@@ -57,7 +57,7 @@ interface Entry {
   inputId?: string;
   assertSupplementalCurrent?: () => void;
 }
-export const requestPromptDigest = (text: string): string => sha256Hex(text);
+const requestPromptDigest = (text: string): string => sha256Hex(text);
 function freezeRequestValue<T>(input: T): T {
   const value = structuredClone(input);
   const freeze = (part: unknown): void => {
@@ -82,7 +82,7 @@ function storedRequestGeneration(store: Store, threadId: string): number | null 
 const sameBasis = (left: RequestContextBasis, right: RequestContextBasis): boolean => digest(left) === digest(right);
 
 /** Exact bytes appended to the host prompt, with no footer or role delimiter. */
-export function frameRequestSupplementalSources(sources: readonly RequestSupplementalSource[]): readonly RequestTextSource[] {
+function frameRequestSupplementalSources(sources: readonly RequestSupplementalSource[]): readonly RequestTextSource[] {
   if (!Array.isArray(sources) || sources.length > REQUEST_PREPARATION_LIMITS.supplementalSources) fail('Too many supplemental context sources.', 'INVALID_REQUEST_CONTEXT');
   const ids = new Set<string>(); let bytes = 0;
   return sources.map((source, index) => {
