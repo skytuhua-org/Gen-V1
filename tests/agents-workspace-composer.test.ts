@@ -27,6 +27,16 @@ it('preserves the host prepared request token through an ambiguous send and dura
  owner = createSharedAgentComposers({sendParent: send, stopParent: async () => {}}); await owner.prepare(target); await owner.submit(target, {requestContextId: 'different-preview'});
  expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]); owner.dispose();
 });
+it('sends the picked account, and repeats a send from an older version without adding one', async () => {
+ const account = '13b23643-8c4d-42ac-a5f5-d14823bc4442', target = {kind: 'conversation' as const, threadId: 'owner', modelId: 'openai/sol#' + account, working: false};
+ const send = vi.fn(async (_input: import('../apps/web/src/agents-workspace/composer').ParentSend) => {});
+ const owner = createSharedAgentComposers({sendParent: send, stopParent: async () => {}});
+ await owner.prepare(target); await owner.edit(target, 'New send'); await owner.submit(target); owner.dispose();
+ expect(send.mock.calls[0][0]).toMatchObject({modelId: 'openai/sol', accountId: account});
+ records.set('agents-pending:owner', {value: {commandId: 'older', content: 'Older send', generation: 'g', modelId: 'openai/sol'}, generation: 'pending'});
+ const restored = createSharedAgentComposers({sendParent: send, stopParent: async () => {}}); await restored.prepare(target); await restored.submit(target); restored.dispose();
+ expect(send.mock.calls[1][0]).toMatchObject({commandId: 'older', modelId: 'openai/sol'}); expect(send.mock.calls[1][0]).not.toHaveProperty('accountId');
+});
 it('retries failed recovery once for concurrent views and retains the exact pending send', async () => {
  const target = {kind: 'conversation' as const, threadId: 'owner', modelId: 'current-model', working: false};
  const pending = {commandId: 'retained-command', content: 'Original input', generation: 'original-draft', modelId: 'original-model', thinkingLevel: 'high'};

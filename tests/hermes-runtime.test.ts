@@ -772,6 +772,13 @@ it('requires explicit canonical transcript migration for a legacy native session
  const canonical=[{role:'user',content:'Earlier canonical message'}],migration=vi.fn(async()=>canonical),f=await fixture({initialHistory:migration});try{await f.runtime.start(run({sessionPath:join(f.dataDir,'legacy-native.json')}));expect(migration).toHaveBeenCalledOnce();expect(f.start().history).toEqual(canonical);expect(f.events.find(event=>event.type==='session')?.migrated).toBe(true);await f.settle();}finally{await f.runtime.dispose();}
  const rejected=await fixture();try{await expect(rejected.runtime.start(run({sessionPath:join(rejected.dataDir,'legacy-native.json')}))).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});}finally{await rejected.runtime.dispose();}
 });
+it('starts a chat that stopped before its first save from the messages the host kept',async()=>{
+ const canonical=[{role:'user',content:'Earlier canonical message'}],f=await fixture({initialHistory:async()=>canonical});try{
+  await f.runtime.start(run());const path=f.start().sessionPath as string;await f.settle();await fs.rm(path,{force:true});
+  expect(await f.runtime.history(path,null)).toEqual([]);
+  await f.runtime.start(run({runId:'second',epoch:2,sessionPath:path}));expect(f.start().history).toEqual(canonical);await f.settle();
+ }finally{await f.runtime.dispose();}
+});
 it('deduplicates the original interim callback when foreground completion repeats its text',async()=>{
  const f=await fixture();try{await f.runtime.start(run());f.event('assistant',{args:['The same final response']});await f.settle({text:'The same final response'});expect(f.events.filter(event=>event.type==='assistant.message')).toHaveLength(1);}finally{await f.runtime.dispose();}
 });

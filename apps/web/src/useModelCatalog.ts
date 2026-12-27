@@ -92,7 +92,7 @@ export function useModelCatalog({
         const [choice,thinking,explicitFlag]=await Promise.all([journalRead<string>(modelChoiceKey(ownerKey)),journalRead<string>('thinking:'+ownerKey),journalRead<string>(thinkingExplicitKey(ownerKey))]);
         if(request!==modelRequest.current||modelContextRef.current!==context)return;
         explicitChoice=(typeof choice==='string'&&choice)||'';
-        resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||threadModelKey(owner),explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault,globalModelId:defaultModelKey(snapshotRef.current.settings),catalog});
+        resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||threadModelKey(owner),explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault&&{...projectDefault,modelId:defaultModelKey({...snapshotRef.current.settings,modelId:projectDefault.modelId})!},globalModelId:defaultModelKey(snapshotRef.current.settings),catalog});
         resolution={source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:projectDefault?.thinkingLevel??'',projectId:project?.id??null,projectName:project?.name??'',projectDefault,projectColor:project?projectColor(project.authority,project.id,preferences.projectColors):undefined};
         retainedUnavailableExplicit=Boolean(target&&explicitChoice&&!catalog.some(item=>item.id===explicitChoice)&&modelIdRef.current===explicitChoice);
         if(retainedUnavailableExplicit)resolution={...resolution,source:'explicit',reasoningDropped:false};

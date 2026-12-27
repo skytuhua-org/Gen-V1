@@ -24,7 +24,7 @@ export interface RequestContextHooks {
   finalize?(preparation: RequestPreparationV1, input: Readonly<StartRun>): { readonly sources: readonly RequestSupplementalSource[]; readonly assertCurrent?: () => void } | Promise<{ readonly sources: readonly RequestSupplementalSource[]; readonly assertCurrent?: () => void }>;
   released?(preparation: RequestPreparationV1, reason: RequestPreparationRelease): void;
 }
-export interface RequestPreparationOptions { modelId?: string; thinkingLevel?: string | null; skills?: unknown }
+export interface RequestPreparationOptions { modelId?: string; accountId?: string | null; thinkingLevel?: string | null; skills?: unknown }
 export interface RequestContextBasis {
   readonly profileId: string;
   readonly threadId: string;

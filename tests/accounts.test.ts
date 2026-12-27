@@ -8,10 +8,10 @@ import {serviceTestFixture} from './fixtures/server-test-app.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0))await close();});
-function fixture(routed=false){
+function fixture(routed=false,serviceOptions:NonNullable<Parameters<typeof serviceTestFixture>[1]>['serviceOptions']={}){
  let callbacks!:RuntimeCallbacks;
  const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:vi.fn(async()=>[{id:'openai/model',provider:'openai',name:'Model'},{id:'claude-code/opus',provider:'claude-code',name:'Opus'}]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
- const {store,service}=serviceTestFixture('harness-accounts-',{runtime:({root,store})=>routed?createRuntime({dataDir:root,accounts:accountResolver(store)},{pi:()=>runtime,official:()=>({...runtime,configure:()=>{}})}):runtime,removeRoot:true,cleanup}),send=(type:string,payload:Record<string,unknown>,threadId?:string,id=crypto.randomUUID())=>service.command({id,type,payload,threadId});
+ const {store,service}=serviceTestFixture('harness-accounts-',{runtime:({root,store})=>routed?createRuntime({dataDir:root,accounts:accountResolver(store)},{pi:()=>runtime,official:()=>({...runtime,configure:()=>{}})}):runtime,serviceOptions,removeRoot:true,cleanup}),send=(type:string,payload:Record<string,unknown>,threadId?:string,id=crypto.randomUUID())=>service.command({id,type,payload,threadId});
  const account=async(label='Personal',providerId='openai')=>(await send('account.create',{providerId,label})).result as ConnectionAccount;
  const thread=async()=>(await send('thread.create',{})).result as Thread;
  return {store,service,runtime,send,account,thread,event:(type:string,extra:Record<string,unknown>={})=>callbacks.onEvent({...vi.mocked(runtime.start).mock.calls.at(-1)![0],type,...extra})};
@@ -92,8 +92,8 @@ it('keeps a chat on its account when the default changes, until the person picks
  expect(f.runtime.start).toHaveBeenCalledTimes(starts);
 });
 
-it('moves one chat between providers and accounts and keeps its session',async()=>{
- const f=fixture(),work=await f.account('Work'),home=await f.account('Home'),claude=await f.account('Claude','claude-code'),thread=await f.thread();
+it.each([false,true])('moves one chat between providers and accounts and keeps its session (prepared requests=%s)',async requestContextEnabled=>{
+ const f=fixture(false,{requestContextEnabled}),work=await f.account('Work'),home=await f.account('Home'),claude=await f.account('Claude','claude-code'),thread=await f.thread();
  await f.send('account.select',{providerId:'claude-code',accountId:claude.id});
  const say=async(payload:Record<string,unknown>)=>{
   await f.send('message.send',{content:'Go on',...payload},thread.id);
@@ -117,6 +117,15 @@ it('refuses a switch while the chat is answering and leaves the run alone',async
  await vi.waitFor(()=>expect(f.runtime.start).toHaveBeenCalledTimes(1));
  for(const payload of [{modelId:'claude-code/opus'},{modelId:'openai/model',accountId:work.id}])await expect(f.send('message.send',{content:'Second',...payload},thread.id)).rejects.toMatchObject({code:'RUN_BUSY'});
  expect(f.service.thread(thread.id)).toMatchObject({modelId:'openai/model',accountId:null});expect(f.runtime.cancel).not.toHaveBeenCalled();
+});
+
+it('keeps a message on its account while the chat is still being prepared',async()=>{
+ let release!:()=>void;const gate=new Promise<void>(done=>{release=done;}),f=fixture(false,{prepareWorkspace:()=>gate}),work=await f.account('Work'),thread=await f.thread();
+ await f.send('message.send',{content:'First',modelId:'openai/model',accountId:work.id},thread.id);
+ expect(f.service.thread(thread.id).runId).toBeNull();
+ await expect(f.send('message.send',{content:'Second',modelId:'openai/model',accountId:null},thread.id)).rejects.toMatchObject({code:'RUN_BUSY'});
+ release();await vi.waitFor(()=>expect(f.runtime.start).toHaveBeenCalledTimes(1));
+ const run=vi.mocked(f.runtime.start).mock.calls[0]![0];expect(run.accountId).toBe(work.id);expect(run.prompt).toContain('First');expect(run.prompt).not.toContain('Second');
 });
 
 it('binds prior-work records without an account field to the legacy profile',async()=>{

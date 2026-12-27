@@ -7,6 +7,7 @@ import {getPreferences} from '../../../packages/contracts/preferences';
 import {usePromptHistory} from './usePromptHistory';
 import {PromptHistorySearch, type PromptHistorySearchHandle} from './PromptHistorySearch';
 import {thinkingExplicitKey, type ModelSource} from './project-model-defaults';
+import {splitModelKey} from './model-key';
 import {ariaKeyShortcuts, ariaShortcut, shortcutKeys} from './keyboard-bindings';
 import {ContextInspector} from './ContextInspector';
 import {contextSegments} from './ContextMeter';
@@ -231,7 +232,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const resume = () => {
     if (!thread || !modelId || resuming) return;
     dismissError(); setResuming(true);
-    void journalRead<string>('thinking:'+thread.id).then(level=>command('run.resume',{modelId,thinkingLevel:level===undefined?(thread.thinkingLevel??null):(level||null)},thread.id)).then(()=>refresh()).catch(cause=>{fail(cause);toast("Couldn't resume. Try again",{tone:'error',durationMs:5000,action:{label:'Retry',onClick:resume}});}).finally(()=>setResuming(false));
+    void journalRead<string>('thinking:'+thread.id).then(level=>command('run.resume',{...splitModelKey(modelId),thinkingLevel:level===undefined?(thread.thinkingLevel??null):(level||null)},thread.id)).then(()=>refresh()).catch(cause=>{fail(cause);toast("Couldn't resume. Try again",{tone:'error',durationMs:5000,action:{label:'Retry',onClick:resume}});}).finally(()=>setResuming(false));
   };
   const effectiveDraft = promptHistory.browsing ? promptHistory.shown : draft;
   const send = async () => {
@@ -265,7 +266,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
           queueFocusRestore(id,!completion.error&&!completion.retry);
           await refresh(); return;
         }
-        const sendPayload = { content: submittedPrompt, modelId, attachmentIds: submittedAttachmentIds, thinkingLevel:submittedThinking, ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
+        const sendPayload = { content: submittedPrompt, ...splitModelKey(modelId), attachmentIds: submittedAttachmentIds, thinkingLevel:submittedThinking, ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
         failedSend = {content:submittedPrompt,modelId,threadId:id,retry:()=>command('message.send',sendPayload,id,pendingSend.current.issue({type:'message.send',threadId:id,payload:sendPayload})),accepted:async()=>{
           pendingSend.current.settle();
           await clearAcceptedSkills(skillDraftKey(id),submittedSkills);

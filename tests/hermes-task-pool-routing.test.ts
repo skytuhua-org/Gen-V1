@@ -42,6 +42,14 @@ describe('Hermes direct-local routing ownership',()=>{
   }finally{await f.pool.dispose();}
  });
 
+ it('hands a local model the conversation with a follow-up too, because it remembers nothing',async()=>{
+  const f=fixture(async()=>[{role:'user',content:'Name the port.'}]),first=local('run-a',1);
+  try{
+   await f.pool.start(first);await f.pool.followUp({...first,inputId:'follow',prompt:'And the host?'});
+   expect(f.catalogFollowUp).toHaveBeenCalledWith(expect.objectContaining({inputId:'follow',prompt:expect.stringMatching(/User: Name the port\.[^]*And the host\?$/)}));
+  }finally{await f.pool.dispose();}
+ });
+
  it('preserves the current direct-local owner when a replacement start fails',async()=>{
   const f=fixture(),first=local('run-a',1),replacement=local('run-b',2);
   try{

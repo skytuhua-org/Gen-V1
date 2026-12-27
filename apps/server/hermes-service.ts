@@ -52,7 +52,7 @@ export function createHermesService(store:Store,native:RuntimeAdapter,effectOpti
   settings:input=>integrations?integrations.settingsFor(input):hermesSettings(store,input,{promptModules:effectOptions.promptModules===true}),onSourceEvent:event=>service?.sourceEvent(event),
   initialHistory:async input=>{
    const current=new Set((input.inputIds??[input.inputId]).map(id=>storedHermesOutboxMessageId(store,id,input.threadId)).filter(Boolean));
-   return storedHermesMessages(store,input.threadId).filter(message=>message.role!=='activity'&&message.content&&!current.has(message.id)&&message.runId!==input.runId).map(message=>({role:message.role,content:message.content}));
+   return storedHermesMessages(store,input.threadId).filter(message=>message.role!=='activity'&&message.content&&!current.has(message.id)).map(message=>({role:message.role,content:message.content}));
   },
  });
  const library=new HermesSourceLibrary({store,source:{request:(method,params)=>runtime.sourceRequest(method,params)}});

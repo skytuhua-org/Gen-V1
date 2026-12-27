@@ -53,7 +53,7 @@ export interface ServiceRequestContextHost {
 	isClosing(): boolean;
 	thread(threadId: string): Thread;
 	assertRun(ctx: RunContext): Thread;
-	binding(thread: Thread, providerId: string): { accountId: string | null };
+	binding(thread: Thread, providerId: string, accountId?: string | null): { accountId: string | null };
 	planningInspect(threadId: string): unknown;
 	source(): RequestContextSource | undefined;
 }
@@ -77,7 +77,7 @@ export class ServiceRequestContext {
 
 	enabled(): boolean { return this.options.requestContextEnabled ?? capabilityEnabled('context.compilerV1'); }
 
-	private authorityBasis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined): Omit<RequestContextBasis, 'sourceCutDigest' | 'admissionDigest'> {
+	private authorityBasis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined, chosenAccount?: string | null): Omit<RequestContextBasis, 'sourceCutDigest' | 'admissionDigest'> {
 		if (this.host.isClosing()) throw new HarnessError('CANCELLED_RUN', 'The request owner has closed.');
 		if (this.host.store.get('archivedThread', thread.id) || ['stopped', 'interrupted'].includes(thread.status)) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The request owner no longer admits this draft.');
 		const physical = (path: string, expected?: { dev: string; ino: string }) => {
@@ -85,7 +85,7 @@ export class ServiceRequestContext {
 			if (info.isSymbolicLink() || !info.isDirectory() && !info.isFile() || normalize(actual) !== normalize(path) || expected && (String(info.dev) !== expected.dev || String(info.ino) !== expected.ino)) throw new HarnessError('STALE_REQUEST_CONTEXT', 'A prepared context resource changed its physical identity.');
 			return { path: actual, dev: String(info.dev), ino: String(info.ino) };
 		};
-		const profile = physical(this.host.store.dataDir), profileId = digest(profile), accountId = this.host.binding(thread, modelProvider(modelId)).accountId;
+		const profile = physical(this.host.store.dataDir), profileId = digest(profile), accountId = this.host.binding(thread, modelProvider(modelId), chosenAccount).accountId;
 		const project = thread.projectId ? storedWorkspaceProject(this.host.store, thread.projectId) : null;
 		const root = thread.projectId ? storedWorkspaceProjectRoot(this.host.store, thread.projectId) : null;
 		const workspace = thread.workspaceId ? storedWorkspaceBinding(this.host.store, thread.workspaceId) : null;
@@ -104,8 +104,8 @@ export class ServiceRequestContext {
 		};
 	}
 
-	basis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined): RequestContextBasis {
-		const authority = this.authorityBasis(thread, modelId, thinkingLevel);
+	basis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined, chosenAccount?: string | null): RequestContextBasis {
+		const authority = this.authorityBasis(thread, modelId, thinkingLevel, chosenAccount);
 		const notes = storedExecutionTaskMemories(this.host.store, thread.id);
 		if (notes.length > 12) throw new HarnessError('INVALID_REQUEST_CONTEXT', 'The host source cut exceeds its supported bounds.');
 		const catalog = this.host.source() ? null : skillIndex(this.host.store), plan = this.host.planningInspect(thread.id), side = thread.sideParentId ? this.host.store.get('sideContext', thread.id) : null;
@@ -158,7 +158,7 @@ export class ServiceRequestContext {
 			if (!thread.runId && !thread.sideParentId && thread.kind !== 'delegate' && this.options.prepareWorkspace) { const before = thread; await this.options.prepareWorkspace(thread); thread = this.host.thread(threadId); if (thread.epoch !== before.epoch || thread.runId !== before.runId || thread.modelId !== before.modelId || thread.accountId !== before.accountId || thread.status !== before.status) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The owner changed while preparing its workspace.'); }
 			const modelId = options.modelId ?? thread.modelId; if (typeof modelId !== 'string' || !modelId || modelId.length > 300) throw new HarnessError('MODEL_UNAVAILABLE', 'Choose an authenticated model before preparing a request.');
 			const thinkingLevel = options.thinkingLevel === null ? null : options.thinkingLevel ?? (thread.modelId === modelId ? thread.thinkingLevel : undefined);
-			const basis = this.basis(thread, modelId, thinkingLevel), current = () => this.basis(this.host.thread(threadId), modelId, thinkingLevel);
+			const basis = this.basis(thread, modelId, thinkingLevel, options.accountId), current = () => this.basis(this.host.thread(threadId), modelId, thinkingLevel, options.accountId);
 			const model = (await this.host.runtime.models({ accountId: basis.accountId })).find(item => item.id === modelId);
 			if (!model) throw new HarnessError('MODEL_UNAVAILABLE', 'Connect this account and choose an available model.');
 			if (thinkingLevel !== undefined && thinkingLevel !== null && (typeof thinkingLevel !== 'string' || !model.thinkingLevels?.includes(thinkingLevel))) throw new HarnessError('INVALID_INPUT', 'Choose a reasoning level supported by this model.');
@@ -172,6 +172,6 @@ export class ServiceRequestContext {
 	/** Authenticated host read: consumed, expired, or stale previews cannot be edited. */
 	getPreparation(threadId: string, requestId: string): RequestPreparationV1 {
 		if (!this.enabled()) throw new HarnessError('REQUEST_CONTEXT_DISABLED', 'Request context custody is not enabled by this host.');
-		return this.custody.getReady(threadId, requestId, preparation => this.basis(this.host.thread(threadId), preparation.modelId, preparation.thinkingLevel));
+		return this.custody.getReady(threadId, requestId, preparation => this.basis(this.host.thread(threadId), preparation.modelId, preparation.thinkingLevel, preparation.accountId));
 	}
 }

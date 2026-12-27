@@ -6,10 +6,11 @@ import {changeTerminalExcerpts,clearAcceptedExcerpts,editTerminalExcerpt,excerpt
 import {changePastedTexts,clearAcceptedPastes,pasteDraftKey,pastedTextSchema,readPastedTexts,serializeComposerPrompt,type PastedText} from '../pasted-text';
 import {clearAcceptedSkills, readSkillBindings, skillDraftKey} from '../composer-skill-drafts';
 import {modelChoiceKey} from '../project-model-defaults';
+import {splitModelKey} from '../model-key';
 import {errorMessage} from '../../../../packages/ui-shell/format-utils';
 
 export interface ConversationComposerTarget {kind: 'conversation'; projectId?:string; workspaceId?:string; threadId: string; modelId: string | null; working: boolean}
-export interface ParentSend {threadId: string; modelId: string | null; thinkingLevel?: string | null; content: string; commandId: string; attachmentIds?: string[]; skills?: SkillReference[]; requestContextId?: string; sourceRefs?: unknown; sendMode?: unknown; signal?: AbortSignal}
+export interface ParentSend {threadId: string; modelId: string | null; accountId?: string | null; thinkingLevel?: string | null; content: string; commandId: string; attachmentIds?: string[]; skills?: SkillReference[]; requestContextId?: string; sourceRefs?: unknown; sendMode?: unknown; signal?: AbortSignal}
 export interface ComposerState {draft: string; ready: boolean; busy: boolean; stopping: boolean; error: string; retry: boolean; resumeRequired?: boolean; hookBlock?: boolean; modelId?: string; thinkingLevel?: string | null; skills?: readonly SkillBinding[]; excerpts?:readonly TerminalExcerpt[]; pastes?:readonly PastedText[]}
 interface ComposerSubmission {content: string; generation: string | undefined; attachmentIds?: readonly string[]; skills: readonly SkillBinding[]; excerpts?:readonly TerminalExcerpt[]; excerptGeneration?:string; pastes?:readonly PastedText[]; pasteGeneration?:string}
 /** Share this exact instance with every conversation view, including the host composer. */
@@ -33,7 +34,7 @@ export interface SharedAgentComposers {
  canSend(agent: ConversationComposerTarget): boolean;
  dispose(): void;
 }
-interface PendingSend {commandId: string; content: string; generation: string | undefined; attachmentIds?: string[]; modelId?: string | null; thinkingLevel?: string | null; skills?: SkillBinding[]; excerpts?:TerminalExcerpt[]; excerptGeneration?:string; pastes?:PastedText[]; pasteGeneration?:string; requestContextId?: string; /** Only in records stored by older versions; replayed unchanged so a retry matches the original command. */ sourceRefs?: unknown; sendMode?: unknown}
+interface PendingSend {commandId: string; content: string; generation: string | undefined; attachmentIds?: string[]; modelId?: string | null; accountId?: string | null; thinkingLevel?: string | null; skills?: SkillBinding[]; excerpts?:TerminalExcerpt[]; excerptGeneration?:string; pastes?:PastedText[]; pasteGeneration?:string; requestContextId?: string; /** Only in records stored by older versions; replayed unchanged so a retry matches the original command. */ sourceRefs?: unknown; sendMode?: unknown}
 interface Entry {stopEpoch: number; state: ComposerState; pending?: PendingSend; prepared?: Promise<void>; sendAbort?: AbortController; listeners: Set<() => void>; unsubscribe?: () => void}
 export function createSharedAgentComposers(actions: {sendParent(input: ParentSend): Promise<void>; stopParent(agent: ConversationComposerTarget): Promise<void>; ownership?: (agent: ConversationComposerTarget) => unknown}): SharedAgentComposers {
  const entries = new Map<string, Entry>();
@@ -128,7 +129,7 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
    const submittedExcerptGeneration = submission?.excerpts===undefined?journalGeneration(excerptDraftKey(agent.threadId)):submission.excerptGeneration;
    const submittedPasteGeneration = submission?.pastes===undefined?journalGeneration(pasteDraftKey(agent.threadId)):submission.pasteGeneration;
    const chosenModelId = agent.modelId;
-   const pending = value.pending ?? {commandId: crypto.randomUUID(), content, ...(submission?.attachmentIds !== undefined ? {attachmentIds: [...submission.attachmentIds]} : {}), ...(options?.requestContextId ? {requestContextId: options.requestContextId} : {}), ...(excerpts.length?{excerpts,excerptGeneration:submittedExcerptGeneration}:{}), ...(pastes.length?{pastes,pasteGeneration:submittedPasteGeneration}:{}), generation: submittedGeneration, modelId: chosenModelId, ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...((skills?.length ?? 0) > 0 ? {skills: skillBindingsSchema.parse(skills)} : {})};
+   const pending = value.pending ?? {commandId: crypto.randomUUID(), content, ...(submission?.attachmentIds !== undefined ? {attachmentIds: [...submission.attachmentIds]} : {}), ...(options?.requestContextId ? {requestContextId: options.requestContextId} : {}), ...(excerpts.length?{excerpts,excerptGeneration:submittedExcerptGeneration}:{}), ...(pastes.length?{pastes,pasteGeneration:submittedPasteGeneration}:{}), generation: submittedGeneration, ...(chosenModelId ? splitModelKey(chosenModelId) : {modelId: chosenModelId}), ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...((skills?.length ?? 0) > 0 ? {skills: skillBindingsSchema.parse(skills)} : {})};
    value.pending = pending; emit(value, {busy: true, error: '', retry: false});
    const sendAbort = new AbortController(); value.sendAbort = sendAbort;
    let sendTimedOut = false;
@@ -142,7 +143,7 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
     if (value.stopEpoch !== stopEpoch) {emit(value, {retry: true, error: 'Message retained after Stop. Retry when ready.'}); return;}
     // The abort signal is ephemeral transport plumbing: attach it non-enumerably so
     // snapshot comparisons and journals of the send input never see it.
-    const input: ParentSend = {threadId: agent.threadId, modelId: pending.modelId === undefined ? chosenModelId : pending.modelId, ...(pending.thinkingLevel !== undefined ? {thinkingLevel: pending.thinkingLevel} : {}), content: pending.content, commandId: pending.commandId, ...(pending.attachmentIds !== undefined ? {attachmentIds: pending.attachmentIds} : {}), ...(pending.requestContextId ? {requestContextId: pending.requestContextId} : {}), ...(pending.skills?.length ? {skills: pending.skills.map(binding => binding.ref)} : {}), ...(pending.sourceRefs ? {sourceRefs: pending.sourceRefs} : {}), ...(pending.sendMode ? {sendMode: pending.sendMode} : {})};
+    const input: ParentSend = {threadId: agent.threadId, modelId: pending.modelId === undefined ? chosenModelId && splitModelKey(chosenModelId).modelId : pending.modelId, ...(pending.accountId !== undefined ? {accountId: pending.accountId} : {}), ...(pending.thinkingLevel !== undefined ? {thinkingLevel: pending.thinkingLevel} : {}), content: pending.content, commandId: pending.commandId, ...(pending.attachmentIds !== undefined ? {attachmentIds: pending.attachmentIds} : {}), ...(pending.requestContextId ? {requestContextId: pending.requestContextId} : {}), ...(pending.skills?.length ? {skills: pending.skills.map(binding => binding.ref)} : {}), ...(pending.sourceRefs ? {sourceRefs: pending.sourceRefs} : {}), ...(pending.sendMode ? {sendMode: pending.sendMode} : {})};
     Object.defineProperty(input, 'signal', {value: sendAbort.signal});
     await Promise.race([actions.sendParent(input), sendAborted]);
     await journalCompareAndSwap(key(agent), pending.generation, '');
@@ -182,9 +183,9 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
 }
 export function createPersonalAgentComposers(ownership?: (agent: ConversationComposerTarget) => unknown): SharedAgentComposers {
  return createSharedAgentComposers({
-  sendParent: async ({threadId, modelId, thinkingLevel, content, commandId, attachmentIds, skills, requestContextId, sourceRefs, sendMode, signal}) => {
+  sendParent: async ({threadId, modelId, accountId, thinkingLevel, content, commandId, attachmentIds, skills, requestContextId, sourceRefs, sendMode, signal}) => {
    const target: ConversationComposerTarget = {kind: 'conversation', threadId, modelId, working: false}, owner = ownership?.(target);
-   await command('message.send', {content, modelId, ...(attachmentIds !== undefined ? {attachmentIds} : {}), ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...(skills?.length ? {skills} : {}), ...(requestContextId ? {requestContextId} : {}), ...(sourceRefs ? {sourceRefs} : {}), ...(sendMode ? {sendMode} : {})}, threadId, commandId, () => !ownership || owner !== undefined && ownership(target) === owner, signal);
+   await command('message.send', {content, modelId, ...(accountId !== undefined ? {accountId} : {}), ...(attachmentIds !== undefined ? {attachmentIds} : {}), ...(thinkingLevel !== undefined ? {thinkingLevel} : {}), ...(skills?.length ? {skills} : {}), ...(requestContextId ? {requestContextId} : {}), ...(sourceRefs ? {sourceRefs} : {}), ...(sendMode ? {sendMode} : {})}, threadId, commandId, () => !ownership || owner !== undefined && ownership(target) === owner, signal);
   },
   stopParent: async agent => {
    const owner = ownership?.(agent);

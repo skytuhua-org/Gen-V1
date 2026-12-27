@@ -263,7 +263,7 @@ export class Service {
     this.hostOperationExecutors=new Map(hostExecutors);
     this.requestContext=new ServiceRequestContext({
       store,runtime,requestRegistryDigest:()=>this.requestRegistryDigest,isClosing:()=>this.closed||this.updateClosing,
-      thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId)=>this.binding(thread,providerId),
+      thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId,accountId)=>this.binding(thread,providerId,accountId),
       planningInspect:id=>this.planning.inspect(id),source:()=>this.source,
     },options.requestContextHooks??{},options);
     this.requestCustody=this.requestContext.custody;
@@ -531,6 +531,10 @@ export class Service {
     const current=this.binding(thread,providerId,captured.requested);
     if(current.accountId!==captured.accountId)throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The selected account changed. Send the message again using the current selection.');
   }
+  /** A message that is running or still being handed over keeps the model and account it was sent with. */
+  private assertCanSwitch(thread:Thread,modelId:string,accountId:string|null):void {
+    if((thread.runId||this.deliveries.has(thread.id))&&(modelId!==thread.modelId||accountId!==(thread.accountId??null)))throw new HarnessError('RUN_BUSY','Wait for this answer to finish, or stop it, before switching models.');
+  }
   private requestedAccount(payload:Record<string,unknown>):string|null|undefined {
     return payload.accountId===undefined||payload.accountId===null?payload.accountId:text(payload,'accountId',200);
   }
@@ -555,7 +559,7 @@ export class Service {
       });
     }catch{/* Advisory shadow evidence never blocks or mutates the foreground request. */}
   }
-  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):RequestContextBasis { return this.requestContext.basis(thread,modelId,thinkingLevel); }
+  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined,accountId?:string|null):RequestContextBasis { return this.requestContext.basis(thread,modelId,thinkingLevel,accountId); }
   private captureInferenceOwner(input:StartRun,continuing:boolean):void { this.requestContext.captureOwner(input,continuing); }
   private beforeInference(request:InferenceAdmissionV1):void { this.requestContext.beforeInference(request); }
   async prepareRequestContext(threadId:string,prompt:string,options:RequestPreparationOptions={}):Promise<RequestPreparationV1> {
@@ -1163,10 +1167,10 @@ export class Service {
     if(requested!==undefined&&requested!==null&&(typeof requested!=="string"||!model.thinkingLevels?.includes(requested)))throw new HarnessError("INVALID_INPUT","Choose a reasoning level supported by this model");
     const thinkingLevel=requested as string|null|undefined;
     if(current.runId&&thinkingLevel!==current.thinkingLevel)throw new HarnessError("RUN_BUSY","Stop the current run before changing its reasoning level");
-    if(current.runId&&(modelId!==current.modelId||binding.accountId!==(current.accountId??null)))throw new HarnessError("RUN_BUSY","Wait for this answer to finish, or stop it, before switching models.");
+    this.assertCanSwitch(current,modelId,binding.accountId);
     let requestContextId:string|undefined;
     if(command.payload.requestContextId!==undefined){requestContextId=text(command.payload,'requestContextId',200);if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');this.getRequestPreparation(thread.id,requestContextId);}
-    else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,content,{modelId,thinkingLevel})).requestId;
+    else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,content,{modelId,thinkingLevel,accountId:binding.accountId})).requestId;
     if(requestContextId){this.assertNoOtherRun(thread.id);current=this.thread(thread.id);this.assertBinding(current,providerId,binding);}
     // M18: resolve the cached report for this thread's owner; only ready jobs
     // may be quoted, in report order, as a stored reference on the message.
@@ -1182,7 +1186,8 @@ export class Service {
     }
     const receipt = this.store.command(command, () => {
       this.assertBinding(this.thread(thread.id),providerId,binding);
-      const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel):null;
+      this.assertCanSwitch(this.thread(thread.id),modelId,binding.accountId);
+      const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel,binding.accountId):null;
       if(requestContextId)rollbackClaim=this.requestCustody.claim(requestContextId,command.id,content,before!);
       const acceptedAttachments: ResourceGrant[] = [];
       if (attachmentIds !== undefined) {

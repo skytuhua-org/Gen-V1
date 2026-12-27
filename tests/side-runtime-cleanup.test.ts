@@ -12,6 +12,16 @@ it.each([false,true])('reports failed native cleanup after side settlement: %s',
  await expect(side.dispose()).rejects.toMatchObject({errors:[failure]});expect(adapter.dispose).toHaveBeenCalledOnce();
  await expect(side.dispose()).rejects.toMatchObject({errors:[failure]});
 });
+it('never passes on what a provider said, neither from an event nor from a failed start',async()=>{
+ let callbacks!:RuntimeCallbacks,refuse=false;const secret='private-prompt-text sk-test',events:Record<string,unknown>[]=[];
+ const adapter:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[],start:async()=>{if(refuse)throw Error('429 usage limit: '+secret);},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
+ const side=new SideRuntime(()=>adapter,{onEvent:event=>events.push(event),onTool:async()=>({})});
+ const input={threadId:'side',runId:'run',epoch:1,modelId:'openai/side',accountId:null,thinkingLevel:null,prompt:'Synthetic side',inputId:'input',inputIds:['input'],sessionPath:null,resources:[]} satisfies StartRun;
+ await side.start(input);callbacks.onEvent({...input,type:'error',message:'model not found: '+secret});callbacks.onEvent({...input,type:'settled'});
+ expect(events[0]?.message).toContain('not available on the chosen account');expect(JSON.stringify(events)).not.toContain(secret);
+ refuse=true;const failure=await side.start({...input,runId:'second'}).then(()=>undefined,(error:Error)=>error);
+ expect(failure?.message).toContain('usage limit is reached');expect(failure?.message).not.toContain(secret);await side.dispose();
+});
 it('waits for late adapter cleanup that becomes known while another side owner is closing',async()=>{
  let resolveFactory!:(adapter:RuntimeAdapter)=>void,releaseFirst!:()=>void,releaseLate!:()=>void;const firstGate=new Promise<void>(done=>{releaseFirst=done;}),lateGate=new Promise<void>(done=>{releaseLate=done;}),factoryGate=new Promise<RuntimeAdapter>(done=>{resolveFactory=done;});
  const adapter=(gate:Promise<void>):RuntimeAdapter=>({configure:()=>{},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>gate)});
