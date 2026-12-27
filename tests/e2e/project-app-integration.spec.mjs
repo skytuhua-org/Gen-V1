@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test';
-import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture.ts';
+import {taskFixture,serveTaskFixture} from './task-interface-fixture.ts';
 const p={id:'project-a',name:'Alpha',authority:{kind:'local'},rootPath:'C:/Synthetic/Alpha',createdAt:'2026-01-01T00:00:00.000Z'};
 const expectSelectedThread=async(page,title)=>{
   await expect(page.getByRole('button',{name:`Move or detach ${title}`,exact:true})).toBeVisible();
@@ -10,7 +10,6 @@ async function host(page,empty=false){
   s.threads[0].projectId=p.id;s.threads[0].projectName=p.name;
   if(empty){s.threads=[];s.activeThreadId=null;}
   const h=await serveTaskFixture(page,s);
-  await serveTaskSplitLayout(page);
   const workspace={state:{version:1,revision:1,activeCanvasId:'main',canvases:[{id:'main',version:1,name:'Workspace',preset:'workspace',viewport:{x:0,y:0,zoom:1},panels:[],filter:'all',projectIds:[]}],disabledKinds:[],integrations:{},profiles:[]},projects:[p,{...p,id:'project-b',name:'Beta',rootPath:'C:/Synthetic/Beta'}]};
   await page.route('**/api/workspace',r=>r.fulfill({json:workspace}));
   await page.route('**/api/workspace/commands',r=>{const c=r.request().postDataJSON();h.commands.push(c);if(c.type==='workspace.project.connect'){const connected={id:'project-'+String(c.payload.name).toLowerCase().replace(/[^a-z0-9]+/g,'-'),name:c.payload.name,authority:{kind:'local'},rootPath:c.payload.path,createdAt:p.createdAt};workspace.projects=[...workspace.projects,connected];workspace.state={...workspace.state,revision:workspace.state.revision+1};return r.fulfill({json:{commandId:c.id,eventSeq:s.seq,result:{...workspace,connectedProjectId:connected.id}}});}return r.fulfill({json:{commandId:c.id,eventSeq:s.seq,result:workspace}});});

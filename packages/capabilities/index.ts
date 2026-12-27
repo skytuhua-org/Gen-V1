@@ -7,16 +7,13 @@ import { HarnessError, type DataRecord, type Operation } from "../contracts/inde
 import { toolSchemas, descriptions, type ToolName, type PdfArgs } from "./schemas.ts";
 import { databaseJob, validateStatements } from "./database.ts";
 import { inspectPdf, renderPdf } from "./pdf.ts";
-import { gitExecutable, runProcess, type ForegroundProcessTimeoutDecision, type ForegroundProcessTimeoutOffer } from "./process.ts";
+import { gitExecutable, runProcess } from "./process.ts";
 import { readBoundFile, removeOwnedFile, replaceOwnedFile, withPathGuard } from "../core/file-access.ts";
 import { validateImageBytes } from "../core/generated-images.ts";
 import { validateImageSavePath, writeImageFile } from "../core/image-save.ts";
 import { withGitMetadata, type ManagedGitFamily } from "./git-access.ts";
 import { validateCanonicalPng } from './signature-png.ts';
 import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
-import { CodeIntelligence } from '../core/code-intelligence.ts';
-import { renamePlanV1Schema } from '../contracts/code-intelligence.ts';
-import { capabilityEnabled, type CapabilityFlagKey } from "../core/capability-flags.ts";
 export interface DomainContext {
   threadId: string;
   signal: AbortSignal;
@@ -31,24 +28,10 @@ export interface DomainContext {
   prepareOperation(kind: string, args: Record<string, unknown>, resourceIds: string[], preconditions: Record<string, string>, description: string): Operation;
   progress(message: string, counts?: Record<string, number>): void;
   assertRepositoryTestTrust?(operation: Operation, binding: import('./repository-test-binding.ts').RepositoryTestBinding): void;
-  foregroundProcessTimeout?(offer: ForegroundProcessTimeoutOffer): Promise<ForegroundProcessTimeoutDecision>;
   completedWrite?(evidence:{path:string;sha256:string;bytes:number}):void;
   preWrite?(evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;
-  harnessDataDir?: string;
-  /** M-flagged feature reads scoped to this thread; absent on embedders without the host store. */
-  readDependencyScan?(scanId?: string, cursor?: string): unknown;
 }
 export const DOMAIN_TOOLS = Object.entries(toolSchemas).map(([name, schema]) => ({ name, description: descriptions[name as ToolName], parameters: z.toJSONSchema(schema) as Record<string, unknown> }));
-/** Domain tools hidden from discovery and denied at execution while their flag is off. */
-export const FLAGGED_DOMAIN_TOOLS: Readonly<Partial<Record<ToolName, CapabilityFlagKey>>> = Object.freeze({ dependency_check_read: 'workspace.dependencyCheckV1' });
-
-/** Domain tools currently enabled under the active host capability flags. */
-export function enabledDomainTools() {
-  return DOMAIN_TOOLS.filter(tool => {
-    const flag = FLAGGED_DOMAIN_TOOLS[tool.name as ToolName];
-    return !flag || capabilityEnabled(flag);
-  });
-}
 
 function active(ctx: DomainContext) { if (ctx.signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled"); }
 function parse<N extends ToolName>(name: N, args: unknown): z.infer<(typeof toolSchemas)[N]> {
@@ -256,8 +239,6 @@ export function filterPorcelainStatus(stdout: string, denyFilePath: (grantRelati
   return kept.join(String.fromCharCode(10));
 }
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
-  const flag = FLAGGED_DOMAIN_TOOLS[name as ToolName];
-  if (flag && !capabilityEnabled(flag)) throw new HarnessError("CAPABILITY_DENIED", "This domain tool is disabled");
   active(ctx);
   if (!Object.hasOwn(toolSchemas, name)) throw new HarnessError("UNKNOWN_TOOL", `Unknown domain tool ${name}`);
   // Dispatch parses each schema explicitly, preserving type narrowing and rejecting unknown props.
@@ -398,7 +379,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         const testPath = await ctx.resolveResource(a.resourceId, a.testFile, false);
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async binding =>
           ctx.prepareOperation("repository.test", { ...a, recipe: "node-test", executionBinding: binding }, [a.resourceId],
-            { testSha256: binding.test.sha256 }, `Run exactly ${binding.executable.path} --test -- ${a.testFile} in ${binding.cwd.path}; this executes granted project code with local user privileges. Foreground waiting ends after ${binding.runtime.foregroundWaitMs / 1000} seconds; total runtime is hard-limited to ${binding.runtime.hardRuntimeMs / 1000} seconds from process start, including any approved background continuation`));
+            { testSha256: binding.test.sha256 }, `Run exactly ${binding.executable.path} --test -- ${a.testFile} in ${binding.cwd.path}; this executes granted project code with local user privileges. The command times out after ${binding.runtime.foregroundWaitMs / 1000} seconds`));
       });
     }
     case "database_inspect": {
@@ -410,11 +391,6 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       const a = parse("database_prepare", rawArgs); validateStatements(a);
       const result = await access(ctx, a.resourceId, a.path, false, path => databaseJob({ mode: "prepare", path, statements: a.statements }, ctx));
       return ctx.prepareOperation(`database.${a.mode}`, a, [a.resourceId], { resourceVersion: result.resourceVersion }, `Apply ${a.statements.length} SQLite statements with exact counts, rollback and resource version ${result.resourceVersion}`);
-    }
-    case "dependency_check_read": {
-      const a = parse("dependency_check_read", rawArgs);
-      if (!ctx.readDependencyScan) throw new HarnessError("CAPABILITY_DENIED", "Dependency check evidence is unavailable in this host");
-      return ctx.readDependencyScan(a.scanId, a.cursor);
     }
     case "pdf_inspect": {
       const a = parse("pdf_inspect", rawArgs), source = await readResource(ctx, a.resourceId, a.path, 32 * 1024 * 1024);
@@ -510,7 +486,7 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
         return withRepositoryTestBinding(cwd, testPath, a.testFile, ctx.signal, async (binding, signal) => {
           requireRepositoryTestBinding(a.executionBinding, binding, operation.preconditions.testSha256);
           ctx.assertRepositoryTestTrust?.(operation, binding);
-          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m), REPOSITORY_TEST_FOREGROUND_WAIT_MS, {}, 256 * 1024, undefined, ctx.foregroundProcessTimeout);
+          const result = await runProcess(binding.executable.path, binding.argv, binding.cwd.path, signal, m => ctx.progress(m), REPOSITORY_TEST_FOREGROUND_WAIT_MS);
           publish(ctx, result, `operation:${operation.id}; resource:${a.resourceId}; node --test -- ${a.testFile}; test sha256:${binding.test.sha256}`); return result;
         });
       });
@@ -552,31 +528,6 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
         ctx.completedWrite?.({ path: filename, sha256: written.sha256, bytes: written.bytes });
         publish(ctx, result, `operation:${operation.id}; saved ${provenance(a.resourceId, undefined, source.sha256)} -> ${provenance(a.projectResourceId, rel, written.sha256)}`); ctx.progress("Image saved", { completed: 1, total: 1 }); return result;
       });
-    }
-    case "code-intelligence.rename.apply": {
-      const args = z.strictObject({
-        plan: renamePlanV1Schema,
-        workspaceIdentity: z.string().min(1).max(512),
-        exactApprovalId: z.string().min(1).max(256),
-        grantedRoots: z.array(z.string().min(1).max(4096)).min(1).max(32),
-      }).parse(operation.args);
-      if (args.plan.exactApprovalId !== args.exactApprovalId || args.plan.workspaceIdentity !== args.workspaceIdentity)
-        throw new HarnessError("PRECONDITION_FAILED", "The approved rename plan does not match its exact approval binding");
-      if (!ctx.harnessDataDir) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Rename recovery storage is unavailable");
-      // The normal operation admission is the authorization. `exactApprovalId`
-      // is the immutable approval-binding token embedded in both the reviewed
-      // plan and these approved operation arguments; it is not caller-supplied
-      // at execution time.
-      const intelligence = new CodeIntelligence(() => { throw new HarnessError("UNSUPPORTED", "Rename apply does not launch a language server"); });
-      try {
-        const result = await intelligence.applyRename({
-          plan: args.plan, approvalId: args.exactApprovalId, journalRoot: ctx.harnessDataDir,
-          grantedRoots: args.grantedRoots, signal: ctx.signal,
-        });
-        if (result.state === 'PARTIAL_RECOVERY_REQUIRED')
-          throw new HarnessError('OPERATION_FAILED', 'The rename stopped with per-file recovery required; inspect the retained journal before retrying.', result);
-        return result;
-      } finally { await intelligence.dispose(); }
     }
     default: throw new HarnessError("UNKNOWN_OPERATION", `Unknown domain operation ${operation.kind}`);
   }

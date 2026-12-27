@@ -1,5 +1,5 @@
-// One-use guarded download for "Save .patch…" (#1604, plan D5). Mirrors
-// memory-export.ts: the download is admitted only for the owning document's
+// One-use guarded download for "Save .patch…" (#1604, plan D5). The
+// download is admitted only for the owning document's
 // single matching will-download event, then verified byte-for-byte.
 import {randomBytes} from 'node:crypto';
 import {sha256Hex} from '../../packages/core/hash.ts';

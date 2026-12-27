@@ -15,7 +15,7 @@ for (const action of ['submit', 'stop'] as const) it(`rechecks the actual ${acti
  const gate = new Promise<void>(resolve => {release = resolve;});
  const fetch = vi.fn(async (url: string) => {if (url === '/api/bootstrap') {await gate; return Response.json({csrfToken:'synthetic'});} return Response.json({commandId:'receipt',seq:1});}); vi.stubGlobal('fetch',fetch);
  const {createPersonalAgentComposers} = await import('../apps/web/src/agents-workspace/composer');
- const owner = createPersonalAgentComposers(undefined, () => ownership), target = {kind:'conversation' as const,threadId:'parent',modelId:'model',working:true};
+ const owner = createPersonalAgentComposers(() => ownership), target = {kind:'conversation' as const,threadId:'parent',modelId:'model',working:true};
  await owner.prepare(target); await owner.edit(target,'Preserve intent'); const work = owner[action](target);
  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/bootstrap', expect.any(Object)));
  ownership = undefined; release(); await work;
@@ -32,7 +32,7 @@ it('does not replay a pending command after session renewal changes its owner', 
   return Response.json({error:{code:'AUTH_REQUIRED'}},{status:401});
  }); vi.stubGlobal('fetch',fetch);
  const {createPersonalAgentComposers} = await import('../apps/web/src/agents-workspace/composer');
- const owner = createPersonalAgentComposers(undefined, () => ownership), target = {kind:'conversation' as const,threadId:'parent',modelId:'model',working:false};
+ const owner = createPersonalAgentComposers(() => ownership), target = {kind:'conversation' as const,threadId:'parent',modelId:'model',working:false};
  await owner.prepare(target); await owner.edit(target,'Original intent'); const work = owner.submit(target);
  await vi.waitFor(() => expect(bootstraps).toBe(2)); ownership = undefined; await owner.edit(target,'Later draft'); release(); await work;
  expect(fetch.mock.calls.filter(call => call[0] === '/api/commands')).toHaveLength(1);
@@ -50,7 +50,7 @@ it('retains exact pinned skills and command identity through an ownership change
   return accepted ? Response.json({commandId:'receipt',seq:1}) : Response.json({error:{code:'AUTH_REQUIRED'}},{status:401});
  }); vi.stubGlobal('fetch',fetch);
  const {createPersonalAgentComposers} = await import('../apps/web/src/agents-workspace/composer');
- const owner = createPersonalAgentComposers(undefined, () => ownership), target = {kind:'conversation' as const,threadId:'parent',modelId:'model',working:false};
+ const owner = createPersonalAgentComposers(() => ownership), target = {kind:'conversation' as const,threadId:'parent',modelId:'model',working:false};
  const first: import('../apps/web/src/composer-commands').SkillBinding = {id:crypto.randomUUID(),name:'Selected',source:'Personal',ref:{version:1,scope:{kind:'personal'},sourceId:'personal:test',skillId:'procedure',locator:'a'.repeat(64),revision:'b'.repeat(64),digest:'c'.repeat(64),sourceBinding:'d'.repeat(64)}};
  const later = {...first,id:crypto.randomUUID(),ref:{...first.ref,skillId:'later'}};
  try {

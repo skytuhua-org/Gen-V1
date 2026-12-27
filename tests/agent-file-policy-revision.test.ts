@@ -4,8 +4,6 @@ import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { saveAgentFilePolicy } from '../packages/core/agent-file-policy-store.ts';
 import { withApprovedProjectContext } from '../packages/core/approved-project-context.ts';
-import { ProjectTools } from '../packages/workspace/tools.ts';
-import { ProjectSearch } from '../packages/workspace/project-search.ts';
 import { FILE_POLICY_DENIED } from '../packages/contracts/agent-file-policy.ts';
 import { withPathGuard, withResourceGrant } from '../packages/core/file-access.ts';
 import { resolveGrant } from '../packages/core/security.ts';
@@ -36,28 +34,6 @@ async function fixture() {
 }
 
 describe('agent file policy revision boundaries', () => {
-	it.each([
-		{ label: 'global', scope: () => 'global' },
-		{ label: 'project', scope: (projectId: string) => `project:${projectId}` },
-	])('invalidates a retained project-search cursor when $label file policy changes', async ({ scope }) => {
-		const { root, store } = await fixture();
-		const repo = join(root, 'search-repo');
-		mkdirSync(join(repo, 'src'), { recursive: true });
-		writeFileSync(join(repo, 'src', 'a.txt'), 'needle');
-		writeFileSync(join(repo, 'src', 'b.txt'), 'needle');
-		const projects = new ProjectTools(store);
-		const receipt = await projects.connect({ id: 'search-revision-connect', type: 'workspace.project.connect', payload: { name: 'Search', path: repo } });
-		const projectId = (receipt.result as { projects: { id: string }[] }).projects[0]!.id;
-		const search = new ProjectSearch(projects);
-		cleanup.push(async () => { search.dispose(); await projects.dispose(); });
-		const first = await search.search(projectId, { q: 'needle', limit: 1 });
-		expect(first.matches).toHaveLength(1);
-		expect(first.nextCursor).toBeTruthy();
-		await expect(search.search(projectId, { q: 'needle', limit: 1, cursor: first.nextCursor! })).resolves.toMatchObject({ matches: [expect.objectContaining({ path: 'src/b.txt' })] });
-		saveAgentFilePolicy(store, scope(projectId), 0, 'src/**');
-		await expect(search.search(projectId, { q: 'needle', limit: 1, cursor: first.nextCursor! })).rejects.toMatchObject({ code: 'INVALID_CURSOR' });
-	});
-
 	it('invalidates approved project instructions when file policy changes before dispatch', async () => {
 		const { project, store } = await fixture();
 		const info = statSync(project, { bigint: true });

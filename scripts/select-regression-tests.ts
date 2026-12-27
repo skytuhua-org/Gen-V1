@@ -31,7 +31,7 @@ const DEFAULT_SOURCE_TEST_MAP: Record<string, string[]> = {
   'packages/capabilities/process.ts': ['tests/capabilities.test.ts', 'tests/browser-runner.test.ts'],
   'packages/capabilities/index.ts': ['tests/capabilities.test.ts'],
   'packages/contracts/index.ts': ['tests/capabilities.test.ts', 'tests/store.test.ts'],
-  'packages/contracts/preferences.ts': ['tests/store.test.ts', 'tests/compact-settings.test.ts'],
+  'packages/contracts/preferences.ts': ['tests/store.test.ts'],
   'packages/contracts/implementation-evidence.ts': ['tests/research-baseline.test.ts'],
   'packages/core/capability-flags.ts': ['tests/research-baseline.test.ts'],
   'packages/core/service.ts': ['tests/store.test.ts'],

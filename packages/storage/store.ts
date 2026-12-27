@@ -7,11 +7,10 @@ import { join } from "node:path";
 import { digest } from "../contracts/digest.ts";
 import { HarnessError, type CommandReceipt, type HostCommand, type Message, type RuntimeUsage, type Snapshot, type Thread, type WorkspaceEvent } from "../contracts/index.ts";
 import { applyMigrations, type Migration } from "./migrations.ts";
-import { dueWakeupRows as scanDueWakeupRows, ensureWakeupIndexes as ensureWakeupIndexDefinitions, expiredWakeupOccurrenceRows as scanExpiredWakeupOccurrenceRows, hasInvalidSchedulerJson as scanInvalidSchedulerJson, sqliteJson, sqliteJsonType, type SchedulerRow } from "./store-wakeup.ts";
-export { sqliteJson } from "./store-wakeup.ts";
-export type { SchedulerRow } from "./store-wakeup.ts";
 import type { CompactionCandidateV1, CompactionMetadataV1, CompactionProjectionV1 } from '../contracts/request-context.ts';
 import type { NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
+export const sqliteJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
+const sqliteJsonType = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_type(${column},'${path}') END`;
 
 /** Private admission record, never an authorization or a native replay request. */
 export interface CompactionAttemptRecord {
@@ -96,18 +95,6 @@ export class Store {
       throw error;
     }
   }
-  private ensureWakeupIndexes(): void {
-    ensureWakeupIndexDefinitions(this.connection);
-  }
-  dueWakeupRows(stamp: number, limit: number, after: { dueAt: number; rowId: number } | null) {
-    return scanDueWakeupRows(this.db, stamp, limit, after);
-  }
-  expiredWakeupOccurrenceRows(stamp: number, limit: number, cursor: number | null): SchedulerRow[] {
-    return scanExpiredWakeupOccurrenceRows(this.db, stamp, limit, cursor);
-  }
-  hasInvalidSchedulerJson(): boolean {
-    return scanInvalidSchedulerJson(this.db);
-  }
   private preflightSchemaVersion(): void {
     const table = this.connection.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='migrations'").get();
     if (!table) return;
@@ -137,7 +124,8 @@ export class Store {
       CREATE INDEX IF NOT EXISTS receipts_event_seq ON receipts(${sqliteJson('body', '$.eventSeq')});
       INSERT OR IGNORE INTO migrations(version) VALUES (1);
     `);
-    this.ensureWakeupIndexes();
+    // The scheduler is gone. SQLite would still evaluate its indexes on every write.
+    for (const name of ['wakeup_due', 'wakeup_invalid_json', 'wakeup_expired_claims', 'wakeup_backfill_turn']) this.connection.exec(`DROP INDEX IF EXISTS ${name}`);
     const backupPath = applyMigrations(this.connection, this.dataDir, migrations).backupPath;
     return { backupPath, statements: {
       get: this.connection.prepare("SELECT body FROM entities WHERE kind=? AND id=?"),
@@ -371,7 +359,7 @@ export class Store {
   }
   get sequence(): number { this.reconcileIfNeeded(); return Number((this.statements.sequence.get() as { seq: number }).seq); }
   /** Oldest retained event seq; consumers holding a lower cursor have lost the
-   * gap (read-sync resyncs against this floor). */
+   * gap. */
   retentionFloor(): number {
     return (this.db.prepare("SELECT COALESCE(MIN(seq),0) AS floor FROM events").get() as { floor: number }).floor;
   }

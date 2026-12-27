@@ -1,4 +1,4 @@
-export type DesktopRequestBudget = 'models' | 'account-status' | 'account-signout' | 'preview' | 'widget-worker' | 'plugin-runtime' | 'static';
+export type DesktopRequestBudget = 'models' | 'account-status' | 'account-signout' | 'widget-worker' | 'static';
 
 declare module 'fastify' {
   interface FastifyContextConfig {

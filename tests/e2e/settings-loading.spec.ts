@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { serveTaskFixture, serveTaskSplitLayout, taskFixture } from './task-interface-fixture';
+import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 declare global { interface Window { failDraftWrites?: boolean } }
 
 // The main pane intentionally starts empty without a saved selection.
@@ -54,7 +54,6 @@ test('Settings load on demand, retain focus and drafts, and reuse the loaded mod
 
 test('a failed Settings chunk preserves the conversation and remains recoverable after a manual retry failure', async ({ page }) => {
   await serveTaskFixture(page, taskFixture({ root: 'note', elements: { note: { type: 'Input', props: { label: 'Review note', stateKey: 'note' } } } }));
-  await serveTaskSplitLayout(page);
   let requests = 0; const pageErrors: string[] = [];
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.route('**/src/Settings.tsx*', route => { requests++; void route.abort('failed'); });

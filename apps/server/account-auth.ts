@@ -17,7 +17,6 @@ export function registerAccountAuthRoutes(app: FastifyInstance, service: Service
   });
   app.post('/api/account-auth/signout', { bodyLimit: 2048, config: { desktopRequestBudget: 'account-signout' } }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store'); const target = parseAccountAuthTarget(request.body);
-    await service.cancelComposerPredictions();
     const status = await signOutAccount(service.store, target);
     // AUD-07: drop the signed-out account's cached catalog so it is never served again; other owners stay intact.
     await service.runtime.invalidateModels?.({ accountId: target.accountId,providerId:target.providerId });

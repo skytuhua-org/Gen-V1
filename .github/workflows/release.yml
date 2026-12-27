@@ -203,7 +203,7 @@ jobs:
           $release = Join-Path $PWD ('.harness-release-package/desktop-release-' + $env:RELEASE_VERSION)
           $installer = Join-Path $release ('Gen-V1-Setup-' + $env:RELEASE_VERSION + '-win-x64.exe')
           $unpacked = Join-Path $release 'win-unpacked'
-          pnpm exec tsx scripts/verify-installed-desktop.ts $installer $unpacked --project-memory-retention
+          pnpm exec tsx scripts/verify-installed-desktop.ts $installer $unpacked --memory-retention
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Preserve unsigned preview clean-install evidence

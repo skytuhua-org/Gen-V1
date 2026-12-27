@@ -105,6 +105,7 @@ describe('parseSettingsFile issues and old settings file import', () => {
       keybindings: { search: 'Ctrl+Alt+K' },
     });
     expect(result.issues).toEqual(expect.arrayContaining([
+      { key: 'composerPredictions', reason: 'not-portable' },
       { key: 'uiFontSize', reason: 'not-portable' },
       { key: 'backgroundStyle', reason: 'not-portable' },
       { key: 'showWorkingSection', reason: 'not-portable' },

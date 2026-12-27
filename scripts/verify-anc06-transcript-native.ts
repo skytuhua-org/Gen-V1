@@ -8,7 +8,6 @@ import {spawn} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {readdirSync,writeFileSync,mkdirSync,copyFileSync} from 'node:fs';
 import {shellInit,shellRoute,shellSnapshot} from './capture-ui/shell-api';
-import {serveTaskSplitLayout} from '../tests/e2e/task-interface-fixture';
 
 // ANC06 (#2267) native verification harness: genuine Windows input + NVDA
 // observation of transcript reading-position preservation and guarded
@@ -272,7 +271,7 @@ try{
  // Each sequence boots a fresh context+page so route/init-script registration
  // is clean per fixture configuration. The fixture mount sequence mirrors
  // tests/e2e/conversation-find.spec.ts setup() exactly: real App shell, mocked
- // host API, canonical split layout.
+ // host API.
  async function bootConversation(count:number,options:{truncate?:number;asyncOlder?:{count:number;delayMs?:number;fail?:boolean}}={}){
    const context=await browser!.newContext({viewport:{width:1440,height:1000},baseURL:'http://127.0.0.1:'+PORT});
    const page=await context.newPage();
@@ -282,7 +281,6 @@ try{
    if(options.truncate)(snapshot as unknown as {messagesTruncated?:Record<string,number>}).messagesTruncated={one:options.truncate};
    await page.addInitScript(shellInit);
    await page.route('**/api/**',route=>shellRoute(route,snapshot,false));
-   await serveTaskSplitLayout(page,snapshot);
    if(options.asyncOlder){
      const older=Array.from({length:options.asyncOlder.count},(_,i)=>({...snapshot.messages[0],id:'older-'+i,threadId:'one',content:('Older row '+i+' content. ').repeat(6),createdAt:'2026-11-06T10:00:00.000Z'}));
      const opts=options.asyncOlder;

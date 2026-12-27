@@ -34,12 +34,12 @@ it('keeps an ordinary download denied without an explicit patch save request', a
   const f = await fixture(), {event} = f.download(); expect(event.preventDefault).toHaveBeenCalledOnce();
 });
 
-it('does not let the memory export guard veto an admitted patch save', async () => {
+it('does not let the settings export guard veto an admitted patch save', async () => {
   const patchModule = await implementation();
-  const memoryModule = await import('../apps/desktop/memory-export.ts');
-  const patchPolicy = patchModule.createPatchSaveDownloads(), memoryPolicy = memoryModule.createMemoryExportDownloads();
+  const settingsModule = await import('../apps/desktop/settings-export.ts');
+  const patchPolicy = patchModule.createPatchSaveDownloads(), settingsPolicy = settingsModule.createSettingsExportDownloads();
   const contents = new NativeContents();
-  memoryPolicy.guard(contents.session as never);
+  settingsPolicy.guard(contents.session as never);
   patchPolicy.guard(contents.session as never);
   const owner = {contents, documentUrl, surface: {kind: 'main'}, isCurrent: () => true};
   const pending: Promise<Outcome> = patchPolicy.save(owner as never, payload()).then(result => ({result}), error => ({error: error as Error}));

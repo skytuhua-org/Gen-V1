@@ -68,12 +68,11 @@ const CONTROL_TRUST_RESOURCE='host/control-driver-trust.json';
 export const REQUIRED_RUNTIME_FILES=[
  'app.asar',CONTROL_TRUST_RESOURCE,'node/node.exe','host/apps/server/main.ts','host/node_modules/tsx/dist/loader.mjs','host/packages/core/trusted-module-resolution-preload.ts','host/packages/core/trusted-module-resolution.ts',
  'host/packages/plugins/host.ts','host/packages/plugins/installation.ts','host/packages/plugins/contracts.ts',
- 'host/packages/core/gen-appcontainer-launcher.exe','host/packages/core/windows-appcontainer-launcher.cs','host/scripts/prove-windows-appcontainer-backend.ts','host/docs/implementation/v3/m03-windows-appcontainer-packaged-inputs.json',
  'host/node_modules/electron-updater/out/main.js','host/node_modules/semver/index.js',
  'host/third-party/t3code/LICENSE',
  'host/third-party/hermes-agent/LICENSE',
  'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE','host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE',
- 'host/packages/runtime-hermes/worker.py','host/packages/runtime-hermes/memory_checkpoint.py','host/packages/runtime-hermes/acp-server.ts',
+ 'host/packages/runtime-hermes/worker.py','host/packages/runtime-hermes/acp-server.ts',
  'host/packages/runtime-hermes/context_capture.py','host/packages/runtime-hermes/context.ts',
  'host/packages/runtime-hermes/context-budget.ts',
  'host/packages/runtime-hermes/compaction_protection.py',
@@ -94,7 +93,7 @@ export const REQUIRED_RUNTIME_FILES=[
  'host/node_modules/@google/gemini-cli/bundle/gemini.js','host/node_modules/@modelcontextprotocol/sdk/package.json',
  'host/node_modules/typescript/lib/typescript.js','host/node_modules/typescript/package.json',
  'host/node_modules/typescript/LICENSE.txt','host/node_modules/typescript/ThirdPartyNoticeText.txt',
-'host/packages/core/windows-path-guard.ps1','host/packages/core/windows-path-guard.cs','host/packages/core/windows-service-worker.mjs','host/packages/core/windows-credential-lease.node',CONTROL_ADDON_RESOURCE,'host/packages/capabilities/sqlite-worker.mjs','host/dist/web/index.html'
+'host/packages/core/windows-path-guard.ps1','host/packages/core/windows-path-guard.cs','host/packages/core/windows-credential-lease.node',CONTROL_ADDON_RESOURCE,'host/packages/capabilities/sqlite-worker.mjs','host/dist/web/index.html'
 ] as const;
 
 export async function assertRequiredRuntimeFiles(resources:string):Promise<void>{
@@ -259,7 +258,6 @@ const DESKTOP_SUPPLY_CHAIN_ARTIFACT_MAX_BYTES=256*1024*1024;
 export const REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS=[
  'host/packages/core/windows-credential-lease.node',
  'host/packages/core/windows-control-bridge.node',
- 'host/packages/core/gen-appcontainer-launcher.exe',
 ] as const;
 
 /** Hash one staged input while recording the logical packaged resource path in evidence. */

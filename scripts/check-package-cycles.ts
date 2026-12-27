@@ -32,15 +32,10 @@ export interface CycleBaselineEntry {
 export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
   {
     pair: ['capabilities', 'core'],
-    // 2026-12-15: 11 -> 13 for the #1311 image.save capability extraction — the
-    // image_save_prepare/image.save domain path (capabilities) shares validateImageBytes
-    // (core/generated-images) and validateImageSavePath/writeImageFile (core/image-save)
-    // with the core command path by design; both modules are leaf logic consumed by
-    // both layers, and the planned-cut extraction to contracts remains the long-term fix.
-    maxRuntimeAtoB: 13,
-    maxTypeAtoB: 1,
-    maxRuntimeBtoA: 9,
-    maxTypeBtoA: 3,
+    maxRuntimeAtoB: 8,
+    maxTypeAtoB: 0,
+    maxRuntimeBtoA: 8,
+    maxTypeBtoA: 2,
     owner: 'area:runtime',
     plannedCut: 'Extract shared capability error/audit interfaces into packages/contracts',
   },
@@ -48,8 +43,8 @@ export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
     pair: ['capabilities', 'workspace'],
     maxRuntimeAtoB: 1,
     maxTypeAtoB: 0,
-    maxRuntimeBtoA: 6,
-    maxTypeBtoA: 2,
+    maxRuntimeBtoA: 5,
+    maxTypeBtoA: 1,
     owner: 'area:runtime',
     plannedCut: 'Move shared workspace path helper imported by capabilities into leaf contract/util',
   },
@@ -63,20 +58,11 @@ export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
     plannedCut: 'Inject integration adapter seam into core instead of importing packages/integrations',
   },
   {
-    pair: ['core', 'research'],
-    maxRuntimeAtoB: 1,
-    maxTypeAtoB: 0,
-    maxRuntimeBtoA: 2,
-    maxTypeBtoA: 0,
-    owner: 'area:runtime',
-    plannedCut: 'Invert core -> research dependency behind a contracts interface',
-  },
-  {
     pair: ['core', 'runtime'],
-    maxRuntimeAtoB: 10,
-    maxTypeAtoB: 2,
-    maxRuntimeBtoA: 9,
-    maxTypeBtoA: 1,
+    maxRuntimeAtoB: 3,
+    maxTypeAtoB: 0,
+    maxRuntimeBtoA: 6,
+    maxTypeBtoA: 0,
     owner: 'area:runtime',
     plannedCut: 'Route runtime callbacks and session contracts through packages/contracts',
   },
@@ -84,7 +70,7 @@ export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
     pair: ['core', 'runtime-hermes'],
     maxRuntimeAtoB: 0,
     maxTypeAtoB: 4,
-    maxRuntimeBtoA: 25,
+    maxRuntimeBtoA: 21,
     maxTypeBtoA: 0,
     owner: 'area:runtime',
     plannedCut: 'Move Hermes type-only shapes imported by core into packages/contracts',
@@ -93,7 +79,7 @@ export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
     pair: ['core', 'runtime-official'],
     maxRuntimeAtoB: 1,
     maxTypeAtoB: 0,
-    maxRuntimeBtoA: 12,
+    maxRuntimeBtoA: 11,
     maxTypeBtoA: 0,
     owner: 'area:runtime',
     plannedCut: 'Pass official runtime factory via server composition instead of core direct import',
@@ -101,24 +87,18 @@ export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
   {
     pair: ['core', 'runtime-pi'],
     maxRuntimeAtoB: 1,
-    maxTypeAtoB: 2,
-    maxRuntimeBtoA: 19,
+    maxTypeAtoB: 0,
+    maxRuntimeBtoA: 16,
     maxTypeBtoA: 0,
     owner: 'area:runtime',
     plannedCut: 'Move Pi runtime contract types to packages/contracts and inject adapter',
   },
   {
     pair: ['core', 'workspace'],
-    maxRuntimeAtoB: 10,
-    maxTypeAtoB: 3,
-    // 51 -> 52 under #3786 T06: the spec-mandated move of the managed-child
-    // allocation commitment construction out of contracts into
-    // core/managed-child-workspace-operations.ts costs exactly one
-    // workspace -> core edge (the allocation verifier re-computing expected
-    // args). Contracts must stay a pure schema leaf, so the edge is inherent
-    // to decoupling the vocabulary from the computation.
-    maxRuntimeBtoA: 52,
-    maxTypeBtoA: 2,
+    maxRuntimeAtoB: 7,
+    maxTypeAtoB: 1,
+    maxRuntimeBtoA: 27,
+    maxTypeBtoA: 0,
     owner: 'area:runtime',
     plannedCut: 'Split workspace domain helpers consumed by core into contracts or narrow seam',
   },
@@ -126,16 +106,16 @@ export const HISTORICAL_CYCLE_BASELINE: readonly CycleBaselineEntry[] = [
     pair: ['runtime', 'runtime-official'],
     maxRuntimeAtoB: 3,
     maxTypeAtoB: 0,
-    maxRuntimeBtoA: 8,
+    maxRuntimeBtoA: 7,
     maxTypeBtoA: 1,
     owner: 'area:runtime',
     plannedCut: 'Move shared runtime provider helpers out of runtime-official into packages/runtime',
   },
   {
     pair: ['runtime', 'runtime-pi'],
-    maxRuntimeAtoB: 8,
+    maxRuntimeAtoB: 7,
     maxTypeAtoB: 0,
-    maxRuntimeBtoA: 7,
+    maxRuntimeBtoA: 3,
     maxTypeBtoA: 2,
     owner: 'area:runtime',
     plannedCut: 'Register Pi runtime provider from composition root instead of packages/runtime importing runtime-pi',

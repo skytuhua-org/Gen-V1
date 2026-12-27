@@ -1,5 +1,5 @@
 import {expect,it,vi} from 'vitest';
-import {RequestBudget,RequestScheduler,StatelessTransportPool,resolveNewTaskProfile,STATELESS_IDLE_EXPIRY_MS,type StatelessTransport} from '../packages/runtime/request-scheduler.ts';
+import {RequestBudget,RequestScheduler,StatelessTransportPool,STATELESS_IDLE_EXPIRY_MS,type StatelessTransport} from '../packages/runtime/request-scheduler.ts';
 import {warmTransportKeySchema,warmTransportKeyId,type WarmTransportKey} from '../packages/contracts/model-request.ts';
 
 const key=(over:Partial<WarmTransportKey>={}):WarmTransportKey=>({providerId:'openai',accountId:'a1',configDigest:'ab'.repeat(8),toolFree:true,endpointId:'endpoint',profileGeneration:1,...over});
@@ -150,13 +150,6 @@ it('warm transport keys require a config digest and canonical identity',()=>{
  expect(warmTransportKeyId(key())).not.toBe(warmTransportKeyId(key({profileGeneration:2})));
  expect(warmTransportKeyId(key())).not.toBe(warmTransportKeyId(key({toolFree:false})));
 });
-it('task-role routing only resolves approved static mappings and blocks on unavailable models',()=>{
- const mapping={planner:{providerId:'openai',accountId:'a1',modelId:'openai/gpt-5'},reviewer:{providerId:'openai',accountId:null,modelId:'openai/gpt-5-mini'}};
- expect(resolveNewTaskProfile('planner',mapping,['openai/gpt-5'])).toMatchObject({modelId:'openai/gpt-5',accountId:'a1'});
- expect(()=>resolveNewTaskProfile('unknown',mapping,['openai/gpt-5'])).toThrowError(expect.objectContaining({code:'MODEL_PROFILE_UNKNOWN'}));
- expect(()=>resolveNewTaskProfile('reviewer',mapping,['openai/gpt-5'])).toThrowError(expect.objectContaining({code:'MODEL_PROFILE_UNAVAILABLE'}));
-});
-
 it('ages and measures each queued request on its own monotonic clock',async()=>{
  let holderTime=10_000,backgroundTime=100,foregroundTime=0;
  const scheduler=new RequestScheduler(1,50);

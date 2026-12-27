@@ -101,8 +101,6 @@ describe('protected effect service construction', () => {
     expect(createService).toHaveBeenCalledOnce();
     expect(createService.mock.calls[0]![2]).toMatchObject({
       toolEffectFlags: { 'audit.effectsV1': false, 'security.authorityV1': false },
-      approvedBackendId: null,
-      backends: [],
     });
     expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
     expect(marker(f.store)).toBeNull();

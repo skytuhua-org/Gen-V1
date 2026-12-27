@@ -26,16 +26,16 @@ async function fixture(){
  const details=vi.fn(async(projectId:string,_threadId:string|undefined,number:number)=>({repo:repos[projectId],item:item(number,undefined,repos[projectId]),head:'a'.repeat(40),revision:'c'.repeat(64),canReview:true}));
  const list=vi.fn(async(projectId:string)=>({repo:repos[projectId],items:[item(99,'Repository-wide fixture',repos[projectId])]}));
  const repo=vi.fn(async(projectId:string)=>({path:root,repo:repos[projectId]}));
- const comparisonReader=()=>vi.fn(async(projectId:string,threadId:string|undefined,input:unknown)=>{await binding(projectId,threadId);return{fixture:input};});
- const comparisons={local:comparisonReader(),localFile:comparisonReader(),remote:comparisonReader(),remoteFile:comparisonReader(),history:comparisonReader(),historyCommit:comparisonReader(),historyFile:comparisonReader()};
- const projects={store,binding,gitComparison:comparisons.local,gitComparisonFile:comparisons.localFile,gitHistory:comparisons.history,gitHistoryCommit:comparisons.historyCommit,gitHistoryFile:comparisons.historyFile,workspace:{migrateProjects:vi.fn()},dispose:async()=>{}} as unknown as ProjectTools,terminals={dispose:async()=>{}} as TerminalHost;
+ const historyReader=()=>vi.fn(async(projectId:string,threadId:string|undefined,input:unknown)=>{await binding(projectId,threadId);return{fixture:input};});
+ const readers={history:historyReader(),historyCommit:historyReader(),historyFile:historyReader()};
+ const projects={store,binding,gitHistory:readers.history,gitHistoryCommit:readers.historyCommit,gitHistoryFile:readers.historyFile,workspace:{migrateProjects:vi.fn()},dispose:async()=>{}} as unknown as ProjectTools,terminals={dispose:async()=>{}} as TerminalHost;
  const auth={start:vi.fn(async()=>({id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',userCode:'ABCD-EFGH'})),poll:vi.fn(async()=>({status:'pending'})),cancel:vi.fn(async()=>({status:'cancelled'}))};
- registerWorkspaceHost(service,{projects,terminals,github:{details,list,repo,auth,comparison:comparisons.remote,comparisonFile:comparisons.remoteFile} as unknown as GitHubTools});
+ registerWorkspaceHost(service,{projects,terminals,github:{details,list,repo,auth} as unknown as GitHubTools});
  app.setErrorHandler((error,_request,reply)=>reply.code(error instanceof ZodError?400:error instanceof HarnessError?403:500).send({error:{code:error instanceof HarnessError?error.code:'INVALID_INPUT'}}));
  registerWorkspaceRoutes(app,service);
  const link=(id:string,threadId:string|undefined,number=12,projectId='project')=>app.inject({method:'POST',url:'/api/projects/'+projectId+'/actions',payload:{id,type:'link-pr',payload:{number},...(threadId?{threadId}:{})}});
  const linked=(threadId?:string,projectId='project')=>app.inject('/api/projects/'+projectId+'/pull-requests?linked=1'+(threadId?'&threadId='+threadId:''));
- return{app,store,repos,binding,details,list,repo,item,link,linked,auth,service,comparisons};
+ return{app,store,repos,binding,details,list,repo,item,link,linked,auth,service,readers};
 }
 it('keeps the default repository list separate from saved linked associations',async()=>{
  const{app,link,linked,list}=await fixture();await link('link-alpha','alpha');
@@ -95,27 +95,19 @@ it('keeps profile auth beneath real host, origin, session cookie and CSRF hooks'
  expect((await send(headers)).json().error.code).toBe('CSRF_REQUIRED');expect(auth.start).not.toHaveBeenCalled();expect((await send({...headers,'x-harness-csrf':bootstrap.json().csrfToken})).statusCode).toBe(200);expect(auth.start).toHaveBeenCalledTimes(1);
 });
 
-it('routes exact local and remote comparison reads without substituting action revisions or paths',async()=>{
- const {app,comparisons}=await fixture(),id='a'.repeat(64),path=':(top)literal [x].ts',query=new URLSearchParams({threadId:'alpha',comparisonId:id,path});
- const reads=[['/api/projects/project/git/comparison?threadId=alpha&scope=staged',comparisons.local,{scope:'staged'}],['/api/projects/project/git/comparison/file?'+query,comparisons.localFile,{comparisonId:id,path}],['/api/projects/project/pull-requests/12/comparison?threadId=alpha',comparisons.remote,12],['/api/projects/project/pull-request-comparison/file?'+query,comparisons.remoteFile,{comparisonId:id,path}]] as const;
- for(const [url,reader,input] of reads){const response=await app.inject(url);expect(response.statusCode).toBe(200);expect(response.headers['cache-control']).toBe('no-store');expect(reader).toHaveBeenLastCalledWith('project','alpha',input);}
- for(const url of ['/api/projects/project/git/comparison?scope=unstaged','/api/projects/project/git/comparison?scope=staged&authority=company','/api/projects/project/git/comparison/file?comparisonId=bad&path=file','/api/projects/project/pull-requests/0/comparison'])expect((await app.inject(url)).statusCode).toBe(400);
- expect((await app.inject('/api/projects/project/git/comparison?scope=worktree&threadId=gamma')).statusCode).toBe(403);
-});
-
 it('routes exact git history reads beneath the same ownership and schema hooks',async()=>{
- const {app,comparisons}=await fixture(),oid='a'.repeat(40),id='b'.repeat(64),snapshotId='c'.repeat(64),path='src/a.ts';
- const reads=[['/api/projects/project/git/history?threadId=alpha',comparisons.history,{cursor:undefined}],['/api/projects/project/git/history?threadId=alpha&cursor=snap-1%3A50',comparisons.history,{cursor:'snap-1:50'}],['/api/projects/project/git/history/commit?threadId=alpha&snapshotId='+snapshotId+'&oid='+oid,comparisons.historyCommit,{snapshotId,oid}],['/api/projects/project/git/history/file?threadId=alpha&comparisonId='+id+'&path='+path,comparisons.historyFile,{comparisonId:id,path}]] as const;
+ const {app,readers}=await fixture(),oid='a'.repeat(40),id='b'.repeat(64),snapshotId='c'.repeat(64),path='src/a.ts';
+ const reads=[['/api/projects/project/git/history?threadId=alpha',readers.history,{cursor:undefined}],['/api/projects/project/git/history?threadId=alpha&cursor=snap-1%3A50',readers.history,{cursor:'snap-1:50'}],['/api/projects/project/git/history/commit?threadId=alpha&snapshotId='+snapshotId+'&oid='+oid,readers.historyCommit,{snapshotId,oid}],['/api/projects/project/git/history/file?threadId=alpha&comparisonId='+id+'&path='+path,readers.historyFile,{comparisonId:id,path}]] as const;
  for(const [url,reader,input] of reads){const response=await app.inject(url);expect(response.statusCode).toBe(200);expect(response.headers['cache-control']).toBe('no-store');expect(reader).toHaveBeenLastCalledWith('project','alpha',input);}
  for(const url of ['/api/projects/project/git/history/commit?oid='+oid,'/api/projects/project/git/history/commit?snapshotId=snap-1&oid=not-an-oid','/api/projects/project/git/history/file?comparisonId='+id,'/api/projects/project/git/history/file?comparisonId=bad&path='+path,'/api/projects/project/git/history?unknown=1'])expect((await app.inject(url)).statusCode).toBe(400);
  expect((await app.inject('/api/projects/project/git/history?threadId=gamma')).statusCode).toBe(403);
 });
 
-it('protects comparison routes with the actual host, origin and Personal session hooks',async()=>{
- const {service,comparisons}=await fixture(),app=await buildServer(service,{port:4317,dev:true});cleanup.push(()=>app.close());
- const urls=['/api/projects/project/git/comparison?scope=staged&threadId=alpha','/api/projects/project/git/comparison/file?comparisonId='+'a'.repeat(64)+'&path=file&threadId=alpha','/api/projects/project/pull-requests/12/comparison?threadId=alpha','/api/projects/project/pull-request-comparison/file?comparisonId='+'a'.repeat(64)+'&path=file&threadId=alpha'];
+it('protects history routes with the actual host, origin and Personal session hooks',async()=>{
+ const {service,readers}=await fixture(),app=await buildServer(service,{port:4317,dev:true});cleanup.push(()=>app.close());
+ const urls=['/api/projects/project/git/history?threadId=alpha','/api/projects/project/git/history/file?comparisonId='+'a'.repeat(64)+'&path=file&threadId=alpha'];
  for(const url of urls){expect((await app.inject({url,headers:{host:'evil.example'}})).json().error.code).toBe('INVALID_HOST');expect((await app.inject({url,headers:{host:'127.0.0.1:4317',origin:'https://foreign.invalid'}})).json().error.code).toBe('INVALID_ORIGIN');expect((await app.inject({url,headers:{host:'127.0.0.1:4317'}})).json().error.code).toBe('AUTH_REQUIRED');}
- for(const reader of Object.values(comparisons))expect(reader).not.toHaveBeenCalled();
+ for(const reader of Object.values(readers))expect(reader).not.toHaveBeenCalled();
  const boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),cookie=String(boot.headers['set-cookie']).split(';')[0];
  for(const url of urls)expect((await app.inject({url,headers:{host:'127.0.0.1:4317',cookie}})).statusCode).toBe(200);
 });

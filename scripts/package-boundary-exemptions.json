@@ -1,11 +1,5 @@
 [
   {
-    "from": "packages/agent-projection",
-    "to": "packages/core",
-    "reason": "Legacy upward import of core primitives; to be resolved by extracting shared platform/contract types.",
-    "task": "#3784 T05"
-  },
-  {
     "from": "packages/capabilities",
     "to": "packages/core",
     "reason": "Legacy upward import of core security/file primitives; to be broken by packages/platform extraction.",
@@ -46,12 +40,6 @@
     "to": "packages/core",
     "reason": "Legacy upward import of core file-access/security primitives; to be broken by packages/platform extraction.",
     "task": "#3784 T03"
-  },
-  {
-    "from": "packages/research",
-    "to": "packages/core",
-    "reason": "Legacy upward import of core primitives; to be broken by platform extraction and residual cycle cleanup.",
-    "task": "#3784 T05"
   },
   {
     "from": "packages/runtime",

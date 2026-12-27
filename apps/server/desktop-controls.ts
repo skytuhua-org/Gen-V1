@@ -2,7 +2,7 @@ import {timingSafeEqual} from 'node:crypto';
 import type {AttentionDelivery} from '../../packages/contracts/attention.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
 
-interface DesktopHostControls{attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?:(surface:unknown)=>Promise<boolean>;updateReadiness?:()=>Promise<{idle:boolean}>;prepareUpdateClose?:()=>Promise<{idle:boolean}>;controlAttach?:(manifest:unknown)=>Promise<{registered:boolean}>;projectPath?(request:DesktopProjectPathRequest):Promise<{path:string;kind:'file'|'directory';openable:boolean}>;powerRead?():Promise<{tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean}>}
+interface DesktopHostControls{attentionRead?():Promise<AttentionDelivery>;attentionAction?(type:'open'|'dismiss',eventId:string):Promise<{threadId?:string;dismissed?:boolean}>;stopAll():Promise<{stopped:number;errors?:string[]}>;saveNativeLayout(layout:unknown):Promise<void>;validatePluginSurface?:(surface:unknown)=>Promise<boolean>;updateReadiness?:()=>Promise<{idle:boolean}>;prepareUpdateClose?:()=>Promise<{idle:boolean}>;controlAttach?:(manifest:unknown)=>Promise<{registered:boolean}>;projectPath?(request:DesktopProjectPathRequest):Promise<{path:string;kind:'file'|'directory';openable:boolean}>;powerRead?():Promise<{tasks:number;keepAwakeTasks:boolean}>}
 import {parseDesktopProjectPathRequest,type DesktopProjectPathRequest} from '../../packages/desktop-contract/index.ts';
 
 /** Private parent IPC has the same launch-token custody as shutdown. No HTTP bypass. */

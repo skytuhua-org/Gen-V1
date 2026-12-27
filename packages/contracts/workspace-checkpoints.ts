@@ -2,13 +2,12 @@ import { z } from "zod";
 import { Sha256Hex } from './hashing.ts';
 
 // M08 managed-workspace contracts. These records describe provenance, file
-// checkpoints, restore plans and selective commits; none of them grant write
+// checkpoints and restore plans; none of them grant write
 // authority by themselves. Read/parse only — every mutation still goes through
 // the host-owned Store transaction and the managed operation lock.
 
 const id = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
 const sha256 = Sha256Hex;
-const oid = z.string().regex(/^[0-9a-f]{40}$/);
 const time = z.iso.datetime();
 const utf8 = (value: string) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(new TextEncoder().encode(value)) === value;
 
@@ -122,29 +121,6 @@ export const restorePlanV1Schema = z.strictObject({
   state: z.enum(RESTORE_STATES),
 });
 export type RestorePlanV1 = z.infer<typeof restorePlanV1Schema>;
-
-// A commit object created but not attached to the expected branch is recorded
-// with observedCommit null or the observed state, never published as success.
-const selectiveCommitHunkSchema = z.strictObject({
-  path: checkpointPathSchema,
-  // Index into the candidate hunk list of the proven pre/post image pair.
-  index: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  digest: sha256,
-});
-export type SelectiveCommitHunk = z.infer<typeof selectiveCommitHunkSchema>;
-
-export const selectiveCommitV1Schema = z.strictObject({
-  version: z.literal(1),
-  repositoryIdentity: sha256,
-  managedWorktreeId: id,
-  expectedHead: oid,
-  privateIndexDigest: sha256,
-  selectedHunks: z.array(selectiveCommitHunkSchema).max(2000),
-  messageDigest: sha256,
-  approvalId: id,
-  observedCommit: oid.nullable(),
-});
-export type SelectiveCommitV1 = z.infer<typeof selectiveCommitV1Schema>;
 
 // Provisioning: a reviewed manifest copies only allowlisted non-secret files
 // with exact path/size/digest pinning. Secret material is injected as scoped

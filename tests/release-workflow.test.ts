@@ -136,7 +136,7 @@ describe('draft desktop release workflow',()=>{
   expect(clean).toBeGreaterThan(workflow.indexOf('- name: Verify Authenticode signatures'));
   expect(preserve).toBeGreaterThan(clean);
   expect(preserve).toBeLessThan(workflow.indexOf('- name: Stage release assets'));
-  expect(workflow.slice(clean,preserve)).toContain('scripts/verify-installed-desktop.ts $installer $unpacked --project-memory-retention');
+  expect(workflow.slice(clean,preserve)).toContain('scripts/verify-installed-desktop.ts $installer $unpacked --memory-retention');
   expect(workflow.slice(preserve)).toContain('path: .harness-e-*/verification.json');
  });
  it('retires the unsigned signing placeholder',()=>{

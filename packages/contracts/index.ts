@@ -25,7 +25,7 @@ export interface ResourceGrant { id: string; threadId: string; kind: "project" |
 export interface RuntimeUsage { contextTokens: number | null; contextWindow: number | null; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null; cost: number | null; activity: "idle" | "running" | "compacting" | "retrying" | "queued" | "starting" | "generating" | "tool" | "cleanup"; sessionPercent: number | null; weeklyPercent: number | null; contextBreakdown?: { label: string; tokens: number }[]; lastRequest?: import("./request-context.ts").ContextRequestObservationV1; inferenceBudget?: import("./request-context.ts").ContextInferenceBudgetObservationV1; hostProjection?: import("./request-context.ts").HostRequestProjectionV1; compaction?: import("./request-context.ts").CompactionProjectionV1 }
 export interface CompactionOutcomeV1 { version: 1; status: 'completed' | 'cancelled' | 'failed'; reason: string; runId: string; threadId: string; completedAt: string; beforeContextTokens: number | null; afterContextTokens: number | null }
 interface LearningReviewSummary {sourceThreadId:string;sourceRunId:string;modelId:string;accountId:string|null;status:'reviewing'|'completed'|'settled'|'cancelled'|'failed'|'limit'|'timeout';startedAt:string;finishedAt?:string;toolCalls:number;inputBytes:number;appliedChanges:number;usage?:Partial<RuntimeUsage>;error?:string;cleanupConfirmed?:boolean;engine?:'hermes-source';summary?:string}
-export interface LearningStatus {supported:boolean;status:'idle'|'reviewing'|'blocked';lastReview:LearningReviewSummary|null;lastCuratedAt?:string}
+interface LearningStatus {supported:boolean;status:'idle'|'reviewing'|'blocked';lastReview:LearningReviewSummary|null;lastCuratedAt?:string}
 export type TurnOutcome = 'completed' | 'stopped' | 'interrupted' | 'failed';
 export interface TurnTimingV1 { runId: string; threadId: string; startedAt: string; endedAt?: string; outcome?: TurnOutcome }
 export interface WorkspaceEvent { seq: number; id: string; type: string; threadId: string | null; payload: unknown; occurredAt: string }
@@ -45,14 +45,13 @@ export type NativeAttemptUsageV1 = Omit<NativeAttemptUsageBase, 'pricing'> & { p
 export interface RuntimeCallbacks {
   onEvent: (event: RuntimeEvent) => void;
   onTool: (call: ToolCall, ctx: RunContext) => Promise<unknown>;
-  onMemoryCheckpoint?: (request: import('./memory-checkpoint.ts').MemoryCheckpointRequestV1) => Promise<import('./memory-checkpoint.ts').MemoryCheckpointAckV1>;
   onBeforeInference?: (request: import('./request-context.ts').InferenceAdmissionV1) => void | Promise<void>;
   onCompactionCommit?: (request: import('./native-compaction.ts').NativeCompactionAdmissionV1) => import('./native-compaction.ts').NativeCompactionAckV1;
   /** Private accounting callbacks. These receipts never enter RuntimeEvent. */
   onNativeAttemptUsage?(ctx: RunContext, receipt: NativeAttemptUsageV1): void;
   onAttemptUsage?(receipt: import('./token-efficiency.ts').AttemptUsageInputV1): void;
 }
-export interface StartRun extends RunContext { prompt: string; modelId: string; /** Host-owned native transport cache identity; never model-visible or accepted from tools. */ transportSessionId?: string; /** Host-owned tool exposure profile; never model-visible or accepted from tools. */ toolProfile?: 'full' | 'planning_child' | 'side'; thinkingLevel?:string|null; sessionPath: string | null; accountId?: string | null; inputId: string; inputIds?: string[]; resources: ResourceGrant[]; memory?: string; completedWrites?:CompletedWriteReceipt[]; programTools?: {name:string;description:string;parameters:Record<string,unknown>}[]; requestContext?:import('./request-context.ts').RequestContextV1; memoryCheckpoint?:import('./memory-checkpoint.ts').MemoryCheckpointRequirementV1; automaticCompactionProtection?:import('./native-compaction.ts').AutomaticCompactionRequirementV1; sourceRefs?:import('./source-selection.ts').SourceRefV1[]; approvedProjectContext?:import('./request-context.ts').ApprovedProjectContextV1; executionPhase?:'foreground'|'background_review'; personalInstructions?:import('./personal-instructions.ts').PersonalInstructionsCapture }
+export interface StartRun extends RunContext { prompt: string; modelId: string; /** Host-owned native transport cache identity; never model-visible or accepted from tools. */ transportSessionId?: string; /** Host-owned tool exposure profile; never model-visible or accepted from tools. */ toolProfile?: 'full' | 'planning_child' | 'side'; thinkingLevel?:string|null; sessionPath: string | null; accountId?: string | null; inputId: string; inputIds?: string[]; resources: ResourceGrant[]; memory?: string; completedWrites?:CompletedWriteReceipt[]; requestContext?:import('./request-context.ts').RequestContextV1; automaticCompactionProtection?:import('./native-compaction.ts').AutomaticCompactionRequirementV1; sourceRefs?:import('./source-selection.ts').SourceRefV1[]; approvedProjectContext?:import('./request-context.ts').ApprovedProjectContextV1; executionPhase?:'foreground'|'background_review'; personalInstructions?:import('./personal-instructions.ts').PersonalInstructionsCapture }
 export interface RuntimeAdapter {
   configure(callbacks: RuntimeCallbacks): void;
   models(options?: { refresh?: boolean; accountId?: string | null; providerId?: import('./connections.ts').ConnectionProviderId }): Promise<ModelInfo[]>;
@@ -61,9 +60,9 @@ export interface RuntimeAdapter {
   start(input: StartRun): Promise<void>;
   followUp(input: StartRun): Promise<void>;
   cancel(ctx: RunContext): Promise<void>;
-  compact(ctx: RunContext, sessionPath: string, modelId: string, accountId?: string | null, memoryCheckpoint?:import('./memory-checkpoint.ts').MemoryCheckpointRequirementV1, expectedHistorySha256?: string): Promise<void>;
+  compact(ctx: RunContext, sessionPath: string, modelId: string, accountId?: string | null, expectedHistorySha256?: string): Promise<void>;
   /** Optional protected native operation; unavailable adapters must never emulate it. */
-  compactProtected?(ctx: RunContext, sessionPath: string, modelId: string, accountId: string | null, protection: import('./native-compaction.ts').NativeCompactionEnvelopeV1, memoryCheckpoint?: import('./memory-checkpoint.ts').MemoryCheckpointRequirementV1): Promise<import('./native-compaction.ts').NativeCompactionReceiptV1>;
+  compactProtected?(ctx: RunContext, sessionPath: string, modelId: string, accountId: string | null, protection: import('./native-compaction.ts').NativeCompactionEnvelopeV1): Promise<import('./native-compaction.ts').NativeCompactionReceiptV1>;
   history(sessionPath: string, accountId?: string | null): Promise<string[]>;
   /** Live native history digest for exact-source-cut compare-and-swap compaction; absent when the adapter has no CAS channel. */
   nativeHistoryDigest?(ctx: RunContext, sessionPath: string, accountId?: string | null): Promise<{ sha256: string; messages: unknown[] } | null>;

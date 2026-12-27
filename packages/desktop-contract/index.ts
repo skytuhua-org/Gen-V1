@@ -18,7 +18,7 @@ export interface DesktopWindowInfo {id:string;surface:DesktopSurface;ready:boole
 interface DesktopUpdateStatus {state:'unavailable'|'idle'|'checking'|'current'|'downloading'|'ready'|'deferred'|'failed'|'installing';message:string;version?:string;percent?:number}
 export interface DesktopBrowserBookmark {id:string;url:string;title:string;createdAt:string;updatedAt:string}
 interface DesktopBrowserBookmarks {revision:number;items:DesktopBrowserBookmark[];limit:number;notice?:string}
-export interface DesktopPowerState {state:'off'|'idle'|'holding'|'unavailable';reason?:'tasks'|'schedules'|'both'}
+export interface DesktopPowerState {state:'off'|'idle'|'holding'|'unavailable';reason?:'tasks'}
 export interface DesktopState {windows:DesktopWindowInfo[];dockedBrowser?:{browserId:string;state:DesktopBrowserState};browserBookmarks?:DesktopBrowserBookmarks;backendError?:string;layoutError?:string;closeCancelled?:boolean;update?:DesktopUpdateStatus;nativeTitleBar?:boolean;appZoom?:{factor:number;sequence:number;origin?:string};power?:DesktopPowerState}
 export interface DesktopContext extends DesktopState {windowId:string;surface:DesktopSurface}
 export const DESKTOP_WORKSPACE_EVENT_BYTE_LIMIT=256*1024;
@@ -45,11 +45,11 @@ export const DESKTOP_BROWSER_FIND_QUERY_LIMIT=1024;
 type DesktopProjectPathAction = 'reveal'|'open';
 export interface DesktopProjectPathRequest {projectId:string;threadId?:string;path:string;action:DesktopProjectPathAction}
 export interface DesktopProjectPathResult {action:DesktopProjectPathAction}
-export interface DesktopMemoryExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
+interface DesktopExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
 export interface DesktopSettingsExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
 type ExplorerIntegrationState='enabled'|'disabled'|'partial'|'unknown';
 export interface ExplorerIntegrationStatus {state:ExplorerIntegrationState;enabled:boolean;marker:0|1|null}
-export type DesktopThreadExportResult = DesktopMemoryExportResult;
+export type DesktopThreadExportResult = DesktopExportResult;
 interface DesktopThreadExportRequest {threadId:string;filename:string;content:string}
 export interface DesktopLoginItemState {available:boolean;openAtLogin:boolean;enabledByWindows:boolean;startHidden:boolean}
 export interface DesktopLoginItemChange {openAtLogin:boolean;startHidden:boolean}
@@ -59,7 +59,6 @@ export interface DesktopSpellcheckLanguages {platformManaged:boolean;available:s
 export const PERSONAL_INSTRUCTIONS_CHANNEL = 'harness-desktop:personal-instructions';
 
 export interface DesktopBridge {
-  exportProjectMemory?(serializedExport:string):Promise<DesktopMemoryExportResult>;
   saveTerminalOutput?(payload:{text:string;filename:string}):Promise<{status:'saved'|'cancelled';bytes?:number}>;
   exportSettings?(serialized:string,filename:string):Promise<DesktopSettingsExportResult>;
   projectPath?(request:DesktopProjectPathRequest):Promise<DesktopProjectPathResult>;
@@ -100,8 +99,8 @@ export interface DesktopBridge {
 }
 
 export interface DesktopPatchSaveRequest {filename:string;contentBase64:string;sha256:string;threadId?:string}
-export type DesktopPatchSaveResult = DesktopMemoryExportResult;
-export const DESKTOP_CHANNELS={memoryExport:'harness-desktop:memory-export',patchSave:'harness-desktop:patch-save',terminalOutputSave:'harness-desktop:terminal-output-save',settingsExport:'harness-desktop:settings-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',minimize:'harness-desktop:minimize',openGitHubDevice:'harness-desktop:open-github-device',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',openThread:'harness-desktop:open-thread',list:'harness-desktop:list',browser:'harness-desktop:browser',openExternal:'harness-desktop:open-external',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path',explorerIntegrationGet:'harness-desktop:explorer-integration-get',explorerIntegrationSet:'harness-desktop:explorer-integration-set',spellcheck:'harness-desktop:spellcheck',spellcheckLanguages:'harness-desktop:spellcheck-languages'} as const;
+export type DesktopPatchSaveResult = DesktopExportResult;
+export const DESKTOP_CHANNELS={patchSave:'harness-desktop:patch-save',terminalOutputSave:'harness-desktop:terminal-output-save',settingsExport:'harness-desktop:settings-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',minimize:'harness-desktop:minimize',openGitHubDevice:'harness-desktop:open-github-device',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',openThread:'harness-desktop:open-thread',list:'harness-desktop:list',browser:'harness-desktop:browser',openExternal:'harness-desktop:open-external',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path',explorerIntegrationGet:'harness-desktop:explorer-integration-get',explorerIntegrationSet:'harness-desktop:explorer-integration-set',spellcheck:'harness-desktop:spellcheck',spellcheckLanguages:'harness-desktop:spellcheck-languages'} as const;
 function strictRecord(value:unknown,keys:string[]):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype||Object.keys(value).some(key=>!keys.includes(key)))throw Error('Invalid desktop layout');return value as Record<string,unknown>;}
 export interface DesktopSettingsExportRequest {serialized:string;filename:string}
 export function parseDesktopSettingsExportRequest(value:unknown):DesktopSettingsExportRequest {let record:Record<string,unknown>;try{record=strictRecord(value,['serialized','filename']);}catch{throw Error('Invalid settings export');}if(typeof record.serialized!=='string'||record.serialized.length>65536)throw Error('Invalid settings export');if(typeof record.filename!=='string'||!/^gen-settings-\d{4}-\d{2}-\d{2}\.json$/.test(record.filename))throw Error('Invalid settings export');return {serialized:record.serialized,filename:record.filename};}

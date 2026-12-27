@@ -26,7 +26,6 @@ const BUDGETS:Record<string,{p50?:number;p95?:number}>={
  review_host_boot_ms:{p95:190.45},
  snapshot_serialize_ms:{p95:19.68},
  first_render_ms:{p95:754.51},
- split_interaction_ms:{p95:198.18},
  store_snapshot_ms:{p95:29.32},
 };
 
@@ -39,7 +38,7 @@ const summarize=(name:string,samples:number[],extra:Partial<RunResult>={}):RunRe
 export function startupBudgetFailures(results:readonly Pick<RunResult,'name'|'samples_ms'|'p50'|'p95'>[],skipBrowser:boolean):string[]{
  const failures:string[]=[];
  for(const [name,budget] of Object.entries(BUDGETS)){
-  if(skipBrowser&&(name==='first_render_ms'||name==='split_interaction_ms'))continue;
+  if(skipBrowser&&name==='first_render_ms')continue;
   const run=results.find(result=>result.name===name);
   if(!run?.samples_ms.length){failures.push(`BUDGET ${name} has no samples.`);continue;}
   for(const percentile of ['p50','p95'] as const){
@@ -117,8 +116,8 @@ async function sessionCookie(origin:string,launchToken:string){
  if(response.status!==200||!cookie)throw Error(`/api/bootstrap returned ${response.status} without a session cookie`);
  return cookie;
 }
-async function browserMetrics(origin:string,runs:number,selectedThread:string,launchToken:string){
- const first:number[]=[],split:number[]=[],fcp:number[]=[];
+async function browserMetrics(origin:string,runs:number,launchToken:string){
+ const first:number[]=[],fcp:number[]=[];
  const browser=await chromium.launch({headless:true});
  try{
   for(let i=0;i<runs;i++){
@@ -132,37 +131,8 @@ async function browserMetrics(origin:string,runs:number,selectedThread:string,la
     if(typeof paint==='number')fcp.push(Math.round(paint*100)/100);
    }finally{await context.close();}
   }
-  const context=await browser.newContext();
-  try{
-   await context.addInitScript(`try{localStorage.setItem('harness:workspace-mode:v3','split');localStorage.setItem('harness:selected-thread',${JSON.stringify(selectedThread)});}catch{}`);
-   const page=await context.newPage();
-   await page.goto(origin+'/#launch='+launchToken,{waitUntil:'domcontentloaded'});
-   await page.waitForSelector('.split-root-workarea',{timeout:BOOT_TIMEOUT});
-   // Commands run in-page against the app's own session so CSRF/cookie match the real client;
-   // each sample is command response + two painted frames.
-   // String source, not a function: tsx/esbuild wraps function expressions with a
-   // __name helper that does not exist inside the browser context.
-   const samples=await page.evaluate(`(async()=>{
-    const bootstrap=await (await fetch('/api/bootstrap',{credentials:'same-origin',headers:{'x-harness-launch':${JSON.stringify(launchToken)}}})).json();
-    const layout=await (await fetch('/api/split-workspace?workspaceId=workspace',{credentials:'same-origin'})).json();
-    if(layout.root.kind!=='pane'||!layout.root.paneId)throw Error('Expected a fresh single-pane split layout.');
-    const out=[],post=async(type,payload)=>{
-     const started=performance.now(),response=await fetch('/api/split-workspace/commands',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':bootstrap.csrfToken},body:JSON.stringify({id:crypto.randomUUID(),type:'split-workspace.'+type,payload})});
-     const receipt=await response.json();
-     if(response.status!==200)throw Error('split-workspace.'+type+' returned '+response.status);
-     await new Promise(frame=>requestAnimationFrame(()=>requestAnimationFrame(frame)));
-     out.push(performance.now()-started);
-     return receipt.result?.revision;
-    };
-    const splitId='bench-split-'+Date.now();
-    let revision=await post('pane.split',{workspaceId:'workspace',baseRevision:layout.revision,paneId:layout.root.paneId,newPaneId:'bench-pane-'+Date.now(),splitId,axis:'horizontal',ratio:.5});
-    for(let i=0;i<9;i++)revision=await post('pane.resize',{workspaceId:'workspace',baseRevision:revision,splitId,ratio:i%2?.3:.7});
-    return out;
-   })()`) as number[];
-   split.push(...samples);
-  }finally{await context.close();}
  }finally{await browser.close();}
- return{first,split,fcp};
+ return{first,fcp};
 }
 async function main(){
  const {openReviewHost}=await import('./review-host.ts');
@@ -193,8 +163,8 @@ async function main(){
    if(!skipBrowser){
     if(!existsSync(join(root,'dist/web/index.html')))results.push(summarize('first_render_ms',[],{note:'SKIPPED: dist/web is not built; run pnpm build first'}));
     else{
-     const metrics=await browserMetrics(origin,3,'bench-thread-0',host.launchToken);
-     results.push(summarize('first_render_ms',metrics.first,{note:'goto -> [data-thread-id] visible; FCP '+JSON.stringify(metrics.fcp)}),summarize('split_interaction_ms',metrics.split,{note:'pane.split + pane.resize command -> two painted frames'}));
+     const metrics=await browserMetrics(origin,3,host.launchToken);
+     results.push(summarize('first_render_ms',metrics.first,{note:'goto -> [data-thread-id] visible; FCP '+JSON.stringify(metrics.fcp)}));
     }
    }
   }finally{await host.close();}

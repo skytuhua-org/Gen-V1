@@ -113,12 +113,12 @@ describe('M01 unavailable paired benchmark evidence', () => {
 
 const measurement=(name:string,value:number,samples_ms=[value])=>({name,samples_ms,p50:value,p95:value});
 const host=()=>[measurement('review_host_boot_ms',100),measurement('snapshot_serialize_ms',10),measurement('store_snapshot_ms',10)];
-const browser=()=>[measurement('first_render_ms',600),measurement('split_interaction_ms',150)];
+const browser=()=>[measurement('first_render_ms',600)];
 
 describe('startup benchmark budget gate',()=>{
  it('refuses both zero-sample and omitted required metrics',()=>{
   const reports=[...host(),measurement('first_render_ms',0,[])];
-  expect(startupBudgetFailures(reports,false)).toEqual(['BUDGET first_render_ms has no samples.','BUDGET split_interaction_ms has no samples.']);
+  expect(startupBudgetFailures(reports,false)).toEqual(['BUDGET first_render_ms has no samples.']);
  });
 
  it('does not treat a host or browser arm as measured just because its zero summary meets the ceiling',()=>{
@@ -128,7 +128,7 @@ describe('startup benchmark budget gate',()=>{
 
  it('excludes browser budgets only for an explicit host-only run',()=>{
   expect(startupBudgetFailures(host(),true)).toEqual([]);
-  expect(startupBudgetFailures(host(),false)).toHaveLength(2);
+  expect(startupBudgetFailures(host(),false)).toHaveLength(1);
  });
 
  it('preserves performance checks on observed metrics and ignores unbudgeted arms',()=>{

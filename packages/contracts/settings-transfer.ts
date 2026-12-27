@@ -19,10 +19,10 @@ export const EXCLUDED_PREFERENCE_KEYS: readonly (keyof UiPreferences)[] = [
  'browserStartUrl', 'backgroundImage', 'projectColors', 'projectModelDefaults', 'taskModelProfiles', 'fontSize', 'learningEnabled', 'learningApproval', 'learningInterval', 'skillCurator',
  // Settings that no longer exist. Older files still import; these keys are reported as skipped.
  'uiFontSize', 'chatFontSize', 'codeFontSize', 'controlRadius', 'customAccent', 'backgroundStyle', 'backgroundOpacity', 'interfaceFont', 'promptFont', 'codeFont', 'motionSpeed', 'motionDuration', 'panelAnimations',
- 'composerPredictions', 'pasteCollapse', 'showComposerContext', 'showThreadDetails', 'imageGeneration', 'secretScan', 'quickAskEnabled', 'keepAwakeSchedules', 'projectGrouping', 'projectOrder', 'showWorkingSection',
+ 'pasteCollapse', 'showComposerContext', 'showThreadDetails', 'imageGeneration', 'secretScan', 'quickAskEnabled', 'keepAwakeSchedules', 'projectGrouping', 'projectOrder', 'showWorkingSection',
  'deleteConfirmation', 'unpinConfirmation', 'diffLayout', 'hideWhitespace', 'diffDefaultExpanded', 'showUsageFooter',
 ];
-const excluded = new Set<string>(EXCLUDED_PREFERENCE_KEYS);
+const excluded = new Set<string>([...EXCLUDED_PREFERENCE_KEYS, 'composerPredictions']);
 const keybindingMembers = Object.keys(preferencesSchema.shape.keybindings.shape) as (keyof UiPreferences['keybindings'])[];
 
 interface SettingsFileV1 { format: 'gen.settings'; version: 1; exportedAt: string; appVersion?: string; theme?: Theme; preferences: Partial<UiPreferences> }

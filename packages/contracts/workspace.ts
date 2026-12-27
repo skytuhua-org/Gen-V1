@@ -31,7 +31,6 @@ function validateBinding(value:{kind:WorkspacePanelKind;binding:PanelBinding},co
  if(value.kind==='browser'&&!value.binding.browserId)context.addIssue({code:'custom',path:['binding','browserId'],message:'A browser binding is required'});
 }
 export const surfaceRefSchema=z.strictObject(surfaceFields).superRefine(validateBinding);
-export type SurfaceRef=z.infer<typeof surfaceRefSchema>;
 const coordinate=z.number().finite().min(-1_000_000).max(1_000_000);
 export const panelBoundsSchema=z.strictObject({x:coordinate,y:coordinate,width:z.number().finite().min(120).max(8192),height:z.number().finite().min(80).max(8192)});
 export type PanelBounds=z.infer<typeof panelBoundsSchema>;
@@ -49,7 +48,6 @@ function validateLayout(value:{canvases:CanvasLayout[];activeCanvasId:string;dis
  if(new Set(ids).size!==ids.length||!ids.includes(value.activeCanvasId)||new Set(panels).size!==panels.length||new Set(value.disabledKinds).size!==value.disabledKinds.length)context.addIssue({code:'custom',message:'Layout references must be unique and resolve to an active canvas'});
 }
 const workspaceProfileSchema=z.strictObject({version:z.literal(1),id:workspaceIdSchema,name:title,...layoutFields,createdAt:z.string().datetime(),updatedAt:z.string().datetime()}).superRefine(validateLayout);
-export type WorkspaceProfile=z.infer<typeof workspaceProfileSchema>;
 export const workspaceStateSchema=z.strictObject({version:z.literal(1),revision:safeNonnegativeInteger,...layoutFields,profiles:z.array(workspaceProfileSchema).max(50)}).superRefine(validateLayout);
 export type WorkspaceState=z.infer<typeof workspaceStateSchema>;
 const projectSummarySchema=z.strictObject({id:workspaceIdSchema,name:title,authority:workspaceAuthoritySchema,rootPath:z.string().min(1).max(32768).optional(),repository:z.string().max(1000).optional(),createdAt:z.string().datetime()});
@@ -91,18 +89,3 @@ export const projectPullRequestListResponseSchema=z.strictObject({
   state:z.enum(['OPEN','CLOSED','MERGED']),
  })).max(1000),
 }).refine(value=>new Set(value.items.map(item=>item.number)).size===value.items.length&&value.items.every(item=>item.url.toLowerCase()===`https://github.com/${value.repo.toLowerCase()}/pull/${item.number}`));
-export type ProjectScriptRunner='pnpm'|'npm'|'yarn';
-const projectScriptRunnerSchema=z.enum(['pnpm','npm','yarn']);
-const projectScriptSuggestionSchema=z.strictObject({name:boundedText(200),body:z.string().max(8192),command:boundedText(2000)});
-export type ProjectScriptSuggestion=z.infer<typeof projectScriptSuggestionSchema>;
-export const projectScriptSuggestionsSchema=z.strictObject({
- status:z.enum(['ok','missing','unreadable']),
- reason:z.enum(['too-large','invalid-json','outside-working-copy','not-a-file']).optional(),
- runner:projectScriptRunnerSchema,
- runnerSource:z.enum(['packageManager','lockfile','default']),
- multipleLockfiles:z.boolean(),
- suggestions:z.array(projectScriptSuggestionSchema).max(500),
- skipped:z.number().int().nonnegative().max(1_000_000),
-});
-export type ProjectScriptSuggestions=z.infer<typeof projectScriptSuggestionsSchema>;
-

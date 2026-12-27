@@ -1,8 +1,6 @@
 import {sha256Hex} from '../../packages/core/hash.ts';
-import type {Session, WebContents} from 'electron';
 import type {DesktopSettingsExportResult} from '../../packages/desktop-contract/index.ts';
 import {parseSettingsFile, SETTINGS_FILE_LIMIT} from '../../packages/contracts/settings-transfer.ts';
-import type {DownloadPermit} from './memory-export.ts';
 import {createSimpleExportLane,type ExportOwner} from './export-download-lane.ts';
 
 const WORLD = 1702;
@@ -17,10 +15,7 @@ function prepare(serialized: unknown, filename: unknown) {
   return {content, filename, bytes, sha256: sha256Hex(content)};
 }
 
-/** Settings export reuses the bounded one-use download policy of project memory. When
- *  the memory policy is passed in, its single `will-download` listener serves both permit
- *  maps - two listeners on one session would each deny the other's owned download. */
-export function createSettingsExportDownloads(host?: {guard(session: Session): void; attach(source: Map<WebContents, DownloadPermit>): void}) {
+export function createSettingsExportDownloads() {
   const lane = createSimpleExportLane<ReturnType<typeof prepare>, DesktopSettingsExportResult>({
     error,
     world: WORLD,
@@ -28,7 +23,6 @@ export function createSettingsExportDownloads(host?: {guard(session: Session): v
     urlPrefix: 'data:application/json;charset=utf-8;harness-settings-export=',
     dialog: {title: 'Export settings', filters: [{name: 'JSON', extensions: ['json']}], properties: ['showOverwriteConfirmation']},
     ownsSurface: owner => owner.surface.kind === 'main',
-    ...(host !== undefined ? {host} : {}),
   });
   async function exportSettings(owner: SettingsExportOwner, serialized: unknown, filename: unknown): Promise<DesktopSettingsExportResult> {
     return lane.run(owner, prepare(serialized, filename));

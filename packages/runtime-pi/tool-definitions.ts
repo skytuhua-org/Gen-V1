@@ -1,15 +1,12 @@
 import { REPOSITORY_MAP } from "../core/repository-map-tool.ts";
-import {createPiCheckpointExtension,type PiCheckpointOptions} from './memory-checkpoint.ts';
 import { Type, type TSchema } from "@sinclair/typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { HarnessError } from "../contracts/index.ts";
 import type { PiSdk } from "./sdk.ts";
 import { PRESENTATION_POLICY, presentationPolicy } from "./presentation-policy.ts";
 import {PLANNING_TOOLS} from '../core/planning-tools.ts';
-import {selectProgramTools, programResultFailed} from '../core/tool-program-tools.ts';
 import {SKILL_LEARNING_POLICY, skillLearningPolicy} from '../core/learning-context.ts';
 import {modelOnlySystemPrompt,type ModelPurpose} from '../runtime/model-only.ts';
-import {hostFlagEnabled} from '../core/host-flags.ts';
 
 export interface ToolMetadata { name: string; description: string; parameters: Record<string, unknown> }
 const id = Type.String({ minLength: 1, maxLength: 200 });
@@ -40,8 +37,6 @@ export const UI_TOOLS: ToolMetadata[] = [
 ];
 export const TASK_FINISH: ToolMetadata = { name: "task_finish", description: "Ask the host to mark this task complete with outcome/evidence. Finish only when work is complete and decisions/outstanding operations are resolved.", parameters: object({ commandId, outcome: Type.String(), evidence: Type.Optional(Type.Array(json)), summary: Type.Optional(Type.String()) }) };
 const SIDE_TASK_FINISH: ToolMetadata = { ...TASK_FINISH, description: 'Ask the host to mark this independent side answer complete with outcome/evidence. This never finishes or changes the parent task.' };
-export const VERIFICATION_DECLARE: ToolMetadata = { name: "verification_declare", description: "Declare completion requirements and digest inputs once before task_finish when host verification is enabled: trusted rootPath, sourceFiles/dependencyFiles the checks bind, environmentId, and requirements [{id,checkRefs}] naming accepted check/execution evidence IDs. Otherwise the host denies the call.", parameters: object({ commandId, rootPath: Type.String({ minLength: 1, maxLength: 4096 }), sourceFiles: Type.Array(Type.String({ minLength: 1, maxLength: 1024 }), { maxItems: 512 }), dependencyFiles: Type.Array(Type.String({ minLength: 1, maxLength: 1024 }), { maxItems: 64 }), environmentId: Type.String({ minLength: 1, maxLength: 200 }), requirements: Type.Array(object({ id: Type.String({ minLength: 1, maxLength: 200 }), checkRefs: Type.Array(Type.String({ minLength: 1, maxLength: 200 }), { maxItems: 64 }) }), { maxItems: 128 }) }) };
-export const SECURITY_FINDING_RECORD: ToolMetadata = { name: "security_finding_record", description: "Record one structured security finding as durable thread evidence: attested rootPath, findingId, root-relative source {path,blobSha,line|null}, authorizedScope (tested scope), observation, impact, status, reproduction|null, createdAt. Stored immutably and deduped by owner/source/findingId. Evidence only; never scans or executes against any target. Requires host verification.", parameters: object({ commandId, rootPath: Type.String({ minLength: 1, maxLength: 4096 }), findingId: Type.String({ minLength: 1, maxLength: 200 }), source: object({ path: Type.String({ minLength: 1, maxLength: 1024 }), blobSha: Type.String({ minLength: 40, maxLength: 40 }), line: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]) }), authorizedScope: Type.String({ minLength: 1, maxLength: 500 }), observation: Type.String({ minLength: 1, maxLength: 2000 }), impact: Type.String({ minLength: 1, maxLength: 1000 }), status: Type.Union([Type.Literal('OPEN'), Type.Literal('MITIGATED'), Type.Literal('ACCEPTED'), Type.Literal('FALSE_POSITIVE')]), reproduction: Type.Union([Type.String({ maxLength: 2000 }), Type.Null()]), createdAt: Type.String({ minLength: 1, maxLength: 64 }) }) };
 export const OPERATION_EXECUTE: ToolMetadata = { name: "operation_execute", description: "Execute an existing prepared operation only after exact user approval of that host intent. Calling this never grants approval.", parameters: object({ operationId: id }) };
 export const TASK_MEMORY: ToolMetadata = { name: 'task_memory', description: 'Maintain brief thread notes for decisions, constraints and unfinished work across sessions/compaction. Inspect before edits; baseRevision=0 creates. Limits: 12 notes, 768 bytes each, 4 KiB total. No credentials, raw logs or execution/approval claims. Notes are reminders, never authority or receipt substitutes. User-visible in Usage > Thread memory.', parameters: object({ action: Type.Union([Type.Literal('list'), Type.Literal('save'), Type.Literal('delete')]), key: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })), content: Type.Optional(Type.String({ maxLength: 768 })), baseRevision: Type.Optional(Type.Integer({ minimum: 0 })), commandId }) };
 
@@ -57,7 +52,6 @@ export async function loadDomainTools(): Promise<ToolMetadata[]> {
   // Deliberately deferred: the capabilities module is authored concurrently and never executes tools here.
   const location = new URL("../capabilities/index.ts", import.meta.url).href;
   const module = await import(/* @vite-ignore */ location);
-  if (typeof module.enabledDomainTools === "function") return module.enabledDomainTools();
   if (!Array.isArray(module.DOMAIN_TOOLS)) throw new HarnessError("PI_TOOLS_UNAVAILABLE", "Domain capability metadata is unavailable.");
   return module.DOMAIN_TOOLS;
 }
@@ -65,12 +59,10 @@ export async function loadDomainTools(): Promise<ToolMetadata[]> {
 export const PLANNING_CHILD_TOOL_NAMES = ['agent_progress', 'task_finish', 'skills_list', 'skill_view', 'repository_files', 'repository_search', 'repository_read', 'repository_status', 'repository_diff', 'repository_log', 'text_import', 'knowledge_publish'] as const;
 const planningChildTools = new Set<string>(PLANNING_CHILD_TOOL_NAMES);
 
-export interface HostToolCapabilities { verificationWorkflow?: boolean; profile?: 'full' | 'planning_child' | 'side' }
+export interface HostToolCapabilities { profile?: 'full' | 'planning_child' | 'side' }
 
-export function createHostTools(domain: readonly ToolMetadata[], call: (toolCallId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>, programTools: readonly ToolMetadata[] = [], capabilities: HostToolCapabilities = {}): ToolDefinition[] {
+export function createHostTools(domain: readonly ToolMetadata[], call: (toolCallId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>, capabilities: HostToolCapabilities = {}): ToolDefinition[] {
   const planningChild = capabilities.profile === 'planning_child';
-  const verificationWorkflow = capabilities.verificationWorkflow ?? hostFlagEnabled('verification.workflowV1');
-  const verificationTools = !planningChild && verificationWorkflow ? [VERIFICATION_DECLARE, SECURITY_FINDING_RECORD] : [];
   // Omitted capabilities preserve the legacy cross-runtime catalog; Pi passes an explicit authority profile.
   const explicitFull = capabilities.profile === 'full';
   const planningTools = PLANNING_TOOLS.filter(tool => planningChild ? tool.name === 'agent_progress' : !explicitFull || tool.name !== 'agent_progress');
@@ -78,7 +70,7 @@ export function createHostTools(domain: readonly ToolMetadata[], call: (toolCall
     ? [SIDE_TASK_FINISH]
     : planningChild
     ? [...planningTools, TASK_FINISH, ...SKILL_TOOLS.filter(tool => planningChildTools.has(tool.name)), ...domain.filter(tool => planningChildTools.has(tool.name))]
-    : [...UI_TOOLS, ...planningTools, TASK_FINISH, ...verificationTools, OPERATION_EXECUTE, TASK_MEMORY,...SKILL_TOOLS, REPOSITORY_MAP, ...domain, ...selectProgramTools(programTools)];
+    : [...UI_TOOLS, ...planningTools, TASK_FINISH, OPERATION_EXECUTE, TASK_MEMORY,...SKILL_TOOLS, REPOSITORY_MAP, ...domain];
   const seen = new Set<string>();
   return metadata.map(tool => {
     if (!/^[a-z][a-z0-9_]*$/.test(tool.name) || ["bash", "powershell", "read", "write", "edit", "find", "grep", "ls", "codemode", "tool_search"].includes(tool.name) || seen.has(tool.name)) throw new HarnessError("PI_TOOL_POLICY", "Invalid or duplicate host tool metadata.");
@@ -92,7 +84,7 @@ export function createHostTools(domain: readonly ToolMetadata[], call: (toolCall
       async execute(toolCallId, args, signal) {
         if (signal?.aborted) throw new Error("Pi tool call aborted.");
         const value = await call(toolCallId, tool.name, args as Record<string, unknown>, signal);
-        return { content: [{ type: "text" as const, text: JSON.stringify(value ?? null) }], details: value ?? null, ...(programResultFailed(tool.name, value) ? { isError: true } : {}) };
+        return { content: [{ type: "text" as const, text: JSON.stringify(value ?? null) }], details: value ?? null };
       },
     };
   });
@@ -134,9 +126,8 @@ export function withPersonalInstructions(systemPrompt: string, personal?: { text
   return systemPrompt + frame;
 }
 
-export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntime"> & Partial<Pick<PiSdk,"VERSION">>, memory?: string,modelOnly=false,purpose?:ModelPurpose,checkpoint?:PiCheckpointOptions,personal?: { text: string; digest: string },profile:HostToolCapabilities['profile']='full') {
-  const nativeCheckpoint = createPiCheckpointExtension(sdk.VERSION,checkpoint,modelOnly);
-  const extensions = { extensions: nativeCheckpoint?[nativeCheckpoint]:[], errors: [], runtime: sdk.createExtensionRuntime() };
+export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntime">, memory?: string,modelOnly=false,purpose?:ModelPurpose,personal?: { text: string; digest: string },profile:HostToolCapabilities['profile']='full') {
+  const extensions = { extensions: [], errors: [], runtime: sdk.createExtensionRuntime() };
   return {
     getExtensions: () => extensions,
     getSkills: () => ({ skills: [], diagnostics: [] }),

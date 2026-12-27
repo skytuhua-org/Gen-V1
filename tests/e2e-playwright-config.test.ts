@@ -42,8 +42,6 @@ it('keeps legacy default-output lanes at the repository-root test-results direct
 it('materializes the reviewed output, timeout, and Corepack invocation parity', async () => {
   const composer = (await import('./e2e/composer-commands.playwright.config.ts')).default;
   expect(composer.outputDir).toBe(resolve(import.meta.dirname, '..', 'test-results'));
-  const compact = (await import('./e2e/compact-settings.playwright.config.ts')).default;
-  expect(compact.expect).toEqual({ timeout: 15000 });
   const visual = (await import('./e2e/visual-matrix.playwright.config.ts')).default;
   expect(visual.expect).toBeUndefined();
 });
@@ -54,7 +52,6 @@ it('preserves the original per-spec contracts inside consolidated core lanes', a
   expect(flow.outputDir).toBe(resolve(import.meta.dirname, '..', 'test-results'));
   expect(flow.projects).toEqual([
     expect.objectContaining({ name: 'plan-presentation', testMatch: 'plan-presentation.spec.ts', timeout: 30000, expect: { timeout: 15000 } }),
-    expect.objectContaining({ name: 'history-menu', testMatch: 'history-menu.spec.ts' }),
     expect.objectContaining({ name: 'resume-interruption', testMatch: 'resume-interruption.spec.ts' }),
     expect.objectContaining({ name: 'network-proxy-settings', testMatch: 'network-proxy-settings.spec.ts' }),
   ]);
@@ -112,7 +109,7 @@ it('keeps consolidated core suite coverage split across scheduled shards', () =>
   const groupedSpecs = browserSuites.filter(suite => suite.name.startsWith('app-core-') || suite.name.startsWith('ui-shell-core-')).flatMap(suite => suite.specs).sort();
   expect(groupedSpecs).toEqual([
     'everyday-ui.spec.ts', 'frontend.spec.ts',
-    'history-menu.spec.ts', 'image-compare.spec.ts', 'network-proxy-settings.spec.ts', 'operational-smoothness.spec.ts',
+    'image-compare.spec.ts', 'network-proxy-settings.spec.ts', 'operational-smoothness.spec.ts',
     'plan-presentation.spec.ts', 'planning-ui.spec.ts', 'project-picker.spec.ts', 'resume-interruption.spec.ts',
     't3-centered.spec.ts', 'task-interface.spec.ts',
     'ui-shell-controls.spec.ts', 'ui-shell-overlays.spec.ts',

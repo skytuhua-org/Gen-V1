@@ -28,12 +28,12 @@ it('keeps an ordinary download denied without an explicit thread export request'
   const f = await fixture(), {event} = f.download(); expect(event.preventDefault).toHaveBeenCalledOnce();
 });
 
-it('does not let the memory export guard veto an admitted thread export', async () => {
+it('does not let the settings export guard veto an admitted thread export', async () => {
   const threadModule = await implementation();
-  const memoryModule = await import('../apps/desktop/memory-export.ts');
-  const threadPolicy = threadModule.createThreadExportDownloads(), memoryPolicy = memoryModule.createMemoryExportDownloads();
+  const settingsModule = await import('../apps/desktop/settings-export.ts');
+  const threadPolicy = threadModule.createThreadExportDownloads(), settingsPolicy = settingsModule.createSettingsExportDownloads();
   const contents = new NativeContents();
-  memoryPolicy.guard(contents.session as never);
+  settingsPolicy.guard(contents.session as never);
   threadPolicy.guard(contents.session as never);
   const owner = {contents, documentUrl, surface: {kind: 'main'}, isCurrent: () => true};
   const pending: Promise<Outcome> = threadPolicy.export(owner as never, payload()).then(result => ({result}), error => ({error: error as Error}));

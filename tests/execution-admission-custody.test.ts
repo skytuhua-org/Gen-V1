@@ -55,29 +55,10 @@ it('accepts canonical queued-input custody and rejects foreign SQL custody befor
   expect(() => f.admission(2, [f.started.inputId])).toThrow(expect.objectContaining({ code: 'REQUEST_CONTEXT_STORE_INVALID' }));
 });
 
-it('accepts canonical typed-input custody and rejects foreign SQL custody before inference', async () => {
+it('rejects input without an outbox record before inference', async () => {
   const f = await startedInput();
-  const now = new Date().toISOString(), inputId = 'typed-input-1';
-  const typed = {
-    version: 1,
-    inputId,
-    taskId: f.thread.id,
-    targetOwner: { threadId: f.thread.id, runId: f.started.runId, epoch: f.started.epoch },
-    kind: 'FOLLOW_UP',
-    textRef: { id: inputId, revision: 1 },
-    sourceRefs: [],
-    createdSeq: 0,
-    order: 0,
-    delivery: 'ENTERED_RUNTIME',
-    dedupeKey: 'typed-fixture',
-    revision: 1,
-    createdAt: now,
-    updatedAt: now,
-  };
-  f.store.internal('fixture.typed-input', f.thread.id, () => f.store.put('agentInputV1', inputId, f.thread.id, typed));
-  f.admission(1, [inputId]);
-  f.store.internal('fixture.foreign-typed-custody', 'foreign-thread', () => f.store.put('agentInputV1', inputId, 'foreign-thread', typed));
-  expect(() => f.admission(2, [inputId])).toThrow(expect.objectContaining({ code: 'REQUEST_CONTEXT_STORE_INVALID' }));
+  const inputId = 'unknown-input';
+  expect(() => f.admission(1, [inputId])).toThrow(expect.objectContaining({ code: 'STALE_REQUEST_CONTEXT' }));
 });
 
 async function journalFixture() {

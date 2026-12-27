@@ -13,7 +13,6 @@ import {
   type EditReceiptV1,
 } from "../contracts/workspace-checkpoints.ts";
 import { readEditJournalBlob, writeEditJournalBlob } from "./edit-journal-blobs.ts";
-import { editJournalHunkAttribution, type EditJournalAttribution, type StoredEditJournalReceipt } from "./edit-journal-attribution.ts";
 
 // M08 provenance journal. Receipts are append-only Store entities written from
 // synchronous Store.internal callbacks — the host stays the sole SQLite writer
@@ -29,7 +28,7 @@ const EDIT_JOURNAL_PREPARED_KIND = "workspaceEditPrepared" as const;
 
 export const sha256hex = sha256Hex;
 
-type StoredReceipt = StoredEditJournalReceipt;
+interface StoredReceipt extends EditReceiptV1 { journalId: string }
 
 interface PreparedEdit {
   version: 1;
@@ -258,10 +257,6 @@ export class EditJournal {
     if (last.attribution === "STRUCTURED_EDIT_PROVED") return "proven";
     if (last.attribution === "PROCESS_WINDOW_ONLY") return "process-window";
     return "unattributed";
-  }
-
-  hunkAttribution(owner: CheckpointScope, path: string, liveBytes: Buffer | null, headBytes: Buffer | null, change: { removed: Map<number, string>; added: Set<number> } | null = null, claims: Map<string, Set<number>> = new Map<string, Set<number>>(), reservedRemoved: Set<number> = new Set<number>()): EditJournalAttribution {
-    return editJournalHunkAttribution(this.receipts(owner, { path }), liveBytes, headBytes, (ref) => this.readBlob(ref), change, claims, reservedRemoved);
   }
 
   requireOwned(owner: CheckpointScope, scope: CheckpointScope): void {

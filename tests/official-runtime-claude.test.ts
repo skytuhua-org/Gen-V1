@@ -89,18 +89,14 @@ describe('official Claude SDK runtime', () => {
       await runtime.dispose();
     }
   });
-  it.each([['0', 'deny'], ['1', 'allow']] as const)('tracks the verification workflow capability in official host metadata (%s)', async (flag, behavior) => {
-    vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', flag);
-    const fake = scripted(), runtime = createOfficialRuntime({ dataDir: await mkdtemp(join(tmpdir(), 'official-verification-tools-')) }, fake.dependencies);
+  it('allows progress reports through official host metadata', async () => {
+    const fake = scripted(), runtime = createOfficialRuntime({ dataDir: await mkdtemp(join(tmpdir(), 'official-progress-tools-')) }, fake.dependencies);
     runtime.configure({ onEvent: () => {}, onTool: async () => null });
     try {
       await runtime.start(run());
-      await expect(fake.options.canUseTool!('mcp__host__verification_declare', {}, {})).resolves.toMatchObject({ behavior });
-      await expect(fake.options.canUseTool!('mcp__host__security_finding_record', {}, {})).resolves.toMatchObject({ behavior });
       await expect(fake.options.canUseTool!('mcp__host__agent_progress', {}, {})).resolves.toMatchObject({ behavior: 'allow' });
     } finally {
       await runtime.dispose();
-      vi.unstubAllEnvs();
     }
   });
   it.each(['error response', 'rejected control request'])('withholds input and redacts a failed MCP registration (%s)', async failure => {

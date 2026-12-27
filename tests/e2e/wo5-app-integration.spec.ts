@@ -3,7 +3,6 @@ import {mkdir} from 'node:fs/promises';
 import {EMPTY_USAGE} from '../../packages/contracts';
 import {getPreferences,mergePreferences,type UiPreferences} from '../../packages/contracts/preferences';
 import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell-api';
-import {serveTaskSplitLayout} from './task-interface-fixture';
 
 const projectContext={project:{id:'capture-project',name:'Audit project',rootPath:'/synthetic/project',authority:{kind:'local'},createdAt:'2026-11-06T00:00:00.000Z'},machineName:'Fixture machine',editor:{available:false,label:'Synthetic editor'},branch:'wo-1/ui-capture',head:'a'.repeat(40),changes:{added:3,removed:1,files:2},lineage:[],scripts:[],capabilities:{git:true,terminal:true,pullRequests:false}};
 
@@ -17,26 +16,18 @@ async function host(page:Page,legacyTitle?:string){
  snapshot.usage.one={...EMPTY_USAGE,inputTokens:18321,outputTokens:791,cost:0.012345,sessionPercent:23.456,weeklyPercent:67.89,contextTokens:18000,contextWindow:100000};
  snapshot.data=[{id:'recorded',threadId:'one',revision:1,createdAt:'2026-11-10T00:00:00Z',provenance:'Synthetic executor record',value:{title:'Recorded comparison',before:'Old recorded value',after:'New recorded value'}}];
  await page.addInitScript(shellInit);
- await serveTaskSplitLayout(page,snapshot);
  await page.route('**/*',async route=>{
   const url=new URL(route.request().url()),path=url.pathname;
   snapshot.threads[0].workspaceId=workingCopy.id;
   if(url.origin!=='http://127.0.0.1:5527'){unexpected.push(url.origin+path);return route.abort('blockedbyclient');}
   if(!path.startsWith('/api/'))return route.continue();
-  if(['/api/split-workspace','/api/split-workspace/profiles','/api/split-workspace/commands'].includes(path)){
-   if(path!=='/api/split-workspace/commands')expect(url.searchParams.toString()).toBe('workspaceId=workspace');
-   return route.fallback();
-  }
   if(path.startsWith('/api/projects/capture-project/')){
    expect(url.searchParams.get('threadId')).toBe('one');
    if(path.endsWith('/checkpoints/capability'))return route.fulfill({json:{available:false,restore:false}});
-   if(path.endsWith('/dependency-check/capability'))return route.fulfill({json:{available:false}});
-   if(path.endsWith('/publish')||path.endsWith('/publish/draft'))return route.fulfill({status:403,json:{error:{code:'CAPABILITY_DENIED',message:'Workspace publishing is disabled.'}}});
    if(path.endsWith('/context'))return route.fulfill({json:{...projectContext,threadId:'one',workingCopy}});
    if(path.endsWith('/git/stashes'))return route.fulfill({json:{stashRevision:'c'.repeat(64),entries:[],total:0,gitWrite:false}});
    if(path.endsWith('/git'))return route.fulfill({json:{head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[{path:'capture.txt',added:4,removed:2,index:' ',worktree:'M',staged:false}],diff:'Live same-owner diff',stagedDiff:'',truncated:false,gitWrite:false}});
    if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false,bindingId:workingCopy.id}});
-   if(path.endsWith('/intelligence/capability'))return shellRoute(route,snapshot,false);
    if(path.endsWith('/file/edit-capability'))return route.fulfill({json:{available:false,checkpoints:false}});
    if(path.endsWith('/file/github-link'))return route.fulfill({json:{state:'unavailable',reason:'no-origin'}});
    if(path.endsWith('/file'))return route.fulfill({json:{text:'Synthetic integration file preview',binary:false,sha256:'a'.repeat(64),bindingId:workingCopy.id}});
@@ -47,13 +38,8 @@ async function host(page:Page,legacyTitle?:string){
    return route.fulfill({json:{id:body.terminalId,projectId:body.projectId,threadId:body.threadId,output,start:0,cursor:output.length,exited:true,exitCode:1}});
   }
   if(path==='/api/commands')commands.push(route.request().postDataJSON());
-  const workbenchMatch=path.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
-  if(workbenchMatch)return route.fulfill({json:workbenchMatch[2]?{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},inputs:[]}:{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},enabled:false,sources:[],sourceCapabilities:[]}});
-  const verificationRead=route.request().method()==='GET'&&/^\/api\/threads\/[^/]+\/verification$/.test(path);
-  if(verificationRead)return route.fulfill({json:{seq:snapshot.seq,verification:{workflow:null,label:null,staleBanner:false,summary:{verified:0,failed:0,unverified:0,blocked:0,missing:[]},rows:[],findings:{rows:[],omitted:0},securityFindings:{items:[],truncated:false,invalid:0}}}});
-  const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/shell/navigation','/api/shell/settings','/api/shell/archive','/api/shell/resources','/api/plugins','/api/skills/available','/api/environment','/api/integrations','/api/commands','/api/split-workspace/profiles'];
-  const programView=route.request().method()==='GET'&&!url.search&&snapshot.threads.some(thread=>path===`/api/threads/${encodeURIComponent(thread.id)}/tool-programs`);
-  if(programView||allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path)||/^\/api\/session-branches\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
+  const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/skills/available','/api/environment','/api/integrations','/api/commands'];
+  if(allowed.includes(path))return shellRoute(route,snapshot,false);
   unexpected.push(path);return route.abort('blockedbyclient');
  });
  await page.goto('/');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
@@ -253,7 +239,6 @@ test('legacy thread title is a single line in navigation, the conversation and R
  await expect(strong).toHaveCount(1);
  await expect(strong).toHaveAttribute('title',title);
  expect(await strong.evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);return new Set([...range.getClientRects()].map(rect=>rect.top)).size;})).toBe(1);
- await expect(page.locator('.split-tab-strip [role=tab]').first()).toHaveAttribute('title',title);
  const options=page.getByRole('button',{name:'Options for '+title,exact:true});
  await page.locator('.sidebar-thread-row',{has:options}).hover();
  await options.click();
@@ -261,74 +246,10 @@ test('legacy thread title is a single line in navigation, the conversation and R
  await expect(page.getByRole('dialog',{name:'Rename thread'}).getByRole('textbox')).toHaveValue(title);
 });
 
-test('project breadcrumb stays visible at actual embedded split pane widths',async({page})=>{
- await page.setViewportSize({width:1440,height:900});
- await page.emulateMedia({reducedMotion:'reduce'});
- const title='Conversation title with enough words to exceed the available pane width';
- await host(page,title);
- // Consolidated single-thread panes portal the conversation header into the pane
- // header row, whose inline-size container owns the responsive metadata rule; the
- // sweep resizes the workspace and derives the metadata expectation from the
- // measured container width instead of the retired surface-width thresholds.
- const workspace=page.locator('.split-root-workarea .split-workspace').first();
- const header=page.locator('.split-thread-header>.chat-view-header');
- await expect(header).toBeVisible();
- const container=page.locator('.split-thread-header');
- const breadcrumb=header.locator('.breadcrumb');
- const project=breadcrumb.locator('.breadcrumb-project');
- const meta=header.locator('.conversation-metadata');
- const strong=breadcrumb.locator('strong');
- await expect(strong).toHaveCount(1);
- for(const width of [900,760,600,460] as const){
-  await workspace.evaluate((element,width)=>{Object.assign((element as HTMLElement).style,{width:width+'px',minWidth:width+'px',maxWidth:width+'px',marginLeft:'auto'});},width);
-  await expect.poll(()=>workspace.evaluate(element=>element.getBoundingClientRect().width)).toBe(width);
-  await expect(project).toContainText('Audit project');
-  const containerWidth=await container.evaluate(element=>element.getBoundingClientRect().width);
-  if(containerWidth>=640)await expect(meta).toBeVisible();else await expect(meta).toBeHidden();
-  await expect(strong).toBeVisible();
-  // Below the wide tiers the project label yields the crowded shared row first —
-  // the same yield-first contract main applies below its own 520px threshold —
-  // while the strong title keeps the conversation identity visible.
-  if(width>=760){
-   await expect(project).toBeVisible();
-   const bounds=await project.boundingBox();
-   expect(bounds!.width).toBeGreaterThan(0);
-   expect(await project.locator('span').first().evaluate(element=>getComputedStyle(element).textOverflow)).toBe('ellipsis');
-  }
-  await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
-  await expect(project).toHaveAttribute('title','Audit project');
- }
- await expect(page.getByRole('region',{name:'Audit project / '+title,exact:true})).toBeVisible();
- await expect(header.getByRole('button',{name:'Find in conversation'})).toBeEnabled();
-});
-
-for(const motion of ['no-preference','reduce'] as const)test(`chat header motion follows the ${motion} policy on a discrete split`,async({page})=>{
- await page.setViewportSize({width:1220,height:900});
- await page.emulateMedia({reducedMotion:motion});
- await page.addInitScript(()=>{
-  const native=Element.prototype.animate;
-  Element.prototype.animate=function(...args){
-   if(this.matches('.chat-view-header .breadcrumb'))document.documentElement.dataset.testHeaderSplitMotion=String((args[1] as KeyframeAnimationOptions)?.duration);
-   return native.apply(this,args);
-  };
- });
- await host(page);
- const header=page.locator('.chat-view-header:visible').first();
- const project=header.getByText('Audit project',{exact:true});
- await expect(project).toBeVisible();
- await page.getByRole('button',{name:'Area actions',exact:true}).first().click();
- await page.getByRole('menuitem',{name:'Split left / right',exact:true}).click();
- await expect(page.getByRole('separator',{name:'Resize columns'})).toBeVisible();
- await expect(project).toBeVisible();
- const pageRoot=page.locator('html');
- if(motion==='reduce')await expect(pageRoot).not.toHaveAttribute('data-test-header-split-motion');
- else await expect(pageRoot).toHaveAttribute('data-test-header-split-motion','150');
-});
-
 test('fixture blocks foreign canonical workspace requests',async({page})=>{
- const h=await host(page),url='https://outside.invalid/api/split-workspace?workspaceId=workspace';
+ const h=await host(page),url='https://outside.invalid/api/workspace?project=fixture';
  expect(await page.evaluate(url=>fetch(url).then(()=>true,()=>false),url)).toBe(false);
- expect(h.unexpected).toEqual(['https://outside.invalid/api/split-workspace']);
+ expect(h.unexpected).toEqual(['https://outside.invalid/api/workspace']);
 });
 
 test('actual Changes identifies its selected conversation and clears its recorded comparison on a switch',async({page})=>{

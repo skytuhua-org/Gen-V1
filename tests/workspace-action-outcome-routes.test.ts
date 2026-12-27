@@ -10,7 +10,7 @@ import {ProjectTools} from '../packages/workspace/tools.ts';
 import {GitHubTools} from '../packages/workspace/github.ts';
 import type {TerminalHost} from '../packages/workspace/terminal.ts';
 import {WorkspaceActionOutcomes} from '../packages/workspace/action-outcomes.ts';
-import type {WorkspaceActionEnvelope,WorkspaceActionOperation} from '../packages/contracts/workspace-action-outcomes.ts';
+import type {WorkspaceActionEnvelope} from '../packages/contracts/workspace-action-outcomes.ts';
 
 // Windows native-guard custody and real-git fixture setup can exceed one minute under full-suite load; keep other platforms strict.
 const routeTestTimeoutMs = process.platform === 'win32' ? 180000 : 60000;
@@ -32,12 +32,10 @@ async function fixture(){
  return{root,path,data,projectId,thread,binding,get store(){return store;},get projects(){return projects;},get github(){return github;},get outcomes(){return outcomes;},
   async restart(){await projects.dispose();store.close();store=new Store(data);projects=new ProjectTools(store,{git:process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'git'});github=new GitHubTools(projects,{} as TerminalHost);outcomes=new WorkspaceActionOutcomes(projects,github);},
   async operation(type:WorkspaceActionEnvelope['type']='stage'){
-   const status=await projects.gitStatus(projectId,thread.id),comparison=await projects.gitComparison(projectId,thread.id,{scope:type==='commit'?'staged':'worktree'});
-   if(comparison.state!=='ready'&&comparison.state!=='empty')throw Error('Fixture comparison failed');
+   const status=await projects.gitStatus(projectId,thread.id);
    const payload=type==='review-pr'?{number:12,event:'COMMENT' as const,body:'private review text',head:status.head,revision:status.revision}:type==='commit'?{message:'private commit message',expectedHead:status.head,revision:status.revision}:{paths:['one.txt'],expectedHead:status.head,revision:status.revision};
-   const operation:WorkspaceActionOperation={operationId:randomUUID(),operation:type,selection:{owner:{authority:{kind:'local'},projectId,threadId:thread.id},target:type==='review-pr'?{kind:'pull-request',repo:'example/fixture',number:12}:{kind:'local',scope:type==='commit'?'staged':'worktree'}},comparison:type==='review-pr'?{kind:'pull-request',id:'e'.repeat(64),repo:'example/fixture',number:12,pullRequestId:'PR_fixture',baseOid:status.head,headOid:status.head,mergeBaseOid:status.head,baseRef:'main',headRef:status.branch,semantics:'merge-base'}:comparison.value.identity,action:{head:status.head,revision:status.revision,branch:status.branch},payload};
-   const input:WorkspaceActionEnvelope={id:operation.operationId,type,payload,threadId:thread.id};
-   return{operation,input,status};
+   const input:WorkspaceActionEnvelope={id:randomUUID(),type,payload,threadId:thread.id};
+   return{input,status};
   },
  };
 }
@@ -68,8 +66,8 @@ it('admits one create-PR effect when the original command is repeated before ack
  try{await started;const count=bindings.mock.calls.length;second=app.inject({method:'POST',url,payload:input});await expect.poll(()=>bindings.mock.calls.length).toBeGreaterThan(count);release();const responses=await Promise.all([first,second]);expect(responses[0].statusCode).toBe(200);expect([200,409]).toContain(responses[1].statusCode);expect(writes).toBe(1);const replay=await app.inject({method:'POST',url,payload:input});expect(replay.json()).toEqual(responses[0].json());expect(replay.json().result).toEqual(result);expect(writes).toBe(1);}
  finally{release();await Promise.allSettled(second?[first,second]:[first]);}
 },routeTestTimeoutMs);
-it('routes supported writes through durable identity and keeps inspection read-only',async()=>{
- const f=await fixture(),{input,operation}=await f.operation('review-pr'),app=Fastify(),service={store:f.store} as Service;let writes=0;
+it('routes supported writes through durable identity and replays once',async()=>{
+ const f=await fixture(),{input}=await f.operation('review-pr'),app=Fastify(),service={store:f.store} as Service;let writes=0;
  remote(f,async()=>{writes++;return{id:77,body:'private remote response'};});
  registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});
  registerWorkspaceRoutes(app,service);cleanup.push(()=>app.close());
@@ -77,15 +75,13 @@ it('routes supported writes through durable identity and keeps inspection read-o
  const first=await app.inject({method:'POST',url,payload:input});expect(first.statusCode).toBe(200);expect(first.headers['cache-control']).toBe('no-store');
  expect(first.json()).toMatchObject({commandId:input.id,result:{state:'confirmed',operation:'review-pr'}});
  const duplicate=await app.inject({method:'POST',url,payload:input});expect(duplicate.json()).toEqual(first.json());expect(writes).toBe(1);
- const seq=f.store.sequence,inspect=await app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/action-outcomes/inspect',payload:operation});
- expect(inspect.statusCode).toBe(200);expect(inspect.headers['cache-control']).toBe('no-store');expect(inspect.json()).toEqual({state:'confirmed'});expect(f.store.sequence).toBe(seq);expect(writes).toBe(1);
  const changed=await app.inject({method:'POST',url,payload:{...input,payload:{...input.payload,body:'changed'}}});expect(changed.statusCode).toBeGreaterThanOrEqual(400);expect(writes).toBe(1);
- expect(JSON.stringify([first.json(),inspect.json()])).not.toContain('private');
+ expect(JSON.stringify([first.json(),duplicate.json()])).not.toContain('private');
 },routeTestTimeoutMs);
 
 
 it.each(['head','worktree'])('an exact local stale-%s preflight is not-applied before entering a mutation',async(change)=>{
- const f=await fixture(),{input,operation}=await f.operation();
+ const f=await fixture(),{input}=await f.operation();
  await writeFile(join(f.binding.path,'one.txt'),'advance the managed head\n');
  if(change==='head'){
   let status=await f.projects.gitStatus(f.projectId,f.thread.id);
@@ -95,15 +91,15 @@ it.each(['head','worktree'])('an exact local stale-%s preflight is not-applied b
  }
  const mutation=vi.spyOn(f.projects,'gitAction');
  expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'not-applied'});
- expect(mutation).not.toHaveBeenCalled();expect(await f.outcomes.inspect(operation)).toEqual({state:'not-applied'});
+ expect(mutation).not.toHaveBeenCalled();expect(await f.outcomes.execute(f.projectId,input)).toEqual({state:'not-applied'});
 },routeTestTimeoutMs);
 
-it('valid Unicode review text fits submission and exact read-only inspection',async()=>{
- const f=await fixture(),{input,operation}=await f.operation('review-pr'),app=Fastify(),service={store:f.store} as Service;
- const body='\u754c'.repeat(45000);expect(Buffer.byteLength(body)).toBe(135000);input.payload={...input.payload,body};operation.payload={...operation.payload,body} as WorkspaceActionOperation['payload'];let writes=0;
+it('valid Unicode review text fits submission and replay',async()=>{
+ const f=await fixture(),{input}=await f.operation('review-pr'),app=Fastify(),service={store:f.store} as Service;
+ const body='\u754c'.repeat(45000);expect(Buffer.byteLength(body)).toBe(135000);input.payload={...input.payload,body};let writes=0;
  remote(f,async()=>{writes++;return{id:77};});registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});registerWorkspaceRoutes(app,service);cleanup.push(()=>app.close());
  const response=await app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/actions',payload:input});expect(response.statusCode).toBe(200);
- const inspect=await app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/action-outcomes/inspect',payload:operation});expect(inspect.statusCode).toBe(200);expect(inspect.json()).toEqual({state:'confirmed'});expect(writes).toBe(1);
+ const replay=await app.inject({method:'POST',url:'/api/projects/'+f.projectId+'/actions',payload:input});expect(replay.statusCode).toBe(200);expect(replay.json()).toEqual(response.json());expect(writes).toBe(1);
 },routeTestTimeoutMs);
 
 it('routes an undo write through durable identity and confirms the restored message',async()=>{

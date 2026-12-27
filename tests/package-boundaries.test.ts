@@ -89,7 +89,7 @@ describe('package boundary scanner and policy harness (#3784 T02)', () => {
     expect(report.ok).toBe(true);
     expect(report.violations).toEqual([]);
     expect(report.cycles).toEqual([]);
-    expect(report.summary.nodeCount).toBeGreaterThanOrEqual(24);
+    expect(report.summary.nodeCount).toBeGreaterThanOrEqual(22);
     expect(report.summary.activeExemptionCount).toBeGreaterThan(0);
     expect(report.rawCycles.length).toBeGreaterThanOrEqual(1);
   });

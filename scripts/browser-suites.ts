@@ -54,7 +54,6 @@ export const browserSuites:BrowserSuite[] = [
   suite('files-reading', undefined, {project:'files-reading'}),
   suite('file-references'),
   suite('project-files-image'),
-  suite('file-policy-mentions'),
 	suite('settings-file-policy'),
   suite('files-editing'),
   suite('generated-selects', ['generated-selects.spec.ts', 'inline-diagrams.spec.ts', 'work-objects.spec.ts'], {project:'generated-controls'}),
@@ -81,7 +80,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('clarity-software', ['clarity-software.spec.ts', 'software-clarity.spec.ts', 'software-development.spec.ts', 'task-software.spec.ts']),
   // The app-core groups sort adjacently, so round-robin shard assignment separates
   // them; their lexicographic order places lighter groups where the ui-shell pairs land.
-  suite('app-core-flow',['plan-presentation.spec.ts','history-menu.spec.ts','resume-interruption.spec.ts','network-proxy-settings.spec.ts']),
+  suite('app-core-flow',['plan-presentation.spec.ts','resume-interruption.spec.ts','network-proxy-settings.spec.ts']),
   suite('app-core-media',['planning-ui.spec.ts','operational-smoothness.spec.ts','image-compare.spec.ts','t3-centered.spec.ts']),
   suite('app-core-shell',['frontend.spec.ts']),
   suite('app-core-tasks',['everyday-ui.spec.ts','task-interface.spec.ts']),
@@ -89,7 +88,6 @@ export const browserSuites:BrowserSuite[] = [
   suite('workspace', ['workspace-ui.spec.ts']),
   suite('pasted-text'),
   suite('chart-coordinates'),
-  suite('compact-settings'),
   suite('compact-tools-cleanup'),
   suite('composer-commands'),
   suite('composer-spellcheck'),

@@ -13,8 +13,8 @@ const suiteFiles = [
   'evals/token-efficiency/answer-artifact.ts', 'evals/token-efficiency/cache-protocol.ts', 'evals/token-efficiency/driver-argv.ts', 'evals/token-efficiency/live-driver.ts', 'evals/token-efficiency/pi-control-driver.ts', 'evals/token-efficiency/pi-read-provenance.ts', 'evals/token-efficiency/report.ts', 'evals/token-efficiency/runner.ts', 'evals/token-efficiency/verifiers.ts',
 ];
 const pinnedOriginals = [
-  'evals/cases.ts', 'evals/runner.ts', 'evals/review.ts', 'evals/project-memory-study.ts',
-  'evals/fixtures/project-memory-v3.json', 'scripts/create-fixtures.ts',
+  'evals/cases.ts', 'evals/runner.ts', 'evals/review.ts',
+  'scripts/create-fixtures.ts',
   'tests/baseline-workloads-v3.test.ts', 'tests/baseline-oversized-output-v3.test.ts',
   'tests/baseline-memory-conflict-v3.test.ts', 'tests/baseline-cancellation-v3.test.ts',
   'tests/baseline-concurrent-edits-v3.test.ts', 'packages/contracts/token-efficiency.ts',

@@ -1,7 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { sha256File } from './hash.ts';
 import { canonical, inside } from './security.ts';
-import { HarnessError } from '../contracts/index.ts';
 import { hostFlagEnabled } from './host-flags.ts';
 import { canonicalRootIdentity, verifyProjectTrust, trustScopeCovers, type RootIdentity, type TrustVerification } from './project-trust.ts';
 import {
@@ -28,12 +27,10 @@ export interface PlatformProof {
   /** Backend-specific immutable custody binding, when the backend exposes one. */
   backendId?: string;
   backendConfigurationSha256?: string;
-  backendSourceBlobSha?: string;
-  proofScriptBlobSha?: string;
 }
 
-export interface ExecutionHandle { id: string; terminate(): Promise<void> }
-export interface ApprovedLaunch {
+interface ExecutionHandle { id: string; terminate(): Promise<void> }
+interface ApprovedLaunch {
   profileId: string; profileVersion: number;
   /** Canonical executable path whose digest and physical identity were admitted. */
   executable: string; executableSha256: string; executableIdentity: { dev: string; ino: string } | null; argv: string[]; cwd: string;
@@ -62,21 +59,13 @@ export interface ExecutionBackend {
 }
 
 /** A proof is valid only for the backend and host platform that it tested. */
-export function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
+function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
   if (backend.platform !== process.platform || backend.proof?.status !== 'PASS' || backend.proof.platform !== backend.platform) return false;
   if (backend.configurationDigest && (
     backend.proof.backendId !== backend.backendId ||
     backend.proof.backendConfigurationSha256 !== backend.configurationDigest
   )) return false;
   return true;
-}
-
-/** Every host launch boundary â€” execution, debugger, language server â€” needs
- * the same admission: one installed, approved backend proven for this host. */
-export function assertProvenBackend(backends: readonly ExecutionBackend[], approvedBackendId: string | null | undefined): void {
-  const selection = selectBackend(approvedBackendId, backends);
-  if (selection.status !== 'SELECTED' || !selection.backend || !hasCurrentPlatformProof(selection.backend))
-    throw new HarnessError('UNSUPPORTED', 'A host launch requires an installed, approved backend with a PASS platform proof for this host platform.');
 }
 
 export type BackendSelection =
@@ -103,7 +92,7 @@ export function classifyShellCommand(_command: string): { effectful: true; effec
   return { effectful: true, effect: 'shell', reason: 'Arbitrary shell expressions are effectful commands requiring explicit approval and confinement.' };
 }
 
-export const MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024;
+const MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024;
 export const digestFileSha256 = (path: string) => sha256File(path, MAX_EXECUTABLE_BYTES, 'Executable exceeds the digest size limit');
 
 export interface AdvisoryRisk {

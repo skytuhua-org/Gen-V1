@@ -53,7 +53,7 @@ const keybindings = z.strictObject({
 });
 // Keys retained only so old profiles and old settings files still load (saved values are ignored, never erased); no longer read by Settings/UI:
 // uiFontSize, chatFontSize, codeFontSize, controlRadius, customAccent, motionSpeed, browserStartUrl, fontSize, interfaceFont, promptFont, codeFont,
-// panelAnimations, motionDuration, composerPredictions, imageGeneration, pasteCollapse, projectGrouping, projectOrder, showWorkingSection,
+// panelAnimations, motionDuration, imageGeneration, pasteCollapse, projectGrouping, projectOrder, showWorkingSection,
 // deleteConfirmation, unpinConfirmation, backgroundStyle, backgroundImage, backgroundOpacity, diffLayout, hideWhitespace, diffDefaultExpanded,
 // showThreadDetails, showComposerContext, showUsageFooter, learningApproval, learningInterval, skillCurator, secretScan, quickAskEnabled,
 // keepAwakeSchedules, keybindings.{filesGoToLine,quickAsk,threadCycleForward,threadCycleBackward,threadSidebar1..9,threadNextUnread}.
@@ -68,7 +68,7 @@ export const preferencesSchema = z.strictObject({
   chatWidth: z.enum(['comfortable', 'wide', 'full']), fontSize: z.number().int().min(12).max(20),
   interfaceFont: font, promptFont: font, codeFont: z.enum(['monospace', 'Consolas', 'Cascadia Code']),
   contrast: z.enum(['normal', 'high']), panelAnimations: z.boolean(), motionDuration: z.number().int().min(0).max(400),
-  sendShortcut: z.enum(['enter', 'mod-enter-multiline', 'mod-enter']), composerPredictions: z.boolean(),
+  sendShortcut: z.enum(['enter', 'mod-enter-multiline', 'mod-enter']),
   composerSpellcheck: z.boolean(), spellcheckLanguage: z.string().regex(/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/).max(35).nullable(),
   imageGeneration: z.boolean(),
   pasteCollapse: z.enum(['off', '20', '40', '100']),
@@ -96,7 +96,7 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
   customAccent: null, motion: 'system', motionSpeed: 1, browserStartUrl: '',
   imageGeneration: true,
   chatWidth: 'wide', fontSize: 13, interfaceFont: 'Inter', promptFont: 'system', codeFont: 'monospace',
-  contrast: 'normal', panelAnimations: true, motionDuration: 220, sendShortcut: 'enter', composerPredictions: false, pasteCollapse: '40', composerSpellcheck: false, spellcheckLanguage: null,
+  contrast: 'normal', panelAnimations: true, motionDuration: 220, sendShortcut: 'enter', pasteCollapse: '40', composerSpellcheck: false, spellcheckLanguage: null,
   projectGrouping: true, projectOrder: 'recent', showWorkingSection: true, timeFormat: 'system',
   archiveConfirmation: true, deleteConfirmation: true, unpinConfirmation: false, threadNotifications: 'off', inAppNotifications: true,
   notificationVolume: .35, notificationPreview: 'title', notificationQuietHours: { enabled: false, start: '22:00', end: '08:00' },

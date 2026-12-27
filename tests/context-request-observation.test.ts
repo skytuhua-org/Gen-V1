@@ -273,7 +273,6 @@ async function ownedCompactionFixture(requestContextEnabled = false) {
   __setCapabilityFlagForTests('context.lossAwareCompactionV1', true);
   cleanup.push(async () => {
     __setCapabilityFlagForTests('context.lossAwareCompactionV1', undefined);
-    __setCapabilityFlagForTests('ui.sourceWorkbenchV1', undefined);
     __setCapabilityFlagForTests('models.requestMetricsV1', undefined);
     await service.dispose(); store.close(); rmSync(directory, {recursive: true, force: true, maxRetries: 5});
   });
@@ -286,7 +285,7 @@ it.each(['malformed-json', 'invalid-segment', 'cross-custody'] as const)('fails 
   if (change === 'malformed-json') f.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='requestContextReceipt' AND id=?").run('receipt-' + f.threadId);
   else if (change === 'invalid-segment') f.store.internal('fixture.invalid-receipt-segment', f.threadId, () => f.store.put('requestContextReceipt', 'receipt-' + f.threadId, f.threadId, {receipt: {...compactionReceipt(f.threadId).receipt, segments: [{category: 'REFERENCE', sourceId: 'source', sourceRevision: 'wrong'}]}}));
   else f.store.internal('fixture.cross-custody-receipt', f.threadId, () => f.store.put('requestContextReceipt', 'receipt-' + f.threadId, f.threadId, {receipt: {...compactionReceipt(f.threadId).receipt, owner: {threadId: 'foreign', workspaceId: 'thread:' + f.threadId}}}));
-  await expect(f.service.command(f.command)).rejects.toThrowError(expect.objectContaining({ code: 'SOURCE_WORKBENCH_STORE_INVALID' }));
+  await expect(f.service.command(f.command)).rejects.toThrowError(expect.objectContaining({ code: 'INVALID_REQUEST_CONTEXT' }));
   expect(f.runtime.nativeHistoryDigest).not.toHaveBeenCalled();
 });
 
@@ -435,15 +434,6 @@ it('keeps disabled compaction request metrics unavailable without changing the h
   expect(capabilityEnabled('models.requestMetricsV1')).toBe(false);
 });
 
-async function captureMessage(f: CompactionFixture, id: string): Promise<SourceRefV1> {
-  __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
-  const content = 'Captured assistant evidence ' + id, logicalOwner = f.service.sourceWorkbench.owner(f.threadId);
-  f.store.internal('fixture.source', f.threadId, () => f.store.put('message', id, f.threadId, {id, threadId: f.threadId, role: 'assistant', content, runId: 'old', createdAt: '2026-01-01T00:00:00Z'}));
-  const descriptor = await f.service.sourceWorkbench.describe({logicalOwner, locator: {kind: 'MESSAGE', sourceId: id}});
-  return (await f.service.sourceWorkbench.capture({commandId: 'capture-' + id, source: {kind: 'MESSAGE', sourceId: id,
-    sourceRevision: descriptor.sourceRevision, contentDigest: descriptor.contentDigest, logicalOwner, capturedAt: '2026-01-01T00:00:00.000Z',
-    range: {encoding: 'UTF16', start: 0, end: content.length, selectedTextDigest: sha256Hex(content)}}})).ref;
-}
 function deliveredSource(f: CompactionFixture, id: string, ref: SourceRefV1) {
   f.store.internal('input.processing', f.threadId, () => {
     f.store.put('outbox', id, f.threadId, {...f.store.get<Record<string, unknown>>('outbox', id), id, threadId: f.threadId, status: 'handled', runId: 'source-' + id, enteredRuntime: true, sourceRefs: [ref]});
@@ -621,13 +611,12 @@ it.each(['legacy', 'saved'] as const)('preserves the %s session account when a p
   expect(Object.hasOwn(thread, 'accountId')).toBe(mode === 'saved');
   expect(thread.accountId).toBe(mode === 'saved' ? saved.id : undefined);
   expect(f.runtime.compactProtected).toHaveBeenCalledWith(expect.objectContaining({accountId: expectedAccount}), '/owned-session', 'openai/model', expectedAccount,
-    expect.objectContaining({plan: expect.objectContaining({sourceSha256: 'd'.repeat(64), owner: expect.objectContaining({accountId: expectedAccount})})}), undefined);
+    expect.objectContaining({plan: expect.objectContaining({sourceSha256: 'd'.repeat(64), owner: expect.objectContaining({accountId: expectedAccount})})}));
   expect(f.store.snapshot().settings.selectedAccounts?.openai).toBe(selected.id);
 });
 
 it.each(['before source admission', 'after native application'] as const)('delivers queued input %s only after recording the compaction result', async timing => {
   const f = await ownedCompactionFixture();
-  __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
   let releaseSnapshot!: (value: ReturnType<typeof nativeSnapshot>) => void, releaseResult!: () => void, applied = false;
   const snapshot = new Promise<ReturnType<typeof nativeSnapshot>>(resolve => {releaseSnapshot = resolve;});
   const result = new Promise<void>(resolve => {releaseResult = resolve;});
@@ -638,7 +627,7 @@ it.each(['before source admission', 'after native application'] as const)('deliv
   let stateAtStart: unknown;
   vi.mocked(f.runtime.start).mockImplementation(async () => {stateAtStart = {generation: f.store.get('requestContextGeneration', f.threadId), usage: f.store.get('usage', f.threadId)};});
   const compacted = f.service.command(f.command).then(() => 'APPLIED', () => 'FAILED');
-  const queue = () => f.service.command({id: 'queued-after-compaction', type: 'message.send', threadId: f.threadId, payload: {content: 'Continue after compaction', modelId: 'test/model', sendMode: 'AFTER_CURRENT'}});
+  const queue = () => f.service.command({id: 'queued-after-compaction', type: 'message.send', threadId: f.threadId, payload: {content: 'Continue after compaction', modelId: 'test/model'}});
   try {
     await vi.waitFor(() => expect(f.runtime.nativeHistoryDigest).toHaveBeenCalledOnce());
     if (timing === 'before source admission') await queue();
@@ -656,7 +645,6 @@ it.each(['before source admission', 'after native application'] as const)('deliv
 
 it.each(['prepared input', 'stop', 'model'] as const)('retains native application when %s changes after the commit but before receipt return', async change => {
   const f = await ownedCompactionFixture(change === 'prepared input');
-  __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
   let release!: () => void, applied = false;
   const result = new Promise<void>(resolve => {release = resolve;});
   vi.mocked(f.runtime.compactProtected!).mockImplementation(async (ctx, _path, _model, _account, envelope) => {
@@ -665,7 +653,7 @@ it.each(['prepared input', 'stop', 'model'] as const)('retains native applicatio
   const compacted = f.service.command(f.command).then(() => 'APPLIED', () => 'FAILED');
   try {
     await vi.waitFor(() => expect(applied).toBe(true));
-    if (change === 'prepared input') await f.service.command({id: 'queued-prepared-input', type: 'message.send', threadId: f.threadId, payload: {content: 'Continue with prepared context', modelId: 'test/model', sendMode: 'AFTER_CURRENT'}});
+    if (change === 'prepared input') await f.service.command({id: 'queued-prepared-input', type: 'message.send', threadId: f.threadId, payload: {content: 'Continue with prepared context', modelId: 'test/model'}});
     else if (change === 'stop') await f.service.command({id: 'stop-after-native-apply', type: 'run.stop', threadId: f.threadId, payload: {}});
     else f.store.internal('owner.model-changed', f.threadId, () => f.store.put('thread', f.threadId, f.threadId, {...f.service.thread(f.threadId), modelId: 'test/other'}));
     expect(f.runtime.start).not.toHaveBeenCalled();
@@ -688,21 +676,30 @@ it.each(['prepared input', 'stop', 'model'] as const)('retains native applicatio
 
 it('rejects a queued draft generation that changes before the native commit gate', async () => {
   const f = await ownedCompactionFixture(true);
-  __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
   let release!: () => void;
   const beforeCommit = new Promise<void>(resolve => {release = resolve;});
   vi.mocked(f.runtime.compactProtected!).mockImplementation(async (ctx, _path, _model, _account, envelope) => {await beforeCommit; return f.confirm(ctx, envelope);});
   const compacted = f.service.command(f.command).then(() => 'APPLIED', () => 'FAILED');
   try {
     await vi.waitFor(() => expect(f.runtime.compactProtected).toHaveBeenCalledOnce());
-    await f.service.command({id: 'queued-before-commit', type: 'message.send', threadId: f.threadId, payload: {content: 'Continue with this queued draft', modelId: 'test/model', sendMode: 'AFTER_CURRENT'}});
+    await f.service.command({id: 'queued-before-commit', type: 'message.send', threadId: f.threadId, payload: {content: 'Continue with this queued draft', modelId: 'test/model'}});
     expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 2});
     expect(f.runtime.start).not.toHaveBeenCalled();
+    const prepare = f.service.prepareRequestContext.bind(f.service);
+    let generationBeforeRetry: unknown;
+    vi.spyOn(f.service, 'prepareRequestContext').mockImplementationOnce((...args) => {
+      generationBeforeRetry = f.store.get('requestContextGeneration', f.threadId);
+      return prepare(...args);
+    });
     release(); expect(await compacted).toBe('FAILED');
     expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
     expect(f.store.get('outbox', 'queued-before-commit')).toMatchObject({content: 'Continue with this queued draft'});
     expect(f.store.get<{enteredRuntime?: boolean}>('outbox', 'queued-before-commit')?.enteredRuntime).not.toBe(true);
-    expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 2});
+    // The failed compaction must not advance the generation. Redelivery then
+    // prepares the queued draft against the new epoch exactly once.
+    expect(generationBeforeRetry).toEqual({generation: 2});
+    await vi.waitFor(() => expect(f.runtime.start).toHaveBeenCalledOnce());
+    expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 3});
   } finally {release(); await compacted;}
 });
 
@@ -813,45 +810,13 @@ it.each(['run', 'epoch', 'workspace', 'generation', 'instruction', 'registry', '
     } finally {release(); await result;}
   });
 
-it('validates all nine retained captures through bounded SourceWorkbench batches', async () => {
-  const f = await ownedCompactionFixture(), refs: SourceRefV1[] = [];
-  for (let index = 0; index < 9; index++) {const ref = await captureMessage(f, 'message-' + index); refs.push(ref); deliveredSource(f, 'delivery-' + index, ref);}
-  const prepare = vi.spyOn(f.service.sourceWorkbench, 'prepareSend');
-  await f.service.command(f.command);
-  expect(prepare.mock.calls.map(call => (call[1] as SourceRefV1[]).length)).toEqual([8, 1]);
-  const envelope = vi.mocked(f.runtime.compactProtected!).mock.calls[0][4];
-  expect(envelope.plan.references.filter(ref => ref.kind === 'SOURCE_EVIDENCE').map(ref => ref.revision).sort()).toEqual(refs.map(ref => ref.source.sourceRevision).sort());
-  expect(f.store.all('compactionUsage', f.threadId)).toHaveLength(1);
-});
-
-it.each(['selected content', 'capture record', 'explicit choice'] as const)('refuses %s drift after source preparation', async change => {
-  const f = await ownedCompactionFixture(), ref = await captureMessage(f, 'source-message'); deliveredSource(f, 'source-delivery', ref);
-  vi.mocked(f.runtime.compactProtected!).mockImplementation(async (ctx, _path, _model, _account, envelope) => {
-    f.store.internal('source.changed', f.threadId, () => {
-      if (change === 'selected content') f.store.put('message', 'source-message', f.threadId, {...f.store.get<Record<string, unknown>>('message', 'source-message'), content: 'Externally changed content.'});
-      else if (change === 'capture record') f.store.put('sourceCapture', ref.captureId, f.threadId, {...f.store.get<Record<string, unknown>>('sourceCapture', ref.captureId), text: 'Changed retained bytes.'});
-      else f.store.put('outbox', 'source-delivery', f.threadId, {...f.store.get<Record<string, unknown>>('outbox', 'source-delivery'), sourceRefs: [{...ref, keepCaptured: true}]});
-    });
-    return f.confirm(ctx, envelope);
-  });
-  await expectCompactionRefused(f);
-});
-
-it('uses an older input recovery choice only after delivery and keeps the explicitly retained source version', async () => {
-  const f = await ownedCompactionFixture(), ref = await captureMessage(f, 'recover-source');
-  f.store.internal('queue.older-input', f.threadId, () => f.store.put('outbox', 'older-input', f.threadId,
-    {id: 'older-input', threadId: f.threadId, content: 'Queued earlier.', status: 'persisted', runId: null, enteredRuntime: false, sourceRefs: [ref]}));
-  deliveredSource(f, 'newer-input', ref);
-  f.store.internal('source.changed', f.threadId, () => f.store.put('message', 'recover-source', f.threadId,
-    {...f.store.get<Record<string, unknown>>('message', 'recover-source'), content: 'A newer source revision.'}));
-  await f.service.sourceWorkbench.recoverInput({commandId: 'keep-captured', logicalOwner: f.service.sourceWorkbench.owner(f.threadId), inputId: 'older-input', action: 'KEEP_CAPTURED'});
-  const recovered = f.store.get<{sourceRefs: SourceRefV1[]}>('outbox', 'older-input')!.sourceRefs[0];
-  expect(recovered.keepCaptured).toBe(true);
-  deliveredSource(f, 'older-input', recovered);
-  await f.service.command(f.command);
-  const plan = vi.mocked(f.runtime.compactProtected!).mock.calls[0][4].plan;
-  expect(plan.references.filter(item => item.kind === 'SOURCE_EVIDENCE')).toEqual([expect.objectContaining({id: 'capture:' + ref.captureId, revision: ref.source.sourceRevision})]);
-  expect(f.store.all('compactionUsage', f.threadId)).toHaveLength(1);
+it('refuses to compact a legacy selection whose captured content cannot be revalidated', async () => {
+  const f = await ownedCompactionFixture(), text = 'Legacy selection';
+  deliveredSource(f, 'delivery', {captureId: 'capture', keepCaptured: false, source: {kind: 'MESSAGE', sourceId: 'message',
+    logicalOwner: {threadId: f.threadId, projectId: null, workspaceId: null}, sourceRevision: '1', capturedAt: '2026-01-01T00:00:00.000Z',
+    contentDigest: sha256Hex(text), range: {encoding: 'UTF16', start: 0, end: text.length, selectedTextDigest: sha256Hex(text)}}});
+  await expect(f.service.command(f.command)).rejects.toMatchObject({code:'STALE_REQUEST_CONTEXT'});
+  expect(f.runtime.compactProtected).not.toHaveBeenCalled();
 });
 
 it.each([{archiveRef: null}, {archiveSha256: null}, {afterBytes: 20000}, {afterBytes: 0}, {referenceCount: 1}, {toolPairs: 1}] satisfies Partial<NativeCompactionReceiptV1>[])

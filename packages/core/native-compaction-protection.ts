@@ -1,7 +1,6 @@
 import { sha256Hex, sha256Json } from './hash.ts';
 import { z } from 'zod';
 import { HarnessError, type InputRequest, type Operation, type TaskMemory } from '../contracts/index.ts';
-import { AGENT_WORK_TERMINAL_STATES, type AgentWorkV1 } from '../contracts/agent-work.ts';
 import { nativeCompactionEnvelopeSchema, nativeCompactionReferenceSchema, nativeCompactionReceiptSchema,
   type NativeCompactionEnvelopeV1, type NativeCompactionOwnerV1, type NativeCompactionReceiptV1, type NativeCompactionReferenceV1 } from '../contracts/native-compaction.ts';
 import type { RequestContextV1 } from '../contracts/request-context.ts';
@@ -27,7 +26,6 @@ const positiveRevision = z.number().int().positive();
 const hostTaskMemorySchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), key: z.string().min(1), content: z.string(), revision: positiveRevision });
 const hostRequestSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: positiveRevision, status: z.enum(['pending', 'accepted', 'withdrawn', 'superseded']) });
 const hostOperationSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), revision: positiveRevision, status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), approved: z.boolean() });
-const hostWorkSchema = z.looseObject({ workId: z.string().min(1), parentOwner: z.looseObject({ threadId: z.string().min(1) }), state: z.enum(['QUEUED', 'RUNNING', 'WAITING_HUMAN', 'COMPLETED_REPORTED', 'VERIFIED', 'FAILED', 'CANCELLED', 'INTERRUPTED']), revision: positiveRevision });
 const hostOutboxSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), enteredRuntime: z.literal(true), sourceRefs: z.array(z.unknown()).min(1).max(64) });
 interface HostRow { id: string; threadId: string | null; body: string }
 const objectRecord = (value: unknown): Record<string, unknown> | null =>
@@ -63,9 +61,6 @@ export function readCompactionHostCut(store: Store, threadId: string, receipt: R
   const operations = readHostRows<Operation>(store, 'operation', threadId, hostOperationSchema,
     value => !['succeeded', 'failed', 'cancelled'].includes(String(value.status)),
     (operation, row) => operation.id === row.id && operation.threadId === threadId);
-  const work = readHostRows<AgentWorkV1>(store, 'agentWork', threadId, hostWorkSchema,
-    value => !AGENT_WORK_TERMINAL_STATES.has(value.state as AgentWorkV1['state']),
-    (item, row) => item.workId === row.id && (item.parentOwner as {threadId?: unknown}).threadId === threadId);
 
   // Recovery updates an existing outbox row, so insertion order cannot order choices.
   // Service records input.processing before dispatch and resets enteredRuntime; only
@@ -144,12 +139,11 @@ export function readCompactionHostCut(store: Store, threadId: string, receipt: R
   for (const request of requests) add({kind: 'PENDING_APPROVAL', id: 'request:' + request.id, revision: request.revision, digest: digest(request)});
   for (const operation of operations) add({kind: operation.status === 'prepared' && !operation.approved ? 'PENDING_APPROVAL' : 'ACTIVE_WORK',
     id: 'operation:' + operation.id, revision: operation.revision, digest: digest(operation)});
-  for (const item of work) add({kind: 'ACTIVE_WORK', id: 'agentWork:' + item.workId, revision: item.revision, digest: digest(item)});
   for (const ref of sourceRefs) add({kind: 'SOURCE_EVIDENCE', id: 'capture:' + ref.captureId, revision: ref.source.sourceRevision, digest: digest(ref)});
   for (const source of evidence) add({kind: 'SOURCE_EVIDENCE', id: 'context:' + source.sourceId + '@' + source.sourceRevision,
     revision: source.sourceRevision, digest: digest(source)});
   references.sort((a, b) => (a.kind + ':' + a.id) < (b.kind + ':' + b.id) ? -1 : (a.kind + ':' + a.id) > (b.kind + ':' + b.id) ? 1 : 0);
-  return {references, sourceRefs, revisionDigest: digest({notes, requests, operations, work, sourceChoices, evidence})};
+  return {references, sourceRefs, revisionDigest: digest({notes, requests, operations, sourceChoices, evidence})};
 }
 
 interface NativeToolResultProjection {

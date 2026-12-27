@@ -106,25 +106,13 @@ Expect Windows SmartScreen to show a
 - Retain a known-bad integration denial when an advisory refresh fails, instead
   of losing the prior denial during a failed refresh. (#936)
 
-Advanced host capabilities are separately gated and generally default off;
-listing source work here does not grant execution authority, prove provider
-entitlement or establish installed-release acceptance.
+### Current source
 
-Current source adds durable split layouts and named layouts, Inbox attention and optional plug-in workspaces. Workspace and All Agents remain the built-in choices; Code Review, Research and Custom are retired choices with saved records retained for recovery. Settings has 12 active sections; the older 21-section inventory is not the current navigation.
+Gen keeps saved chats, thread notes and workspace checkpoints. The host leaves retired feature records in existing profiles. Settings has five sections. See the [feature tour](features.md) and the [implementation ledger](../progress.md#implementation-acceptance-and-activation) for current capabilities and verification limits.
 
-Generated apps are **preview**, with `GENERATED_APPS_ENABLED = true` gating discovery, creation and artifact mounting. The preview label is the PM default pending owner confirmation. The 0.6.0 changelog records the earlier actual-host checks, not acceptance of every later source revision or the broader quality pilot. Source availability is not installed-Windows upgrade acceptance.
+Generated apps are **preview**. `GENERATED_APPS_ENABLED` controls discovery, creation and artifact mounting. Earlier host checks cover the revisions they tested.
 
-### Merged source work since 2026-11-17
-
-Local git history records the following foundations; merging does not establish acceptance or enable a feature. All additive v6 features remain **off** by default in `packages/core/capability-flags.ts` or `packages/core/host-flags.ts`. See the [Built / Verified / Turned on matrix](../progress.md#m01m17-implementation-acceptance-and-activation) for acceptance receipts and holds.
-
-- **Context inspector / Next inference budget:** the M04 integration (`4aef753e`, 2026-11-18; includes #617, `ecd278c0`) adds request/source/compaction views and a budget display in `apps/web/src/ContextInspector.tsx`. The existing context popover can render, but v6 request and budget observations are **off**, gated by `context.compilerV1` (`packages/core/service.ts`); deferred tools, loss-aware compaction and precompute also default off. The display does not prove live model acceptance.
-- **Session history — Inspect point / Fork / Import ArchiveV1:** #343 (`75196a24`, 2026-11-18) adds `apps/web/src/SessionBranchMenu.tsx`, `packages/core/session-branches.ts` and `packages/core/history-import.ts`. New inspect captures and inert ArchiveV1 imports are **off** behind `sessions.branchV1` / `sessions.inertImportV1`. Existing captured/imported history can still be read. Native Fork is **unavailable**: every listed adapter reports UNSUPPORTED; arbitrary external archive formats are not supported.
-- **Source workbench:** #820 (`60aeaf31`, 2026-11-18) adds source-bound Windows custody evidence and plug-in-workspace placement fixes to the existing source workbench (`apps/web/src/SourceWorkbench.tsx`, `packages/core/source-workbench.ts`). `ui.sourceWorkbenchV1` remains **off**. The [installed evidence](../implementation/v6/M15/handoff-postmerge.md) proves named cases at its recorded older cut, not current installed-Windows/provider acceptance; real provider dispatch was NOT_RUN.
-- **Control consent UI:** #559 (`bdcd12bb`, 2026-11-17; subsequent `0db317d5`) adds contracts, deny tests and the disabled UI in `apps/web/src/ControlConsentPanel.tsx`. `control.consentedBrowserV1` and `control.selectedDesktopV1` are **off**. There is no approved live driver, so browser/desktop control is **not available** (`HOLD_DRIVER_SPECIFICATION`, `HOLD_PLATFORM_PROOF` in the [M16 evidence](../implementation/v6/M16/handoff.md)).
-- **Isolated extension lane:** #838 (`6185a1fa`) and its flag-off guard follow-up #900 (`a2c278ce`), both 2026-11-19, add `packages/plugins/isolated-host.ts` and fail-closed catalog/migration handling. `plugins.isolatedV1` is **off**; without an installed approved backend/platform proof, isolated activation is **not available**. Existing trusted V1 plug-ins are a separate lane, not proof of isolated-extension support ([M13 holds](../implementation/v6/M13/handoff.md)).
-
-Paired clients / remote read synchronization (M17, #836) remain **off by default**. The implementation now includes explicit TLS listener configuration, bounded read sync, and conditional durable remote input/exact operation approval, but `remote.readSyncV1` and `remote.submitInputV1` remain false and no public production endpoint is activated by the repository ([M17 evidence](../implementation/v6/M17/handoff.md)). No L-series automatic skill drafting/updates, work orders, model qualification or demonstration capture is claimed as shipped.
+Browser and desktop control require an approved driver and explicit consent. Both control flags default to off. See the [control evidence](../implementation/v6/M16/handoff.md) for the outstanding verification requirements.
 
 ### Provider acceptance
 

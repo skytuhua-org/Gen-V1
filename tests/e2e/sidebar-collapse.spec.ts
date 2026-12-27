@@ -1,6 +1,5 @@
 import {test, expect, type Page} from '@playwright/test';
 import {serveTaskFixture, taskFixture} from './task-interface-fixture';
-import {shellNavigationPage} from './shell-navigation-fixture';
 
 type MotionWindow = Window & {sidebarAnimations: Animation[]};
 const enter = 'cubic-bezier(0.16, 1, 0.3, 1)';
@@ -29,17 +28,12 @@ async function fixture(page: Page, preferences: Record<string, unknown> = {}, mo
   snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences: {showUsageFooter: false, ...preferences}};
   if (workingAt) Object.assign(snapshot.threads[0], {status: 'working', updatedAt: workingAt});
   await serveTaskFixture(page, snapshot);
-  await page.route('**/api/shell/navigation?*', route => route.fulfill({json: shellNavigationPage(snapshot.threads)}));
-  await page.route('**/api/plugins', route => route.fulfill({json: {plugins: []}}));
   if (monitor) {
     await page.route('**/api/workspace', route => route.fulfill({json: {projects: [], state: {
       version: 1, revision: 1, activeCanvasId: 'all-agents',
       canvases: [{id: 'all-agents', name: 'All Agents', preset: 'all-agents', version: 1, panels: [], filter: 'all', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}],
       profiles: [], disabledKinds: [], integrations: {},
     }}}));
-    await page.route('**/api/agents**', route => route.fulfill({json: {
-      authority: 'personal', scopeKey: 'sidebar-fixture', sequence: 1, items: [], ancestors: [], nextCursor: null,
-    }}));
   }
   await page.goto('/');
   await expect(collapse(page)).toBeVisible();

@@ -19,7 +19,6 @@ function prepare(payload: unknown) {
   return {filename: request.filename, content: request.content, threadId: request.threadId as string, bytes, sha256: sha256Hex(request.content)};
 }
 
-/** Same deny-by-default download guard as the project memory export lane. */
 export function createThreadExportDownloads() {
   const lane = createSimpleExportLane<ReturnType<typeof prepare>, DesktopThreadExportResult>({
     error,

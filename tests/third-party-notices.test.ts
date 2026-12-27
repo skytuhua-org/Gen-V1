@@ -45,10 +45,6 @@ describe('third-party notices coverage (issue #3787 T03)',()=>{
    expect(()=>compare({...entry,id:'nonexistent-integration'})).toThrow();
   });
  });
- it('keeps mysql2 at the pinned 3.26.1 version',()=>{
-  expect(notices).toContain('mysql2` 3.26.1');
-  expect(notices).not.toContain('mysql2` 3.15.3');
- });
  it('preserves the KaTeX SIL Open Font License text',()=>{
   expect(notices).toContain('SIL OPEN FONT LICENSE Version 1.1');
   expect(notices).toContain('Reserved Font Name entries for KaTeX_AMS');

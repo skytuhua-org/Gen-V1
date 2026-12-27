@@ -116,7 +116,6 @@ test('the empty conversation and composer fit short viewports while messages rem
  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic short chat fixture'}}}});
  snapshot.messages=[];snapshot.artifacts=[];
  const host=await serveTaskFixture(page,snapshot);
- await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
  await page.setViewportSize({width:400,height:500});
  await page.goto('/');
  const hero=page.getByRole('heading',{name:'What are we working on?',exact:true});
@@ -149,7 +148,6 @@ test('an empty short chat with no models keeps its setup action within reach',as
  snapshot.messages=[];snapshot.artifacts=[];
  await serveTaskFixture(page,snapshot);
  await page.route(url=>url.pathname==='/api/models',route=>route.fulfill({json:{models:[]}}));
- await page.route('**/api/plugins',route=>route.fulfill({json:{plugins:[]}}));
  await page.setViewportSize({width:400,height:500});
  await page.goto('/');
  const setup=page.locator('.empty-workspace-setup li').filter({hasText:'Connect a model'}).getByRole('button',{name:'Connect',exact:true});

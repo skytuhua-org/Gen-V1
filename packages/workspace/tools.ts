@@ -8,7 +8,7 @@ import {z} from 'zod';
 import {Store} from '../storage/store.ts';
 import {sniffImageDimensions} from './image-dimensions.ts';
 import {HarnessError,isRunActive,type HostCommand,type ResourceGrant,type Thread} from '../contracts/index.ts';
-import type {ProjectContext,ProjectScriptSuggestions,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
+import type {ProjectContext,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {WorkspaceRepository} from '../core/workspace-layout.ts';
 import {assertNotStorage,canonical,inside} from '../core/security.ts';
@@ -18,26 +18,17 @@ import {terminalDirectoryProofs} from './terminal-directory.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {secretPathName} from './checkpoints.ts';
 import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
-import {directoryIdentity,importGitFamily,nativeGit,nativeGitResult,privateFamilyForBinding,readLegacyGitConfig,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
+import {directoryIdentity,importGitFamily,nativeGit,nativeGitResult,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
 import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
-import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
+import {type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
 import {buildWorkspacePatch} from './patch-export.ts';
 import {workspacePatchQuerySchema} from '../contracts/workspace-patch.ts';
 import {undoneCommitResultSchema,type StashEntry,type StashFile,type StashList} from '../contracts/workspace-action-outcomes.ts';
-import {type LineAttributionPreview,type LineAttributionRequest,type LineAttributionResult} from '../contracts/file-line-attribution.ts';
 import {moveToRecycleBin} from './recycle-bin.ts';
-import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison,readLocalComparisonFile} from './code-review.ts';
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
-import {detectRunner,suggestScripts} from './script-suggestions.ts';
-import {type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
-import {fetchHeadProvesUpstream,gitBlobId,githubBlobUrl,parseGitHubOrigin,upstreamRef} from './github-file-link.ts';
-import type {GitHubFileLink} from '../contracts/github-file-link.ts';
 import { scanWorkspaceBindings, storedWorkspaceBinding, storedWorkspaceCustodyThread, storedWorkspaceGitFamily, storedWorkspaceProject, storedWorkspaceProjectRoot, scanWorkspaceCustodyThreads, scanWorkspaceProjectScripts, invalidWorkspaceCustody } from './workspace-custody-state.ts';
 import {fileReview as extractedFileReview,hash,lsEntries,reviewSnapshotDrift,trackedStatusPorcelain,untrackedDigests,unmerged,worktreeDigests,type FileReviewIdentity,type GitFile,type WorktreeDigestOutcome} from './review-evidence.ts';
 import {validateGitRepositoryMetadata} from './git-repository-validation.ts';
-import {allocateManagedChildWorkspace as allocateManagedChildWorkspaceCustody} from './managed-child-workspace-allocation.ts';
-import {LineAttributionHost} from './file-line-attribution-host.ts';
-import {ManagedChildRetentionHost} from './managed-child-retention.ts';
 export type {FileReviewIdentity,GitFile,ReviewSnapshotParts} from './review-evidence.ts';
 export {reviewSnapshotDrift,trackedStatusPorcelain} from './review-evidence.ts';
 import {desktopOpenBlocked} from '../desktop-contract/index.ts';
@@ -91,7 +82,6 @@ export async function discardUnboundWorktree(executable:string,commonDirectory:s
 /** Explicit project enrollment and per-main-agent worktrees. Company references never fall back locally. */
 export class ProjectTools{
  readonly workspace:WorkspaceRepository;private readonly queues=new Map<string,Promise<unknown>>();
- private readonly reviewComparisons=new ComparisonSnapshots();
  private readonly historySnapshots=new GitHistorySnapshots();
  private scanHost:SecretScanHost|undefined;
  secretScanHost():SecretScanHost{return this.scanHost??=new SecretScanHost(this.store);}
@@ -172,43 +162,8 @@ export class ProjectTools{
    }
   });
  }
- /** Allocate one distinct managed worktree for a write-capable delegate child.
-  * This is the only ProjectTools entry point that accepts a delegate child
-  * identity before the child thread row exists. Allocation is authority-bearing:
-  * it consumes one exact M02 approval atomically with the durable allocation and
-  * binding, and the returned proof still has to be enforced by an OS backend. */
- async allocateManagedChildWorkspace(input:ManagedChildAllocationInput):Promise<ManagedChildWorkspaceBindingV1>{
-  return allocateManagedChildWorkspaceCustody(input,{
-   store:this.store,
-   exclusive:(key,action)=>this.exclusive(key,action),
-   binding:(projectId,threadId)=>this.binding(projectId,threadId),
-   validateRepository:(path,workspace)=>this.validateRepository(path,workspace),
-   gitExecutable:()=>this.gitExecutable(),
-   parseId:value=>id.parse(value),
-   identity,
-   discardUnboundWorktree,
-  });
- }
- private managedChildRetentionHost?:ManagedChildRetentionHost;
- private managedChildRetention(){return this.managedChildRetentionHost??=new ManagedChildRetentionHost(this.store,{validateRepository:(path,workspace)=>this.validateRepository(path,workspace),gitExecutable:()=>this.gitExecutable()});}
- /** Open metadata for a retained managed child. This is read-only and never
-  * infers authority to write or delete the worktree. */
- async openManagedChildWorkspace(workId:string){
-  return this.managedChildRetention().open(workId);
- }
- /** Review the exact retained child checkout and refresh its durable retention
-  * state from real Git status; untracked files count as dirty. */
- async reviewManagedChildWorkspace(workId:string){
-  return this.managedChildRetention().review(workId);
- }
- /** Release one retained child only after the caller has confirmed child
-  * teardown. The exact confirmation and allocation revision are required so a
-  * stale UI cannot delete a newly changed retention record. */
- async releaseManagedChildWorkspace(input:{workId:string;confirm:string;expectedRevision:number}){
-  return this.managedChildRetention().release(input);
- }
- private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string)=>Promise<T>,requestSignal?:AbortSignal,options?:{worktree?:boolean}):Promise<T>{
-  const binding=await this.binding(projectId,threadId),family=binding.workspace?privateFamilyForBinding(this.store,binding.workspace):undefined,signal=requestSignal??new AbortController().signal;
+ private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string)=>Promise<T>,options?:{worktree?:boolean}):Promise<T>{
+  const binding=await this.binding(projectId,threadId),family=binding.workspace?privateFamilyForBinding(this.store,binding.workspace):undefined,signal=new AbortController().signal;
   if(family){const workspace=binding.workspace!;const owner=hash('gen-viewed-owner:v1\0'+JSON.stringify(['managed',projectId,workspace.id,workspace.familyId??'',workspace.identity.dev,workspace.identity.ino]));return withPrivateGitFamily(family,signal,(metadata,path,active)=>action(metadata,path,active,true,owner));}
   if(write)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
   if(!binding.workspace){
@@ -291,29 +246,6 @@ export class ProjectTools{
    }
    return buildWorkspacePatch(this.gitExecutable(),metadata,path,{scope:input.scope,purpose:input.purpose,path:input.path,managed,head:status.head,branch:status.branch,revision:status.revision,files:status.files.map(file=>({path:file.path,oldPath:file.oldPath,untracked:file.untracked,binary:file.binary}))},signal);
   }));
- }
- /** Lazy guarded read of the working copy's package.json for the scripts picker; never throws for content problems. */
- async scriptSuggestions(projectId:string,threadId?:string):Promise<ProjectScriptSuggestions>{
-  const bound=await this.binding(projectId,threadId),path=bound.path,target=join(path,'package.json'),signal=new AbortController().signal;
-  const saved=scanWorkspaceProjectScripts(this.store).map(item=>item.script).filter(item=>item.projectId===bound.project.id).map(item=>item.command);
-  const lockfiles={pnpm:await lstat(join(path,'pnpm-lock.yaml')).then(()=>true,()=>false),yarn:await lstat(join(path,'yarn.lock')).then(()=>true,()=>false),npm:await lstat(join(path,'package-lock.json')).then(()=>true,()=>false)||await lstat(join(path,'npm-shrinkwrap.json')).then(()=>true,()=>false),count:0};
-  lockfiles.count=[lockfiles.pnpm,lockfiles.yarn,lockfiles.npm].filter(Boolean).length;
-  const missing:ProjectScriptSuggestions={status:'missing',runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0},unreadable=(reason?:ProjectScriptSuggestions['reason']):ProjectScriptSuggestions=>({status:'unreadable',...(reason?{reason}:{}) ,runner:'npm',runnerSource:'default',multipleLockfiles:false,suggestions:[],skipped:0});
-  let data:Buffer;
-  try{
-   const resolved=await realpath(target);
-   if(!inside(path,resolved))return unreadable('outside-working-copy');
-   const info=await lstat(resolved);
-   if(!info.isFile())return unreadable('not-a-file');
-   data=await withPathGuard([{path:resolved,leaf:true,readOnly:true}],signal,()=>readBoundFile(resolved,256*1024));
-  }catch(error){
-   if((error as NodeJS.ErrnoException).code==='ENOENT')return missing;
-   return unreadable(error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'?'too-large':undefined);
-  }
-  let pkg:unknown;
-  try{pkg=JSON.parse(data.toString('utf8').replace(/^﻿/,''));if(typeof pkg!=='object'||pkg===null||Array.isArray(pkg))throw Error('invalid');}catch{return unreadable('invalid-json');}
-  const detected=detectRunner(pkg,lockfiles),result=suggestScripts(pkg,detected.runner,saved);
-  return{status:'ok',runner:detected.runner,runnerSource:detected.runnerSource,multipleLockfiles:detected.multipleLockfiles,suggestions:result.suggestions,skipped:result.skipped};
  }
  private readonly lastFetched=new Map<string,string>();
  /** Local-only remote sync read (plan #1626 R1/R2/R5): never runs fetch or touches the network. */
@@ -401,66 +333,27 @@ export class ProjectTools{
   const owner=storedWorkspaceCustodyThread(this.store,workspace.threadId);
   return Boolean(owner&&(owner.runId||owner.status==='working'));
  }
- /** Read-only origin through the same attested managed/legacy Git boundary. */
- async gitReviewOrigin(projectId:string,threadId?:string){return this.exclusive(projectId,async()=>{
-  const binding=await this.binding(projectId,threadId),signal=new AbortController().signal;
-  if(binding.workspace&&privateFamilyForBinding(this.store,binding.workspace))return this.git(binding.path,['remote','get-url','origin'],signal);
-  // The guarded source config is authoritative while source metadata exists:
-  // a user may repoint origin or change branch upstreams after enrollment.
-  // Once the source checkout itself is gone, remote review reads may still use
-  // the Store-attested enrollment without reopening that missing checkout.
-  const family=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
-  if(!binding.workspace){
-   let missing=false;
-   try{const dot=await lstat(join(binding.path,'.git'));missing=!dot.isDirectory()||dot.isSymbolicLink();}
-   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')missing=true;else throw error;}
-   if(missing)return withPathGuard([{path:family.commonDirectory,leaf:false}],signal,async()=>{
-    if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
-    if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');
-    return family.origin;
-   });
-  }
-  const root=storedWorkspaceProjectRoot(this.store,projectId),expected=binding.workspace?.identity??root?.identity;
-  if(!expected)throw new HarnessError('CAPABILITY_DENIED','Project identity is unavailable.');
-  const config=await readLegacyGitConfig(binding.path,binding.workspace,signal,expected),origin=config.get('remote.origin.url');
-  if(!origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');
-  return origin;
- });}
- async gitComparison(projectId:string,threadId:string|undefined,input:unknown):Promise<ComparisonRead>{
-  const{scope}=ComparisonScopeSchema.parse(input),binding=await this.binding(projectId,threadId);
-  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed)=>{
-   const owner=JSON.stringify([projectId,threadId??null,binding.path]);
-   try{const value=await readLocalComparison({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),path,signal,managed,owner},scope);this.reviewComparisons.save(owner,value);return comparisonResult(value);}catch(error){return comparisonError(error);}
-  }));
- }
- async gitComparisonFile(projectId:string,threadId:string|undefined,input:unknown){
-  const request=ComparisonFileRequestSchema.parse(input),binding=await this.binding(projectId,threadId);
-  return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed)=>{
-   const owner=JSON.stringify([projectId,threadId??null,binding.path]),entry=this.reviewComparisons.get(owner,request.comparisonId);
-   return readLocalComparisonFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),path,signal,managed,owner},entry.value,request.path);
-  }));
- }
  /** Read-only commit history through the same attested managed/legacy Git boundary. */
  async gitHistory(projectId:string,threadId:string|undefined,input:{cursor?:string}):Promise<GitHistoryPage>{
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal)=>{
    const owner=JSON.stringify([projectId,threadId??null,binding.path]);
    return readHistoryPage({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.cursor);
-  },undefined,{worktree:false}));
+  },{worktree:false}));
  }
  async gitHistoryCommit(projectId:string,threadId:string|undefined,input:{snapshotId:string;oid:string}):Promise<GitHistoryCommitDetail>{
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal)=>{
    const owner=JSON.stringify([projectId,threadId??null,binding.path]);
    return readHistoryCommit({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.snapshotId,input.oid);
-  },undefined,{worktree:false}));
+  },{worktree:false}));
  }
  async gitHistoryFile(projectId:string,threadId:string|undefined,input:{comparisonId:string;path:string}):Promise<GitHistoryPatch>{
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal)=>{
    const owner=JSON.stringify([projectId,threadId??null,binding.path]);
    return readHistoryFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.comparisonId,input.path);
-  },undefined,{worktree:false}));
+  },{worktree:false}));
  }
  async gitAction(projectId:string,threadId:string|undefined,input:{type:'stash-push';revision:string;message?:string;operationId?:string},beforeWrite?:()=>void):Promise<{status:GitStatus;result:{created:StashEntry}}>;
  async gitAction(projectId:string,threadId:string|undefined,input:{type:'stash-apply'|'stash-pop';revision:string;oid:string;stashRevision:string;operationId?:string},beforeWrite?:()=>void):Promise<{status:GitStatus;result:{restored:'clean'|'conflicts';conflicts:string[];dropped:boolean}}>;
@@ -489,7 +382,7 @@ export class ProjectTools{
     // solely when the source clone was repo-locally configured. Anything else
     // (the ordinary user machine) would fail every managed commit with
     // "Author identity unknown". Respect configured identity per key and fall
-    // back to the product identity selective-commit already uses.
+    // back to the product identity.
     const identity:string[]=[];
     for(const[key,fallback]of[['user.name','Gen V1'],['user.email','gen-v1@localhost']]as const){
      try{if(!(await git(['config','--get',key])).trim())throw new Error('unset');}
@@ -669,7 +562,7 @@ export class ProjectTools{
    // cap is never silently missed. The section shows "Showing 50 of N".
    for(const entry of entries.slice(0,50)){const detail=await this.stashFiles(git,entry.oid);list.push({...entry,files:detail.files,filesTruncated:detail.truncated});}
    return{stashRevision:hash(entries.map(entry=>entry.oid).join('\n')),entries:list,total:entries.length,gitWrite:managed??false};
-  },undefined,{worktree:false}));
+  },{worktree:false}));
  }
  async context(projectId:string,threadId?:string):Promise<ProjectContext>{
   const admitted=await this.binding(projectId,threadId),project=admitted.project,captured=threadId?storedWorkspaceCustodyThread(this.store,threadId):undefined,threadRevision=captured?threadNavigationRevision(captured):undefined;
@@ -714,17 +607,7 @@ export class ProjectTools{
  terminalDirectoryStamp(_projectId:string,binding:{project:ProjectSummary;workspace?:WorkspaceBinding}):string{
   return this.filesBindingId(binding);
  }
- async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async manifest=>{const entry=manifest.find(item=>item.path===target),data=await readBoundFile(target,1024*1024,entry?{dev:entry.dev,ino:entry.ino,size:entry.size}:undefined),binary=data.includes(0),result:{text:string|null;binary:boolean;sha256:string;bindingId:string;edit?:ManualEditFileStateV1;lineAttribution:LineAttributionPreview}={text:binary?null:data.toString('utf8'),binary,sha256:hash(data),bindingId,lineAttribution:this.attributionPreview(projectId,threadId,relative(path,resolved),entry,data)};if(capabilityEnabled('workspace.manualEditV1'))result.edit=manualEditState(relativePath,data,binary);return result;});}
- private lineAttributionHost?:LineAttributionHost;
- private lineAttributionCustody(){return this.lineAttributionHost??=new LineAttributionHost(this.store,{binding:(projectId,threadId)=>this.binding(projectId,threadId),exclusive:(key,action)=>this.exclusive(key,action),withGitOperation:(projectId,threadId,write,action,requestSignal)=>this.withGitOperation(projectId,threadId,write,action,requestSignal),gitExecutable:()=>this.gitExecutable(),gitSegment,parsePath:value=>pathName.parse(value)});}
- /** Preview metadata: text shape only. The proof binds the guarded read's identity and bytes. */
- private attributionPreview(projectId:string,threadId:string|undefined,relativePath:string,entry:{dev:string;ino:string;size:number}|undefined,data:Buffer):LineAttributionPreview{
-  return this.lineAttributionCustody().attributionPreview(projectId,threadId,relativePath,entry,data);
- }
- /** Stop waiting at the deadline, but retain admission until queued or running work has cleaned up. */
- async fileLineAttribution(projectId:string,input:LineAttributionRequest,requestSignal?:AbortSignal):Promise<LineAttributionResult>{
-  return this.lineAttributionCustody().fileLineAttribution(projectId,input,requestSignal);
- }
+ async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async manifest=>{const entry=manifest.find(item=>item.path===target),data=await readBoundFile(target,1024*1024,entry?{dev:entry.dev,ino:entry.ino,size:entry.size}:undefined),binary=data.includes(0),result:{text:string|null;binary:boolean;sha256:string;bindingId:string;edit?:ManualEditFileStateV1}={text:binary?null:data.toString('utf8'),binary,sha256:hash(data),bindingId};if(capabilityEnabled('workspace.manualEditV1'))result.edit=manualEditState(relativePath,data,binary);return result;});}
  // Manual edit save (issue #1344): SHA-256 precondition + guarded atomic replace.
  // Mirrors the file.replace write sequence in packages/capabilities/index.ts.
  async saveFile(projectId:string,threadId:string|undefined,relativePath:string,text:string,expectedSha256:string,preWrite?:(preimage:Buffer,identity:Identity)=>Promise<void>){
@@ -768,79 +651,6 @@ export class ProjectTools{
   return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{
    const info=await stat(resolved);
    return{path:resolved,kind:info.isDirectory()?'directory':'file',openable:info.isDirectory()||!desktopOpenBlocked(basename(resolved))};
-  });
- }
- async githubFileLink(projectId:string,threadId:string|undefined,relativePath:string,sha256:string):Promise<GitHubFileLink>{
-  const bound=await this.binding(projectId,threadId),root=resolve(bound.path),unvalidated=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,unvalidated);
-  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
-  // targetOffset is validated above as a non-escaping root-relative path; re-derive the
-  // operative path from it so every filesystem sink below uses only validated components.
-  const target=join(root,targetOffset);
-  let resolved:string|null=null;
-  try{resolved=await realpath(target);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-  if(resolved!==null&&(!inside(bound.path,resolved)||gitSegment(relative(bound.path,resolved))||gitSegment(relativePath)))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
-  let enrolledOrigin:string|undefined;
-  if(!bound.workspace){
-   try{const dot=await lstat(join(bound.path,'.git'));if(!dot.isDirectory()||dot.isSymbolicLink())return{state:'unavailable',reason:'no-origin'};}
-   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return{state:'unavailable',reason:'no-origin'};throw error;}
-  }
-  return this.exclusive(projectId,async()=>{
-   if(!bound.workspace)enrolledOrigin=(await importGitFamily(this.store,projectId,bound.path,bound.workspace,this.gitExecutable(),new AbortController().signal)).origin;
-   return this.withGitOperation(projectId,threadId,false,async(metadata,worktree,signal)=>{
-   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,worktree,args,signal);
-   try{
-    let origin:string;try{origin=(await git(['config','--get','remote.origin.url'])).trim();}catch{return{state:'unavailable',reason:'no-origin'};}
-    const parsed=parseGitHubOrigin(origin);
-    if(!parsed)return{state:'unavailable',reason:'origin-not-github'};
-    let head:string;try{head=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
-    let symbolic:string;try{symbolic=(await git(['rev-parse','--symbolic-full-name','HEAD'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
-    if(symbolic==='HEAD')return{state:'unavailable',reason:'detached-head'} as GitHubFileLink;
-    const branch=symbolic.startsWith('refs/heads/')?symbolic.slice('refs/heads/'.length):symbolic;
-    const listing=await git(['config','--list','--null']),config:{remote?:string;merge?:string}={};
-    for(const entry of listing.split('\0')){const line=entry.split('\n'),name=line[0]??'',value=line.slice(1).join('\n');
-     if(name==='branch.'+branch+'.remote')config.remote=value;else if(name==='branch.'+branch+'.merge')config.merge=value;}
-    const resolution=upstreamRef(branch,config);
-    if('reason' in resolution)return{state:'unavailable',reason:resolution.reason,detail:{branch}};
-    const upstreamBranch=resolution.ref.slice('refs/remotes/origin/'.length);
-    let upstreamOid:string|undefined;
-    for(const row of (await git(['for-each-ref','--format=%(refname)%00%(objectname)','refs/remotes/origin/'])).split('\n')){
-     const[refname,oid]=row.split('\0');if(refname===resolution.ref&&oid)upstreamOid=oid;}
-    if(!upstreamOid)return{state:'unavailable',reason:'no-upstream',detail:{branch}};
-    if(!bound.workspace){
-     const enrolled=enrolledOrigin?parseGitHubOrigin(enrolledOrigin):null;
-     let provenance=!!enrolled&&enrolled.owner.toLowerCase()===parsed.owner.toLowerCase()&&enrolled.repo.toLowerCase()===parsed.repo.toLowerCase();
-     if(!provenance)try{
-      const times=JSON.parse((await readBoundFile(join(metadata,'harness-metadata-times.json'),4096)).toString('utf8')) as {config?:number;fetch_head?:number};
-      if(typeof times.config==='number'&&typeof times.fetch_head==='number'&&times.fetch_head>=times.config){
-       const fetchHead=(await readBoundFile(join(metadata,'FETCH_HEAD'),64*1024)).toString('utf8');
-       provenance=fetchHeadProvesUpstream(fetchHead,upstreamOid,upstreamBranch,origin);
-      }
-     }catch{provenance=false;}
-     if(!provenance)return{state:'unavailable',reason:'no-upstream',detail:{branch,upstream:resolution.refname}};
-    }
-    const ahead=(await git(['rev-list','--max-count=1',upstreamOid+'..'+head])).trim();
-    if(ahead)return{state:'unavailable',reason:'not-on-upstream',detail:{branch,commit:head.slice(0,7),upstream:resolution.refname}};
-    const tree=await git(['--literal-pathspecs','ls-tree','-z','--full-tree',head,'--',relativePath]);
-    let entryOid:string|undefined,entryMode:string|undefined;
-    for(const row of tree.split('\0')){const meta=row.split('\t');if(meta.length===2&&meta[1]===relativePath){const parts=meta[0]!.split(' ');entryMode=parts[0];entryOid=parts[2];}}
-    if(!entryOid||resolved===null)return{state:'unavailable',reason:'untracked'};
-    if(entryMode==='120000'||entryMode==='160000')return{state:'unavailable',reason:'not-regular-file'};
-    const bytes=await withPathGuard([{path:target,leaf:true,readOnly:true}],signal,()=>readBoundFile(target,1024*1024));
-    if(hash(bytes)!==sha256.toLowerCase())return{state:'unavailable',reason:'preview-stale'};
-    if(bytes.includes(0))return{state:'unavailable',reason:'binary'};
-    if(!Buffer.from(bytes.toString('utf8'),'utf8').equals(bytes))return{state:'unavailable',reason:'not-utf8'};
-    if(gitBlobId(bytes)!==entryOid)return{state:'unavailable',reason:'changed'};
-    const headNow=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim(),originNow=(await git(['config','--get','remote.origin.url'])).trim();
-    let upstreamNow:string|undefined;
-    for(const row of (await git(['for-each-ref','--format=%(refname)%00%(objectname)','refs/remotes/origin/'])).split('\n')){
-     const[refname,oid]=row.split('\0');if(refname===resolution.ref&&oid)upstreamNow=oid;}
-    if(headNow!==head||upstreamNow!==upstreamOid||originNow!==origin)return{state:'unavailable',reason:'changed-during-check'};
-    return{state:'ready',url:githubBlobUrl(parsed.owner,parsed.repo,head,relativePath),commit:head,repository:parsed.owner+'/'+parsed.repo,upstream:resolution.refname,path:relativePath};
-   }catch(error){
-    if(error instanceof HarnessError&&['CAPABILITY_DENIED','NOT_FOUND','PROJECT_NOT_CONNECTED','CANCELLED','UNSUPPORTED_PATH','RESOURCE_LIMIT'].includes(error.code))throw error;
-    return{state:'unavailable',reason:'check-failed'};
-   }
-   });
   });
  }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}

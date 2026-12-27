@@ -1210,7 +1210,6 @@ class AutomaticContainmentFixture(unittest.TestCase):
             spec.loader.exec_module(module)
             return module
         self.protection = load("automatic_protection_fixture", "compaction_protection.py")
-        self.checkpoint = load("automatic_checkpoint_fixture", "memory_checkpoint.py")
         class Compressor:
             def prune_tool_results_only(self, messages, **kwargs):
                 return messages[1:], 1
@@ -1335,26 +1334,6 @@ class AutomaticContainmentFixture(unittest.TestCase):
                 finally:
                     self.binding["ctx"][key] = original
         self.assertEqual(self.receipts, [])
-
-    def test_m05_checkpoint_remains_outermost_and_failure_never_reaches_compaction(self):
-        order = []
-        def persist(request):
-            order.append("checkpoint")
-            return {"apiVersion": 2, "requestId": request["requestId"], "checkpointId": "receipt", "digest": "a" * 64, "persisted": True}
-        self.receipts = order
-        with self.scope(), self.checkpoint.native_memory_checkpoint(self.agent, {"apiVersion": 2, "required": True}, self.binding, persist, lambda: None, {"apiVersion": 2, "hostOwned": True}):
-            self.assertIs(self.agent._compress_context(self.messages, "system")[0], self.messages)
-        self.assertEqual(order[0], "checkpoint")
-        self.assertEqual(order[1]["status"], "REFUSED")
-        order.clear()
-        def fail(request):
-            order.append("checkpoint failed")
-            raise RuntimeError("persistence denied")
-        with self.scope(), self.checkpoint.native_memory_checkpoint(self.agent, {"apiVersion": 2, "required": True}, self.binding, fail, lambda: None, {"apiVersion": 2, "hostOwned": True}):
-            with self.assertRaisesRegex(RuntimeError, "persistence denied"):
-                self.agent._compress_context(self.messages, "system")
-        self.assertEqual(order, ["checkpoint failed"])
-        self.assertNotIn("_compress_context", vars(self.agent))
 
 
 class WorkerControlPlaneFixture(unittest.TestCase):
@@ -2156,15 +2135,6 @@ class WorkerFixture(unittest.TestCase):
         failure = self.request("agent.compact", compact, error_code="ProtectionError")
         self.assertIn("PROTECTION_LIMIT", failure["message"])
         self.assertEqual(self.host_calls, calls)
-        self.assertEqual(self.request("agent.history", {})["messages"], source["messages"])
-        self.assertFalse(Path(params["sessionPath"] + ".history-" + source["historySha256"] + ".json").exists())
-
-    def test_m04_required_checkpoint_failure_blocks_protected_summary_and_archive(self):
-        params, source, _plan, compact = self.protected_compaction_fixture()
-        compact["memoryCheckpoint"] = {"apiVersion": 2, "required": True}
-        calls = len(self.host_calls)
-        self.request("agent.compact", compact, error_code="RuntimeError")
-        self.assertEqual(self.host_calls[calls:], ["$memory.checkpoint"])
         self.assertEqual(self.request("agent.history", {})["messages"], source["messages"])
         self.assertFalse(Path(params["sessionPath"] + ".history-" + source["historySha256"] + ".json").exists())
 

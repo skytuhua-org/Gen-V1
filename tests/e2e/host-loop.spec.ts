@@ -1,15 +1,10 @@
-import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { connect } from 'node:net';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
-import { join } from 'node:path';
 import type { Frame, Page, TestInfo } from '@playwright/test';
-import { AFTER, BEFORE, browserCommand, documentSpec, evidence, FIXTURE_LABEL, grantFixtureFile, HOST_LAUNCH_TOKEN, HOST_URL, openHost, sendFixture, test, expect } from '../host-fixture.ts';
+import { AFTER, BEFORE, browserCommand, documentSpec, evidence, FIXTURE_LABEL, grantFixtureFile, HOST_URL, openHost, sendFixture, test, expect } from '../host-fixture.ts';
 import { GENERATED_APPS_ENABLED } from '../../packages/core/widgets.ts';
-import { agentResultJsonSchemaFor } from '../../packages/contracts/agent-work.ts';
-import type { AgentWorkV1 } from '../../packages/contracts/agent-work.ts';
-import type { DataRecord } from '../../packages/contracts/index.ts';
 
 // Integration verification only. No route interception, mocked fetch/EventSource,
 // real-provider calls, user projects, production setup data, or shell effects.
@@ -78,68 +73,6 @@ async function bounded<T>(promise: Promise<T>, label: string, milliseconds = 300
   try { return await Promise.race([promise, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error(`${label} did not respond within ${milliseconds}ms`)), milliseconds); })]); }
   finally { clearTimeout(timer); }
 }
-
-test.describe('scripted typed agent work', () => {
-  test.use({ scriptedTypedChild: true });
-
-  test('starts one authorized read-only child and reopens its reported result', async ({ page, host }) => {
-    await openHost(page);
-    await sendFixture(page, 'document');
-    const parent = host.runtime.activeRunContext!;
-    expect(host.runtime.deliveries).toHaveLength(1);
-
-    const unselected = join(host.folder, 'unselected.txt');
-    await writeFile(unselected, 'Unselected fixture resource.', { flag: 'wx' });
-    for (const path of [host.sourceFile, unselected]) {
-      const grant = await browserCommand(page, 'resource.grant', { kind: 'file', path, writable: true }, parent.threadId);
-      expect(grant.status).toBe(200);
-    }
-    const selected = host.snapshot().resources.find(resource => resource.label === 'evidence-ledger.md')!;
-    expect(selected).toMatchObject({ threadId: parent.threadId, writable: true });
-
-    const id = randomUUID();
-    const admitted = await browserCommand(page, 'agentWork.admit', {
-      commandId: id, workId: randomUUID(), childThreadId: randomUUID(), role: 'PLAN_READ', prompt: 'Summarize the selected fixture evidence.',
-      grantSubset: [selected.id], budget: { tokens: 100, ms: 60_000 }, expectedOutputSchema: agentResultJsonSchemaFor('PLAN_READ'),
-    }, parent.threadId, id);
-    expect(admitted.status, JSON.stringify(admitted.body)).toBe(200);
-    const admissions = host.commands.filter(command => command.type === 'agentWork.admit');
-    expect(admissions).toHaveLength(1);
-    const command = admissions[0]!;
-    expect(command).toMatchObject({ threadId: parent.threadId, payload: {
-      commandId: command.id, role: 'PLAN_READ', grantSubset: [selected.id], budget: { tokens: 100, ms: 60_000 },
-    } });
-    const workId = String(command.payload.workId);
-    const running = host.store.get<AgentWorkV1>('agentWork', workId);
-    expect(running).toMatchObject({ parentOwner: parent, childOwner: {
-      threadId: command.payload.childThreadId, runId: expect.any(String), epoch: 1,
-    }, role: 'PLAN_READ', state: 'RUNNING', budget: { tokens: 100, ms: 60_000 } });
-    expect(host.typedChildStarts).toEqual([{
-      workId, ctx: running!.childOwner, inputId: `start:${workId}`, grants: [{ id: selected.id, writable: false }],
-    }]);
-    const child = host.typedChildStarts[0]!;
-    const output = { outcome: 'COMPLETED', summary: 'Recorded one local planning observation.', evidenceRefs: [], requirementIds: ['fixture-requirement'] };
-    const reported = await host.service.agentWork.invokeTool(workId, child.ctx, { name: 'agent_result', args: { output } }) as AgentWorkV1;
-    expect(reported).toMatchObject({ state: 'COMPLETED_REPORTED', revision: 3, outputRef: { id: expect.any(String), revision: 1 } });
-    const outputRef = reported.outputRef!;
-
-    await host.restart();
-    expect(host.store.all<AgentWorkV1>('agentWork', parent.threadId)).toEqual([reported]);
-    expect(host.store.all<DataRecord>('data', parent.threadId).filter(record => record.provenance === 'harness:agent-output'))
-      .toEqual([expect.objectContaining({ ...outputRef, value: output })]);
-    expect(host.service.agentWork.budgetLedger()).toMatchObject({
-      admitted: 1, completed: 1, reservedTokens: 0, reservedMs: 0, spentTokens: 100, spentMs: 60_000,
-    });
-    const bootstrap = await page.request.get(HOST_URL + '/api/bootstrap', { headers: { 'x-harness-launch': HOST_LAUNCH_TOKEN } });
-    expect(bootstrap.ok()).toBe(true);
-    const reopened = await page.request.get(`${HOST_URL}/api/agent-work/output?taskId=${parent.threadId}&workId=${workId}`);
-    expect(reopened.ok()).toBe(true);
-    expect(await reopened.json()).toMatchObject({
-      workId, outputRef, output, reportedOutcome: 'COMPLETED', verification: 'REPORTED_UNVERIFIED', outputStatus: 'current', lateArtifacts: 0,
-    });
-    expect(host.typedChildStarts).toHaveLength(1);
-  });
-});
 
 test('actual create/send, cookies/CSRF/SSE and structured host autosave survive reload', async ({ page, host }, info) => {
   const started = performance.now();
@@ -330,8 +263,6 @@ test('generated app validates mount tickets, source/channel/current nonce/state;
   expect(await frame.evaluate(() => location.origin)).toBe('http://localhost:4338');
   const replay = await page.request.get(firstUrl!); expect(replay.status()).toBe(403);
   const ticketless = await page.request.get(`http://localhost:4338/widget/${artifact.id}/${artifact.revision}`); expect(ticketless.status()).toBe(403);
-  const sourceResponse = await page.request.get(`${HOST_URL}/api/artifacts/${artifact.id}/source`);
-  expect(sourceResponse.ok()).toBe(true); expect(await sourceResponse.text()).toContain('window.harness');
   expect(await frame.evaluate(() => typeof (window as unknown as { harness?: unknown }).harness)).toBe('undefined');
   const frameHandle = await iframe.elementHandle();
   await iframe.evaluate(element => Object.assign(window, { fixtureIframe: element }));

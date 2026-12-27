@@ -1,7 +1,7 @@
 import type {DesktopPowerState} from '../../packages/desktop-contract/index.ts';
 
 interface PowerBlockerApi {start(type:'prevent-app-suspension'):number;isStarted(id:number):boolean;stop(id:number):void}
-export interface PowerActivityRead {tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean}
+export interface PowerActivityRead {tasks:number;keepAwakeTasks:boolean}
 export interface PowerKeeperOptions {api:PowerBlockerApi;read:()=>Promise<PowerActivityRead>;onChange?:(state:DesktopPowerState)=>void;pollMs?:number;debounceMs?:number}
 export interface PowerKeeper {schedule():void;release():void;dispose():void;state():DesktopPowerState}
 
@@ -19,16 +19,14 @@ export function createPowerKeeper(options:PowerKeeperOptions):PowerKeeper {
   let activity:PowerActivityRead;
   try{activity=await read();if(disposed||observedGeneration!==generation)return;consecutiveFailures=0;}
   catch{if(disposed||observedGeneration!==generation)return;consecutiveFailures++;if(consecutiveFailures>=2){drop();publish({state:'unavailable'});}return;}
-  const tasks=activity.keepAwakeTasks&&activity.tasks>0,schedules=activity.keepAwakeSchedules&&activity.schedules>0,want=tasks||schedules;
-  if(!want){drop();publish({state:activity.tasks>0||activity.schedules>0?'idle':'off'});return;}
+  if(!activity.keepAwakeTasks||!activity.tasks){drop();publish({state:activity.tasks>0?'idle':'off'});return;}
   if(blockerId===undefined||!safeStarted()){
    drop();
    try{blockerId=api.start('prevent-app-suspension');}
    catch{drop();publish({state:'unavailable'});return;}
    if(!safeStarted()){drop();publish({state:'unavailable'});return;}
   }
-  const reason=tasks&&schedules?'both':tasks?'tasks':'schedules';
-  publish({state:'holding',reason});
+  publish({state:'holding',reason:'tasks'});
  }
  function safeStarted(){try{return blockerId!==undefined&&api.isStarted(blockerId);}catch{return false;}}
  async function drain(){if(inflight)return;inflight=true;try{while(dirty&&!disposed){dirty=false;await reconcile();}}finally{inflight=false;}}

@@ -58,7 +58,6 @@ function fakeHost(directory:string,options:{tamperArtifact?:boolean;wrongTarget?
    await writeFile(join(directory,'host',...ref.split('/')),bytes,{mode:0o600});
    return {status:200,body:{capture:{artifactRef:ref,sha256:sha256Hex(artifactPng),artifactId:'capture-1',frameDimensions:{width:800,height:600},captureScope:{kind:'TAB'}}}};
   }
-  if(path.includes('/control-observe'))return {status:200,body:{observation:{observationId:'obs-1'}}};
   if(path.includes('/control-action'))return {status:400,body:{error:{code:'CAPABILITY_DENIED',message:'This action was not consented.'}}};
   return {status:404,body:{error:{code:'NOT_FOUND',message:'unknown route'}}};
  };

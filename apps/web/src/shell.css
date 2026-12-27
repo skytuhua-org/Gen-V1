@@ -39,7 +39,7 @@
 .workspace-launcher>button:hover:not(:disabled) { background:var(--hover); }
 .workspace-launcher>button kbd { display:grid; place-items:center; min-width:22px; height:22px; margin-left:auto; border-radius:5px; background:var(--subtle); color:var(--muted); font:500 11px var(--font-sans); }
 .workspace-launcher>button:disabled { opacity:.55; cursor:not-allowed; }
-.app-shell :is(.markdown,.surface-text,.field input,.field select,.field textarea,.check-field,.disclosure-trigger,.disclosure-body,table tbody,.tree,.decision>p,.composer-input>textarea,.composer-prediction-text) { font-size:var(--interface-font-size,14px); }
+.app-shell :is(.markdown,.surface-text,.field input,.field select,.field textarea,.check-field,.disclosure-trigger,.disclosure-body,table tbody,.tree,.decision>p,.composer-input>textarea) { font-size:var(--interface-font-size,14px); }
 .app-shell :is(.thread-item-title,.new-thread) { font-size:13px; }
 .app-shell :is(.thread-item-meta,.artifact-state,.save-state,.badge,.composer-caption,.composer-caption button,.model-picker select,.pill,.resource-chip,.artifact-source>p,.artifact-source>div,.surface-tabs button,th,.code-block pre,.diff) { font-size:12px; }
 .app-shell[data-chat-width=comfortable] { --narrative-width:680px; }
@@ -259,8 +259,6 @@
 @keyframes zoom-indicator-value { from { opacity:.55; } }
 :root:is([data-motion="reduced"],[data-motion="off"]) .zoom-indicator,:root:is([data-motion="reduced"],[data-motion="off"]) .zoom-indicator-value { animation:none; }
 @media(prefers-reduced-motion:reduce) { .zoom-indicator,.zoom-indicator-value { animation:none; } }
-.verification-panel { min-width:0; max-width:100%; margin:8px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); padding:10px 12px; font-size:12px; }
-.verification-panel > header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin-bottom:8px; overflow-wrap:anywhere; }
 .message-meta { max-width:var(--narrative-width); margin-left:auto; margin-right:auto; }
 .message-user>.message-meta { max-width:min(86%,var(--narrative-width)); margin-right:0; }
 @media(prefers-reduced-motion:reduce) { .sidebar-settings-button { transition:none; } }

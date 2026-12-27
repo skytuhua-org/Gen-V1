@@ -13,7 +13,6 @@ export type { GeminiUsageContext } from './gemini-shared.ts';
 export async function openGemini(context: GeminiUsageContext, spawnProcess: typeof spawn, modelId?: string, historyOnly = false): Promise<OfficialDriver> {
   await assertGoogleLogin(context.dataDir);
   if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
-  if(context.purpose==='prediction'&&context.manifest.value.sessionId)throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions require a fresh conversation.');
   if (context.manifest.value.sessionId && !historyOnly) return (await import('./gemini-headless.ts')).openGeminiHeadless(context, spawnProcess, modelId);
   return openGeminiAcp(context, spawnProcess, modelId, historyOnly);
 }

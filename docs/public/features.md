@@ -18,8 +18,6 @@ Generated-code applications use a separate opaque worker, validated messages and
 
 Conversations, artifacts, accepted actions and saved state persist. Draft journals protect newer local edits, and revision checks retain conflicts for review. Interrupted work stays visible rather than being automatically repeated. The host keeps receipts so accepted input and completed execution remain distinct.
 
-Optional composer predictions use the selected account/model in a separate tool-free session and are off by default. **Tab** accepts a suggestion; **Escape** dismisses it. Sending remains a separate action.
-
 Any thread can be exported to a single Markdown document from the header actions or the sidebar **Options** menu (**Export as Markdown…**). The export is built from the host's complete stored thread — prompts, replies, plans, tool activity, operations and task memory — not just what is on screen. Secrets and home-directory paths are redacted, and the file saves through a native save dialog in the desktop app or a browser download on the web.
 
 ## A focused shell

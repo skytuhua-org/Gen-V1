@@ -1,7 +1,6 @@
 import {beforeEach, expect, it, vi} from 'vitest';
 import {createSharedAgentComposers, type ParentSend} from '../apps/web/src/agents-workspace/composer';
 import type {PastedText} from '../apps/web/src/pasted-text';
-import type {AgentSummary} from '../packages/contracts/agent-inventory';
 
 const records = vi.hoisted(() => new Map<string, {value: unknown; generation: string}>());
 vi.mock('../apps/web/src/journal', () => ({
@@ -70,12 +69,6 @@ it('keeps the frozen paste payload when a pending send is retried', async () => 
  await owner.submit(target);
  expect(send).toHaveBeenCalledTimes(1);
  expect(send.mock.calls[0][0].content).toBe('Frozen\n\nPasted text · 1 line\nold\nEnd pasted text');
- owner.dispose();
-});
-it('rejects pastes on a side-question composer', async () => {
- const child = {agentId: 'c', parentId: 'p', rootId: 'r', jobId: null, threadId: 'c', projectId: 'p', projectName: 'P', title: 'c', status: 'working', modelId: 'm', currentAction: null, reportedPercent: null, createdAt: '', updatedAt: '', orderKey: 'c', revision: 1, archived: false, readOnly: false, metadata: 'thread'} as AgentSummary;
- const owner = store();
- await expect(owner.addPaste(child, paste())).rejects.toThrow('unavailable');
  owner.dispose();
 });
 it('drops accepted chips but keeps additions made while the send was in flight', async () => {

@@ -1,13 +1,10 @@
 import {afterEach,describe,expect,it} from 'vitest';
-import Fastify from 'fastify';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {Store} from '../packages/storage/store.ts';
 import {Service} from '../packages/core/service.ts';
 import {buildServer} from '../apps/server/server.ts';
-import {registerPluginRoutes} from '../apps/server/plugin-routes.ts';
-import type {PluginRegistry} from '../packages/plugins/host.ts';
 import type {RuntimeAdapter} from '../packages/contracts/index.ts';
 
 const cleanups:(()=>Promise<void>)[]=[];
@@ -84,19 +81,5 @@ describe('hook routes',()=>{
    const denied=await app.inject({method,url:'/api/hooks',headers:{host:headers.host}});
    expect(denied.statusCode).toBe(401);
   }
- });
- it('cannot be reached through plug-in RPC',async()=>{
-  const app=Fastify();cleanups.push(async()=>{await app.close();});
-  const seen:string[]=[];
-  const registry={dispatch:async(_id:string,operation:string)=>{seen.push(operation);throw Error('private secret');}} as unknown as PluginRegistry;
-  registerPluginRoutes(app,registry,'http://127.0.0.1:4317');
-  for(const operation of ['hooks.save','hooks.read','/api/hooks']){
-   const denied=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation,input:{}}});
-   // Rejected before reaching any hook store or runner: invalid operation
-   // names fail schema (400) and valid-looking ones fail dispatch (503).
-   expect([400,503]).toContain(denied.statusCode);
-   expect(denied.body).not.toContain('private secret');
-  }
-  expect(seen).not.toContain('/api/hooks');
  });
 });

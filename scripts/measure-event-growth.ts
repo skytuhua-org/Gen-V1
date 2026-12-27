@@ -82,11 +82,11 @@ for (const events of targets) {
       events: (store.db.prepare('SELECT COUNT(*) c FROM events').get() as { c: number }).c,
       receipts: (store.db.prepare('SELECT COUNT(*) c FROM receipts').get() as { c: number }).c,
     };
-    // Full scan as read-sync does: 500-row pages from seq 0.
+    // Full scan: 500-row pages from seq 0.
     const scanAll = ms(() => { let scanned = 0; for (;;) { const batch = store.eventsAfter(scanned, 500); if (!batch.length) break; scanned = batch.at(-1)!.seq; } });
     const timings = {
       'eventsAfter(0,500)': ms(() => store.eventsAfter(0, 500)),
-      'read-sync full scan': scanAll,
+      'event full scan': scanAll,
       'retentionFloor (MIN seq)': ms(() => store.db.prepare('SELECT MIN(seq) f FROM events').get()),
       'snapshot()': ms(() => store.snapshot()),
       'visibleEntities archived scan': ms(() => store.db.prepare('SELECT id,body FROM entities WHERE kind=?').all('archivedThread')),
@@ -106,7 +106,7 @@ for (const events of targets) {
       bytes: dirSize(dir),
       timingsMs: {
         'eventsAfter(0,500)': ms(() => store.eventsAfter(0, 500)),
-        'read-sync full scan': ms(() => { let scanned = 0; for (;;) { const batch = store.eventsAfter(scanned, 500); if (!batch.length) break; scanned = batch.at(-1)!.seq; } }),
+        'event full scan': ms(() => { let scanned = 0; for (;;) { const batch = store.eventsAfter(scanned, 500); if (!batch.length) break; scanned = batch.at(-1)!.seq; } }),
         'retentionFloor (MIN seq)': ms(() => store.retentionFloor()),
         'snapshot()': ms(() => store.snapshot()),
       },

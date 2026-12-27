@@ -19,7 +19,7 @@ const executionThreadSchema = z.looseObject({
   sessionPath: z.string().nullable().optional(), accountId: z.string().nullable().optional(), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
   status: z.string().optional(), mode: z.enum(['plan', 'build']).optional(), kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(), thinkingLevel: z.string().nullable().optional(),
 });
-export function checkedExecutionThread(value: unknown): Thread {
+function checkedExecutionThread(value: unknown): Thread {
   return checkedExecutionState(executionThreadSchema, value) as unknown as Thread;
 }
 export function storedExecutionThread(store: Store, threadId: string): Thread | null {
@@ -123,21 +123,6 @@ export function storedProjectTrustEnvelope(store: Store, trustId: string): { rev
   return envelope;
 }
 
-const compactionBindingStateSchema = z.looseObject({
-  generation: z.number().int().nonnegative(), modelId: z.string().min(1), accountId: z.string().nullable(), workspaceId: z.string().min(1),
-  instructionDigest: z.string().min(1), toolRegistryDigest: z.string().min(1), sourceCut: z.string().min(1),
-});
-const compactionAttemptStateSchema = z.looseObject({
-  id: z.string().min(1), threadId: z.string().min(1), ownerKey: z.string().min(1),
-  metadata: z.looseObject({ version: z.literal(1), candidateId: z.string().min(1), binding: compactionBindingStateSchema, summaryRef: z.string().nullable().optional(), sourceInterval: z.unknown().optional(), usageObservationRef: z.string().nullable().optional() }),
-  candidate: z.looseObject({ binding: compactionBindingStateSchema, retained: z.array(z.string()), toolPairs: z.array(z.looseObject({ call: z.string(), result: z.string() })), status: z.enum(['PREPARING', 'READY', 'DISCARDED', 'APPLIED', 'FAILED']) }),
-});
-export function checkedCompactionAttempt<T>(value: unknown): T {
-  return checkedExecutionState(compactionAttemptStateSchema, value) as T;
-}
-export function parseExecutionJson(body: string): unknown {
-  return executionJson(body);
-}
 export function storedExecutionValue(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
   return executionRow(store, kind, id);
 }

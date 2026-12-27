@@ -24,7 +24,6 @@ it('accepts well-formed responses for the guarded endpoints', async () => {
     if (path === '/api/commands') return Response.json({commandId: 'c1', eventSeq: 2, result: {ok: true}});
     if (path.endsWith('/mount')) return Response.json({url: 'http://localhost:4318/widget/a/1?ticket=t#token=tok&mountId=m', token: 'tok', mountId: 'm', revision: 1});
     if (path.includes('/credentials/')) return Response.json({present: true, version: 3, expiresAt: null});
-    if (path === '/api/composer-prediction') return Response.json({suggestion: 'hi', replyId: 'r', modelId: 'm'});
     if (path === '/api/models') return Response.json({models: [{id: 'm', provider: 'p', name: 'Model'}]});
     if (path.endsWith('/tree')) return Response.json({path: '', entries: [{name: 'a', path: 'a', kind: 'file', bytes: 1}], truncated: false});
     if (path.endsWith('/messages')) return Response.json({messages: [{id: 'x', threadId: 't', role: 'assistant', content: 'c', createdAt: 'now', runId: null}], truncated: 0});
@@ -37,7 +36,6 @@ it('accepts well-formed responses for the guarded endpoints', async () => {
   await expect(api.command('noop')).resolves.toMatchObject({commandId: 'c1'});
   await expect(api.getWidgetMount('a')).resolves.toMatchObject({mountId: 'm'});
   await expect(api.getCredentialSlot({artifactId: 'a', threadId: 't', revision: 1}, 'key')).resolves.toMatchObject({present: true});
-  await expect(api.getComposerPrediction({threadId: 't', replyId: 'r', modelId: 'm'}, new AbortController().signal)).resolves.toMatchObject({replyId: 'r'});
   await expect(api.getModels()).resolves.toMatchObject({models: [{id: 'm'}]});
   await expect(api.getResourceTree('r')).resolves.toMatchObject({truncated: false});
   await expect(api.getThreadMessages('t')).resolves.toMatchObject({truncated: 0});
@@ -74,20 +72,6 @@ it('accepts supported partial pre-ledger usage rows while preserving their shape
   await expect(api.getSnapshot()).resolves.toMatchObject({usage: {t: {inputTokens: 3}}});
 });
 
-it('preserves composer enhancement usage in the first-party API helper', async () => {
-  const body = {draft: 'improved', usedProjectContext: true, usage: {inputTokens: 20, outputTokens: 8, cacheReadTokens: 12, cacheWriteTokens: 2, cost: 0.001}};
-  route('/api/composer-enhance', body);
-  const api = await import('../apps/web/src/api.ts');
-  await expect(api.postComposerEnhance({draft: 'original', target: {kind: 'new', modelId: 'openai/model'}}, new AbortController().signal)).resolves.toEqual(body);
-});
-
-it('preserves composer prediction usage in the first-party API helper', async () => {
-  const body = {suggestion: 'next', replyId: 'r', modelId: 'm', usage: {inputTokens: 18, outputTokens: 5, cacheReadTokens: 11, cacheWriteTokens: 2, cost: 0.001}};
-  route('/api/composer-prediction', body);
-  const api = await import('../apps/web/src/api.ts');
-  await expect(api.getComposerPrediction({threadId: 't', replyId: 'r', modelId: 'm'}, new AbortController().signal)).resolves.toEqual(body);
-});
-
 it.each([
   ['snapshot missing collections', '/api/snapshot', {seq: 1}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
   ['snapshot non-numeric seq', '/api/snapshot', {...snapshotBody, seq: 'x'}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
@@ -103,9 +87,6 @@ it.each([
   ['widget mount foreign origin', '/mount', {url: 'https://evil.example/widget/a/1#token=t&mountId=m', token: 't', mountId: 'm', revision: 1}, (api: typeof import('../apps/web/src/api.ts')) => api.getWidgetMount('a')],
   ['widget mount missing token', '/mount', {url: 'http://localhost:4318/widget/a/1', mountId: 'm', revision: 1}, (api: typeof import('../apps/web/src/api.ts')) => api.getWidgetMount('a')],
   ['credential metadata bad version', '/credentials/key', {present: true, version: -1, expiresAt: null}, (api: typeof import('../apps/web/src/api.ts')) => api.getCredentialSlot({artifactId: 'a', threadId: 't', revision: 1}, 'key')],
-  ['prediction missing model', '/api/composer-prediction', {suggestion: null, replyId: 'r'}, (api: typeof import('../apps/web/src/api.ts')) => api.getComposerPrediction({threadId: 't', replyId: 'r', modelId: 'm'}, new AbortController().signal)],
-  ['enhancement malformed usage', '/api/composer-enhance', {draft: 'x', usedProjectContext: true, usage: {inputTokens: '20'}}, (api: typeof import('../apps/web/src/api.ts')) => api.postComposerEnhance({draft: 'x', target: {kind: 'new', modelId: 'm'}}, new AbortController().signal)],
-  ['prediction malformed usage', '/api/composer-prediction', {suggestion: null, replyId: 'r', modelId: 'm', usage: {cacheReadTokens: '11'}}, (api: typeof import('../apps/web/src/api.ts')) => api.getComposerPrediction({threadId: 't', replyId: 'r', modelId: 'm'}, new AbortController().signal)],
   ['models entry missing name', '/api/models', {models: [{id: 'm', provider: 'p'}]}, (api: typeof import('../apps/web/src/api.ts')) => api.getModels()],
   ['resource entry bad kind', '/tree', {path: '', entries: [{name: 'a', path: 'a', kind: 'symlink', bytes: 1}], truncated: false}, (api: typeof import('../apps/web/src/api.ts')) => api.getResourceTree('r')],
   ['message bad role', '/messages', {messages: [{id: 'x', threadId: 't', role: 'system', content: 'c', createdAt: 'n', runId: null}], truncated: 0}, (api: typeof import('../apps/web/src/api.ts')) => api.getThreadMessages('t')],

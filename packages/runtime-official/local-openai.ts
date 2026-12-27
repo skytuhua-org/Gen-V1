@@ -16,26 +16,6 @@ const maxTokens = (env: NodeJS.ProcessEnv) => {
   return value;
 };
 
-const extractionSourceRefSchema = { type: 'string', maxLength: 8 };
-const extractionResponseFormat = {
-  type: 'json_schema',
-  json_schema: {
-    name: 'project-memory-extraction', strict: true,
-    schema: {
-      type: 'array', maxItems: 16,
-      items: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          kind: { type: 'string', enum: ['DECISION', 'CONSTRAINT', 'PROCEDURE', 'FACT', 'PREFERENCE', 'UNRESOLVED_WORK'] },
-          text: { type: 'string' }, sourceRefs: { type: 'array', minItems: 1, maxItems: 8, items: extractionSourceRefSchema },
-          scope: { type: 'string', enum: ['PROJECT'] }, state: { type: 'string', enum: ['PROPOSED'] },
-          expiresAt: { type: ['string', 'null'] }, sensitivity: { type: 'string', enum: ['NORMAL', 'SENSITIVE'] },
-        },
-        required: ['kind', 'text', 'sourceRefs'],
-      },
-    },
-  },
-};
 const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
 const record = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
@@ -121,11 +101,11 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
       { role: 'user', content: text },
     ];
     const tokenBudget = maxTokens(env);
-    const shortCompletion = context.purpose === 'prediction' || context.purpose === 'context-auxiliary';
+    const shortCompletion = context.purpose === 'context-auxiliary';
     const value = await readJson(base + '/chat/completions', {
       method: 'POST', redirect: 'error', cache: 'no-store', signal: controller.signal,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: modelId, messages, stream: false, temperature: 0, max_tokens: shortCompletion ? Math.min(tokenBudget, 64) : tokenBudget, ...(context.purpose === 'memory-extraction' ? { response_format: extractionResponseFormat } : {}), ...(env.GEN_LOCAL_OPENAI_DISABLE_THINKING === '1' ? { chat_template_kwargs: { enable_thinking: false } } : {}) }),
+      body: JSON.stringify({ model: modelId, messages, stream: false, temperature: 0, max_tokens: shortCompletion ? Math.min(tokenBudget, 64) : tokenBudget, ...(env.GEN_LOCAL_OPENAI_DISABLE_THINKING === '1' ? { chat_template_kwargs: { enable_thinking: false } } : {}) }),
     });
     if (!record(value) || !Array.isArray(value.choices) || !record(value.choices[0])) throw new HarnessError('LOCAL_OPENAI_RESPONSE_INVALID', 'The local model endpoint returned no completion choice.');
     const choice = value.choices[0];

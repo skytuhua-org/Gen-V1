@@ -54,7 +54,6 @@ async function host(page: Page, snapshot: Snapshot) {
     if (path === '/api/snapshot') return route.fulfill({ json: snapshot });
     if (path === '/api/workspace') return route.fulfill({ json: { state: {version: 1, revision: 1, activeCanvasId: 'workspace', canvases: [{id: 'workspace', name: 'Workspace', preset: 'workspace', version: 1, panels: [], filter: 'active', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}, projects: [] } });
     if (path === '/api/shell-settings') return route.fulfill({ json: snapshot.settings });
-    if (path === '/api/plugins') return route.fulfill({ json: { plugins: [] } });
     if (path !== '/api/commands') return route.fulfill({ status: 404 });
     const cmd = route.request().postDataJSON() as HostCommand; commands.push(cmd);
     let result: unknown = {};

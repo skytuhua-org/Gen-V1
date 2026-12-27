@@ -4,6 +4,7 @@ import { sha256Hex } from '../packages/core/hash.ts';
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Service } from "../packages/core/service.ts";
+import { recordingRuntime } from "./fixtures/synthetic-runtime.ts";
 import { Store } from "../packages/storage/store.ts";
 import type { RuntimeAdapter, RuntimeCallbacks, RunContext, StartRun, ArtifactRecord, Thread } from "../packages/contracts/index.ts";
 const cleanups: (() => Promise<void>)[] = [];
@@ -212,6 +213,31 @@ describe("thread and UI integrity",()=>{
   const grant=await x.send("resource.grant",{path:file,kind:"file"},x.threadId) as {result:{id:string}};
   expect(await x.service.resolveResource(x.threadId,grant.result.id)).toBe(file);
   await expect(x.send("resource.grant",{path:join(x.base,"state","harness.sqlite"),kind:"database"},x.threadId)).rejects.toMatchObject({code:"CAPABILITY_DENIED"});
+ });
+ it("reopens retired job and history records without reading their payloads or replaying commands",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"harness-legacy-")), seed=new Store(dir);
+  const kinds=[
+   'backgroundWork','backgroundOutput','backgroundAdvisory','backgroundExitReceipt','backgroundIdleOptIn',
+   'backgroundOccurrence','backgroundOccurrenceBackfill','backgroundWakeup','backgroundAdmission','humanStep','humanAnswerReceipt',
+   'intakeConfig','intakeRecord','intakeApprovalClaim','intakeDelivery','sessionBranch','sessionCapture',
+   'importedConversation','importIndex','importReceipt','importStaging',
+  ];
+  const commands=['background.command.start','intake.approve','session.branch','historyImport.commit','operation.foregroundTransfer']
+   .map(type=>({id:crypto.randomUUID(),type,threadId:'legacy',payload:{}}));
+  const records=kinds.map(kind=>({kind,body:kind==='backgroundWakeup'?'{malformed':'{ "legacy": true }'}));
+  try{
+   const insert=seed.db.prepare("INSERT INTO entities(kind,id,thread_id,body) VALUES(?,'legacy-row','legacy',?)");
+   for(const {kind,body} of records)insert.run(kind,body);
+   for(const command of commands)seed.command(command,()=>({legacy:true}));
+  }finally{seed.close();}
+  const store=new Store(dir), {runtime,starts,followUps}=recordingRuntime(), service=new Service(store,runtime);
+  cleanups.push(async()=>{await service.dispose();store.close();rmSync(dir,{recursive:true,force:true})});
+  await service.recover();
+  expect(service.powerActivity().tasks).toBe(0);
+  for(const command of commands)await expect(service.command(command)).rejects.toMatchObject({code:"UNKNOWN_COMMAND"});
+  expect(store.db.prepare("SELECT kind,body FROM entities WHERE id='legacy-row' AND thread_id='legacy' ORDER BY rowid").all()).toEqual(records);
+  expect(starts).toEqual([]);
+  expect(followUps).toEqual([]);
  });
  it("restores interrupted tasks without model calls or auto resume",async()=>{
   const x=await setup();await x.send("message.send",{content:"Inspect",modelId:"test/model"},x.threadId);

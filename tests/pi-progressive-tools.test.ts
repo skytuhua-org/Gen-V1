@@ -76,8 +76,8 @@ describe("Pi progressive tool exposure", () => {
     const sdk = await import("@earendil-works/pi-coding-agent");
     const dir = await temp();
     const settingsManager = sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: false }, compaction: { enabled: false } });
-    const child = await createProgressiveHostResourceLoader(sdk, dir, dir, settingsManager, undefined, false, undefined, undefined, undefined, "planning_child");
-    const side = await createProgressiveHostResourceLoader(sdk, dir, dir, settingsManager, undefined, false, undefined, undefined, undefined, "side");
+    const child = await createProgressiveHostResourceLoader(sdk, dir, dir, settingsManager, undefined, false, undefined, undefined, "planning_child");
+    const side = await createProgressiveHostResourceLoader(sdk, dir, dir, settingsManager, undefined, false, undefined, undefined, "side");
     expect(child.getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
     expect(side.getSystemPrompt()).toBe(SIDE_SYSTEM_PROMPT);
   });

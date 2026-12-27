@@ -21,9 +21,9 @@ const VALID_CATEGORIES = new Set<LinuxExclusionCategory>([
 
 const PLACEHOLDER_RATIONALE = /^(triage|todo|tbd|wip|broken|fails|unknown|misc|other)\.?$/i;
 
-// Ratchet cap from #3757 reconciliation on main@420361fa8564 (58 files), minus two retired since.
+// Ratchet cap from #3757 reconciliation on main@420361fa8564 (58 files).
 // Shrink this number as Linux exclusions are retired; never grow it ad hoc.
-export const HISTORICAL_LINUX_EXCLUSION_MAX = 56;
+export const HISTORICAL_LINUX_EXCLUSION_MAX = 45;
 
 const linuxBroker = (path: string, rationale?: string): LinuxTestExclusion => ({
   path,
@@ -82,23 +82,13 @@ const triageDefect = (path: string, rationale: string): LinuxTestExclusion => ({
 });
 
 export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
-  // Native dependency: Windows sandboxed file-access broker (39 files)
+  // Native dependency: Windows sandboxed file-access broker (34 files)
   linuxBroker("tests/account-parity.test.ts"),
   linuxBroker("tests/account-profile.test.ts"),
   linuxBroker("tests/capabilities.test.ts"),
   linuxBroker("tests/checkpoint-restore-v3.test.ts"),
-  linuxBroker("tests/code-review-comparisons.test.ts"),
-  linuxBroker("tests/code-review-reader.test.ts"),
-  linuxBroker(
-    "tests/code-intelligence-integration.test.ts",
-    "Direct operation execution uses the platform file-access broker; measured Linux failure occurs outside this integration fixture.",
-  ),
   linuxBroker("tests/context7-launch-errors.test.ts"),
   linuxBroker("tests/git-metadata-guard.test.ts"),
-  linuxBroker(
-    "tests/github-file-link-tools.test.ts",
-    "Direct ProjectTools connect/prepareWorkspace uses the private managed Git family through the sandboxed file-access broker; measured Linux CAPABILITY_DENIED occurs before permalink assertions.",
-  ),
   linuxBroker("tests/github-workspace.test.ts"),
   linuxBroker("tests/hermes-client.test.ts"),
   linuxBroker("tests/hermes-host.test.ts"),
@@ -110,26 +100,18 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
   linuxBroker("tests/database-inspection-staging.test.ts"),
   linuxBroker("tests/git-history.test.ts"),
   linuxBroker("tests/git-sync.test.ts"),
-  linuxBroker("tests/m05-evidence-log-bound.test.ts"),
   linuxBroker("tests/manual-edit-host.test.ts"),
   linuxBroker("tests/path-access.test.ts"),
   linuxBroker("tests/private-git-family.test.ts"),
-  linuxBroker("tests/project-search-host.test.ts"),
   linuxBroker("tests/project-tools.test.ts"),
   linuxBroker("tests/project-trust-v3.test.ts"),
   linuxBroker("tests/review-host.test.ts"),
   linuxBroker("tests/runtime-router.test.ts"),
-  linuxBroker("tests/selective-commit-v3.test.ts"),
   linuxBroker("tests/service.test.ts"),
   linuxBroker("tests/skills-integration.test.ts"),
-  linuxBroker("tests/source-workbench-host-v3.test.ts"),
   linuxBroker("tests/task-memory-recovery.test.ts"),
   linuxBroker("tests/workspace-action-outcome-routes.test.ts"),
   linuxBroker("tests/workspace-action-outcomes.test.ts"),
-  linuxBroker(
-    "tests/workspace-outcomes-lease-integration.test.ts",
-    "Real-git broker fixture (ProjectTools connect/prepareWorkspace through the sandboxed file-access broker); measured Linux CAPABILITY_DENIED at importGitFamily in run 48842262549. Platform-independent lease primitive coverage stays in tests/workspace-outcomes-lease.test.ts.",
-  ),
   linuxBroker("tests/workspace-patch-export.test.ts"),
 
   // Compatibility defect: path/permission 403/200 model (2 files)
@@ -163,14 +145,6 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
   triageDefect(
     "tests/interactive-control-decisions-v6.test.ts",
     "Measured Linux assertion mismatch in interactive control decisions suite (#1318); requires Linux-portable host assertion audit.",
-  ),
-  triageDefect(
-    "tests/rename-recovery-v3.test.ts",
-    "Measured Linux assertion mismatch in rename recovery suite (#1318); POSIX vs Windows rename/locking semantics diverge.",
-  ),
-  triageDefect(
-    "tests/rename-recovery-crash-v3.test.ts",
-    "Measured Linux assertion mismatch in crash-recovery rename suite (#1318); POSIX vs Windows rename/locking semantics diverge.",
   ),
 ];
 

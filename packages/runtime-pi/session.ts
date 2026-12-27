@@ -72,10 +72,10 @@ export function piTaskPathIdentity(input: Pick<StartRun, "threadId" | "transport
 
 export async function openTaskSession(dataDir: string, input: Pick<StartRun, "threadId" | "sessionPath" | "transportSessionId">, purpose?: ModelPurpose) {
   const sdk = await loadSdk();
-  const ephemeral = purpose === 'memory-extraction' || purpose === 'composer-enhance' || purpose === 'prediction' || purpose === 'context-auxiliary';
+  const ephemeral = purpose === 'context-auxiliary';
   const paths = taskPaths(dataDir, piTaskPathIdentity(input, purpose));
   if (ephemeral) {
-    const code = purpose === 'memory-extraction' ? 'MEMORY_EXTRACTION_SESSION_UNSUPPORTED' : purpose === 'prediction' ? 'PREDICTION_SESSION_UNSUPPORTED' : purpose === 'context-auxiliary' ? 'CONTEXT_AUXILIARY_SESSION_UNSUPPORTED' : 'ENHANCE_SESSION_UNSUPPORTED';
+    const code = 'CONTEXT_AUXILIARY_SESSION_UNSUPPORTED';
     if (input.sessionPath !== null) throw new HarnessError(code, 'This isolated purpose cannot resume or persist a native conversation.');
     return sdk.SessionManager.inMemory(paths.taskDir, input.transportSessionId ? { id: input.transportSessionId } : undefined);
   }

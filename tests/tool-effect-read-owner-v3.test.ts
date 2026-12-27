@@ -36,38 +36,32 @@ function fixture() {
   return { store, reader, thread, effect, context, update, putEffect };
 }
 
-for (const method of ['invocations', 'observations'] as const) {
-  describe(`M02 ${method} owner fence`, () => {
-    const read = (x: ReturnType<typeof fixture>, threadId = x.thread.id) => x.reader[method]({
-      threadId, scopeKey: x.context.scopeKey, ...(method === 'observations' ? { invocationId: 'inv-a' } : {}),
-    });
-    it('rejects a scope reused under a different route thread', () => {
-      const x = fixture();
-      expect(() => read(x, 'thread-b')).toThrow(expect.objectContaining({ code: 'RESYNC_REQUIRED' }));
-    });
-    it.each(['accountId', 'projectId', 'workspaceId'] as const)('revokes a changed %s binding', field => {
-      const x = fixture();
-      x.update({ [field]: 'changed' });
-      expect(() => read(x)).toThrow(expect.objectContaining({ code: 'RESYNC_REQUIRED' }));
-      x.update({});
-      expect(() => read(x)).toThrow(expect.objectContaining({ code: 'RESYNC_REQUIRED' }));
-    });
-    it('rejects a deleted owner', () => {
-      const x = fixture();
-      x.store.internal('fixture.remove', x.thread.id, () => x.store.remove('thread', x.thread.id));
-      expect(() => read(x)).toThrow(expect.objectContaining({ code: 'RESYNC_REQUIRED' }));
-    });
-    it('still permits the unchanged owner', () => {
-      expect(() => read(fixture())).not.toThrow();
-    });
-    it('does not expose a receipt from another account under a current scope', () => {
-      const x = fixture();
-      x.putEffect({ ...x.effect, owner: { ...x.effect.owner, accountBinding: 'other-account' } });
-      if (method === 'observations') {
-        expect(() => read(x)).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }));
-      } else {
-        expect(x.reader.invocations({ threadId: x.thread.id, scopeKey: x.context.scopeKey }).effects).toEqual([]);
-      }
-    });
+describe(`M02 observations owner fence`, () => {
+  const read = (x: ReturnType<typeof fixture>, threadId = x.thread.id) => x.reader.observations({
+    threadId, scopeKey: x.context.scopeKey, invocationId: 'inv-a',
   });
-}
+  it('rejects a scope reused under a different route thread', () => {
+    const x = fixture();
+    expect(() => read(x, 'thread-b')).toThrow(expect.objectContaining({ code: 'RESYNC_REQUIRED' }));
+  });
+  it.each(['accountId', 'projectId', 'workspaceId'] as const)('revokes a changed %s binding', field => {
+    const x = fixture();
+    x.update({ [field]: 'changed' });
+    expect(() => read(x)).toThrow(expect.objectContaining({ code: 'RESYNC_REQUIRED' }));
+    x.update({});
+    expect(() => read(x)).toThrow(expect.objectContaining({ code: 'RESYNC_REQUIRED' }));
+  });
+  it('rejects a deleted owner', () => {
+    const x = fixture();
+    x.store.internal('fixture.remove', x.thread.id, () => x.store.remove('thread', x.thread.id));
+    expect(() => read(x)).toThrow(expect.objectContaining({ code: 'RESYNC_REQUIRED' }));
+  });
+  it('still permits the unchanged owner', () => {
+    expect(() => read(fixture())).not.toThrow();
+  });
+  it('does not expose a receipt from another account under a current scope', () => {
+    const x = fixture();
+    x.putEffect({ ...x.effect, owner: { ...x.effect.owner, accountBinding: 'other-account' } });
+    expect(() => read(x)).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }));
+  });
+});
