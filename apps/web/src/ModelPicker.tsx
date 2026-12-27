@@ -48,7 +48,9 @@ export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=fa
  const groupLabel=(model:ModelInfo)=>providerLabel(model.provider)+(model.accountId||models.some(other=>other.provider===model.provider&&other.accountId)?' · '+accountName(model.accountId):'');
  const filtered=useMemo(()=>{
   const tokens=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  return models.filter(model=>tokens.every(token=>(model.name+' '+model.id+' '+groupLabel(model)).toLowerCase().includes(token)));
+  // One provider's accounts stay next to each other, in the order the providers came.
+  const providers=[...new Set(models.map(model=>model.provider))];
+  return [...models].sort((left,right)=>providers.indexOf(left.provider)-providers.indexOf(right.provider)).filter(model=>tokens.every(token=>(model.name+' '+model.id+' '+groupLabel(model)).toLowerCase().includes(token)));
  },[models,accounts,query]);
  // Starred models lead in their own group; the rest stay under their provider.
  const groups=useMemo(()=>{
@@ -158,8 +160,8 @@ export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=fa
      {groups.map(([value,group])=><div role="group" aria-label={value} className="model-picker-group" key={value}><div className="model-picker-provider" aria-hidden="true">{value}</div>{group.map(model=>{
       const shortcut=visible.indexOf(model),favorite=favorites.includes(model.id);
       return <div className="model-picker-row" key={model.id}>
-       <div id={optionId(model)} role="option" aria-label={model.name} aria-describedby={optionId(model)+'-identity'} aria-selected={model.id===modelId} data-active={keyboard&&model.id===active?.id} className="model-picker-option" onPointerMove={()=>{setActiveId(model.id);setKeyboard(false);}} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(model)}><span><span>{model.name}</span><small id={optionId(model)+'-identity'} className={models.some(other=>other!==model&&other.name===model.name)?undefined:'sr-only'}>{model.id}</small></span>{desktop&&shortcut>=0&&shortcut<9&&<kbd aria-hidden="true">Ctrl {shortcut+1}</kbd>}{model.id===modelId&&<Check className="model-picker-check" size={16} aria-hidden="true"/>}</div>
-       <button type="button" className="model-picker-favorite" aria-pressed={favorite} aria-label={(favorite?'Remove ':'Add ')+model.id+(favorite?' from favorites':' to favorites')} tabIndex={model.id===active?.id?0:-1} onClick={event=>{event.stopPropagation();toggleFavorite(model);}}><Star size={14} aria-hidden="true" fill={favorite?'currentColor':'none'}/></button>
+       <div id={optionId(model)} role="option" aria-label={model.name} aria-describedby={optionId(model)+'-identity'} aria-selected={model.id===modelId} data-active={keyboard&&model.id===active?.id} className="model-picker-option" onPointerMove={()=>{setActiveId(model.id);setKeyboard(false);}} onMouseDown={event=>event.preventDefault()} onClick={()=>choose(model)}><span><span>{model.name}</span><small id={optionId(model)+'-identity'} className={value==='Favorites'&&groupLabel(model)!==providerLabel(model.provider)||models.some(other=>other!==model&&other.name===model.name&&other.provider===model.provider&&other.accountId===model.accountId)?undefined:'sr-only'}>{value==='Favorites'?groupLabel(model):splitModelKey(model.id).modelId}</small></span>{desktop&&shortcut>=0&&shortcut<9&&<kbd aria-hidden="true">Ctrl {shortcut+1}</kbd>}{model.id===modelId&&<Check className="model-picker-check" size={16} aria-hidden="true"/>}</div>
+       <button type="button" className="model-picker-favorite" aria-pressed={favorite} aria-label={(favorite?'Remove ':'Add ')+splitModelKey(model.id).modelId+(model.accountId?' ('+accountName(model.accountId)+')':'')+(favorite?' from favorites':' to favorites')} tabIndex={model.id===active?.id?0:-1} onClick={event=>{event.stopPropagation();toggleFavorite(model);}}><Star size={14} aria-hidden="true" fill={favorite?'currentColor':'none'}/></button>
       </div>;
      })}</div>)}
     </div>

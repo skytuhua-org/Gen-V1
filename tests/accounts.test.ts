@@ -158,15 +158,13 @@ it('lists every signed-in account and hides only the ones that fail or were remo
  vi.mocked(f.runtime.models).mockRejectedValue(Error('Signed out'));await expect(f.service.models()).rejects.toThrow('Signed out');
 });
 
-it('retains abandoned login reservations until explicit cleanup and rejects stale owner release',async()=>{
- const f=fixture(),account=await f.account(),clock=vi.spyOn(Date,'now').mockReturnValue(1000);
- try{
-  const first=beginAccountLogin(f.store,'openai',account.id);expect(()=>beginAccountLogin(f.store,'openai',account.id)).toThrow(expect.objectContaining({code:'ACCOUNT_SIGNING_IN'}));
-  f.store.internal('fixture.dead-login',null,()=>f.store.put('accountLogin',first.id,null,{...f.store.get<Record<string,unknown>>('accountLogin',first.id),ownerPid:2147483647}));
-  clock.mockReturnValue(1000+15*60*1000+1);expect(accountResolver(f.store).isSigningIn?.('openai',account.id)).toBe(true);
-  expect(()=>beginAccountLogin(f.store,'openai',account.id)).toThrow(expect.objectContaining({code:'ACCOUNT_SIGNING_IN'}));endAccountLogin(f.store,first);
-  const next=beginAccountLogin(f.store,'openai',account.id);expect(next.nonce).not.toBe(first.nonce);endAccountLogin(f.store,first);expect(accountResolver(f.store).isSigningIn?.('openai',account.id)).toBe(true);endAccountLogin(f.store,next);
- }finally{clock.mockRestore();}
+it('frees an abandoned sign-in as soon as its process is gone and ignores its late release',async()=>{
+ const f=fixture(),account=await f.account(),first=beginAccountLogin(f.store,'openai',account.id);
+ expect(()=>beginAccountLogin(f.store,'openai',account.id)).toThrow(expect.objectContaining({code:'ACCOUNT_SIGNING_IN'}));
+ f.store.internal('fixture.dead-login',null,()=>f.store.put('accountLogin',first.id,null,{...f.store.get<Record<string,unknown>>('accountLogin',first.id),ownerPid:2147483647}));
+ expect(accountResolver(f.store).isSigningIn?.('openai',account.id)).toBe(false);
+ const next=beginAccountLogin(f.store,'openai',account.id);endAccountLogin(f.store,first);
+ expect(accountResolver(f.store).isSigningIn?.('openai',account.id)).toBe(true);endAccountLogin(f.store,next);
 });
 
 it('keeps expired sign-in reservations while the owning process is alive',async()=>{

@@ -12,11 +12,11 @@ it.each([personal,null])('refreshes only the exact auth target, including legacy
     for(const [id,providerId]of [[personal,'openai'],[other,'cursor-sdk']])store.put('account',id,null,{id,providerId,label:id,enabled:true,createdAt:'2026-11-15',updatedAt:'2026-11-15'});
     store.put('settings','global',null,{theme:'dark',selectedAccounts:{openai:accountId,'cursor-sdk':other}});
   });
-  expect(await service.models({refresh:true,target:{providerId:'openai',accountId}})).toEqual([models[0]]);
+  expect(await service.models({refresh:true,target:{providerId:'openai',accountId}})).toEqual([{...models[0],accountId}]);
   expect(runtime.models).toHaveBeenCalledExactlyOnceWith({refresh:true,providerId:'openai',accountId});
 });
-it('replaces only the affected provider, preserving unrelated catalog objects and an explicit empty result',()=>{
-  const kept=models[1],previous=[{id:'openai/old',provider:'openai',name:'Old'},kept];
+it('replaces only the affected account, preserving unrelated catalog objects and an explicit empty result',()=>{
+  const kept=models[1],previous=[{id:'openai/old',provider:'openai',name:'Old',accountId:personal},kept];
   expect(mergeAccountModels(previous,[models[0]],{providerId:'openai',accountId:personal})).toEqual([kept,models[0]]);
   expect(mergeAccountModels(previous,[],{providerId:'openai',accountId:personal})).toEqual([kept]);
   expect(mergeAccountModels(previous,models)).toBe(models);

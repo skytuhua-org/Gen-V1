@@ -7,7 +7,7 @@ import { asyncQueue, bounded } from './internal.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
 import { secureDirectory } from './manifest.ts';
 import { assertClaudeSubscription, type ClaudeSdk } from './claude.ts';
-import { bindOfficialIdentity, claudeIdentity } from './account-identity.ts';
+import { bindOfficialIdentity, claudeIdentity, forgetOfficialIdentity } from './account-identity.ts';
 
 /** Query initialization only: the prompt stream remains empty and no tools exist. */
 export async function claudeAccountStatus(dataDir: string, sdk?: ClaudeSdk, signal?: AbortSignal): Promise<AccountIdentity> {
@@ -30,7 +30,16 @@ export async function claudeAccountStatus(dataDir: string, sdk?: ClaudeSdk, sign
     try { if (query) { await bounded(query.interrupt().catch(() => {}), 1000, 'Claude account check close grace elapsed.').catch(() => {}); query.close(); } }
     finally {
       const results = await Promise.allSettled(children.map(child => terminateProcessTree(child)));
-      if (results.some(result => result.status === 'rejected')) throw new HarnessError('RUNTIME_TEARDOWN_FAILED', 'The native account check did not close completely. This account remains blocked.');
+      if (results.some(result => result.status === 'rejected')) throw new HarnessError('RUNTIME_TEARDOWN_FAILED', 'The Claude account check did not close completely.');
     }
   }
+}
+
+/** Claude Code removes its own saved sign-in from this account's private folder. */
+export async function claudeSignOut(dataDir: string): Promise<void> {
+  const home = await secureDirectory(dataDir, officialRuntimeHome(dataDir, 'claude-code'));
+  const child = spawn(officialRuntimeCommand('claude-code').file, ['auth', 'logout'], { cwd: home, env: officialRuntimeEnvironment(dataDir, 'claude-code'), stdio: 'ignore', windowsHide: true });
+  const code = await bounded(new Promise<number | null>((accept, reject) => { child.once('error', reject); child.once('exit', accept); }), 15_000, 'Claude sign-out timed out.').finally(() => { if (child.exitCode === null) child.kill(); });
+  if (code !== 0) throw new HarnessError('ACCOUNT_SIGNOUT_FAILED', 'Claude could not sign out.');
+  await forgetOfficialIdentity(dataDir, 'claude-code');
 }

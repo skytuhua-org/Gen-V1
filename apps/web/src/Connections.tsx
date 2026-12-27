@@ -41,7 +41,6 @@ export function AccountReadiness({ target, flow, desktop, login, label, busy, on
     catch (cause) { if(version===generation.current)setError(errorMessage(cause, 'Sign-out failed. Stop any running tasks, then try again.')); }
     finally { pending.current = false;if(version===generation.current)setChecking(false); }
   };
-  const identityBound=target.providerId==='claude-code'&&(auth?.state==='authenticated'||auth?.state==='blocked');
   const blocked=auth?.state==='blocked'||flow?.state==='blocked'||auth?.state==='signing-in';
   const connectionState=error?'error':checking?'checking':auth?.state==='blocked'||flow?.state==='blocked'?'blocked':flow?.state==='cancelling'?'cancelling':active||auth?.state==='signing-in'?'signing-in':auth?.state??'unknown';
   useEffect(()=>onStateChange?.(target.providerId,connectionState),[onStateChange,target.providerId,connectionState]);
@@ -53,7 +52,7 @@ export function AccountReadiness({ target, flow, desktop, login, label, busy, on
     {identity&&<p>{identity}</p>}
     {flow && <p className="connection-flow-message" data-flow-state={flow.state} aria-live="polite">{flow.message}</p>}
     {error && <p className="error-text" role="status">{error}</p>}
-    <div className="connection-account-actions">{desktop?<button className="secondary connection-account-primary" disabled={busy||checking||!!active||blocked||identityBound} onClick={login}><LogIn size={14}/>{flow&&['failed','cancelled'].includes(flow.state)?'Retry sign-in':`Sign in to ${label}`}</button>:null}<button className={desktop ? 'quiet' : 'secondary connection-account-primary'} disabled={checking || !!active} onClick={() => void check()}>Check connection</button>
+    <div className="connection-account-actions">{desktop?<button className="secondary connection-account-primary" disabled={busy||checking||!!active||blocked} onClick={login}><LogIn size={14}/>{flow&&['failed','cancelled'].includes(flow.state)?'Retry sign-in':`Sign in to ${label}`}</button>:null}<button className={desktop ? 'quiet' : 'secondary connection-account-primary'} disabled={checking || !!active} onClick={() => void check()}>Check connection</button>
     {(active||(flow?.state==='blocked'&&flow.recovered)) && desktop?.bridge.cancelSignIn && <button className="quiet" disabled={flow.state === 'cancelling'} onClick={() => {const version=generation.current;void desktop.cancelSignIn(flow.id).catch(() => {if(version===generation.current)setError('Could not confirm that sign-in stopped. Check the status.');}); }}>Cancel sign-in</button>}
     {auth?.localSignout && <button className="quiet" disabled={checking || !!active || blocked || auth.state === 'signed-out'} onClick={() => void signout()}>Sign out</button>}</div>
     {!desktop && <details className="connection-terminal" data-setting-id="connect-from-terminal"><summary>Sign in from a terminal</summary><p>Run this on the computer running Gen V1, then select Check connection.</p><code>pnpm agent:login --provider {target.providerId}{target.accountId?` --account-id ${target.accountId}`:''}</code></details>}

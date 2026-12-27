@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
-import { accountResolver, beginAccountLogin, endAccountLogin, holdAccountLogin } from '../packages/core/accounts.ts';
+import { accountResolver, beginAccountLogin, endAccountLogin } from '../packages/core/accounts.ts';
 import { parseAccountAuthTarget, readAccountAuth, signOutAccount } from '../packages/runtime/account-auth.ts';
 import { unavailableIdentity } from '../packages/contracts/authentication.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
@@ -21,14 +21,14 @@ it('reports only local credential readiness for Pi and never infers authenticate
   expect(JSON.stringify(value)).not.toMatch(/never-return-secret|private-refresh/); expect(store.snapshot()).not.toHaveProperty('accountAuth');
 });
 it('exposes Gemini status as unknown without claiming native identity', async () => {
-  const {store} = await fixture(); expect(await readAccountAuth(store,{providerId:'gemini-cli',accountId:null})).toMatchObject({state:'unknown',identity:unavailableIdentity(),localSignout:false});
+  const {store} = await fixture(); expect(await readAccountAuth(store,{providerId:'gemini-cli',accountId:null})).toMatchObject({state:'unknown',identity:unavailableIdentity(),localSignout:true});
 });
 it('does not claim or probe an already-aborted readiness request', async () => {
   const {store}=await fixture(), control=new AbortController(), inspect=vi.fn(); control.abort();
   await expect(readAccountAuth(store,{providerId:'openai',accountId:null},inspect,control.signal)).rejects.toMatchObject({name:'AbortError'});
   expect(inspect).not.toHaveBeenCalled();expect(store.all('accountUse')).toEqual([]);
 });
-it.each([false,true])('awaits cancelled readiness teardown before releasing custody (unconfirmed=%s)', async unconfirmed => {
+it.each([false,true])('awaits a cancelled check before the account is free again (failed cleanup=%s)', async unconfirmed => {
   const {store}=await fixture(), control=new AbortController(), target={providerId:'openai' as const,accountId:null};
   let finish!:()=>void;
   const inspect=vi.fn(async (_root:string,_target:unknown,signal?:AbortSignal) => {
@@ -43,13 +43,12 @@ it.each([false,true])('awaits cancelled readiness teardown before releasing cust
   await expect(signOutAccount(store,target,vi.fn())).rejects.toMatchObject({code:'ACCOUNT_BUSY'});
   finish(); const result=await settled;
   expect(inspect.mock.calls[0][2]).toBe(control.signal);
-  if(unconfirmed){expect(result).toMatchObject({state:'blocked'});await expect(signOutAccount(store,target,vi.fn())).rejects.toMatchObject({code:'ACCOUNT_BUSY'});}
-  else {expect(result).toMatchObject({name:'AbortError'});expect(store.all('accountUse')).toEqual([]);}
+  expect(result).toMatchObject(unconfirmed?{code:'RUNTIME_TEARDOWN_FAILED'}:{name:'AbortError'});expect(store.all('accountUse')).toEqual([]);
 });
-it('retains durable unconfirmed ownership and never probes a signing-in account', async () => {
-  const {store}=await fixture(), target={providerId:'openai' as const,accountId:null}, lease=beginAccountLogin(store,'openai'), probe=vi.fn();
-  expect(await readAccountAuth(store,target,probe)).toMatchObject({state:'signing-in'}); holdAccountLogin(store,lease);endAccountLogin(store,lease);
-  expect(await readAccountAuth(store,target,probe)).toMatchObject({state:'blocked'});expect(probe).not.toHaveBeenCalled();
+it('does not check an account while its sign-in window is open', async () => {
+  const {store}=await fixture(), target={providerId:'openai' as const,accountId:null}, lease=beginAccountLogin(store,'openai'), probe=vi.fn(async()=>({state:'configured' as const,identity:unavailableIdentity(),message:'configured'}));
+  expect(await readAccountAuth(store,target,probe)).toMatchObject({state:'signing-in'});expect(probe).not.toHaveBeenCalled();
+  endAccountLogin(store,lease);expect(await readAccountAuth(store,target,probe)).toMatchObject({state:'configured'});
 });
 it('rejects malformed or custody-inconsistent login lease evidence before readiness authority', async () => {
   const {store}=await fixture(), target={providerId:'openai' as const,accountId:null}, key=JSON.stringify(['openai',null]), probe=vi.fn();
@@ -60,28 +59,23 @@ it('rejects malformed or custody-inconsistent login lease evidence before readin
   await expect(readAccountAuth(store,target,probe)).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
   expect(probe).not.toHaveBeenCalled();
 });
-it('validates account-use evidence while retaining valid non-blocking rows', async () => {
-  const {store}=await fixture(), target={providerId:'openai' as const,accountId:null}, useId='123e4567-e89b-42d3-a456-426614174000';
-  const inspect=vi.fn(async()=>({state:'configured' as const,identity:unavailableIdentity(),message:'configured'}));
-  store.internal('fixture.valid-use',null,()=>store.put('accountUse',useId,null,{id:useId,nonce:'123e4567-e89b-42d3-a456-426614174001',providerId:'openai',accountId:null,ownerPid:process.pid}));
-  await expect(readAccountAuth(store,target,inspect)).resolves.toMatchObject({state:'configured'});
-  store.internal('fixture.bad-use',null,()=>store.put('accountUse',useId,null,{id:useId,nonce:'123e4567-e89b-42d3-a456-426614174001',providerId:'openai',accountId:null,ownerPid:process.pid,shutdownUnconfirmed:'true'}));
-  await expect(readAccountAuth(store,target,inspect)).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
-});
 it('blocks local credential mutation during account use and releases mutation ownership only after completion', async () => {
   const {store}=await fixture(), target={providerId:'openai' as const,accountId:null}, resolver=accountResolver(store), use=resolver.claimUse!('openai',null), remove=vi.fn(async()=>{});
   await expect(signOutAccount(store,target,remove)).rejects.toMatchObject({code:'ACCOUNT_BUSY'});expect(remove).not.toHaveBeenCalled();resolver.releaseUse!(use);
   expect(await signOutAccount(store,target,async()=>{expect(resolver.isSigningIn!('openai',null)).toBe(true);})).toMatchObject({state:'signed-out',identity:unavailableIdentity(),message:expect.stringContaining('not revoked')});
   expect(resolver.isSigningIn!('openai',null)).toBe(false);
 });
-it('retains mutation and use holds if native cleanup cannot be confirmed', async () => {
+it('reports a failed check in plain words and leaves the account usable', async () => {
   const {store}=await fixture(), target={providerId:'openai' as const,accountId:null};
   const failed=async()=>{throw new HarnessError('RUNTIME_TEARDOWN_FAILED','private-provider-text');};
-  const value=await readAccountAuth(store,target,failed);expect(value.state).toBe('blocked');expect(JSON.stringify(value)).not.toContain('private-provider-text');
-  await expect(signOutAccount(store,target,vi.fn())).rejects.toMatchObject({code:'ACCOUNT_BUSY'});
+  const value=await readAccountAuth(store,target,failed);expect(value.state).toBe('unavailable');expect(JSON.stringify(value)).not.toContain('private-provider-text');
+  await expect(signOutAccount(store,target,vi.fn(async()=>{}))).resolves.toMatchObject({state:'signed-out'});
 });
-it('does not invent signout commands for unsupported official providers', async () => {
-  const {store}=await fixture(), remove=vi.fn();await expect(signOutAccount(store,{providerId:'claude-code',accountId:null},remove)).rejects.toMatchObject({code:'ACCOUNT_SIGNOUT_UNSUPPORTED'});expect(remove).not.toHaveBeenCalled();
+it('signs Gemini out of this account folder only, and has nothing to sign out of for a local server', async () => {
+  const {root,store}=await fixture(), home=join(root,'official','gemini-cli','home','.gemini');await mkdir(home,{recursive:true});
+  for(const name of ['oauth_creds.json','google_accounts.json','settings.json'])await writeFile(join(home,name),'{}');
+  await expect(signOutAccount(store,{providerId:'gemini-cli',accountId:null})).resolves.toMatchObject({state:'signed-out'});expect(await readdir(home)).toEqual(['settings.json']);
+  await expect(signOutAccount(store,{providerId:'local-openai',accountId:null},vi.fn())).rejects.toMatchObject({code:'ACCOUNT_SIGNOUT_UNSUPPORTED'});
 });
 const planKey = 'sk-kimi-never-return-fixture';
 async function planFixture(provider: 'kimi-coding' | 'opencode-go') {
