@@ -293,7 +293,7 @@ export class PlanningCoordinator {
     if (call.name === 'agent_progress') { job.finish = false; return this.progressFromChild(job.parent, job.id, call.args); }
     if (call.name === 'task_finish') {
       if (typeof call.args.outcome !== 'string' || !call.args.outcome.trim() || call.args.outcome.length > 16_384) throw new HarnessError('INVALID_AGENT_FINISH', 'Report a bounded completion outcome');
-      this.change(job.parent, job.id, previous => ({ ...previous, summary: short(call.args.summary ?? call.args.outcome) }));
+      this.change(job.parent, job.id, previous => ({ ...previous, summary: short(typeof call.args.summary === 'string' && call.args.summary !== call.args.outcome ? `${call.args.outcome}\n\n${call.args.summary}` : call.args.outcome) }));
       job.finish = true; return { accepted: true, scope: 'child', jobId: job.id };
     }
     if(call.name==='skills_list'){job.finish=false;const args=call.args;return listSkills(this.hooks.store,{query:args.query as string|undefined,offset:args.offset as number|undefined,limit:args.limit as number|undefined});}

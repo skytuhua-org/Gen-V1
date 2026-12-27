@@ -20,7 +20,7 @@ function categoryLabel(label: string) {
 }
 
 export function contextSegments(usage?: ContextUsage) {
-  if (!contextTokenCount(usage?.contextTokens) || !contextTokenCount(usage.contextWindow) || usage.contextWindow === 0 || usage.contextTokens > usage.contextWindow) return null;
+  if (!contextTokenCount(usage?.contextTokens) || !contextTokenCount(usage.contextWindow) || usage.contextWindow === 0) return null;
   const used = usage.contextTokens, total = usage.contextWindow, ratio = used / total * 100;
   const reported = Array.isArray(usage.contextBreakdown) ? usage.contextBreakdown : undefined;
   const mapped = reported?.every(item => item && typeof item === 'object') ? reported.map(item => ({ ...item, label: typeof item.label === 'string' ? categoryLabel(item.label.trim()) : undefined })) : undefined;

@@ -8,7 +8,7 @@ import { officialRuntimeCommand, officialRuntimeEnvironment } from './environmen
 import { findGeminiNativeSession } from './gemini-native-history.ts';
 import { readBoundFile } from '../core/file-access.ts';
 import { geminiUsageReporter, openGeminiAcp, type GeminiUsageContext } from './gemini-shared.ts';
-import { bounded, finite, type OfficialDriver, type WireInput } from './internal.ts';
+import { bounded, cacheTokens, finite, type OfficialDriver, type WireInput } from './internal.ts';
 import {MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 
 interface GeminiStreamStats { input_tokens?: number; output_tokens?: number; cached?: number }
@@ -147,7 +147,7 @@ export async function openGeminiHeadless(context: GeminiUsageContext, spawnProce
       report?.(completed ? 'completed' : 'failed', { input: usage?.input_tokens, output: usage?.output_tokens, cacheRead: usage?.cached });
       if (!completed) throw new HarnessError('OFFICIAL_TURN_FAILED', 'Official Gemini did not confirm a successful terminal turn. Native history will determine input delivery.');
       if (content) notify('assistant.message', { messageId, content, inputIds: context.inputIds([wire.uuid]) });
-      notify('usage', { usage: { contextTokens: null, contextWindow: null, inputTokens: finite(usage?.input_tokens), outputTokens: finite(usage?.output_tokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
+      notify('usage', { usage: { contextTokens: null, contextWindow: null, inputTokens: finite(usage?.input_tokens), outputTokens: finite(usage?.output_tokens), ...cacheTokens(usage?.cached), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
     } catch (error) {
       if (!closed) report?.('failed');
       throw error;

@@ -265,6 +265,11 @@ export function TooltipLayer() {
     if (!shown || shown.leaving || !bubble.current) return;
     if (!shown.target.isConnected) { setShown(null); return; }
     const anchor = shown.target.getBoundingClientRect(), box = bubble.current.getBoundingClientRect();
+    // Rows of a list keep their neighbours readable: the bubble goes beside them.
+    if (shown.target.getAttribute('data-tooltip-side') === 'right' && anchor.right + GAP + box.width + GUTTER <= window.innerWidth) {
+      setPosition({ side: 'below', top: Math.max(GUTTER, Math.min(window.innerHeight - box.height - GUTTER, anchor.top)), left: anchor.right + GAP });
+      return;
+    }
     const above = anchor.top - GAP - GUTTER;
     const below = window.innerHeight - GUTTER - anchor.bottom - GAP;
     const side = above >= box.height || (below < box.height && above >= below) ? 'above' : 'below';
@@ -287,7 +292,7 @@ export function TooltipLayer() {
   // Native dialogs cover body portals, and ARIA modals make their siblings
   // inert. Keep the tooltip inside its current modal in either case.
   const root = shown.target.closest('dialog[open],[role="dialog"][aria-modal="true"]') ?? document.body;
-  return createPortal(<div ref={bubble} className="ui-tooltip" role="tooltip" data-state={shown.leaving ? 'closed' : 'open'} data-side={position?.side}
+  return createPortal(<div ref={bubble} className="ui-tooltip" role="tooltip" data-state={shown.leaving ? 'closed' : 'open'} data-side={position?.side} data-lines={shown.text.includes('\n') || undefined}
     data-opening={shown.opening} aria-hidden={shown.leaving||undefined}
     style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}>{shown.text}</div>, root);
 }

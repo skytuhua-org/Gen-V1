@@ -21,6 +21,7 @@ import {registerAccountAuthRoutes} from './account-auth.ts';
 import {parseAccountAuthTarget} from '../../packages/runtime/account-auth.ts';
 import {registerWorkspaceRoutes} from './workspace-routes.ts';
 import {AttentionRepository} from '../../packages/core/attention.ts';
+import {readSelectedSkills,skillInstructions} from '../../packages/skill-invocation/index.ts';
 import {registerSkillCatalogRoutes} from './skill-catalog-routes.ts';
 import {createPersonalSkillCatalog} from '../../packages/skill-catalog/adapters.ts';
 import type {SkillCatalogRepository} from '../../packages/skill-catalog/repository.ts';
@@ -52,7 +53,7 @@ const SEARCH_RATE_LIMIT_PER_MINUTE = 60;
 type Mount = { artifactId: string; revision: number; expiresAt: number };
 const shellPreferencesSchema=z.object({...preferencesSchema.shape,keybindings:z.object(preferencesSchema.shape.keybindings.shape)});
 export type MountRegistry = Map<string, Mount>;
-export interface ServerOptions { port: number; dev: boolean; widgetPort?: number; mounts?: MountRegistry; skillCatalog?:SkillCatalogRepository; launchToken?:string; }
+export interface ServerOptions { port: number; dev: boolean; widgetPort?: number; mounts?: MountRegistry; skillCatalog?:SkillCatalogRepository; launchToken?:string; /** Why installed plug-ins did not start. */ pluginProblems?:string[]; }
 const commandSchema = z.object({ id: z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_-]+$/), type: z.string().min(1).max(100), threadId: z.string().max(200).optional(), payload: z.record(z.string(), z.unknown()) }).strict();
 const mime = (path: string) => ({ ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".woff": "font/woff", ".pdf": "application/pdf", ".json": "application/json", ".txt": "text/plain", ".md": "text/plain", ".csv": "text/csv" })[extname(path).toLowerCase()] ?? "application/octet-stream";
 // Build output resolves beside this module; the launch directory is not trusted input.
@@ -105,7 +106,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.header('Cache-Control','no-store');
     const settings=service.store.get<Snapshot['settings']>('settings','global')??{theme:'dark',modelId:null};
     let preferences:UiPreferences;try{preferences=shellPreferencesSchema.parse(getPreferences(settings));}catch{preferences=shellPreferencesSchema.parse(getPreferences({}));}
-    return{theme:settings.theme==='light'||settings.theme==='system'?settings.theme:'dark',preferences,flags:registeredCapabilityFlags()};
+    return{theme:settings.theme==='light'||settings.theme==='system'?settings.theme:'dark',preferences,flags:registeredCapabilityFlags(),pluginProblems:options.pluginProblems??[]};
   });
   app.get("/api/snapshot", async (_request, reply) => {
     const seq = service.store.sequence;
@@ -250,7 +251,9 @@ export async function buildServer(service: Service, options: ServerOptions) {
   const toolEffectReads=new ToolEffectReadModels(service.store);
   registerToolEffectReadRoutes(app,toolEffectReads);
   app.addHook('onClose',async()=>{toolEffectReads.dispose();});
-  registerSkillCatalogRoutes(app,options.skillCatalog??createPersonalSkillCatalog(service.store));
+  const skillCatalog=options.skillCatalog??createPersonalSkillCatalog(service.store);
+  service.pickedSkills=async(references,chat)=>{const skills=await readSelectedSkills(skillCatalog,service.store,references,chat);return{names:skills.map(skill=>skill.name),instructions:skillInstructions(skills)};};
+  registerSkillCatalogRoutes(app,skillCatalog);
   const skillRead=z.strictObject({path:z.string().min(1).max(1024).optional(),revision:z.coerce.number().int().positive().optional(),versionOffset:z.coerce.number().int().nonnegative().optional(),includeInactive:z.enum(['true','false']).optional()});
   app.get<{Params:{name:string}}>('/api/skills/:name',async(request,reply)=>{reply.header('Cache-Control','no-store');const args=skillRead.parse(request.query);return service.skillDetail(request.params.name,{...args,includeInactive:args.includeInactive==='true'});});
   app.get<{Params:{id:string}}>('/api/skill-proposals/:id',async(request,reply)=>{reply.header('Cache-Control','no-store');return service.skillProposal(request.params.id);});

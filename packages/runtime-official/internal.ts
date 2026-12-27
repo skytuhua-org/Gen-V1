@@ -26,6 +26,10 @@ export function textContent(value: unknown): string {
   return typeof value === 'string' ? value : Array.isArray(value) ? value.filter(block => block?.type === 'text' && typeof block.text === 'string').map(block => block.text).join('') : '';
 }
 export const finite = (value: unknown): number | null => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+/** Tokens the provider read from or wrote to its prompt cache, when it reports them. */
+export const cacheTokens = (read: unknown, write?: unknown) => ({
+  ...(finite(read) === null ? {} : { cacheReadTokens: finite(read) }), ...(finite(write) === null ? {} : { cacheWriteTokens: finite(write) }),
+});
 export async function bounded<T>(promise: Promise<T>, milliseconds: number, message: string, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted) {
     // Observe an already-started operation without letting its result win.

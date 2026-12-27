@@ -11,17 +11,18 @@ import { storedAuthorityResource } from './authority-entity-state.ts';
 import { createContextResultLineage } from './context-result-lineage.ts';
 import { contextResultReadArgs } from './context-result-tool.ts';
 import { projectHostRequest } from './host-context-projection.ts';
-import { withApprovedProjectContext } from './approved-project-context.ts';
+import { projectContextGrantDigest, withApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
+import { conversation, listThreads, messageForAgent, parseThreadMessage, readThread } from './thread-tools.ts';
 import { storedWorkspaceBinding, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
 import { stat, open, unlink, readFile, mkdir, type FileHandle } from "node:fs/promises";
 import { existsSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, relative, resolve, sep } from "node:path";
 import { Store, digest } from "../storage/store.ts";
 import { assertNotStorage, canonical, inside, resolveGrant } from "./security.ts";
-import { withResourceGrant } from "./file-access.ts";
+import { withResourceGrant, outsidePathGuard } from "./file-access.ts";
 import { admitSchema, validateJson, widgetDefinition, GENERATED_APPS_ENABLED } from "./widgets.ts";
 import { patchSpec, protectedFingerprint } from "./presentation.ts";
 import { admitArtifactContents } from "./ui-admission.ts";
@@ -46,14 +47,14 @@ import {HookRunner} from './hook-runner.ts';
 import {hookSettingsFor} from './hook-settings.ts';
 import type {Hook,HookEvent,HookRunRecord} from '../contracts/hooks.ts';
 import type {ProjectSummary} from '../contracts/workspace.ts';
-import {LEARN_REQUEST,searchSessions} from './learning-context.ts';
+import {LEARN_REQUEST,LEARN_TOOL_NOTE,searchSessions} from './learning-context.ts';
 import type {SkillActor} from '../contracts/skills.ts';
 import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
 import type {ApprovedWriteOrigin,CompletedWriteReceipt,WriteHookDiagnostic} from '../contracts/index.ts';
 import type {ConnectionAccount} from '../contracts/accounts.ts';
-import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ModelInfo, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type MessageAttachment, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
+import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ThreadGroup, type ModelInfo, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type MessageAttachment, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
@@ -104,6 +105,13 @@ type FinishRecord = { inputIds: string[]; invalidated?: boolean; [key: string]: 
 const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string => {
   if (typeof p[key] !== "string" || !(p[key] as string).trim() || Buffer.byteLength(p[key] as string) > max) throw new HarnessError("INVALID_INPUT", key + " must be a nonempty string within its size limit");
   return p[key] as string;
+};
+const compactionNotNeeded = (error: unknown) => error instanceof HarnessError && error.code === 'COMPACTION_NOT_NEEDED';
+const threadGroup = (value: unknown): ThreadGroup | undefined => {
+  if (value === null) return undefined;
+  const { id, name } = (value ?? {}) as Partial<Record<keyof ThreadGroup, unknown>>, title = typeof name === 'string' ? normalizeThreadTitle(name) : '';
+  if (typeof id !== 'string' || !/^[\w-]{1,80}$/.test(id) || !title || title.length > 60) throw new HarnessError('INVALID_INPUT', 'A group needs a name of up to 60 characters');
+  return { id, name: title };
 };
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new HarnessError("INVALID_INPUT", "Expected an object");
@@ -208,7 +216,10 @@ export class Service {
   // (and one SSE fan-out plus client refetch) per chunk.
   private deltaBuffers = new Map<string, { threadId: string; runId: string; epoch: number; messageId: string; parts: string[]; timer: ReturnType<typeof setTimeout> }>();
   private updateClosing = false;
+  /** Skills a person can pick for a message; the host connects it. */
+  pickedSkills?: (references: unknown, chat: { threadId: string; projectId?: string }) => Promise<{ names: string[]; instructions: string }>;
   private progressTimes = new Map<string, number>();
+  private projectContexts = new Map<string, StartRun['approvedProjectContext']>();
   private sideRuntime:SideRuntime;
   private learningCalls=new Map<string,number>();
   private skillIndexes=new Map<string,string>();
@@ -260,7 +271,7 @@ export class Service {
     const hostExecutors=Object.entries(options.hostOperationExecutors??{});
     if(hostExecutors.length>32||hostExecutors.some(([kind,executor])=>!/^integration\.[a-z][a-z0-9._-]{0,79}$/.test(kind)||typeof executor!=='function'))
       throw new HarnessError('INVALID_HOST_OPERATION','Host operations require explicit integration executor bindings.');
-    this.hostOperationExecutors=new Map(hostExecutors);
+    this.hostOperationExecutors=new Map([['thread.message',operation=>this.sendThreadMessage(operation)],...hostExecutors]);
     this.requestContext=new ServiceRequestContext({
       store,runtime,requestRegistryDigest:()=>this.requestRegistryDigest,isClosing:()=>this.closed||this.updateClosing,
       thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId,accountId)=>this.binding(thread,providerId,accountId),
@@ -799,6 +810,8 @@ export class Service {
           return {stopped:true,nativeOwner:ctx};
         });
         this.aborts.get(thread.id)?.abort();
+        this.projectContexts.delete(ctx.runId);
+        if(thread.runId&&!thread.sideParentId)this.hookRunner.stop({...this.hookBase('Stop',this.thread(thread.id),thread.runId),final_state:'stopped',aborted:true});
         teardown=this.cancelRun(ctx,!!thread.sideParentId,true);
         this.teardowns.get(teardownKey(ctx))!.stopEpoch=thread.epoch+1;
       }finally{this.publishingStops.delete(thread.id);}
@@ -956,6 +969,13 @@ export class Service {
         // Fence pending completions on every effective mute change, before the flag is stored.
         if ('completionAlertsMuted' in p && (p.completionAlertsMuted === true) !== (thread.presentation?.completionAlertsMuted === true)) new AttentionRepository(this.store).prepareCompletionMuteChange(thread.id);
         const next = { ...thread, presentation: { ...thread.presentation, ...p } }; this.store.put('thread', thread.id, thread.id, next); return next;
+      }
+      case 'thread.group': {
+        const group = threadGroup(p.group), id = (group ?? thread.group)?.id;
+        // The name is stored on every member, so a new name or taking the group apart reaches all of them.
+        const members = id && (group || p.everyone === true) ? this.store.all<Thread>('thread').filter(item => item.id !== thread.id && item.group?.id === id) : [];
+        for (const item of [thread, ...members]) this.store.put('thread', item.id, item.id, { ...item, group });
+        return { group: group ?? null };
       }
       case "thread.archive": {
         if(thread.runId)throw new HarnessError("RUN_BUSY","Stop the thread before archiving");
@@ -1124,12 +1144,12 @@ export class Service {
     for(const id of this.mainAdmissions)if(id!==threadId)busy.add(id);
     if(busy.size>=3)throw new HarnessError('RUN_BUSY','Three main agents are working; your draft is preserved.',{threadIds:[...busy]});
   }
-  private async sendMessage(command: HostCommand, thread: Thread) {
+  private async sendMessage(command: HostCommand, thread: Thread, from?: Message['from']) {
     let rollbackClaim: (() => void) | undefined, rollbackAdmission: (() => void) | undefined;
     try {
-    // Replaced by explicit verified admission when the runtime adapter is connected.
-    // Until then a selected reference must never become an ordinary unpinned send.
-    if (command.payload.skills !== undefined) throw new HarnessError('SKILL_ADMISSION_UNAVAILABLE', 'Selected skills are unavailable for this runtime. Your draft is retained.', {sendAccepted: false});
+    // A selected skill must never become an ordinary send without it.
+    if (command.payload.skills !== undefined && !this.pickedSkills) throw new HarnessError('SKILL_ADMISSION_UNAVAILABLE', 'Skills are unavailable here. Your draft is kept.', {sendAccepted: false});
+    const skills = command.payload.skills === undefined ? undefined : await this.pickedSkills!(command.payload.skills, {threadId: thread.id, ...(thread.projectId ? {projectId: thread.projectId} : {})});
     const {sourceRefs, sendMode} = command.payload;
     if ((sourceRefs != null && (!Array.isArray(sourceRefs) || sourceRefs.length > 0)) || (sendMode != null && sendMode !== 'NOW')) throw new HarnessError('CAPABILITY_DENIED', 'Selected sources and deferred sends are unavailable.', {sendAccepted: false});
     const ciFailure = command.payload.ciFailure === undefined ? null : CiFailureSendV1.parse(command.payload.ciFailure);
@@ -1148,6 +1168,8 @@ export class Service {
     };
     const attachmentIds = parseAttachmentIds(command.payload.attachmentIds);
     const content = text(command.payload, "content", 64 * 1024), modelId = text(command.payload, "modelId", 300);
+    /** What the agent reads: the user's words, who wrote them if not the user, and the picked skills. */
+    const agentText = messageForAgent({ content, from }) + (skills?.instructions ?? '');
     const promptBlocked = await this.hookRunner.pre('UserPromptSubmit', null, { ...this.hookBase('UserPromptSubmit', thread, thread.runId), prompt: content, attachments_count: attachmentIds ? attachmentIds.length : Array.isArray(command.payload.attachments) ? command.payload.attachments.length : 0 }, this.aborts.get(thread.id)?.signal ?? new AbortController().signal);
     if (promptBlocked.blocked) {
       const blocking = hookSettingsFor(this.store.dataDir).snapshot().hooks.find(hook => hook.id === promptBlocked.record.hookId), name = blocking ? blocking.name || blocking.command.slice(0, 60) : '';
@@ -1169,7 +1191,7 @@ export class Service {
     this.assertCanSwitch(current,modelId,binding.accountId);
     let requestContextId:string|undefined;
     if(command.payload.requestContextId!==undefined){requestContextId=text(command.payload,'requestContextId',200);if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');this.getRequestPreparation(thread.id,requestContextId);}
-    else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,content,{modelId,thinkingLevel,accountId:binding.accountId})).requestId;
+    else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,agentText,{modelId,thinkingLevel,accountId:binding.accountId})).requestId;
     if(requestContextId){this.assertNoOtherRun(thread.id);current=this.thread(thread.id);this.assertBinding(current,providerId,binding);}
     // M18: resolve the cached report for this thread's owner; only ready jobs
     // may be quoted, in report order, as a stored reference on the message.
@@ -1187,7 +1209,7 @@ export class Service {
       this.assertBinding(this.thread(thread.id),providerId,binding);
       this.assertCanSwitch(this.thread(thread.id),modelId,binding.accountId);
       const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel,binding.accountId):null;
-      if(requestContextId)rollbackClaim=this.requestCustody.claim(requestContextId,command.id,content,before!);
+      if(requestContextId)rollbackClaim=this.requestCustody.claim(requestContextId,command.id,agentText,before!);
       const acceptedAttachments: ResourceGrant[] = [];
       if (attachmentIds !== undefined) {
         for (const attachmentId of attachmentIds) {
@@ -1200,11 +1222,11 @@ export class Service {
       }
       const messageAttachments: MessageAttachment[] = acceptedAttachments.map(grant => ({ id: grant.id, label: grant.label, writable: grant.writable }));
       const sourceFields = ciStored ? {ciFailure: ciStored} : {};
-      const message: Message = { id: randomUUID(), threadId: thread.id, role: "user", content, createdAt: now(), runId: current.runId, ...(messageAttachments.length ? { attachments: messageAttachments } : {}), ...sourceFields };
-      const input: Outbox = { id: command.id, threadId: thread.id, content, status: "persisted", runId: null,messageId:message.id,...(attachmentIds !== undefined ? { attachmentIds } : {}),...(requestContextId?{requestContextId}:{}), ...sourceFields };
+      const message: Message = { id: randomUUID(), threadId: thread.id, role: "user", content, createdAt: now(), runId: current.runId, ...(from ? { from } : {}), ...(messageAttachments.length ? { attachments: messageAttachments } : {}), ...(skills ? { skills: skills.names } : {}), ...sourceFields };
+      const input: Outbox = { id: command.id, threadId: thread.id, content: agentText, status: "persisted", runId: null,messageId:message.id,...(attachmentIds !== undefined ? { attachmentIds } : {}),...(requestContextId?{requestContextId}:{}), ...sourceFields };
       for (const grant of acceptedAttachments) this.store.put('resource', grant.id, thread.id, { ...grant, consumedByInputId: command.id });
       this.store.put("message", message.id, thread.id, message); this.enqueueInput(input);
-      this.store.put("thread", thread.id, thread.id, { ...current, accountId:binding.accountId,modelId, thinkingLevel, error: null, ...(["completed", "failed"].includes(current.status) ? { status: "ready" } : {}), updatedAt: now(), ...(current.title === "New thread" ? { title: normalizeThreadTitle(content).slice(0, 65).trimEnd() || "New thread" } : {}) });
+      this.store.put("thread", thread.id, thread.id, { ...current, accountId:binding.accountId,modelId, thinkingLevel, error: null, ...(["completed", "failed"].includes(current.status) ? { status: "ready" } : {}), updatedAt: now(), ...(["New thread", "Side question"].includes(current.title) ? { title: normalizeThreadTitle(content).slice(0, 65).trimEnd() || "New thread" } : {}) });
       if(before)rollbackAdmission=this.requestCustody.advanceAdmission(before,this.requestBasis(this.thread(thread.id),modelId,thinkingLevel));
       return { messageId: message.id, inputId: input.id };
     });
@@ -1364,7 +1386,7 @@ export class Service {
     if(!thread.sideParentId&&!this.source){const index=skillIndex(this.store);if(this.skillIndexes.get(thread.id)!==index){guidance+='Current procedure catalog changed (metadata only; use skills_list/skill_view for details).\n'+index+'\n\n';this.skillIndexes.set(thread.id,index);}if(inputs.some(input=>/^\/learn(?:\s|$)/i.test(input.content.trim())))guidance+=LEARN_REQUEST+'\n\n';}
     const resolvedCustodyPrompt=requestContextId?this.requestCustody.resolvedPrompt(requestContextId,inputs[0].id):undefined;
     let contents=resolvedCustodyPrompt!==undefined?(receiptBatchCustody?inputs.map(input=>input.content):[resolvedCustodyPrompt]):inputs.map(input=>input.content);
-    if(!requestContextId&&this.source&&!thread.sideParentId&&contents.some(content=>/^\/learn(?:\s|$)/i.test(content.trim())))try{contents=await Promise.all(contents.map(async content=>/^\/learn(?:\s|$)/i.test(content.trim())?(await this.source!.runtime.sourceRequest<{prompt:string}>('learn.prompt',{request:content.trim().replace(/^\/learn\s*/i,'')})).prompt:content));}catch(error){this.runtimeFailure(ctx,error);return;}
+    if(!requestContextId&&this.source&&!thread.sideParentId&&contents.some(content=>/^\/learn(?:\s|$)/i.test(content.trim())))try{contents=await Promise.all(contents.map(async content=>/^\/learn(?:\s|$)/i.test(content.trim())?(await this.source!.runtime.sourceRequest<{prompt:string}>('learn.prompt',{request:content.trim().replace(/^\/learn\s*/i,'')})).prompt+LEARN_TOOL_NOTE:content));}catch(error){this.runtimeFailure(ctx,error);return;}
     const userPrompt=receiptBatchCustody&&resolvedCustodyPrompt!==undefined?resolvedCustodyPrompt:inputs.map((input,index) => "Input " + input.id + ":\n" + contents[index]).join("\n\n");
     const sourceContext = inputs.map(input => input.ciFailure ? ciFailureEvidenceBlock(input.ciFailure) : '').join('');
     const allThreadResources = thread.sideParentId ? [] : this.store.all<ResourceGrant>("resource", threadId);
@@ -1411,8 +1433,10 @@ export class Service {
       dispatched=true;
       if(thread.sideParentId)await this.sideRuntime.start(input);else if (thread.runId) await this.runtime.followUp(input); else await this.runtime.start(input);
       };
-      if(!thread.sideParentId&&capabilityEnabled('context.compilerV1'))await withApprovedProjectContext(this.store,input,control.signal,admit);
-      else await admit(undefined,()=>{});
+      // A message during a run keeps the instructions the run started with. It may bring a new file.
+      const known=thread.runId?this.projectContexts.get(thread.runId):undefined;
+      if(thread.sideParentId||thread.runId)await admit(known&&{...known,grantDigest:projectContextGrantDigest(input.resources)},()=>{});
+      else await withApprovedProjectContext(this.store,input,control.signal,(context,assertCurrent)=>{this.projectContexts.set(ctx.runId,context);return outsidePathGuard(()=>admit(context,assertCurrent));});
     }
     catch (error) { this.runtimeFailure(ctx, error); }
     finally { if(requestContextId)this.requestCustody.release(requestContextId,dispatched?'dispatched':'failed');this.releaseController(threadId,control); }
@@ -1427,18 +1451,19 @@ export class Service {
     const activeRun = this.thread(threadId).runId;
     if((this.requestContextEnabled()||deferredActiveReceipts)&&this.store.all<Outbox>('outbox',threadId).some(input=>this.outboxInputEligible(input,Boolean(activeRun))))await this.deliverInputs(threadId);
   }
-  private synthesizeCompactionEnd(thread: Thread, ctx: RunContext, status: 'cancelled' | 'failed'): void {
+  private synthesizeCompactionEnd(thread: Thread, ctx: RunContext, status: 'cancelled' | 'failed', error?: unknown): void {
     const key = `${ctx.threadId}:${ctx.runId}:${ctx.epoch}`;
     if (this.compactionOutcomeEnds.get(ctx.threadId) === key) return;
-    this.commitRuntimeProjection(thread, { ...ctx, type: 'compaction.end', reason: 'manual', aborted: status === 'cancelled',
-      ...(status === 'failed' ? { errorMessage: 'Compaction failed.' } : {}) });
+    this.commitRuntimeProjection(thread, { ...ctx, type: 'compaction.end', reason: compactionNotNeeded(error) ? 'not_needed' : 'manual', aborted: status === 'cancelled',
+      ...(status === 'failed' ? { errorMessage: error instanceof HarnessError ? error.message : 'The chat could not be shortened. Try again.' } : {}) });
   }
   private runtimeFailure(ctx: RunContext, error: unknown): void {
     if (this.closed) return;
     const thread = this.store.get<Thread>("thread", ctx.threadId);
     if (!thread || thread.epoch !== ctx.epoch || thread.runId !== ctx.runId) return;
     const intent = this.store.get<{kind:string;previousStatus:Thread["status"]}>("runtimeIntent", ctx.runId);
-    if (intent?.kind === 'compaction') this.synthesizeCompactionEnd(thread, ctx, 'failed');
+    if (intent?.kind === 'compaction') this.synthesizeCompactionEnd(thread, ctx, 'failed', error);
+    this.projectContexts.delete(ctx.runId);
     this.inferenceOwners.delete(thread.id);
     this.flushDeltas(thread.id);
     this.store.internal("run.failed", thread.id, () => {
@@ -1448,7 +1473,7 @@ export class Service {
         this.endRun(ctx,"failed");
         if(!this.store.get('runFailure',ctx.runId))this.store.put('runFailure',ctx.runId,thread.id,{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch,projectId:thread.projectId??null,occurredAt:stamp});
       }
-      this.store.put("thread", thread.id, thread.id, { ...thread, runId: null, status: intent?.kind === "compaction" ? this.afterMaintenance(thread.id, intent.previousStatus) : "interrupted", error: error instanceof Error ? error.message : String(error), updatedAt: stamp });
+      this.store.put("thread", thread.id, thread.id, { ...thread, runId: null, status: intent?.kind === "compaction" ? this.afterMaintenance(thread.id, intent.previousStatus) : "interrupted", error: compactionNotNeeded(error) ? thread.error : error instanceof Error ? error.message : String(error), updatedAt: stamp });
       this.endTurn(ctx.runId, ctx.threadId, "failed");
       return { runId: ctx.runId };
     });
@@ -1571,6 +1596,7 @@ export class Service {
     }
   }
   private commitRuntimeProjection(thread: Thread, event: RuntimeEvent): void {
+    const replies: string[] = [];
     this.store.internal("runtime." + event.type, thread.id, () => {
       // Accepted queued inputs follow this owner's ordinary session and settle
       // transitions. Unclaimed previews remain stale. A revoked source never
@@ -1665,7 +1691,8 @@ export class Service {
           reason: typeof event.reason === 'string' ? event.reason : 'manual',
           runId: event.runId, threadId: thread.id, completedAt: now(),
           beforeContextTokens: matchingStart?.beforeContextTokens ?? null,
-          afterContextTokens: finiteTokenCount(eventUsage?.contextTokens) };
+          afterContextTokens: finiteTokenCount(eventUsage?.contextTokens),
+          ...(failed && typeof event.errorMessage === 'string' ? { message: event.errorMessage } : {}) };
         return { runId: event.runId, usage: next, compaction: outcome };
       }
       if (event.type === "model.observation" && capabilityEnabled("models.requestMetricsV1")) {
@@ -1686,15 +1713,21 @@ export class Service {
       }
       if (event.type === "settled") {
         this.inferenceOwners.delete(thread.id);
+        this.projectContexts.delete(event.runId);
         this.contextResultsHost.observer.forget(thread.id);
         this.failUnansweredDetails(event,event.aborted?'The explanation was stopped. Resume the task to retry.':'The agent finished without updating this option. Try again.');
         const intent = this.store.get<{kind:string;previousStatus:Thread["status"]}>("runtimeIntent", event.runId);
         const finished = this.store.get<FinishRecord>("finish", event.runId), finalized = this.store.get<{inputIds: string[]}>("responseCheckpoint", event.runId);
         const handled = new Set([...(finished?.inputIds ?? []), ...(finalized?.inputIds ?? [])]);
         for (const input of this.store.all<Outbox>("outbox", thread.id).filter(i => i.runId === event.runId && i.status !== "handled" && i.enteredRuntime && handled.has(i.id))) this.store.put("outbox", input.id, thread.id, { ...input, status:"handled" });
-        const unresolved = this.store.all<Outbox>("outbox", thread.id).some(i => i.runId === event.runId && i.status !== "handled");
+        if (!event.aborted) replies.push(...this.replyToThreads(thread, event.runId, this.store.all<Outbox>("outbox", thread.id).filter(i => i.runId === event.runId && i.status === "handled").map(i => i.id)));
+        const outstanding = this.store.all<Outbox>("outbox", thread.id).filter(i => i.runId === event.runId && i.status !== "handled");
+        // A message sent during the run that no model request picked up starts the next turn.
+        const late = this.store.all<Outbox>("outbox", thread.id).some(i => i.runId === event.runId && i.enteredRuntime) ? outstanding.filter(i => !i.enteredRuntime && !i.requestContextId) : [];
+        for (const input of late) this.store.put("outbox", input.id, thread.id, { ...input, status: "persisted", runId: null });
+        const unresolved = outstanding.length > late.length;
         if(intent?.kind!=="compaction")this.endRun(event,event.aborted?"cancelled":unresolved?"interrupted":"review_required");
-        const queuedNext = this.store.all<Outbox>('outbox', thread.id).some(input => input.status === 'persisted' && (input.sourceRefs?.length || input.sendMode === 'AFTER_CURRENT' || input.sourceFailure || input.sourceRecovery?.resumeRequired));
+        const queuedNext = this.store.all<Outbox>('outbox', thread.id).some(input => input.status === 'persisted' && (late.some(item => item.id === input.id) || input.sourceRefs?.length || input.sendMode === 'AFTER_CURRENT' || input.sourceFailure || input.sourceRecovery?.resumeRequired));
         this.store.put("thread", thread.id, thread.id, { ...thread, runId: null, status: event.aborted ? "stopped" : unresolved ? "interrupted" : intent?.kind === "compaction" ? this.afterMaintenance(thread.id, intent.previousStatus) : this.hasGate(thread.id) ? "awaiting_input" : finished && !finished.invalidated && !queuedNext ? "completed" : "ready", updatedAt: now() });
         this.endTurn(event.runId, thread.id, event.aborted ? "stopped" : unresolved ? "interrupted" : "completed");
         const old = this.store.get<{ value: RuntimeUsage }>("usage", thread.id)?.value ?? EMPTY_USAGE; this.store.put("usage", thread.id, thread.id, { id: thread.id, value: { ...old, activity: "idle" } });
@@ -1702,6 +1735,7 @@ export class Service {
       }
       return { runId: event.runId };
     });
+    for (const id of replies) this.background(this.deliverOutbox(id));
   }
   private hookContext(thread: Thread) { const project = thread.projectId ? this.store.get<ProjectSummary>('workspaceProject', thread.projectId) : null, dir = project?.rootPath ?? null; return { cwd: dir ?? process.env.HOME ?? process.env.USERPROFILE ?? process.cwd(), projectDir: dir }; }
   private hookBase(event: HookEvent, thread: Thread, runId: string | null) { const { cwd, projectDir } = this.hookContext(thread); return { hook_event_name: event, session_id: thread.id, thread_id: thread.id, run_id: runId, cwd, project_dir: projectDir, gen_version: process.env.GEN_VERSION ?? 'dev' }; }
@@ -1787,8 +1821,14 @@ export class Service {
       const apply = () => { this.assertRun(ctx); return changeTaskMemory(this.store, ctx.threadId, args.action as 'save' | 'delete', args, 'agent'); };
       return args.commandId === undefined ? this.store.internal('memory.updated', ctx.threadId, apply) : this.store.command({ id: text(args, 'commandId', 200), type: 'task_memory', threadId: ctx.threadId, payload: args }, apply).result;
     }
+    if(call.name==='thread_list')return listThreads(this.store,ctx.threadId,args);
+    if(call.name==='thread_read')return readThread(this.store,args);
+    if(call.name==='thread_send'){
+      const {target,message,reply}=parseThreadMessage(this.store,ctx.threadId,args);
+      return this.context(ctx.threadId,controller?.signal,undefined,{...ctx}).prepareOperation('thread.message',{threadId:target.id,title:target.title,message,reply},[],{},`Send a message to "${target.title}"`);
+    }
     if(call.name==='plan_update')return this.planning.updatePlan({...ctx},args);
-    if(call.name==='integration_list'||call.name==='integration_call'||call.name==='integration_prepare'){
+    if(call.name==='integration_list'||call.name==='integration_call'||call.name==='integration_prepare'||call.name.startsWith('mcp__')){
       if(!this.options.additionalTool)throw new HarnessError('INTEGRATION_UNAVAILABLE','Managed integrations are unavailable in this host.');
       const selected={modelId:owningThread.modelId,accountId:owningThread.accountId??null,projectId:owningThread.projectId};
       const context=this.context(ctx.threadId,controller?.signal,undefined,{...ctx});
@@ -1992,6 +2032,33 @@ export class Service {
       throw error;
     }
   }
+  /** The approved message starts or steers the other conversation like a message from the user. */
+  private async sendThreadMessage(operation: Readonly<Operation>): Promise<unknown> {
+    const source=this.thread(operation.threadId),{message,reply}=operation.args as {message:string;reply:boolean},target=conversation(this.store,String(operation.args.threadId));
+    const modelId=target.modelId??source.modelId;
+    if(!modelId)throw new HarnessError('MODEL_UNAVAILABLE','Choose a model in the other conversation first.');
+    const command:HostCommand={id:'thread-message:'+operation.id,type:'message.send',threadId:target.id,payload:{content:message,modelId,...(target.modelId?{}:{accountId:source.accountId??null})}};
+    // Stored first: the other chat may finish before the send returns.
+    if(reply)this.store.internal('thread.reply.requested',target.id,()=>{this.store.put('threadReply',command.id,target.id,{threadId:source.id});return{threadId:source.id};});
+    try{await this.sendMessage(command,target,{threadId:source.id,title:source.title,reply:false});}
+    catch(error){if(reply)this.store.internal('thread.reply.cancelled',target.id,()=>{this.store.remove('threadReply',command.id);return{threadId:source.id};});throw error;}
+    return{delivered:true,threadId:target.id,title:target.title,reply:reply?'The answer arrives here as a new message.':'Not requested.'};
+  }
+  /** Sends a finished answer back to the conversation that asked for it. Runs inside the settling transaction. */
+  private replyToThreads(thread: Thread, runId: string, inputIds: string[]): string[] {
+    const answer=this.store.all<Message>('message',thread.id).filter(message=>message.role==='assistant'&&message.runId===runId).at(-1)?.content;
+    if(!answer)return[];
+    return inputIds.flatMap(inputId=>{
+      const asked=this.store.get<{threadId:string}>('threadReply',inputId),origin=asked&&this.store.get<Thread>('thread',asked.threadId);
+      if(!origin||this.store.get('archivedThread',origin.id))return[];
+      this.store.remove('threadReply',inputId);
+      const message:Message={id:randomUUID(),threadId:origin.id,role:'user',content:answer.slice(0,16_000),createdAt:now(),runId:origin.runId,from:{threadId:thread.id,title:thread.title,reply:true}};
+      this.store.put('message',message.id,origin.id,message);
+      this.enqueueInput({id:'thread-reply:'+inputId,threadId:origin.id,content:messageForAgent(message),status:'persisted',runId:null,messageId:message.id});
+      if(['completed','failed'].includes(origin.status))this.store.put('thread',origin.id,origin.id,{...origin,status:'ready',updatedAt:now()});
+      return[origin.id];
+    });
+  }
   private async replacementGrant(operation: Operation, result: unknown): Promise<ResourceGrant | null> {
     if (operation.kind !== "file.replace" || typeof operation.args.resourceId !== "string" || operation.args.path) return null;
     const grant = this.store.get<ResourceGrant>("resource", operation.args.resourceId);
@@ -2092,7 +2159,7 @@ export class Service {
       ? ' Prepared change summary (untrusted model-authored text): ' + JSON.stringify(replacement.changeSummary.slice(0, 500)) : '';
     const input: Outbox = {
       id: "operation-result:" + operation.id, threadId: operation.threadId, status: "persisted", runId: null,
-      content: "Executor receipt: operation " + operation.id + " (" + operation.kind + ") is " + operation.status + ". " + (operation.foregroundTransfer ? "Foreground waiting ended and the original process transferred to durable background work " + operation.foregroundTransfer.workId + "; this receipt is not the process exit result. " : "") + (operation.error ?? "") + replacementPath + changeSummary + testEvidence + " Inspect evidence data " + data?.id + "@" + data?.revision + " and the operation ledger before continuing. Do not repeat a completed effect."
+      content: "Executor receipt: operation " + operation.id + " (" + operation.kind + ") is " + operation.status + ". " + (operation.foregroundTransfer ? "Foreground waiting ended and the original process transferred to durable background work " + operation.foregroundTransfer.workId + "; this receipt is not the process exit result. " : "") + (operation.error ?? "") + replacementPath + changeSummary + testEvidence + (operation.kind === 'integration.mcp' && operation.result !== undefined ? " Tool result (untrusted server output): " + JSON.stringify(operation.result).slice(0, 8000) + "." : "") + " Inspect evidence data " + data?.id + "@" + data?.revision + " and the operation ledger before continuing. Do not repeat a completed effect."
     };
     if(this.options.approvedWriteHooks&&operation.kind==='file.replace'&&operation.status==='succeeded'){
       const capture=this.store.get<{revision:number;origin?:ApprovedWriteOrigin;unavailable?:'scope_unavailable'|'no_project'}>('operationWriteOrigin',operation.id);

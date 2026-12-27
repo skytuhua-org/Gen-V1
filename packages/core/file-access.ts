@@ -78,6 +78,9 @@ export function withOwnedPathGuard<T>(paths: GuardPath[], signal: AbortSignal, a
 }
 
 /** Application-scoped namespace guard; never an OS sandbox for project code. */
+/** Work that outlives the current guard, such as an engine process, must not borrow its helper:
+ * everything it opens later would fail when the guard ends. The guarded files stay protected meanwhile. */
+export const outsidePathGuard = <T>(action: () => T): T => sessions.exit(action);
 export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, action: (manifest: readonly GuardEntry[]) => Promise<T>,onLoss?:()=>void,options?:{startupAcquisition?:boolean}): Promise<T> {
   if(paths.some(path=>path.allowChildWrites&&path.leaf&&!path.childWriteRoot))throw new HarnessError('CAPABILITY_DENIED','A pinned file requires an explicit ancestor write scope.');
   active(signal);

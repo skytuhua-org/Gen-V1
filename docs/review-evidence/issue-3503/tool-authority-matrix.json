@@ -3,11 +3,11 @@
   "kind": "TOOL_AUTHORITY_MATRIX_V1",
   "evidenceClass": "SYNTHETIC_OFFLINE_AUTHORITY_LEDGER",
   "command": "pnpm exec tsx scripts/tool-authority-matrix.ts --out docs/review-evidence/issue-3503/tool-authority-matrix.json --markdown docs/review-evidence/issue-3503/tool-authority-matrix.md",
-  "generatedAt": "2026-12-27T06:09:53.544Z",
+  "generatedAt": "2026-12-27T12:26:11.441Z",
   "platform": "win32",
   "nodeVersion": "v24.14.0",
-  "registryDigest": "36d0e22ab8754bb9d59ea548450eacf670462325b951fb50154056a476ccb3d4",
-  "registryEntries": 38,
+  "registryDigest": "159b844847106c852f77e35fdc3e44501c5bbc371960124514e5d599e14c0e4d",
+  "registryEntries": 41,
   "rows": [
     {
       "id": "ui_discover",
@@ -527,6 +527,89 @@
         "DISPATCHED>CANCELLED"
       ],
       "notes": []
+    },
+    {
+      "id": "thread_list",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "thread_read",
+      "risk": "READ",
+      "replayClass": "READ_RETRYABLE",
+      "executorBinding": "read",
+      "approval": "none",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": []
+    },
+    {
+      "id": "thread_send",
+      "risk": "HOST_EXECUTE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain-prepare",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
     },
     {
       "id": "integration_list",

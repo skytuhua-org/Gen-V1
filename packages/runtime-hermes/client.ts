@@ -3,6 +3,7 @@ import {existsSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import {terminateProcessTree} from '../runtime-pi/process-tree.ts';
 import {assertHermesTree,withHermesHome} from './home.ts';
@@ -22,9 +23,10 @@ const MAX_STDERR_TAIL_CHARS=4096;
 const MAX_STDERR_DIAGNOSTIC_CHARS=800;
 const record=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
-const actionableHostToolErrors=new Set(['CAPABILITY_DENIED','PRECONDITION_FAILED','HERMES_TOOL_DENIED','HERMES_STALE_TOOL','CONTEXT_READ_LIMIT']);
+/** The app wrote every HarnessError message for a reader, so the agent can act on it. Other errors can hold private details. */
 function hostToolError(error:unknown):{code:string;message:string} {
- if(error instanceof HarnessError&&actionableHostToolErrors.has(error.code))return{code:error.code,message:error.message};
+ if(error instanceof HarnessError)return{code:error.code,message:error.message};
+ if(error instanceof z.ZodError)return{code:'INVALID_TOOL_ARGUMENTS',message:'Invalid arguments: '+error.issues.slice(0,8).map(issue=>(issue.path.join('.')||'arguments')+': '+issue.message).join('; ')};
  return{code:'HERMES_HOST_TOOL_FAILED',message:'The host tool could not complete.'};
 }
 

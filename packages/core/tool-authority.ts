@@ -9,6 +9,7 @@ import {
   type ToolRisk,
   type ReplayClass,
 } from "../contracts/tool-effects.ts";
+import { THREAD_TOOLS } from "../contracts/thread-tools.ts";
 import { OPERATION_EXECUTE, SKILL_TOOLS, TASK_FINISH, TASK_MEMORY, UI_TOOLS } from "../runtime-pi/tool-definitions.ts";
 import { PLANNING_TOOLS } from "./planning-tools.ts";
 import { toolSchemas } from "../capabilities/schemas.ts";
@@ -62,6 +63,9 @@ const CLASSIFICATION: Row[] = [
   ["skill_manage", "WORKSPACE_WRITE", "NONREPLAYABLE", ["run", "learning"], "store", "none"],
   ["session_search", "READ", "READ_RETRYABLE", ["run", "learning"], "read", "none"],
   ["harness_session_search", "READ", "READ_RETRYABLE", RUN, "read", "none"],
+  ["thread_list", "READ", "READ_RETRYABLE", RUN, "read", "none"],
+  ["thread_read", "READ", "READ_RETRYABLE", RUN, "read", "none"],
+  ["thread_send", "HOST_EXECUTE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
   ["integration_list", "READ", "READ_RETRYABLE", RUN, "network", "none"],
   ["integration_call", "NETWORK_WRITE", "PROVIDER_IDEMPOTENT", RUN, "network", "explicit"],
   ["integration_prepare", "HOST_EXECUTE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
@@ -85,7 +89,7 @@ const CLASSIFICATION: Row[] = [
 
 function parametersFor(name: string): Record<string, unknown> {
   if (name === "integration_prepare") return z.toJSONSchema(integrationPrepareArgsSchema) as Record<string, unknown>;
-  const known = [...UI_TOOLS, ...PLANNING_TOOLS, TASK_FINISH, OPERATION_EXECUTE, TASK_MEMORY, ...SKILL_TOOLS, CONTEXT_RESULT_READ, REPOSITORY_MAP].find(tool => tool.name === name);
+  const known = [...UI_TOOLS, ...PLANNING_TOOLS, TASK_FINISH, OPERATION_EXECUTE, TASK_MEMORY, ...SKILL_TOOLS, ...THREAD_TOOLS, CONTEXT_RESULT_READ, REPOSITORY_MAP].find(tool => tool.name === name);
   if (known) return known.parameters;
   const schema = toolSchemas[name as keyof typeof toolSchemas];
   if (schema) return z.toJSONSchema(schema) as Record<string, unknown>;
@@ -143,7 +147,11 @@ export class ToolAuthority {
       this.entries.set(definition.id, definition);
     }
   }
-  definition(name: string): RegistryEntry | undefined { return this.entries.get(name); }
+  /** Tools of the user's MCP servers appear at run time. A tool that can change something prepares an operation, like a file edit does. */
+  definition(name: string): RegistryEntry | undefined {
+    const prepared = name.startsWith('mcp__') ? this.entries.get('file_replace_prepare') : undefined;
+    return prepared ? { ...prepared, id: name, risk: 'NETWORK_WRITE' } : this.entries.get(name);
+  }
   require(name: string): RegistryEntry {
     const entry = this.entries.get(name);
     if (!entry) throw new HarnessError("UNREGISTERED_TOOL", "Tool is not registered in the authority: " + name);

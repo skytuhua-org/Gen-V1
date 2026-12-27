@@ -1,11 +1,14 @@
 export function EmptyWorkspace({
   needsSetup,
   projectName,
+  groupName,
   onConnect,
   onProject,
 }: {
   needsSetup: boolean;
   projectName?: string;
+  /** The group this chat is in, or joins with its first message. */
+  groupName?: string;
   onConnect: () => void;
   onProject: () => void;
 }) {
@@ -23,6 +26,7 @@ export function EmptyWorkspace({
           'What should we build?'
         )}
       </h1>
+      {groupName && <p className="empty-group">In the group {groupName}</p>}
       {needsSetup && (
         <div className="empty-workspace-actions">
           <button type="button" className="primary" onClick={onConnect}>

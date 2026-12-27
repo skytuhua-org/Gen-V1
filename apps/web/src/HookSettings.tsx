@@ -45,7 +45,8 @@ export function HookSettings() {
   const toggleHook = (card: CardState, enabled: boolean) => {
     if (!view || !card.saved) return;
     patch(card.key, { draft: { ...card.draft, enabled } });
-    void saveHook({ ...draftOf(card.saved), enabled }, view.revision).then(setView).catch(fail);
+    const id = card.saved.id;
+    void saveHook({ ...draftOf(card.saved), enabled }, view.revision).then(value => { setView(value); patch(card.key, { saved: value.hooks.find(hook => hook.id === id) }); }).catch(fail);
   };
   const save = (card: CardState) => {
     if (!view) return;

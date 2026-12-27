@@ -248,7 +248,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       async function walk(path?: string) {
         const contents = await access(ctx, a.resourceId, path, false, dir => readdir(dir, { withFileTypes: true }));
         for (const entry of contents) {
-          if ([".git", "node_modules"].includes(entry.name) || entry.isSymbolicLink()) continue;
+          if ([".git", "node_modules", ".harness-directory-guard"].includes(entry.name) || entry.isSymbolicLink()) continue;
           if (++visited > 10_000 || entries.length >= (a.limit ?? 500)) { truncated = true; return; }
           const child = path ? `${path}/${entry.name}` : entry.name;
           if (ctx.denyFilePath?.(child)) continue;
@@ -311,7 +311,7 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         const walk = async (path?: string): Promise<void> => {
           const contents = await access(ctx, a.resourceId, path, false, dir => readdir(dir, { withFileTypes: true }));
           for (const entry of contents) {
-            if ([".git", "node_modules"].includes(entry.name) || entry.isSymbolicLink()) continue;
+            if ([".git", "node_modules", ".harness-directory-guard"].includes(entry.name) || entry.isSymbolicLink()) continue;
             if (++visited > 10_000 || matchTotal >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
             const child = path ? `${path}/${entry.name}` : entry.name;
             if (ctx.denyFilePath?.(child)) continue;

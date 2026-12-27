@@ -8,7 +8,7 @@ export const FILE_POLICY_DENIED = 'FILE_POLICY_DENIED';
 export const FILE_POLICY_DENIED_MESSAGE = 'This file is blocked by your agent file rules.';
 
 const metachars = /[{}[\]!#]/;
-const control = /[-]/;
+const control = /[\x00-\x1f\x7f]/;
 const segment = z.string()
   .refine(value => value.length > 0, 'Empty rule segment.')
   .refine(value => value !== '.' && value !== '..', 'Relative tokens are not allowed in rules.')

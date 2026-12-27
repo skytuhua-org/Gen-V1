@@ -6,7 +6,7 @@ import { HarnessError } from '../contracts/index.ts';
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { profileSystemPrompt, withPersonalInstructions } from '../runtime-pi/tool-definitions.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment } from './environment.ts';
-import { asyncQueue, bounded, finite, textContent, type DriverContext, type OfficialDriver } from './internal.ts';
+import { asyncQueue, bounded, cacheTokens, finite, textContent, type DriverContext, type OfficialDriver } from './internal.ts';
 import { saveManifest } from './manifest.ts';
 import {modelOnlySystemPrompt} from '../runtime/model-only.ts';
 import { bindOfficialIdentity, claudeIdentity } from './account-identity.ts';
@@ -211,7 +211,7 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
           queued_turn_count?: number; error?: unknown; result?: unknown;
           message?: { content?: unknown };
           event?: { type?: string; delta?: { type?: string; text?: unknown } };
-          usage?: { input_tokens?: unknown; output_tokens?: unknown };
+          usage?: { input_tokens?: unknown; output_tokens?: unknown; cache_read_input_tokens?: unknown; cache_creation_input_tokens?: unknown };
         };
         if (context.modelOnly && Array.isArray(frame.message?.content) && frame.message.content.some((block: { type?: unknown }) => block?.type === 'tool_use')) {
           fail(new HarnessError('MODEL_ONLY_TOOL_DENIED', 'The native model attempted to execute a tool.'));
@@ -278,7 +278,7 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
           // This optional snapshot cannot hold up terminal settlement.
           const usage = await bounded(Promise.resolve().then(() => query.getContextUsage({ detail: 'summary' })), 1000, 'Claude context usage was not available.').catch(() => undefined);
           if (closed || failed || !context.current()) continue;
-          context.event('usage', { usage: { contextTokens: finite(usage?.totalTokens), contextWindow: finite(usage?.maxTokens), inputTokens: finite(frame.usage?.input_tokens), outputTokens: finite(frame.usage?.output_tokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: pending.size || (frame.queued_turn_count ?? 0) > 0 ? 'running' : 'idle' } });
+          context.event('usage', { usage: { contextTokens: finite(usage?.totalTokens), contextWindow: finite(usage?.maxTokens), inputTokens: finite(frame.usage?.input_tokens), outputTokens: finite(frame.usage?.output_tokens), ...cacheTokens(frame.usage?.cache_read_input_tokens, frame.usage?.cache_creation_input_tokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: pending.size || (frame.queued_turn_count ?? 0) > 0 ? 'running' : 'idle' } });
           messageId = randomUUID(); emittedText = false; turnIds = []; usageWireUuid = undefined;
           if ((frame.queued_turn_count === 0 || frame.subtype !== 'success' || !pending.size) && !((frame.queued_turn_count ?? 0) > 0)) context.event('settled', { aborted: false });
         }

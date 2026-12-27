@@ -11,6 +11,8 @@
 .hook-card.open .hook-edit .hook-chevron { transform: rotate(90deg); }
 .hook-card-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 8px 0 12px; }
 .hook-card-form .hook-command { grid-column: 1 / -1; }
+.hook-card-form.mcp-form { grid-template-columns: 140px minmax(0, 1fr); }
+.mcp-ask { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .hook-card-form textarea { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace; width: 100%; }
 .hook-card-actions { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hook-card-spacer { flex: 1; }

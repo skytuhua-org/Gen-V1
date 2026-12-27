@@ -1,74 +1,57 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import {
   AppWindow,
-  Columns2,
   Archive,
   ChevronRight,
   Circle,
-  CircleAlert,
-  CircleCheck,
-  CircleX,
+  Columns2,
   FileDown,
+  FolderMinus,
+  FolderPlus,
+  ListFilter,
+  MessageCircle,
   MoreHorizontal,
   Pencil,
   Pin,
   Settings,
+  SquarePen,
+  Ungroup,
 } from 'lucide-react';
 import { displayThreadTitle } from './thread-title';
-import { threadSearchTitleParts } from './thread-search';
+import type { ThreadGroup } from '../../../packages/contracts';
 import type { ThreadNavigationRow as Thread } from '../../../packages/contracts/shell-read-models';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
 import { ariaKeyShortcuts } from './keyboard-bindings';
 import { shortcutKeys } from './keyboard-bindings';
 import { MotionRegion } from './task-motion';
-import { projectColor } from './project-colors';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { toast } from '../../../packages/ui-shell/Toast';
 import { downloadThreadMarkdown } from './thread-export-api';
 import { useUpdateControl } from './UpdateControl';
 import { ShellSidebarChrome } from './ShellSidebarChrome';
+import { SidebarThreadRow, StatusIcon, ProjectIcon } from './SidebarThreadRow';
+import { groupStatus, sidebarSections, visibleChildren, type SidebarDetail, type SidebarEntry } from './sidebar-rows';
 import './sidebar-context.css';
-
-const RECENT_MS = 7 * 24 * 60 * 60 * 1000;
-
-const threadAge = (value: string, now: number) => {
-  const date = Date.parse(value);
-  if (!Number.isFinite(date)) return 'Unknown';
-  const minutes = Math.max(0, Math.floor((now - date) / 60000));
-  return minutes < 1 ? 'now' : minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
-};
-
-const threadStatus = (thread: Thread) =>
-  thread.status === 'awaiting_input'
-    ? 'Needs you'
-    : thread.runId || thread.status === 'working'
-      ? 'Working'
-      : thread.status === 'failed'
-        ? 'Failed'
-        : thread.status === 'ready'
-          ? 'Ready'
-          : thread.status.charAt(0).toUpperCase() + thread.status.slice(1);
-
-export const threadRowLabel = (thread: Thread) =>
-  `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
 
 const announcementTitle = (thread: Thread) => {
   const title = displayThreadTitle(thread);
   return title.length > 60 ? `${title.slice(0, 57)}…` : title;
 };
 
-const isWorking = (thread: Thread) => Boolean(thread.runId) || thread.status === 'working';
-
-/** Newest first. A thread left alone for a week moves to the Older shelf, unless
- * it is open, working or waiting for the user. */
-export function sidebarThreads(matching: Thread[], now: number, selectedId?: string): { pinned: Thread[]; recent: Thread[]; older: Thread[] } {
-  const newest = matching.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const pinned = newest.filter(item => item.presentation?.pinned), rest = newest.filter(item => !item.presentation?.pinned);
-  const current = (item: Thread) => item.id === selectedId || isWorking(item) || item.status === 'awaiting_input' || now - Date.parse(item.updatedAt) < RECENT_MS;
-  const recent = rest.filter(current);
-  return recent.length ? { pinned, recent, older: rest.filter(item => !current(item)) } : { pinned, recent: rest, older: [] };
+export interface SidebarGroupActions {
+  /** Ask for a group for this chat. */
+  pick: (thread: Thread) => void;
+  set: (thread: Thread, group: ThreadGroup | null) => void;
+  rename: (group: ThreadGroup, member: Thread) => void;
+  dissolve: (member: Thread) => void;
+  create: (group: ThreadGroup, projectId: string | null) => void;
 }
+
+type GroupEntry = Extract<SidebarEntry, { group: ThreadGroup }>;
+type ShelfKey = 'pinned' | 'older' | 'archived';
+const NO_DETAILS: ReadonlyMap<string, SidebarDetail> = new Map();
+const groupKey = (group: ThreadGroup) => `group:${group.id}`;
 
 export function ShellSidebar({
   elementRef,
@@ -78,6 +61,11 @@ export function ShellSidebar({
   layout,
   preferences,
   matching,
+  details = NO_DETAILS,
+  archived = [],
+  projects = [],
+  modelName,
+  groups,
   selectedId,
   loaded,
   creating,
@@ -93,6 +81,8 @@ export function ShellSidebar({
   presentation,
   rename,
   archive,
+  restore,
+  askSide,
   openBeside,
   popOut,
   positionalShortcuts = false,
@@ -104,6 +94,13 @@ export function ShellSidebar({
   layout: ShellLayout;
   preferences: UiPreferences;
   matching: Thread[];
+  details?: ReadonlyMap<string, SidebarDetail>;
+  /** Archived chats that match the search. */
+  archived?: Thread[];
+  /** One chat of each project. */
+  projects?: Thread[];
+  modelName?: (modelId: string) => string | undefined;
+  groups?: SidebarGroupActions;
   selectedId?: string;
   loaded: boolean;
   creating: boolean;
@@ -114,11 +111,14 @@ export function ShellSidebar({
   setFolded: (key: string, folded: boolean) => void;
   onRowOrder?: (ids: string[]) => void;
   select: (id: string) => void;
-  create: () => void;
+  /** Without a project the new chat starts in the current one; null means no project. */
+  create: (projectId?: string | null) => void;
   settings: () => void;
   presentation: (thread: Thread, value: NonNullable<Thread['presentation']>) => Promise<boolean>;
   rename: (thread: Thread) => void;
   archive: (id: string) => void;
+  restore?: (id: string) => void;
+  askSide?: (id: string) => void;
   openBeside?: (id: string) => void;
   popOut?: (id: string) => void;
   positionalShortcuts?: boolean;
@@ -162,10 +162,30 @@ export function ShellSidebar({
     if ((mobile && !open) || (!mobile && layout.sidebarCollapsed)) setMenuId(null);
   }, [mobile, open, layout.sidebarCollapsed]);
 
+  const [dragged, setDragged] = useState<Thread | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  // Not saved: a filter that survives a restart looks like lost chats.
+  const [projectFilter, setProjectFilter] = useState<string | null | undefined>(undefined);
+  const inProject = (item: Thread) => projectFilter === undefined || (item.projectId ?? null) === projectFilter;
+  const filtered = matching.filter(inProject), filteredArchive = archived.filter(inProject);
+
   const searching = search.trim().length > 0;
-  const { pinned, recent, older } = sidebarThreads(matching, searching ? -Infinity : now, selectedId);
-  const pinnedOpen = !(layout.folded.pinned ?? false), olderOpen = !(layout.folded.older ?? true);
-  const navigableThreads = [...(pinnedOpen ? pinned : []), ...recent, ...(olderOpen ? older : [])];
+  const { pinned, recent, older, children } = sidebarSections(filtered, searching ? -Infinity : now, selectedId);
+  // A search shows every match; the saved folds come back when it ends.
+  const isOpen = (key: string, start: boolean) => searching || !(layout.folded[key] ?? !start);
+  const pinnedOpen = isOpen('pinned', true), olderOpen = isOpen('older', false), archivedOpen = isOpen('archived', false);
+  const groupOpen = (entry: GroupEntry, shelf?: ShelfKey) => isOpen(groupKey(entry.group), shelf !== 'older');
+  const holdsOpenChat = (item: Thread) => item.id === selectedId || Boolean(children.get(item.id)?.some(child => child.id === selectedId));
+  const withChildren = (item: Thread) => [item, ...visibleChildren(item, children.get(item.id), selectedId)];
+  const shownRows = (entry: SidebarEntry, shelf?: ShelfKey) =>
+    (entry.group ? entry.members.filter(item => groupOpen(entry, shelf) || holdsOpenChat(item)) : [entry.thread]).flatMap(withChildren);
+  const navigableThreads = [
+    ...(pinnedOpen ? pinned.flatMap(entry => shownRows(entry, 'pinned')) : []),
+    ...recent.flatMap(entry => shownRows(entry)),
+    ...(olderOpen ? older.flatMap(entry => shownRows(entry, 'older')) : []),
+    ...(archivedOpen ? filteredArchive : []),
+  ];
+  const openRow = (id: string) => filteredArchive.some(item => item.id === id) ? restore?.(id) : select(id);
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
 
   const fallbackThreadIndex = selectedId ? navigableIndexes.get(selectedId) ?? 0 : 0;
@@ -183,12 +203,13 @@ export function ShellSidebar({
   const onRowOrderRef = useRef(onRowOrder);
   onRowOrderRef.current = onRowOrder;
   useLayoutEffect(() => {
-    onRowOrderRef.current?.(navigableThreads.map(item => item.id));
+    onRowOrderRef.current?.(navigableThreads.flatMap(item => filteredArchive.includes(item) ? [] : [item.id]));
   }, [rowOrderKey]);
 
-  const searchStatus = loaded && !matching.length
+  const found = filtered.length + filteredArchive.length;
+  const searchStatus = loaded && !found
     ? (searching ? 'No matching threads.' : 'Your threads will appear here.')
-    : searching ? `${matching.length} matching ${matching.length === 1 ? 'thread' : 'threads'}`
+    : searching ? `${found} matching ${found === 1 ? 'thread' : 'threads'}`
     : 'Showing all threads';
   const [liveStatus, setLiveStatus] = useState(searchStatus);
   useEffect(() => {
@@ -212,7 +233,7 @@ export function ShellSidebar({
 
   // Pinning moves the row to another group, which remounts it and drops its focus.
   const movedRow = useRef<string | null>(null);
-  const pinnedKey = pinned.map(item => item.id).join(',');
+  const pinnedKey = pinned.map(entry => entry.group ? entry.group.id : entry.thread.id).join(',');
   useLayoutEffect(() => {
     const id = movedRow.current;
     movedRow.current = null;
@@ -233,7 +254,12 @@ export function ShellSidebar({
         triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
           ...(openBeside && item.id !== selectedId ? [{ id: 'beside', label: 'Open beside', icon: <Columns2 size={13} aria-hidden="true" />, onSelect: () => openBeside(item.id) }] : []),
+          ...(askSide && !item.sideParentId && !item.parentThreadId ? [{ id: 'side', label: 'Ask a side question', icon: <MessageCircle size={13} aria-hidden="true" />, onSelect: () => askSide(item.id) }] : []),
           ...(popOut ? [{ id: 'window', label: 'Open in new window', icon: <AppWindow size={13} aria-hidden="true" />, onSelect: () => popOut(item.id) }] : []),
+          ...(groups && !item.sideParentId && !item.parentThreadId ? [
+            { id: 'group', label: item.group ? 'Move to group…' : 'Add to group…', icon: <FolderPlus size={13} aria-hidden="true" />, onSelect: () => groups.pick(item) },
+            ...(item.group ? [{ id: 'ungroup', label: `Remove from ${item.group.name}`, icon: <FolderMinus size={13} aria-hidden="true" />, onSelect: () => groups.set(item, null) }] : []),
+          ] : []),
           { id: 'rename', label: 'Rename', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item) },
           {
             id: 'pin',
@@ -269,107 +295,129 @@ export function ShellSidebar({
     </span>
   );
 
-  const renderStatusOrAge = (item: Thread) => {
-    if (item.status === 'awaiting_input') return <span className="thread-item-status" data-status="input"><CircleAlert size={12} aria-hidden="true" />Needs you</span>;
-    if (isWorking(item)) return <span className="thread-item-status" data-status="working"><i className="thread-run-badge" aria-hidden="true" />Working</span>;
-    if (item.status === 'failed') return <span className="thread-item-status" data-status="failed"><CircleX size={12} aria-hidden="true" />Failed</span>;
-    if (item.presentation?.unread) return <span className="thread-item-status" data-status="done"><CircleCheck size={12} aria-hidden="true" />Done</span>;
-    return <time className="thread-item-status" dateTime={item.updatedAt}>{threadAge(item.updatedAt, now)}</time>;
+  const onRowKeyDown = (item: Thread) => (event: KeyboardEvent) => {
+    if (document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      searchRef.current?.focus();
+      return;
+    }
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    const index = navigableIndexes.get(item.id);
+    if (index === undefined) return;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? navigableThreads.length - 1 : index + (event.key === 'ArrowDown' ? 1 : -1);
+    if (next < 0 || next >= navigableThreads.length) return;
+    event.preventDefault();
+    focusThreadRow(next);
   };
 
-  const row = (item: Thread) => {
-    const positionalIndex = navigableIndexes.get(item.id);
-    const positionalShortcut = positionalShortcuts && positionalIndex !== undefined && positionalIndex < 9
-      ? ariaKeyShortcuts([`thread-sidebar-${positionalIndex + 1}`], preferences.keybindings)
-      : '';
-    return (
-      <div
-        key={item.id}
-        data-thread-id={item.id}
-        className={`sidebar-thread-row ${item.id === selectedId ? 'active' : ''}`}
-        style={{ '--project-color': projectColor({ kind: 'local' }, item.projectId ?? item.projectName ?? undefined, preferences.projectColors) } as CSSProperties}
-        onFocus={() => setFocusedThreadId(item.id)}
-        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedThreadId(null); }}
-        onContextMenu={event => { event.preventDefault(); setMenuId(item.id); }}
-      >
-        <button
-          type="button"
-          className="thread-item"
-          data-escape-scope="true"
-          aria-keyshortcuts={positionalShortcut || undefined}
-          aria-label={threadRowLabel(item)}
-          aria-current={item.id === selectedId ? 'page' : undefined}
-          tabIndex={navigableIndexes.get(item.id) === rovingThreadIndex ? 0 : -1}
-          onFocus={() => {
-            const index = navigableIndexes.get(item.id);
-            if (index !== undefined) setActiveThreadIndex(index);
-          }}
-          onKeyDown={event => {
-            if (document.querySelector('dialog[open]')) return;
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              searchRef.current?.focus();
-              return;
-            }
-            if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End')) {
-              const index = navigableIndexes.get(item.id);
-              if (index !== undefined) {
-                const next = event.key === 'Home' ? 0 : event.key === 'End' ? navigableThreads.length - 1 : index + (event.key === 'ArrowDown' ? 1 : -1);
-                if (next >= 0 && next < navigableThreads.length) {
-                  event.preventDefault();
-                  focusThreadRow(next);
-                }
-              }
-            }
-          }}
-          onClick={() => {
-            select(item.id);
-            setMenuId(null);
-          }}
-        >
-          <span className="thread-item-top">
-            <span className="thread-project-icon" aria-hidden="true">{(item.projectName?.trim() || 'Chat').charAt(0).toUpperCase()}</span>
-            <span className="thread-project-name">{item.projectName || 'No project'}</span>
-            {renderStatusOrAge(item)}
-          </span>
-          <span className="thread-item-title">
-            {threadSearchTitleParts(displayThreadTitle(item), search).map((part, index) =>
-              part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text)}
-          </span>
-          <span className="sr-only thread-item-state">{threadStatus(item)}</span>
-        </button>
-        <span className="sidebar-thread-actions">
-          <button
-            type="button"
-            className="sidebar-row-action"
-            aria-label={`Archive ${displayThreadTitle(item)}`}
-            title={item.runId ? 'Stop the task before archiving.' : 'Archive'}
-            disabled={Boolean(item.runId)}
-            tabIndex={focusedThreadId === item.id ? 0 : -1}
-            onClick={() => archive(item.id)}
-          >
-            <Archive size={13} aria-hidden="true" />
-          </button>
-          {renderMenu(item)}
-        </span>
-      </div>
-    );
+  const row = (item: Thread, kind?: 'child' | 'archived') => {
+    const index = navigableIndexes.get(item.id);
+    return <SidebarThreadRow
+      key={item.id}
+      item={item}
+      detail={details.get(item.id)}
+      helpers={children.get(item.id)?.length}
+      child={kind === 'child'}
+      archived={kind === 'archived'}
+      selected={item.id === selectedId}
+      modelName={item.modelId ? modelName?.(item.modelId) : undefined}
+      search={search}
+      now={now}
+      preferences={preferences}
+      shortcut={positionalShortcuts && kind !== 'archived' && index !== undefined && index < 9 ? ariaKeyShortcuts([`thread-sidebar-${index + 1}`], preferences.keybindings) : ''}
+      tabIndex={index === rovingThreadIndex ? 0 : -1}
+      focused={focusedThreadId === item.id}
+      onFocus={() => { setFocusedThreadId(item.id); if (index !== undefined) setActiveThreadIndex(index); }}
+      onBlur={() => setFocusedThreadId(null)}
+      onKeyDown={onRowKeyDown(item)}
+      onOpen={() => { openRow(item.id); setMenuId(null); }}
+      onMenu={() => { if (kind !== 'archived') setMenuId(item.id); }}
+      archive={() => kind === 'archived' ? restore?.(item.id) : archive(item.id)}
+      menu={kind === 'archived' ? undefined : renderMenu(item)}
+      drag={groups && !kind && !mobile ? { start: () => setDragged(item), end: () => { setDragged(null); setDropTarget(null); } } : undefined}
+    />;
   };
+  const rows = (item: Thread) => [row(item), ...visibleChildren(item, children.get(item.id), selectedId).map(child => row(child, 'child'))];
+
+  // A chat dropped on a group joins it; dropped anywhere else in the list it leaves its group.
+  const dropOn = (group: ThreadGroup | null) => ({
+    onDragOver: (event: DragEvent) => {
+      if (!dragged) return;
+      event.stopPropagation();
+      const moves = dragged.group?.id !== group?.id;
+      if (moves) event.preventDefault();
+      setDropTarget(moves ? group?.id ?? '' : null);
+    },
+    onDrop: (event: DragEvent) => {
+      if (!dragged) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (dragged.group?.id !== group?.id) groups?.set(dragged, group);
+      setDragged(null);
+      setDropTarget(null);
+    },
+  });
 
   const animateFold = preferences.panelAnimations && preferences.motionDuration > 0;
-  const shelf = (key: 'pinned' | 'older', label: string, rows: Thread[], open: boolean) => (
+  const groupBlock = (entry: GroupEntry, shelfKey?: ShelfKey) => {
+    const { group, members } = entry, open = groupOpen(entry, shelfKey), key = groupKey(group), status = open ? undefined : groupStatus(members);
+    const newest = members.toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]!;
+    const homes = [...new Map(members.map(item => [item.projectId ?? null, item])).values()];
+    const createIn = (item: Thread) => groups?.create(group, item.projectId ?? null);
+    return (
+      <section key={key} className="thread-group" data-group={group.id} data-drop={dropTarget === group.id || undefined} aria-label={`Group ${group.name}`} {...dropOn(group)}>
+        <div className="thread-group-heading" onContextMenu={event => { if (!groups) return; event.preventDefault(); setMenuId(key); }}>
+          <button type="button" aria-expanded={open} onClick={() => { setMenuId(null); setFolded(key, open); }}>
+            <ChevronRight size={12} aria-hidden="true" />
+            <span title={group.name}>{group.name}</span>
+            {status ? <StatusIcon status={status} /> : <small className="thread-item-status">{members.length}</small>}
+          </button>
+          {groups && <span className="sidebar-thread-actions">
+            <button type="button" className="sidebar-row-action" aria-label={`New chat in ${group.name}`} title="New chat in this group" onClick={() => homes.length > 1 ? setMenuId(key) : createIn(newest)}>
+              <SquarePen size={13} aria-hidden="true" />
+            </button>
+            <span className="sidebar-thread-menu-button"><ActionMenu
+              label={`Options for group ${group.name}`}
+              icon={<MoreHorizontal size={14} aria-hidden="true" />}
+              iconOnly
+              open={menuId === key}
+              onOpenChange={next => setMenuId(next ? key : null)}
+              menuClassName="sidebar-thread-options"
+              items={[
+                ...homes.map(item => ({
+                  id: `new:${item.projectId ?? ''}`,
+                  label: homes.length > 1 ? `New chat in ${item.projectName ?? 'no project'}` : 'New chat in group',
+                  icon: homes.length > 1 ? <ProjectIcon project={item} preferences={preferences} /> : <SquarePen size={13} aria-hidden="true" />,
+                  onSelect: () => createIn(item),
+                })),
+                { id: 'rename', label: 'Rename group', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => groups.rename(group, newest) },
+                { id: 'dissolve', label: 'Ungroup chats', icon: <Ungroup size={13} aria-hidden="true" />, onSelect: () => groups.dissolve(newest) },
+              ]}
+            /></span>
+          </span>}
+        </div>
+        {!open && members.filter(holdsOpenChat).flatMap(rows)}
+        <MotionRegion open={open} animate={animateFold} className="thread-group-content">{open && members.flatMap(rows)}</MotionRegion>
+      </section>
+    );
+  };
+  const entries = (list: SidebarEntry[], shelfKey?: ShelfKey) => list.flatMap(entry => entry.group ? [groupBlock(entry, shelfKey)] : rows(entry.thread));
+  const size = (list: SidebarEntry[]) => list.reduce((total, entry) => total + (entry.group ? entry.members.length : 1), 0);
+  const shelf = (key: ShelfKey, label: string, count: number, open: boolean, content: () => ReactNode) => (
     <section className="thread-shelf" data-shelf={key}>
       <h2>
         <button type="button" aria-expanded={open} onClick={() => { setMenuId(null); setFolded(key, open); }}>
           <span>{label}</span>
-          {!open && <small>{rows.length}</small>}
+          <small>{count}</small>
           <ChevronRight size={12} aria-hidden="true" />
         </button>
       </h2>
-      <MotionRegion open={open} animate={animateFold} className="thread-shelf-content">{rows.map(row)}</MotionRegion>
+      <MotionRegion open={open} animate={animateFold} className="thread-shelf-content">{(open || key !== 'archived') && content()}</MotionRegion>
     </section>
   );
+  const filterName = projectFilter === undefined ? undefined : projects.find(item => (item.projectId ?? null) === projectFilter)?.projectName ?? 'No project';
 
   return (
     <aside
@@ -390,18 +438,42 @@ export function ShellSidebar({
         toggleCollapsed={toggleCollapsed}
         loaded={loaded}
         creating={creating}
-        create={() => create()}
+        create={() => create(projectFilter)}
+        filter={(projects.length > 1 || filterName) && <ActionMenu
+          label="Filter by project"
+          title={filterName ? `Showing ${filterName}` : 'Filter by project'}
+          icon={<ListFilter size={15} aria-hidden="true" />}
+          iconOnly
+          triggerClassName={`icon-button sidebar-action-btn ${filterName ? 'active' : ''}`}
+          open={menuId === 'filter'}
+          onOpenChange={next => setMenuId(next ? 'filter' : null)}
+          items={[
+            { id: 'all', label: 'All projects', radio: true, checked: !filterName, onSelect: () => setProjectFilter(undefined) },
+            ...projects.map(item => ({
+              id: item.projectId ?? 'none',
+              label: item.projectName ?? 'No project',
+              radio: true,
+              checked: projectFilter === (item.projectId ?? null),
+              icon: <ProjectIcon project={item} preferences={preferences} />,
+              onSelect: () => setProjectFilter(item.projectId ?? null),
+            })),
+          ]}
+        />}
         liveStatus={liveStatus}
         navigableThreads={navigableThreads}
         focusThreadRow={focusThreadRow}
-        select={select}
+        select={openRow}
         closeThreadMenus={() => setMenuId(null)}
       />
-      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef}>
-        {pinned.length > 0 && shelf('pinned', 'Pinned', pinned, pinnedOpen)}
-        {recent.map(row)}
-        {older.length > 0 && shelf('older', 'Older', older, olderOpen)}
-        {loaded && !matching.length && (
+      {filterName && <div className="sidebar-filter-note"><span>Only {filterName}</span><button type="button" onClick={() => setProjectFilter(undefined)}>Show all</button></div>}
+      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef} data-drop={dropTarget === '' || undefined} {...dropOn(null)}>
+        {pinned.length > 0 && shelf('pinned', 'Pinned', size(pinned), pinnedOpen, () => entries(pinned, 'pinned'))}
+        {entries(recent)}
+        {(older.length > 0 || filteredArchive.length > 0) && <div className="thread-shelves-end">
+          {older.length > 0 && shelf('older', 'Older', size(older), olderOpen, () => entries(older, 'older'))}
+          {filteredArchive.length > 0 && shelf('archived', 'Archived', filteredArchive.length, archivedOpen, () => filteredArchive.map(item => row(item, 'archived')))}
+        </div>}
+        {loaded && !found && (
           <div className="sidebar-empty">
             <span>{searching ? 'No matching threads.' : 'Your threads will appear here.'}</span>
             {searching && (

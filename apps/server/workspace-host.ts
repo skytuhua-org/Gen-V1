@@ -1,10 +1,11 @@
 import type {Service} from '../../packages/core/service.ts';
 import {ProjectTools} from '../../packages/workspace/tools.ts';
 import {TerminalHost} from '../../packages/workspace/terminal.ts';
+import type {McpServers} from '../../packages/integrations/mcp-servers.ts';
 import type {IntegrationManager} from '../../packages/integrations/index.ts';
 import {GitHubTools} from '../../packages/workspace/github.ts';
 
-export interface WorkspaceHost{projects:ProjectTools;terminals:TerminalHost;github?:GitHubTools;integrations?:IntegrationManager;context7Key?:(key:string)=>Promise<void>}
+export interface WorkspaceHost{projects:ProjectTools;terminals:TerminalHost;github?:GitHubTools;integrations?:IntegrationManager;mcpServers?:McpServers;context7Key?:(key:string)=>Promise<void>}
 export const githubFor=(host:WorkspaceHost)=>host.github??=new GitHubTools(host.projects,host.terminals);
 const hosts=new WeakMap<Service,WorkspaceHost>();
 const retryingDisposal=(operation:()=>Promise<void>):(()=>Promise<void>)=>{

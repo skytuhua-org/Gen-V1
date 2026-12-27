@@ -6,7 +6,7 @@ import { HarnessError, type ModelInfo } from '../contracts/index.ts';
 import { profileSystemPrompt, withPersonalInstructions } from '../runtime-pi/tool-definitions.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
-import { bounded, finite, type DriverContext, type HistoryReceipt, type OfficialDriver, type WireInput } from './internal.ts';
+import { bounded, cacheTokens, finite, type DriverContext, type HistoryReceipt, type OfficialDriver, type WireInput } from './internal.ts';
 import { saveManifest, secureDirectory, type ManifestState } from './manifest.ts';
 import { leadingReceipts } from './receipts.ts';
 import { assertCursorLoginUrl, cursorAuthPath } from './cursor-credentials.ts';
@@ -115,7 +115,7 @@ export async function openCursor(context: DriverContext, spawnChild: typeof spaw
         context.event('assistant.message', { messageId: randomUUID(), content: frame.text, inputIds: context.inputIds([frame.uuid]) });
       } else if (frame.type === 'usage') {
         if (!submitted.has(frame.uuid)) throw protocol();
-        context.event('usage', { usage: { contextTokens: null, contextWindow: null, inputTokens: finite(frame.inputTokens), outputTokens: finite(frame.outputTokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: 'idle' } });
+        context.event('usage', { usage: { contextTokens: null, contextWindow: null, inputTokens: finite(frame.inputTokens), outputTokens: finite(frame.outputTokens), ...cacheTokens(frame.cacheReadTokens, frame.cacheWriteTokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: 'idle' } });
       } else if (frame.type === 'usage-evidence') {
         const wire = submitted.get(frame.uuid);
         if (!onAttemptUsage || !wire || usageObserved.has(frame.uuid) || frame.sessionId !== context.manifest.value.sessionId) return;

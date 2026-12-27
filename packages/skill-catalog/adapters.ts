@@ -90,7 +90,7 @@ export function bundledCatalog(root:string):SkillCatalogCapabilityProvider{
 
 export function projectCatalog(store:Store):SkillCatalogCapabilityProvider{
  const projects=new ProjectTools(store);
- return{scope:personalScope,async read(context){
+ return{scope:personalScope,contextual:true,async read(context){
   let projectId=context.projectId;
   if(context.threadId){const thread=storedWorkspaceCustodyThread(store,context.threadId);if(!thread||thread.kind==='delegate'||projectId&&thread.projectId!==projectId)return unavailableInventory('project:connection','project','Project','denied');projectId=thread.projectId;}
   if(!projectId)return unavailableInventory('project:connection','project','Project','disconnected');
@@ -147,5 +147,5 @@ export function createPersonalSkillCatalog(store:Store,options:PersonalCatalogOp
  const roots=options.personalRoots??[{id:'personal:agents',label:'Personal · Agents',root:join(homedir(),'.agents','skills')},{id:'personal:codex',label:'Personal · Codex',root:join(homedir(),'.codex','skills')},{id:'personal:claude',label:'Personal · Claude',root:join(homedir(),'.claude','skills')}];
  const bundleRoot=options.bundleRoot??fileURLToPath(new URL('../../',import.meta.url));
  // The composition owner supplies the actual installation registry; a conventional cache path is not a connection.
- return new SkillCatalogRepository([harnessCatalog(store),bundledCatalog(bundleRoot),...roots.map(root=>directoryCatalog({...root,kind:'personal'})),projectCatalog(store),installedAppCatalog({root:options.pluginRoot})]);
+ return new SkillCatalogRepository([harnessCatalog(store),bundledCatalog(bundleRoot),...roots.map(root=>directoryCatalog({...root,kind:'personal'})),projectCatalog(store),installedAppCatalog({root:options.pluginRoot})],personalScope,{listCacheMs:15_000});
 }

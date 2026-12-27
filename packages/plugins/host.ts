@@ -24,7 +24,7 @@ const unavailable=()=>Error('The installed plug-in is unavailable.');
  * load. Lease contention means another Gen window owns this plug-in's data. */
 function pluginFailureMessage(name:string,error:unknown):string{
  if((error as {code?:string}|null)?.code==='PROFILE_IN_USE')return `${name} is already open in another Gen window. Close that window, then restart Gen to load it here.`;
- return `${name} could not start. Its saved data is retained.`;
+ return `${name} could not start${error instanceof Error&&error.message?': '+error.message.replace(/[\r\n]+/g,' ').slice(0,300).replace(/\.?$/,'.'):'.'} Its saved data is kept.`;
 }
 function jsonCopy(value:unknown,maxBytes:number):unknown{
  let nodes=0;const visited=new Set<object>();
@@ -79,6 +79,7 @@ export async function loadInstalledPlugins(root:string,genVersion:string):Promis
      entry.instance=hostInstance(activated);
     }catch(error){if(activated&&typeof activated.close==='function')await activated.close().catch(()=>{});throw error;}
    }
+   else failures.push({id:record.id,message:`${name} ${record.version} does not support Gen ${genVersion}. Install a newer version of the plug-in.`});
    loaded.set(record.id,entry);
   }catch(error){failures.push({id:record.id,message:pluginFailureMessage(name,error)});}
  }

@@ -91,18 +91,18 @@ export class ProjectTools{
  private gitExecutable(){return this.options.git??gitExecutable();}
  async git(path:string,args:string[],signal?:AbortSignal,environment:NodeJS.ProcessEnv={},outputLimit?:number){
   const workspace=scanWorkspaceBindings(this.store).map(item=>item.binding).find(item=>item.path===path);
-  if(!workspace)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
+  if(!workspace)throw new HarnessError('CAPABILITY_DENIED','Git actions work after the first message: the agent then gets its own copy of the project. A folder without Git has no commits or pull requests.');
   const bound=await this.binding(workspace.projectId,workspace.threadId),family=privateFamilyForBinding(this.store,workspace);
-  if(bound.workspace?.id!==workspace.id||!family)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
+  if(bound.workspace?.id!==workspace.id||!family)throw new HarnessError('CAPABILITY_DENIED','Git actions work after the first message: the agent then gets its own copy of the project. A folder without Git has no commits or pull requests.');
   return withPrivateGitFamily(family,signal??new AbortController().signal,(metadata,worktree,active)=>nativeGit(this.gitExecutable(),metadata,worktree,args,active,environment,undefined,outputLimit));
  }
  /** Serialized, attested access to a managed working copy for M08 workspace services. */
  async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv,input?:string)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
   const bound=await this.binding(projectId,threadId);
-  if(!bound.workspace)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
+  if(!bound.workspace)throw new HarnessError('CAPABILITY_DENIED','Git actions work after the first message: the agent then gets its own copy of the project. A folder without Git has no commits or pull requests.');
   const workspace=bound.workspace;
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
-   if(!managed)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
+   if(!managed)throw new HarnessError('CAPABILITY_DENIED','Git actions work after the first message: the agent then gets its own copy of the project. A folder without Git has no commits or pull requests.');
    return action({git:(args,environment,input)=>nativeGit(this.gitExecutable(),metadata,path,args,signal,environment??{},input),worktree:path,binding:workspace,signal});
   }));
  }
@@ -138,7 +138,7 @@ export class ProjectTools{
   await this.exclusive(thread.projectId,async()=>{
    const current=storedWorkspaceCustodyThread(this.store,thread.id);if(!current||current.workspaceId||current.sessionPath)return;
    const base=await this.binding(thread.projectId!);
-   if(!storedWorkspaceGitFamily(this.store,thread.projectId!)){try{await lstat(join(base.path,'.git'));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}}
+   if(!storedWorkspaceGitFamily(this.store,thread.projectId!)){try{await lstat(join(base.path,'.git'));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return this.grantProjectFolder(current,base);throw error;}}
    const family=await importGitFamily(this.store,thread.projectId!,base.path,base.workspace,this.gitExecutable(),new AbortController().signal),workspaceId=randomUUID(),path=join(this.store.dataDir,'worktrees',workspaceId),branch='gen/'+thread.id.replace(/[^a-zA-Z0-9_-]/g,'-')+'-'+workspaceId.slice(0,8);
    await mkdir(dirname(path),{recursive:true});
    const controller=new AbortController();
@@ -163,10 +163,21 @@ export class ProjectTools{
    }
   });
  }
+ /** Connecting a folder without Git means the agent may work in it. Every change still needs an approval. */
+ private async grantProjectFolder(current:Thread,base:{project:ProjectSummary;path:string}):Promise<void>{
+  const captured=await identity(base.path),threadId=current.id;
+  this.store.internal('workspace.folder.granted',threadId,()=>{
+   const latest=storedWorkspaceCustodyThread(this.store,threadId),root=storedWorkspaceProjectRoot(this.store,current.projectId!);
+   if(!latest||latest.workspaceId||latest.projectId!==current.projectId||latest.epoch!==current.epoch||latest.runId!==current.runId||root?.path!==base.path||root.identity&&!sameIdentity(root.identity,captured))throw new HarnessError('WORKSPACE_CHANGED','The project of this chat changed. Send the message again.');
+   if(this.store.all<ResourceGrant>('resource',threadId).some(grant=>grant.kind==='project'))return null;
+   const grant:ResourceGrant={id:randomUUID(),threadId,kind:'project',path:base.path,label:base.project.name,writable:true,createdAt:new Date().toISOString(),identity:captured};
+   this.store.put('resource',grant.id,threadId,grant);return{resourceId:grant.id};
+  });
+ }
  private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string)=>Promise<T>,options?:{worktree?:boolean}):Promise<T>{
   const binding=await this.binding(projectId,threadId),family=binding.workspace?privateFamilyForBinding(this.store,binding.workspace):undefined,signal=new AbortController().signal;
   if(family){const workspace=binding.workspace!;const owner=hash('gen-viewed-owner:v1\0'+JSON.stringify(['managed',projectId,workspace.id,workspace.familyId??'',workspace.identity.dev,workspace.identity.ino]));return withPrivateGitFamily(family,signal,(metadata,path,active)=>action(metadata,path,active,true,owner));}
-  if(write)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
+  if(write)throw new HarnessError('CAPABILITY_DENIED','Git actions work after the first message: the agent then gets its own copy of the project. A folder without Git has no commits or pull requests.');
   if(!binding.workspace){
    // A plain folder without ordinary Git metadata is not a repository. Refuse
    // it before the recoverable import/copy path so read-only project context

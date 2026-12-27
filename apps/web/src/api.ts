@@ -77,7 +77,7 @@ const resourceTreeSchema = z.object({
 const messageSchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable(), activityKind: z.string().optional() });
 const threadMessagesSchema = z.object({ messages: z.array(messageSchema), truncated: z.number() });
 const threadSearchSchema = z.object({ threadIds: z.array(nonEmpty) });
-const shellSettingsSchema = z.object({ theme: z.enum(['light', 'dark', 'system']), preferences: z.record(z.string(), z.unknown()).optional(), flags: z.record(z.string(), z.boolean()).optional() });
+const shellSettingsSchema = z.object({ theme: z.enum(['light', 'dark', 'system']), preferences: z.record(z.string(), z.unknown()).optional(), flags: z.record(z.string(), z.boolean()).optional(), pluginProblems: z.array(z.string()).optional() });
 const snapshotEntitySchema = z.looseObject({ id: nonEmpty });
 const snapshotThreadEntitySchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty });
 const snapshotUsageSchema = z.looseObject({
@@ -165,7 +165,7 @@ export function commandIdentity() {
 }
 
 export const getSnapshot = () => getSchema(snapshotSchema, '/api/snapshot').then(value => value as unknown as Snapshot);
-export const getShellSettings = () => getSchema(shellSettingsSchema, '/api/shell-settings') as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
+export const getShellSettings = () => getSchema(shellSettingsSchema, '/api/shell-settings') as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean>; pluginProblems?: string[] }>;
 export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillDetailResponseSchema)).then(value=>value as SkillDetail);};
 export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillProposalResponseSchema)).then(value=>value as SkillProposal);
 // Catalog reads are deduplicated app-wide while in flight: every composer, Settings and

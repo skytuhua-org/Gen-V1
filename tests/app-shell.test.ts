@@ -43,7 +43,7 @@ async function open(prepare: (snapshot: Snapshot) => void = () => {}, storage: R
   prepare(snapshot);
   const host = await serveTaskFixture(page, snapshot);
   await page.goto(server.origin);
-  await pw(page.getByText('Reply in a')).toBeVisible();
+  await pw(page.getByRole('main').getByText('Reply in a')).toBeVisible();
   return {page, host};
 }
 const openThread = (page: Page, title: string) => page.locator('.thread-item').filter({hasText: title}).click();
@@ -82,7 +82,7 @@ it('stops the open thread, not another running one', async () => {
     for (const thread of snapshot.threads.slice(0, 2)) Object.assign(thread, {status: 'working', runId: 'run-' + thread.id});
   });
   await openThread(page, 'Second');
-  await pw(page.getByText('Reply in b')).toBeVisible();
+  await pw(page.getByRole('main').getByText('Reply in b')).toBeVisible();
   await page.getByLabel('Conversation', {exact: true}).focus();
   await page.keyboard.press('Escape');
   await expect.poll(() => host.commands.filter(command => command.type === 'run.stop').map(command => command.threadId)).toEqual(['b']);
@@ -94,7 +94,7 @@ it('keeps a thread with unsaved widget edits mounted while another thread is ope
   await widget.fill('unsaved');
   const element = await widget.elementHandle();
   await openThread(page, 'Second');
-  await pw(page.getByText('Reply in b')).toBeVisible();
+  await pw(page.getByRole('main').getByText('Reply in b')).toBeVisible();
   await pw(widget).toBeHidden();
   expect(await element!.evaluate(node => node.isConnected)).toBe(true);
   await pw(page.getByText('Another thread has unsaved edits.')).toBeVisible();

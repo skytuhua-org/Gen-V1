@@ -42,13 +42,13 @@ test('an older snapshot cannot replace a newer acknowledged selection', async ({
     await selected.click(); await expect(selected).toBeChecked();
     // Revision 2 reaches the renderer while the newer local edit is still dirty.
     visibleState = structuredClone(saves[0]); snapshot.messages[0].content = 'Earlier projection received';
-    await host.publish(); await expect(page.getByText('Earlier projection received', { exact: true })).toBeVisible();
+    await host.publish(); await expect(page.getByRole('main', { name: 'Chat' }).getByText('Earlier projection received', { exact: true })).toBeVisible();
     await expect(selected).toBeChecked(); releaseFirst();
     await expect.poll(() => endHeld).toBe(true);
     expect(saves[1]).toMatchObject({ revision: 3, values: { selection: ['row-0'] } });
     // The save receipt is authoritative before the next full snapshot arrives.
     snapshot.messages[0].content = 'Newer save acknowledged';
-    await host.publish(); await expect(page.getByText('Newer save acknowledged', { exact: true })).toBeVisible();
+    await host.publish(); await expect(page.getByRole('main', { name: 'Chat' }).getByText('Newer save acknowledged', { exact: true })).toBeVisible();
     await expect(selected).toBeChecked(); expect(saves).toHaveLength(2);
     releaseEnd(); visibleState = structuredClone(saves[1]); await host.publish();
     // The header names a save only while it runs or needs attention.

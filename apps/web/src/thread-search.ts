@@ -5,8 +5,8 @@ import type { UiPreferences } from '../../../packages/contracts/preferences';
 export type HistoricalThreadMatches = {query: string; ids: ReadonlySet<string>};
 export type ThreadTitlePart = {text: string; marked: boolean};
 
-const fold = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const tokens = (search: string) => fold(search).split(/\s+/).filter(Boolean);
+export const foldSearch = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export const searchTokens = (search: string) => foldSearch(search).split(/\s+/).filter(Boolean);
 
 const foldedWithMap = (value: string) => {
   let folded = '';
@@ -24,7 +24,7 @@ const foldedWithMap = (value: string) => {
 };
 
 export function threadSearchTitleParts(title: string, search: string): ThreadTitlePart[] {
-  const queryTokens = tokens(search);
+  const queryTokens = searchTokens(search);
   if (!queryTokens.length) return [{text: title, marked: false}];
   const {folded, map} = foldedWithMap(title), ranges: [number, number][] = [];
   for (const token of queryTokens) {
@@ -53,8 +53,14 @@ export function threadSearchTitleParts(title: string, search: string): ThreadTit
   return parts.length ? parts : [{text: title, marked: false}];
 }
 
+/** The words of a chat a search always looks in: title, group and project, also without spaces. */
+export const threadHeading = (item: Pick<Thread, 'title' | 'projectName' | 'group'>) => {
+  const project = item.projectName || 'Personal';
+  return foldSearch(`${displayThreadTitle(item)} ${item.group?.name ?? ''} ${project} ${project.replace(/\s+/g, '')}`);
+};
+
 export function matchingThreads(threads: readonly Thread[], messages: readonly Pick<Message, 'threadId' | 'content'>[], search: string, order: UiPreferences['projectOrder'], historical?: HistoricalThreadMatches): Thread[] {
-  const queryTokens = tokens(search), histories = new Map<string, string[]>();
+  const queryTokens = searchTokens(search), histories = new Map<string, string[]>();
   if (queryTokens.length) for (const message of messages) {
     const id = message.threadId;
     if (!histories.has(id)) histories.set(id, []);
@@ -65,8 +71,7 @@ export function matchingThreads(threads: readonly Thread[], messages: readonly P
   return threads.filter(item => {
     if (!queryTokens.length) return true;
     if (olderIds?.has(item.id)) return true;
-    const projectLabel = item.projectName || 'Personal';
-    const haystack = fold(`${displayThreadTitle(item)} ${item.projectName ?? ''} ${projectLabel} ${projectLabel.replace(/\s+/g, '')} ${histories.get(item.id)?.join(' ') ?? ''}`);
+    const haystack = `${threadHeading(item)} ${foldSearch(histories.get(item.id)?.join(' ') ?? '')}`;
     return queryTokens.every(token => haystack.includes(token));
   }).toSorted((a, b) => order === 'manual'
     ? (a.presentation?.order ?? 0) - (b.presentation?.order ?? 0) || b.updatedAt.localeCompare(a.updatedAt)

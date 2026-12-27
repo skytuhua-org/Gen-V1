@@ -5,7 +5,8 @@ import { DEFAULT_PREFERENCES } from '../packages/contracts/preferences';
 import type { Snapshot } from '../packages/contracts';
 import type { ThreadNavigationRow } from '../packages/contracts/shell-read-models';
 import { EmptyWorkspace } from '../apps/web/src/EmptyWorkspace';
-import { ShellSidebar, sidebarThreads } from '../apps/web/src/ShellSidebar';
+import { ShellSidebar } from '../apps/web/src/ShellSidebar';
+import { sidebarSections, type SidebarEntry } from '../apps/web/src/sidebar-rows';
 import { readShellLayout } from '../apps/web/src/shell-layout';
 import { WorkspacePanel } from '../apps/web/src/WorkspacePanel';
 import { WorkspaceProvider } from '../apps/web/src/workspace-context';
@@ -62,11 +63,12 @@ describe('simplified app shell', () => {
     const rows = [30, 0, 20, 1].map((age, index) =>
       makeNavRow(`t${age}`, { updatedAt: new Date(now - age * day).toISOString(), presentation: { order: index, settled: age === 0 } }),
     );
-    const listed = sidebarThreads(rows, now);
+    const ids = (entries: SidebarEntry[]) => entries.map(entry => entry.group ? entry.group.id : entry.thread.id);
+    const listed = sidebarSections(rows, now);
     expect(listed.pinned).toEqual([]);
-    expect(listed.recent.map(row => row.id)).toEqual(['t0', 't1']);
-    expect(listed.older.map(row => row.id)).toEqual(['t20', 't30']);
-    expect(sidebarThreads(rows, now, 't30').recent.map(row => row.id)).toEqual(['t0', 't1', 't30']);
+    expect(ids(listed.recent)).toEqual(['t0', 't1']);
+    expect(ids(listed.older)).toEqual(['t20', 't30']);
+    expect(ids(sidebarSections(rows, now, 't30').recent)).toEqual(['t0', 't1', 't30']);
 
     const html = renderToStaticMarkup(
       createElement(ShellSidebar, {

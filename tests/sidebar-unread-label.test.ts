@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {threadRowLabel} from '../apps/web/src/ShellSidebar';
+import {threadRowLabel} from '../apps/web/src/SidebarThreadRow';
 import type {ThreadNavigationRow} from '../packages/contracts/shell-read-models';
 
 const row = (unread:boolean):ThreadNavigationRow =>

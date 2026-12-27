@@ -12,7 +12,8 @@ import type {ProjectSummary} from '../../packages/contracts/workspace.ts';
 import {accountResolver,assertAccountAvailable} from '../../packages/core/accounts.ts';
 import {hostFlagEnabled} from '../../packages/core/host-flags.ts';
 import {WorkspaceRepository} from '../../packages/core/workspace-layout.ts';
-import {IntegrationManager,type ResolvedIntegrationScope} from '../../packages/integrations/index.ts';
+import {IntegrationManager,integrationFailure,type ResolvedIntegrationScope} from '../../packages/integrations/index.ts';
+import type {McpServers} from '../../packages/integrations/mcp-servers.ts';
 import {Context7SecretReferences} from '../../packages/integrations/context7-secret-reference.ts';
 import {captureContext7Binding,context7OperationArgsSchema,withContext7Binding} from '../../packages/integrations/context7-execution.ts';
 import type {HostOperationExecutor,HostToolContext} from '../../packages/core/service.ts';
@@ -28,6 +29,10 @@ type BoundScope=IntegrationScope&{runId?:string|null;epoch?:number};
 type Binding={scope:BoundScope;thread?:Thread;project?:ProjectSummary;root?:string};
 type Retained={runtime:RuntimeAdapter;release:()=>void};
 export interface IntegrationHostOptions {
+ /** Device-wide values of Settings > Environment. */
+ environment?:()=>Promise<Record<string,string>>;
+ /** Servers the user added in Settings. */
+ mcpServers?:McpServers;
  store:Store;workspace?:WorkspaceRepository;runtime:{refreshIntegrations(disabledIds:IntegrationId[]):Promise<void>};
  root?:string;nodeExecutable?:string;pythonExecutable?:string;capacity?:ModelCapacity;
  secretRefsEnabled?:boolean;promptModules?:boolean;
@@ -36,6 +41,7 @@ export interface IntegrationHostOptions {
 }
 const denied=(message:string)=>new HarnessError('INTEGRATION_SCOPE_DENIED',message);
 const invalidIntegrationEvidence=():never=>{throw new HarnessError('INTEGRATION_HOST_STORE_INVALID','Durable integration host evidence is invalid.');};
+const mcpOperationArgsSchema=z.strictObject({server:z.string(),tool:z.string(),arguments:z.record(z.string(),z.unknown()),projectId:z.string().optional(),projectRoot:z.string().optional()});
 const integrationSettingsSchema=z.looseObject({
  modelId:z.string().nullable().optional(),
  selectedAccounts:z.record(z.string(),z.string().nullable()).optional(),
@@ -127,7 +133,7 @@ export function createIntegrationHost(options:IntegrationHostOptions){
   })();operations.add(operation);void operation.finally(()=>operations.delete(operation)).catch(()=>{});return operation;
  };
  const manager=new IntegrationManager({root:options.root??fileURLToPath(new URL('../..',import.meta.url)),dataRoot:store.dataDir,nodeExecutable:options.nodeExecutable,pythonExecutable:options.pythonExecutable,
-  authorize,hostComplete:complete,context7Key:async()=>{if(secretReferences.enabled&&context7Key)throw new HarnessError('SECRET_REF_APPROVAL','Context7 credential delivery requires an approved operation.');return context7Key;},
+  authorize,hostComplete:complete,context7Key:async()=>{const key=context7Key??(await options.environment?.())?.CONTEXT7_API_KEY;if(secretReferences.enabled&&key)throw new HarnessError('SECRET_REF_APPROVAL','Context7 credential delivery requires an approved operation.');return key;},
   getPreferences:scope=>{if(scope?.threadId){const owner=binding(scope);if(owner.thread){const value=captured.get(runKey(owner.thread));if(value)return value.preferences;}}return workspace.read().state.integrations;},
   setPreference:async(id,preference)=>{workspace.command({id:randomUUID(),type:'workspace.integrations.update',payload:{id,...preference}});},
   onDisable:async id=>{await options.runtime.refreshIntegrations([id]);},
@@ -151,10 +157,20 @@ export function createIntegrationHost(options:IntegrationHostOptions){
   }
   if(input){const owner=binding({authority:{kind:'local'},threadId:input.threadId,modelId:input.modelId,accountId:input.accountId??null},input);scope=owner.scope;}
   const policy=await manager.workerConfig(scope),{projectRoot,...integrations}=policy;
-  return {...base,integrations:{...integrations,...(options.promptModules===true?{promptCompression:true}:{})},projectRoot,hostTools:[...(base.hostTools??[]),...integrationTools,...(secretReferences.enabled?[prepareTool]:[])]};
+  return {...base,integrations:{...integrations,...(options.promptModules===true?{promptCompression:true}:{})},projectRoot,hostTools:[...(base.hostTools??[]),...integrationTools,...(options.mcpServers?.hostTools(reader?.mode==='plan')??[]),...(secretReferences.enabled?[prepareTool]:[])]};
  }
- async function additionalTool(call:ToolCall,ctx:RunContext,host?:HostToolContext){
+ async function additionalTool(call:ToolCall,ctx:RunContext,host?:HostToolContext){try{return await runTool(call,ctx,host);}catch(error){throw integrationFailure(error);}}
+ async function runTool(call:ToolCall,ctx:RunContext,host?:HostToolContext){
   const owner=binding({authority:{kind:'local'},threadId:ctx.threadId},ctx),args=call.args;
+  if(call.name.startsWith('mcp__')){
+   const servers=options.mcpServers;if(!servers)throw new HarnessError('INTEGRATION_UNAVAILABLE','MCP servers are unavailable in this host.');
+   const found=servers.find(call.name);if(owner.thread?.mode==='plan'&&!found.readOnly)throw denied('Plan mode only allows MCP tools that read.');
+   const {projectRoot}=await authorize(owner.scope,'mcp');guard(owner);
+   const scope={...(owner.scope.projectId?{projectId:owner.scope.projectId}:{}),...(projectRoot?{projectRoot}:{})};
+   if(!found.needsApproval)return servers.call(found.server,found.tool,args,scope,found.configuration);
+   if(!host)throw denied('This MCP tool needs an approval.');
+   return host.prepareOperation('integration.mcp',{server:found.server,tool:found.tool,arguments:args,...scope},[],{configuration:found.configuration},`Use ${found.tool} from ${found.server}`);
+  }
   if(call.name==='integration_prepare'){
    if(!secretReferences.enabled)throw new HarnessError('SECRET_REF_DISABLED','Context7 reference approvals are disabled on this host.');
    if(!host?.authenticatedApprovals)throw new HarnessError('SECRET_REF_AUTHORITY_REQUIRED','Context7 reference delivery requires authenticated operation approval.');
@@ -208,7 +224,12 @@ export function createIntegrationHost(options:IntegrationHostOptions){
    throw error;
   }
  };
- const operationExecutors=Object.freeze({'integration.context7':executeContext7});
+ const executeMcp:HostOperationExecutor=async(operation,context)=>{
+  const args=mcpOperationArgsSchema.parse(operation.args),{projectRoot}=await authorize(binding({authority:{kind:'local'},threadId:operation.threadId}).scope,'mcp');
+  if(projectRoot!==args.projectRoot)throw new HarnessError('PRECONDITION_FAILED','The project of this chat changed after the approval was requested.');
+  return options.mcpServers!.call(args.server,args.tool,args.arguments,{projectId:args.projectId,projectRoot:args.projectRoot,signal:context.signal},operation.preconditions.configuration);
+ };
+ const operationExecutors=Object.freeze({'integration.context7':executeContext7,...(options.mcpServers?{'integration.mcp':executeMcp}:{})});
  return {manager,settingsFor,additionalTool,operationExecutors,complete,secretReferences:()=>secretReferences.status(),
   async configurePrivate(value:{context7ApiKey?:string}){if(closed)throw denied('The integration host has closed.');if(Object.keys(value).some(key=>key!=='context7ApiKey')||value.context7ApiKey!==undefined&&(typeof value.context7ApiKey!=='string'||value.context7ApiKey.length>4096))throw denied('Invalid private integration configuration.');const next=value.context7ApiKey||undefined;if(next!==context7Key||secretReferences.requiresConfiguration()){secretReferences.invalidate();await manager.restart('context7',()=>{context7Key=next;secretReferences.configure(Boolean(next));});}},
   async close(){

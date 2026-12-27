@@ -3,7 +3,7 @@ import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentMessage, AgentOptions, ModelListItem, Run, SDKAgent, StoredSdkCredentials, SdkCredentialStore, TokenUsage } from '@cursor/sdk';
 import { HarnessError, type ModelInfo } from '../contracts/index.ts';
-import { bounded, textContent, type WireInput } from './internal.ts';
+import { bounded, cacheTokens, textContent, type WireInput } from './internal.ts';
 import { officialRuntimeEnvironment } from './environment.ts';
 import { secureDirectory, within } from './manifest.ts';
 import { assertCursorLoginUrl, CURSOR_LOGIN_BACKEND, CURSOR_LOGIN_WEBSITE, cursorAuthRequired, cursorCredentialStore } from './cursor-credentials.ts';
@@ -28,7 +28,7 @@ export type CursorWorkerEvent =
   | { type: 'history'; sessionId: string; messages: string[] }
   | { type: 'receipt'; sessionId: string; uuid: string; text: string }
   | { type: 'assistant'; uuid: string; text: string }
-  | { type: 'usage'; uuid: string; inputTokens: number | null; outputTokens: number | null }
+  | { type: 'usage'; uuid: string; inputTokens: number | null; outputTokens: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null }
   | { type: 'usage-evidence'; uuid: string; sessionId: string; outcome: CursorUsageOutcome; source: 'sdk_session_aggregate' | 'unavailable'; raw: CursorUsageCounters }
   | { type: 'settled' } | { type: 'closed' } | { type: 'login-complete' } | { type: 'logout-complete' }
   | { type: 'auth-status'; identity: AccountIdentity | null }
@@ -250,7 +250,7 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
         if (evidence && !currentEntry.native && messages.includes(wire.text)) emit({ type: 'receipt', sessionId: agent.agentId, uuid: wire.uuid, text: wire.text });
         if (output) emit({ type: 'assistant', uuid: wire.uuid, text: output });
         usage ??= { inputTokens: exactCounter(result.usage?.inputTokens), outputTokens: exactCounter(result.usage?.outputTokens) };
-        emit({ type: 'usage', uuid: wire.uuid, ...usage });
+        emit({ type: 'usage', uuid: wire.uuid, ...usage, ...cacheTokens(result.usage?.cacheReadTokens, result.usage?.cacheWriteTokens) });
         // The pinned SDK reports local turns and a cumulative run total. Neither
         // proves how many provider attempts executed, and summing both duplicates usage.
         const aggregate = usageModelMatches && (!result.model || result.model.id === init.modelId) ? result.usage : undefined;

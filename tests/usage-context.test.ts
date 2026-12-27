@@ -13,8 +13,9 @@ describe('reported context measurements', () => {
     const partial = contextSegments({ ...EMPTY_USAGE, contextTokens: 30, contextWindow: 100, contextBreakdown: [{ label: 'System', tokens: 10 }] });
     expect(partial?.categories.map(item => item.label)).toEqual(['System']);
   });
-  it('rejects impossible capacity and unknown or duplicate category breakdowns', () => {
-    expect(contextSegments({ ...EMPTY_USAGE, contextTokens: 101, contextWindow: 100 })).toBeNull();
+  it('shows a context that is over its limit, and rejects unknown or duplicate category breakdowns', () => {
+    expect(contextSegments({ ...EMPTY_USAGE, contextTokens: 101, contextWindow: 100 })).toMatchObject({ used: 101, total: 100 });
+    expect(contextSegments({ ...EMPTY_USAGE, contextTokens: 1, contextWindow: 0 })).toBeNull();
     for (const contextBreakdown of [[{ label: 'Made up', tokens: 10 }], [{ label: 'System', tokens: 10 }, { label: 'System', tokens: 10 }]]) {
       expect(contextSegments({ ...EMPTY_USAGE, contextTokens: 30, contextWindow: 100, contextBreakdown })?.categories).toEqual([]);
     }
