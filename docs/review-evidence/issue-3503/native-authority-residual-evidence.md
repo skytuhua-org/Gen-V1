@@ -1,9 +1,9 @@
 # Native authority and residual T05 evidence
 
 - Generator command: `pnpm exec tsx scripts/native-authority-evidence.ts --out docs/review-evidence/issue-3503/native-authority-residual-evidence.json --markdown docs/review-evidence/issue-3503/native-authority-residual-evidence.md`
-- Generated: 2026-12-27T05:40:22.865Z
+- Generated: 2026-12-27T06:20:20.564Z
 - Platform/Node: win32 / v24.14.0
-- Git HEAD at generation: `eb41cad09d02d74e2ebe199b9a3c022e31776a4d`
+- Git HEAD at generation: `455b9575b74dcaae64d310fcbd35409a776af07c`
 - Evidence class: command-bound current-source test matrix. This is not milestone acceptance, independent review, operator approval, activation or production-backend proof.
 
 | Lane | Status | Commands | Boundary |
@@ -24,7 +24,7 @@
 
 - Purpose: real Windows DPAPI effect-key custody signs, spends, persists and reopens one approved effect without redispatch
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "signed single-use" --maxWorkers=1`
-- Exit: 0; duration: 26199 ms; started: 2026-12-27T05:36:22.888Z
+- Exit: 0; duration: 4555 ms; started: 2026-12-27T06:19:19.031Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
 - Passed tests counted as evidence: 1
@@ -33,7 +33,7 @@
 
 - Purpose: forged and stale authenticated grants are denied before host dispatch
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "forged and stale" --maxWorkers=1`
-- Exit: 0; duration: 14504 ms; started: 2026-12-27T05:36:49.091Z
+- Exit: 0; duration: 4004 ms; started: 2026-12-27T06:19:23.587Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
 - Passed tests counted as evidence: 1
@@ -42,7 +42,7 @@
 
 - Purpose: actual hard-kill/restart effect counts at five durability boundaries with real Windows effect-key custody
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/tool-effect-hard-crash-v3.test.mjs -t "actual Windows effect-key custody" --maxWorkers=1`
-- Exit: 0; duration: 70302 ms; started: 2026-12-27T05:37:03.595Z
+- Exit: 0; duration: 24521 ms; started: 2026-12-27T06:19:27.591Z
 - Test Files  1 passed (1)
 - Tests  5 passed | 10 skipped (15)
 - Passed tests counted as evidence: 5
@@ -50,7 +50,7 @@
 
 - Purpose: live revocation prevents post-cancel admission and late publication while retaining the known counted effect
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/native-authority-proof-v3.test.mjs -t "live revocation prevents new admission and late publication" --maxWorkers=1`
-- Exit: 0; duration: 12429 ms; started: 2026-12-27T05:38:13.898Z
+- Exit: 0; duration: 4044 ms; started: 2026-12-27T06:19:52.112Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 2 skipped (3)
 - Passed tests counted as evidence: 1
@@ -59,7 +59,7 @@
 
 - Purpose: native worker settlement authority, replacement fencing and terminal ownership behavior
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/runtime-worker-settlement.test.ts --maxWorkers=1`
-- Exit: 0; duration: 13998 ms; started: 2026-12-27T05:38:26.327Z
+- Exit: 0; duration: 3650 ms; started: 2026-12-27T06:19:56.156Z
 - Test Files  1 passed (1)
 - Tests  9 passed (9)
 - Passed tests counted as evidence: 9
@@ -68,7 +68,7 @@
 
 - Purpose: asynchronous/concurrent advisory lookup failure, denial and source mutation cannot mutate installation authority
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/plugin-advisory-composition-v3.test.ts --maxWorkers=1`
-- Exit: 0; duration: 7480 ms; started: 2026-12-27T05:38:40.326Z
+- Exit: 0; duration: 1089 ms; started: 2026-12-27T06:19:59.806Z
 - Test Files  1 passed (1)
 - Tests  7 passed (7)
 - Passed tests counted as evidence: 7
@@ -77,7 +77,7 @@
 
 - Purpose: durable advisory cache retains concurrent and stale known-bad denials without granting trust
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/package-screening-cache-v3.test.ts -t "concurrently published denial|strictly newer fresh clean|retains a stale known-bad|known-bad denial even if" --maxWorkers=1`
-- Exit: 0; duration: 5398 ms; started: 2026-12-27T05:38:47.807Z
+- Exit: 0; duration: 839 ms; started: 2026-12-27T06:20:00.895Z
 - Test Files  1 passed (1)
 - Tests  7 passed | 32 skipped (39)
 - Passed tests counted as evidence: 7
@@ -85,7 +85,7 @@
 
 - Purpose: owner revocation during an awaited host read prevents late bytes and releases only after settlement
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/context-result-host.test.ts -t "revokes an owner during an awaited context read" --maxWorkers=1`
-- Exit: 0; duration: 6158 ms; started: 2026-12-27T05:38:53.206Z
+- Exit: 0; duration: 1915 ms; started: 2026-12-27T06:20:01.734Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 43 skipped (44)
 - Passed tests counted as evidence: 1
@@ -94,7 +94,7 @@
 
 - Purpose: production protected-host composition loads actual Windows DPAPI effect-key custody across restart and refuses lost custody
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/protected-effect-host-v3.test.mjs -t "actual product DPAPI custody" --maxWorkers=1`
-- Exit: 0; duration: 19914 ms; started: 2026-12-27T05:38:59.365Z
+- Exit: 0; duration: 5011 ms; started: 2026-12-27T06:20:03.649Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 21 skipped (22)
 - Passed tests counted as evidence: 1
@@ -103,7 +103,7 @@
 
 - Purpose: positive SecretRef delivery through the real approved operation lifecycle reaches an owned child exactly once after signed approval
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t "delivers the exact configured credential once" --maxWorkers=1`
-- Exit: 0; duration: 17303 ms; started: 2026-12-27T05:39:19.280Z
+- Exit: 0; duration: 2878 ms; started: 2026-12-27T06:20:08.661Z
 - Test Files  1 passed (1)
 - Tests  1 passed | 22 skipped (23)
 - Passed tests counted as evidence: 1
@@ -112,7 +112,7 @@
 
 - Purpose: native loss, key revocation and Stop drain a real pending secret-delivery child while preserving uncertainty
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/context7-approved-operation-v3.test.mjs -t "drains a real pending child" --maxWorkers=1`
-- Exit: 0; duration: 13537 ms; started: 2026-12-27T05:39:36.583Z
+- Exit: 0; duration: 4748 ms; started: 2026-12-27T06:20:11.539Z
 - Test Files  1 passed (1)
 - Tests  3 passed | 20 skipped (23)
 - Passed tests counted as evidence: 3
@@ -121,7 +121,7 @@
 
 - Purpose: secret reference resolution, approval lifetime, contract validation and redaction of host status
 - Command: `"C:\\Program Files\\nodejs\\node.exe" node_modules\vitest\vitest.mjs run tests/secret-resolution-races-v3.test.ts tests/secret-approval-lifetime-v3.test.ts tests/integration-secret-reference-contract-v3.test.ts tests/integration-secret-reference-status-v3.test.mjs --maxWorkers=1`
-- Exit: 0; duration: 32618 ms; started: 2026-12-27T05:39:50.120Z
+- Exit: 0; duration: 4263 ms; started: 2026-12-27T06:20:16.287Z
 - Test Files  4 passed (4)
 - Tests  55 passed (55)
 - Passed tests counted as evidence: 55
