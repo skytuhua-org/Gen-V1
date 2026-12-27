@@ -20,7 +20,7 @@ import './connections.css';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 const AUTH_LABELS: Record<string, string> = {authenticated: 'Signed in', configured: 'Signed in', 'signed-out': 'Not signed in', rejected: 'Needs attention', blocked: 'Needs attention', unavailable: 'Needs attention', checking: 'Checking…', 'signing-in': 'Signing in…', cancelling: 'Stopping sign-in…', error: 'Status unknown', unknown: 'Status unknown'};
 export function AccountReadiness({ target, flow, desktop, login, label, busy, onAuthChanged, onStateChange }: { target: AccountAuthTarget; flow?: AccountLoginFlow; desktop: ReturnType<typeof useDesktop>; login: () => void; label:string; busy:boolean; onAuthChanged:AccountAuthChanged; onStateChange?:(id:string,state:string)=>void }) {
-  const [auth, setAuth] = useState<AccountAuthStatus | null>(null), [checking, setChecking] = useState(()=>!flow||!['opening','waiting','cancelling','blocked'].includes(flow.state)), [error, setError] = useState('');
+  const [auth, setAuth] = useState<AccountAuthStatus | null>(null), [checking, setChecking] = useState(()=>!flow||!['opening','waiting','cancelling'].includes(flow.state)), [error, setError] = useState('');
   const generation = useRef(0), pending = useRef(false), read = useRef<AbortController|null>(null);
   const check = useCallback(async () => {
     const version = ++generation.current; setChecking(true); setError('');
@@ -31,7 +31,7 @@ export function AccountReadiness({ target, flow, desktop, login, label, busy, on
   },[target.providerId,target.accountId]);
   const active = flow && ['opening', 'waiting', 'cancelling'].includes(flow.state);
   useEffect(() => {
-    if(active||flow?.state==='blocked'){setChecking(false);setError('');}
+    if(active){setChecking(false);setError('');}
     else void check();
     return () => { generation.current++;read.current?.abort(); };
   }, [check, flow?.state,flow?.id]);
@@ -41,8 +41,8 @@ export function AccountReadiness({ target, flow, desktop, login, label, busy, on
     catch (cause) { if(version===generation.current)setError(errorMessage(cause, 'Sign-out failed. Stop any running tasks, then try again.')); }
     finally { pending.current = false;if(version===generation.current)setChecking(false); }
   };
-  const blocked=auth?.state==='blocked'||flow?.state==='blocked'||auth?.state==='signing-in';
-  const connectionState=error?'error':checking?'checking':auth?.state==='blocked'||flow?.state==='blocked'?'blocked':flow?.state==='cancelling'?'cancelling':active||auth?.state==='signing-in'?'signing-in':auth?.state??'unknown';
+  const blocked=auth?.state==='blocked'||auth?.state==='signing-in';
+  const connectionState=error?'error':checking?'checking':auth?.state==='blocked'?'blocked':flow?.state==='cancelling'?'cancelling':active||auth?.state==='signing-in'?'signing-in':auth?.state??'unknown';
   useEffect(()=>onStateChange?.(target.providerId,connectionState),[onStateChange,target.providerId,connectionState]);
   const identity=auth?.identity.availability==='unavailable'?'':[auth?.identity.email??auth?.identity.subject,auth?.identity.organization,auth?.identity.subscription].filter(Boolean).join(' · ');
   return <div className="connection-account-auth" aria-busy={checking || !!active} data-state={connectionState}>
@@ -53,7 +53,7 @@ export function AccountReadiness({ target, flow, desktop, login, label, busy, on
     {flow && <p className="connection-flow-message" data-flow-state={flow.state} aria-live="polite">{flow.message}</p>}
     {error && <p className="error-text" role="status">{error}</p>}
     <div className="connection-account-actions">{desktop?<button className="secondary connection-account-primary" disabled={busy||checking||!!active||blocked} onClick={login}><LogIn size={14}/>{flow&&['failed','cancelled'].includes(flow.state)?'Retry sign-in':`Sign in to ${label}`}</button>:null}<button className={desktop ? 'quiet' : 'secondary connection-account-primary'} disabled={checking || !!active} onClick={() => void check()}>Check connection</button>
-    {(active||(flow?.state==='blocked'&&flow.recovered)) && desktop?.bridge.cancelSignIn && <button className="quiet" disabled={flow.state === 'cancelling'} onClick={() => {const version=generation.current;void desktop.cancelSignIn(flow.id).catch(() => {if(version===generation.current)setError('Could not confirm that sign-in stopped. Check the status.');}); }}>Cancel sign-in</button>}
+    {active && desktop?.bridge.cancelSignIn && <button className="quiet" disabled={flow.state === 'cancelling'} onClick={() => {const version=generation.current;void desktop.cancelSignIn(flow.id).catch(() => {if(version===generation.current)setError('Could not confirm that sign-in stopped. Check the status.');}); }}>Cancel sign-in</button>}
     {auth?.localSignout && <button className="quiet" disabled={checking || !!active || blocked || auth.state === 'signed-out'} onClick={() => void signout()}>Sign out</button>}</div>
     {!desktop && <details className="connection-terminal" data-setting-id="connect-from-terminal"><summary>Sign in from a terminal</summary><p>Run this on the computer running Gen V1, then select Check connection.</p><code>pnpm agent:login --provider {target.providerId}{target.accountId?` --account-id ${target.accountId}`:''}</code></details>}
   </div>;
@@ -105,7 +105,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, expa
   const [choices,setChoices]=useState<Record<string,string>>({});
   const [states,setStates]=useState<Record<string,string>>({});
   const updateState=useCallback((id:string,state:string)=>setStates(current=>({...current,[id]:state})),[]);
-  const ownedFlow=Object.values(desktop?.flows??{}).find(flow=>['opening','waiting','cancelling','blocked'].includes(flow.state));
+  const ownedFlow=Object.values(desktop?.flows??{}).find(flow=>['opening','waiting','cancelling'].includes(flow.state));
   // A sign-in in progress keeps its own account in view, so it can always be seen, cancelled and retried.
   useEffect(()=>{if(ownedFlow)setChoices(current=>({[ownedFlow.providerId]:ownedFlow.accountId??LEGACY,...current}));},[ownedFlow?.id]);
   const run: AccountAction = async (type, payload) => {

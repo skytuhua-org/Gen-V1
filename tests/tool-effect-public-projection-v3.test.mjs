@@ -47,18 +47,6 @@ function fixture() {
   return { store, reader, thread, records, bodies, privateBodies, assertPrivate };
 }
 
-it('projects every invocation page without argument-derived commitments and keeps the retained bodies unchanged', () => {
-  const x = fixture(), context = x.reader.context({ threadId: x.thread.id }), sequence = x.store.sequence;
-  const first = x.reader.invocations({ threadId: x.thread.id, scopeKey: context.scopeKey, limit: 1 });
-  expect(first.nextCursor).toBeTruthy();
-  const second = x.reader.invocations({ threadId: x.thread.id, scopeKey: context.scopeKey, limit: 1, cursor: first.nextCursor });
-  expect(second.nextCursor).toBeNull();
-  expect([...first.effects, ...second.effects].map(effect => effect.invocationId)).toEqual(['invocation-1', 'invocation-2']);
-  x.assertPrivate(first); x.assertPrivate(second);
-  expect(x.reader.invocations({ threadId: x.thread.id, scopeKey: context.scopeKey, limit: 1, cursor: first.nextCursor })).toEqual(second);
-  expect(x.store.sequence).toBe(sequence); expect(x.bodies()).toEqual(x.privateBodies);
-});
-
 it('projects captured effect and approval details while retaining useful evidence and private host authority', () => {
   const x = fixture(), context = x.reader.context({ threadId: x.thread.id }), sequence = x.store.sequence;
   for (const { effect, approval } of x.records) {
@@ -81,9 +69,8 @@ it('keeps future internal authentication fields out of the captured public DTOs'
     x.store.put('approval', approval.approvalId, x.thread.id, { ...approval, internalAuthenticator: marker });
   });
   const bodies = x.bodies(), context = x.reader.context({ threadId: x.thread.id });
-  const page = x.reader.invocations({ threadId: x.thread.id, scopeKey: context.scopeKey });
   const detail = x.reader.observations({ threadId: x.thread.id, scopeKey: context.scopeKey, invocationId: effect.invocationId });
-  for (const value of [page, detail]) {
+  for (const value of [context, detail]) {
     x.assertPrivate(value);
     expect(JSON.stringify(value)).not.toContain('internalAuthenticator');
     expect(JSON.stringify(value)).not.toContain(marker);
@@ -115,11 +102,7 @@ async function httpFixture() {
 it('does not serialize private commitments through the authenticated ledger HTTP routes', async () => {
   const x = await httpFixture(), path = '/api/tool-effects/' + x.thread.id;
   const context = await x.get(path), query = '?scopeKey=' + context.scopeKey;
-  const first = await x.get(path + '/invocations' + query + '&limit=1');
-  expect(first.nextCursor).toBeTruthy();
-  const second = await x.get(path + '/invocations' + query + '&limit=1&cursor=' + encodeURIComponent(first.nextCursor));
-  expect([...first.effects, ...second.effects]).toHaveLength(2);
-  for (const result of [context, first, second]) x.assertPrivate(result);
+  x.assertPrivate(context);
   for (const { effect } of x.records) {
     const detail = await x.get(path + '/observations' + query + '&invocationId=' + effect.invocationId);
     expect(detail.effect.invocationId).toBe(effect.invocationId); expect(detail.approval.remainingUses).toBe(0);

@@ -3,7 +3,6 @@ import type { ArtifactRecord, HostCommand, Snapshot, Thread } from '../../packag
 import { widgetShellDocument } from '../../packages/widgets/document';
 import { build } from 'esbuild';
 import { WIDGET_WORKER_CSP } from '../../packages/widgets/protocol';
-import {serveTaskSplitLayout} from './task-interface-fixture';
 
 test.afterEach(async ({ page }) => { if (!page.isClosed()) await page.evaluate(() => (window as unknown as { __closeStreams?: () => void }).__closeStreams?.()); await page.unrouteAll({ behavior: 'wait' }); });
 
@@ -152,7 +151,6 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
     return route.fulfill({ contentType: 'text/html', body: widgetShellDocument(id) });
   });
   await page.route('**/widget-runtime/worker.js', async route => route.fulfill({ contentType: 'text/javascript', headers: { 'Content-Security-Policy': WIDGET_WORKER_CSP, 'X-Content-Type-Options': 'nosniff' }, body: Buffer.from((await workerBundle).outputFiles[0]!.contents) }));
-  await serveTaskSplitLayout(page,state.snapshot);
   return state;
 }
 

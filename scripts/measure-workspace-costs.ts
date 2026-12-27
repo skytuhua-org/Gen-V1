@@ -1,13 +1,7 @@
-// T01 baseline for issue #1961: count Git subprocess invocations, wall time and
-// output bytes for the workspace status, listing (comparison snapshot) and
-// file-comparison paths on a large working copy.
-//
-// The kernel path-guard broker only exists on managed installs (Windows CI), so
-// this measures the identical `nativeGit` argv sequences that
-// ProjectTools.status (packages/workspace/tools.ts) and localSnapshot
-// (packages/workspace/code-review.ts) issue. Guard acquisitions are reported
-// analytically from the batching rule in untrackedDigests: one acquisition per
-// batch of at most 256 untracked leaves.
+// Count Git subprocesses, wall time and output bytes for ProjectTools.status.
+// The Windows path-guard broker is available only on managed installs.
+// Measure the nativeGit calls directly and compute guard acquisitions using
+// the untrackedDigests batch size of 256 untracked leaves.
 //
 // Usage: pnpm exec tsx scripts/measure-workspace-costs.ts [trackedFiles] [changedFiles] [untrackedFiles]
 import {execFileSync} from 'node:child_process';
@@ -43,8 +37,6 @@ async function benchmark(root:string){
   git(path,'add','.');git(path,'commit','-qm','Initial');
   for(let i=0;i<changed;i++)await writeFile(join(path,'src',`d${i%50}`,`f${i}.txt`),`line one\nline two\nfile ${i}\nedited\n`);
   for(let i=0;i<Math.min(10,changed);i++)git(path,'add',`src/d${i%50}/f${i}.txt`);
-  // Keep the sampled comparison file genuinely dirty in the worktree after it
-  // is also staged, so the one-process numstat+patch measurement reads a real patch.
   if(changed)await writeFile(join(path,'src','d0','f0.txt'),'line one\nline two\nfile 0\nedited\nunstaged edit\n');
   for(let i=0;i<untracked;i++)await writeFile(join(path,`new-${i}.txt`),`untracked ${i}\n`);
   await mkdir(join(path,'ignored'),{recursive:true});for(let i=0;i<200;i++)await writeFile(join(path,'ignored',`g${i}.log`),`ignored ${i}\n`);
@@ -70,17 +62,6 @@ async function benchmark(root:string){
    ['diff','--cached','--full-index','--no-ext-diff','--no-textconv'],
    ['diff','--numstat','-z','--no-ext-diff','--no-textconv','HEAD'],
   ]);
-  // localSnapshot — code-review.ts readLocalComparison snapshot read.
-  await measure('localSnapshot (gitComparison)',[
-   ['rev-parse','HEAD'],
-   ['ls-files','--stage','-z'],
-   ['status','--porcelain=v1','-b','-z','--untracked-files=all'],
-  ]);
-  // readLocalComparisonFile — one subprocess per tracked change after #1961
-  const sample=`src/d0/f0.txt`;
-  await measure(`gitComparisonFile ${sample}`,[
-   ['diff','--numstat','-z','--patch','--full-index','--no-color','--no-ext-diff','--no-textconv','--find-renames','--',`:(literal)${sample}`],
-  ]);
-  console.log(`\nGuard-call cost after #1961: gitStatus = ceil(${untracked}/256)=${Math.ceil(untracked/256)} withPathGuard acquisitions (was ${untracked}) + ${untracked} file reads; localSnapshot = ${changed} guarded file reads + ${changed} file diffs (was ${changed}x2); gitComparisonFile = 1 guarded read.`);
+  console.log(`\nGuard-call cost after #1961: gitStatus = ceil(${untracked}/256)=${Math.ceil(untracked/256)} withPathGuard acquisitions (was ${untracked}) + ${untracked} file reads.`);
   console.log(`fixture: ${tracked} tracked, ${changed} modified (${Math.min(10,changed)} staged), ${untracked} untracked, 200 ignored; nativeGit 4 MiB cap=${4*1024*1024}B`);
 }

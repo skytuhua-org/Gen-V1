@@ -16,7 +16,7 @@ it.each([
   'tests/host-fixture.ts','tests/fixture-helper.ts','playwright.config.ts','vite.config.ts','package.json','pnpm-lock.yaml','pnpm-workspace.yaml',
   'scripts/build.mjs','scripts/build-widgets.mjs','scripts/build-plugin-worker.mjs','scripts/build-extra.mjs',
   'apps/server/main.ts','packages/contracts/workspace.ts','scripts/browser-suites.ts',
-  '.github/workflows/ci.yml','packages/core/service.ts','packages/core/split-workspace-layout.ts',
+  '.github/workflows/ci.yml','packages/core/service.ts','packages/core/attention.ts',
   '.github/actions/setup/action.yml','.github/actions/setup/helper.mjs',
 ])('runs Browser tests for %s',path=>{
   expect(classifyBrowserComparison(base,comparison([file(path)]))).toBe('matched');

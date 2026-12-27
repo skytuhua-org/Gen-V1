@@ -2,7 +2,6 @@ import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
 import type {Service} from '../../packages/core/service.ts';
 import {sourceCaptureRequestV1Schema, sourceDescribeRequestV1Schema, sourceOpenRequestV1Schema, sourceRefreshRequestV1Schema, outputReadRequestV1Schema, workbenchInputRecoveryRequestV1Schema} from '../../packages/contracts/source-selection.ts';
-import {workspaceHost, githubFor} from './workspace-host.ts';
 
 const ownerParams = z.strictObject({threadId: z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]*$/)});
 /** Registered beneath the existing Host, Origin, session and CSRF hooks. */
@@ -10,8 +9,6 @@ export function registerSourceWorkbenchRoutes(app: FastifyInstance, service: Ser
   // Composed hosts can omit this optional owning service. Expose no workbench
   // endpoints in that case; a partial host must never gain fallback authority.
   if (!service.sourceWorkbench) return;
-  const host = workspaceHost(service);
-  service.sourceWorkbench.bindProjectReaders(host.projects, githubFor(host));
   app.get('/api/workbench/threads/:threadId', async (request, reply) => {
     reply.header('Cache-Control', 'no-store'); z.strictObject({}).parse(request.query);
     return service.sourceWorkbench.list(ownerParams.parse(request.params).threadId);

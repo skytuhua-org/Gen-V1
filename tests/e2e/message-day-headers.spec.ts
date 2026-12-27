@@ -1,6 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
 import {shellInit,shellRoute,shellSnapshot} from '../../scripts/capture-ui/shell-api';
-import {serveTaskSplitLayout} from './task-interface-fixture';
 import type {Message} from '../../packages/contracts';
 
 test.use({locale:'en-US',timezoneId:'America/Los_Angeles'});
@@ -23,7 +22,6 @@ async function open(page:Page,snapshot=fixture(),readyText='Third day answer'){
  await page.clock.install({time:new Date('2026-11-21T20:00:00Z')});
  await page.addInitScript(shellInit);
  await page.route('**/api/**',route=>shellRoute(route,snapshot,false));
- await serveTaskSplitLayout(page,snapshot);
  await page.goto('/fixture');
  await expect(page.getByText(readyText,{exact:true})).toBeVisible();
 }
@@ -67,7 +65,6 @@ test('day labels roll over at local midnight',async({page})=>{
  const snapshot=fixture();
  await page.addInitScript(shellInit);
  await page.route('**/api/**',route=>shellRoute(route,snapshot,false));
- await serveTaskSplitLayout(page,snapshot);
  await page.goto('/fixture');
  const headers=page.locator('[role="separator"][data-day]');
  await expect(headers.nth(2)).toHaveText('Today');

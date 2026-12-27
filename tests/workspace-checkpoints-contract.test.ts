@@ -8,11 +8,9 @@ import {
   provisionManifestV1Schema,
   repositoryGroupV1Schema,
   restorePlanV1Schema,
-  selectiveCommitV1Schema,
 } from '../packages/contracts/workspace-checkpoints.ts';
 
 const sha = (char: string) => char.repeat(64);
-const oid = (char: string) => char.repeat(40);
 const time = '2026-01-01T00:00:00.000Z';
 const scope = { projectId: 'project', threadId: 'thread', workingCopyId: 'wc-1', binding: sha('a') };
 const fileIdentity = { dev: '1', ino: '2' };
@@ -117,23 +115,6 @@ describe('workspace checkpoint contract schemas', () => {
     expect(restorePlanV1Schema.safeParse({ ...plan, selectedPaths: [] }).success).toBe(false);
     expect(restorePlanV1Schema.safeParse({ ...plan, state: 'DONE' }).success).toBe(false);
     expect(restorePlanV1Schema.safeParse({ ...plan, beforeDigests: [{ path: 'src/app.ts', digest: sha('G') }] }).success).toBe(false);
-  });
-
-  it('accepts a selective commit receipt and rejects malformed commit identities', () => {
-    const commit = {
-      version: 1,
-      repositoryIdentity: sha('5'),
-      managedWorktreeId: 'worktree-1',
-      expectedHead: oid('6'),
-      privateIndexDigest: sha('7'),
-      selectedHunks: [{ path: 'src/app.ts', index: 0, digest: sha('8') }],
-      messageDigest: sha('9'),
-      approvalId: 'approval-1',
-      observedCommit: oid('b'),
-    };
-    expect(selectiveCommitV1Schema.parse(commit).observedCommit).toBe(oid('b'));
-    expect(selectiveCommitV1Schema.safeParse({ ...commit, expectedHead: oid('G') }).success).toBe(false);
-    expect(selectiveCommitV1Schema.safeParse({ ...commit, selectedHunks: [{ path: '../outside', index: 0, digest: sha('8') }] }).success).toBe(false);
   });
 
   it('accepts a provision manifest and rejects empty, zero-byte, or oversized entries', () => {

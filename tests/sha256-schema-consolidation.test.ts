@@ -41,11 +41,9 @@ describe('shared SHA-256 schemas',()=>{
   expect(offenders).toEqual([]);
  });
 
- it('keeps corrected workspace modules on the shared Node hash helper',()=>{
-  for(const path of ['packages/workspace/dependency-inventory.ts','packages/workspace/edit-journal.ts']){
-   const source=readFileSync(path,'utf8');
-   expect(source,path).not.toContain('createHash');
-   expect(source,path).toContain('../core/hash.ts');
-  }
+ it('keeps the edit journal on the shared Node hash helper',()=>{
+  const source=readFileSync('packages/workspace/edit-journal.ts','utf8');
+  expect(source).not.toContain('createHash');
+  expect(source).toContain('../core/hash.ts');
  });
 });

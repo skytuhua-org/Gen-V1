@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
 import { manualEditFileStateV1 } from './manual-edit.ts';
-import { lineAttributionPreviewSchema } from './file-line-attribution.ts';
 
 const identifier = z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/);
 const PROJECT_FOLDER_PATH_MAX = 1024;
@@ -36,6 +35,5 @@ export const projectFileResponseSchema = z.strictObject({
   sha256: Sha256Hex,
   bindingId: identifier.optional(),
   edit: manualEditFileStateV1.optional(),
-  lineAttribution: lineAttributionPreviewSchema.optional(),
 });
 export type ProjectFileResponse = z.infer<typeof projectFileResponseSchema>;

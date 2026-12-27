@@ -1,6 +1,6 @@
 import {test,expect,type Page,type Route} from '@playwright/test';
 import {AxeBuilder} from '@axe-core/playwright';
-import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture.ts';
+import {taskFixture,serveTaskFixture} from './task-interface-fixture.ts';
 
 const projectContext={project:{id:'capture-project',name:'Audit project',rootPath:'/synthetic/project',authority:{kind:'local'},createdAt:'2026-11-06T00:00:00.000Z'},machineName:'Fixture machine',editor:{available:false,label:'Synthetic editor'},branch:'wo-1/ui-capture',head:'a'.repeat(40),changes:{added:3,removed:1,files:2},lineage:[],scripts:[],capabilities:{git:true,terminal:true,pullRequests:false}};
 
@@ -18,7 +18,6 @@ async function host(page:Page,fixture?:ConnectionFixture,platform='Linux x86_64'
   else if(fixture?.mode==='bound')s.threads=[{...initial,projectId:p.id,projectName:p.name}];
   else if(fixture?.mode==='unprojected')s.threads=[{...initial,projectName:null}];
   const h=await serveTaskFixture(page,s);
-  await serveTaskSplitLayout(page,fixture?s:undefined);
   const workspace={state:{version:1,revision:1,activeCanvasId:'main',canvases:[{id:'main',version:1,name:'Workspace',preset:'workspace',viewport:{x:0,y:0,zoom:1},panels:[],filter:'all',projectIds:[]}],disabledKinds:[],integrations:{},profiles:[]},projects:[p]};
   await page.route('**/api/workspace',(r:Route)=>r.fulfill({json:workspace}));
   await page.route('**/api/workspace/commands',async(r:Route)=>{

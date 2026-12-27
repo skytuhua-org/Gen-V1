@@ -36,7 +36,6 @@ async function host(page: Page, snapshot = fixture()) {
   });
   await page.route('**/api/models*', async route => { const url = new URL(route.request().url()); discoveries.push(url.search); const thread = snapshot.threads.find(item => item.id === url.searchParams.get('threadId')); const id = thread?.accountId ?? snapshot.settings.selectedAccounts?.openai; await route.fulfill({ json: { models: [model(id === work ? 'Work model' : 'Personal model')] } }); });
   await page.route('**/api/account-auth?*', route => { const query = new URL(route.request().url()).searchParams; return route.fulfill({json:{providerId:query.get('providerId'),accountId:query.get('accountId')||null,state:'configured',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:now,localSignout:!['claude-code','gemini-cli'].includes(query.get('providerId')!),message:'A credential is configured; authenticated identity is unavailable.'}}); });
-  await page.route('**/api/composer-prediction/cancel', route=>route.fulfill({json:{cancelled:true}}));
   return { ...base, commands, discoveries, failNext(message: string) { fail = message; }, holdNext() { return new Promise<void>(resolve => { pending = resolve; }); }, release() { pending?.(); } };
 }
 async function openAccounts(page: Page) { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); await page.getByRole('tab', { name: 'Accounts', exact: true }).click(); const provider = page.locator('.connection-item[data-provider="openai"]'); await provider.locator('.connection-item-toggle').click(); return provider; }
@@ -324,7 +323,7 @@ test('desktop owned sign-in exposes completion, cancellation and retry on its ac
     w.harnessDesktop={getContext:async()=>({windowId:'main',surface:{kind:'main'},windows:[]}),ready:async()=>({}),onState:()=>()=>{},onCloseRequested:()=>()=>{},list:async()=>[],browser:async()=>({}),
       signIn:async(providerId:string,accountId:string)=>active={id:`flow-${++count}`,providerId,accountId,state:'waiting',startedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),message:'Complete native sign-in.'},
       signInStatus:async(id:string)=>active?.id===id?active:null,
-      activeSignIn:async()=>active&&['waiting','opening','cancelling','blocked'].includes(active.state)?active:null,
+      activeSignIn:async()=>active&&['waiting','opening','cancelling'].includes(active.state)?active:null,
       cancelSignIn:async(id:string)=>{w.__cancelled.push(id);active={...active,state:'cancelled',updatedAt:new Date().toISOString(),message:'Owned console closed.'};return active;}};
   });
   await host(page);await page.goto('/');let provider=await openAccounts(page);await provider.getByRole('radio',{name:'Work',exact:true}).check();let row=provider.locator('.connection-account-auth');

@@ -3,12 +3,10 @@ import {randomUUID} from 'node:crypto';
 import {sha256Hex as hash} from './hash.ts';
 import {closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync} from 'node:fs';
 import {readdir, stat} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
+import {resolve} from 'node:path';
 import {HarnessError, type ArtifactRecord, type CommandReceipt, type DataRecord, type HostCommand, type ResourceGrant, type Thread} from '../contracts/index.ts';
 import {WORKBENCH_LIMITS, logicalOwnerV1Schema, sameLogicalOwner, selectedSourceV1Schema, capturedSourceV1Schema, sourceCaptureRequestV1Schema, sourceDescribeRequestV1Schema, sourceOpenRequestV1Schema, sourceRefreshRequestV1Schema, sourceRefsV1Schema, outputReadRequestV1Schema, workbenchInputRecoveryRequestV1Schema, type CapturedSourceV1, type LogicalOwnerV1, type SelectedSourceV1, type SourceCandidateV1, type SourceCapabilityV1, type SourceDescriptorV1, type SourceLocatorV1, type SourceOpenV1, type SourceRefV1, type WorkbenchEvidenceItemV1, type WorkbenchModuleV1, type WorkbenchOutputReadV1, type WorkbenchInputsV1, type WorkbenchInputV1} from '../contracts/source-selection.ts';
 import {Store, digest} from '../storage/store.ts';
-import type {ProjectTools} from '../workspace/tools.ts';
-import type {GitHubTools} from '../workspace/github.ts';
 import {capabilityEnabled} from './capability-flags.ts';
 import {readBoundFile, withResourceGrant} from './file-access.ts';
 import {assertNotStorage, inside} from './security.ts';
@@ -63,8 +61,6 @@ const FILE_LEAF_GUARD = process.platform === 'win32' || process.platform === 'li
 /** Host-owned immutable selections. Browser references are checked against the
  * owning read services; retained content never creates a ResourceGrant. */
 export class SourceWorkbench {
-  private projects?: ProjectTools;
-  private github?: GitHubTools;
   private readonly recoveries = new Map<string, {commitment: string; work: Promise<CommandReceipt>}>();
   private readonly evidenceProjection: SourceWorkbenchEvidence;
   constructor(private readonly store: Store, private readonly releasePreparation: (requestId: string) => void = () => {}, hostReaders: SourceWorkbenchHostReaders = {}) {
@@ -73,11 +69,6 @@ export class SourceWorkbench {
       assertOwner: owner => this.assertOwner(owner),
       open: raw => this.open(raw),
     }, hostReaders);
-  }
-  /** Host composition only, reusing the exact existing comparison cache. */
-  bindProjectReaders(projects: ProjectTools, github: GitHubTools): void {
-    if (this.projects && this.projects !== projects) denied('The project reader is already bound.');
-    this.projects = projects; this.github = github;
   }
   owner(threadId: string): LogicalOwnerV1 {
     const thread = storedWorkbenchThread(this.store, threadId);
@@ -128,9 +119,6 @@ export class SourceWorkbench {
   }
   private enabled(): void {if (!capabilityEnabled('ui.sourceWorkbenchV1')) denied('The source workbench is disabled on this host.');}
   private captureKind(kind: SelectedSourceV1['kind']): void {
-    // ProjectTools returns an asynchronous comparison and releases its native
-    // read guard before our commit. A selected-file stat is not a complete Git
-    // revision witness. Do not enable capture until the owner supplies one.
     if (kind === 'DIFF_HUNK') throw new HarnessError('SOURCE_UNSUPPORTED', 'Diff capture requires an atomic complete-revision witness from the owning comparison service.');
     if (kind === 'FILE_RANGE' && !FILE_LEAF_GUARD) throw new HarnessError('SOURCE_UNSUPPORTED', 'This platform has no admitted file-read leaf guard for source capture.');
   }
@@ -161,7 +149,7 @@ export class SourceWorkbench {
     this.assertOwner(owner);
     if (locator.kind === 'FILE_RANGE') {const grant = this.grant(owner, locator.sourceId); return digest({id: grant.id, threadId: grant.threadId, kind: grant.kind, path: grant.path, createdAt: grant.createdAt, selectedPath: locator.path ?? null});}
     if (locator.kind === 'ARTIFACT_REGION') return digest(this.artifact(owner, locator).scope);
-    if (locator.kind === 'DIFF_HUNK') {if (!owner.projectId || !this.projects) denied('The project comparison reader is unavailable.'); return digest({owner, path: locator.path, comparison: locator.comparison});}
+    if (locator.kind === 'DIFF_HUNK') throw new HarnessError('SOURCE_UNSUPPORTED', 'Diff inspection is unavailable.');
     const message = storedMessage(this.store, locator.sourceId);
     if (message && (message.threadId !== owner.threadId || message.role !== 'assistant')) denied();
     return digest({owner, messageId: locator.sourceId});
@@ -201,21 +189,7 @@ export class SourceWorkbench {
       const current = read(); text = current.text; sourceRevision = current.revision; label = this.artifact(owner, locator).artifact.title + ' / ' + locator.binding;
       check = () => {const next = read(); if (next.revision !== sourceRevision || next.text !== text) stale();};
     } else {
-      if (!owner.projectId || !this.projects) denied('Project comparisons are unavailable.');
-      const bound = await this.projects.binding(owner.projectId, owner.threadId);
-      const comparison = locator.comparison.kind === 'local' ? await this.projects.gitComparison(owner.projectId, owner.threadId, {scope: locator.comparison.scope}) : await this.github?.comparison(owner.projectId, owner.threadId, locator.comparison.number);
-      if (!comparison || !('value' in comparison)) unavailable();
-      if (comparison.value.identity.id !== locator.sourceId) stale();
-      const patch = locator.comparison.kind === 'local' ? await this.projects.gitComparisonFile(owner.projectId, owner.threadId, {comparisonId: locator.sourceId, path: locator.path}) : await this.github!.comparisonFile(owner.projectId, owner.threadId, {comparisonId: locator.sourceId, path: locator.path});
-      if (!patch || !['text', 'untracked'].includes(patch.state) || patch.text === null) unavailable();
-      text = patch.text; sourceRevision = patch.identity.kind === 'local' ? patch.identity.revision : digest(patch.identity); label = locator.path + ' diff';
-      // Inspection only: the owning comparison service validates the Git cut.
-      // Capture and send remain disabled because this selected-file witness
-      // cannot prove the entire comparison stayed current through a commit.
-      // This synchronous final witness also catches selected-file replacement
-      // between that read and the command without awaiting in Store callbacks.
-      const fileStamp = () => {try {const path = join(bound.path, locator.path), info = lstatSync(path, {bigint: true}); if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1n) denied(); return digest({dev: String(info.dev), ino: String(info.ino), size: String(info.size), mtime: String(info.mtimeNs), ctime: String(info.ctimeNs)});} catch (error) {if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'missing'; throw error;}};
-      const witness = fileStamp(); check = () => {this.physical(bound.path, bound.workspace?.identity); if (fileStamp() !== witness) stale();};
+      throw new HarnessError('SOURCE_UNSUPPORTED', 'Diff inspection is unavailable.');
     }
     if (Buffer.byteLength(text) > WORKBENCH_LIMITS.maxSourceBytes) throw new HarnessError('RESOURCE_LIMIT', 'The source exceeds the bounded read limit.');
     const descriptor: SourceDescriptorV1 = {logicalOwner: owner, locator, label: label.slice(0, 300), sourceRevision, contentDigest: hash(text), text};
@@ -276,11 +250,7 @@ export class SourceWorkbench {
     this.enabled(); const input = sourceRefreshRequestV1Schema.parse(raw), oldRecord = this.record(input.logicalOwner, input.ref); this.assertOwner(input.logicalOwner, true); this.captureKind(oldRecord.source.kind);
     const command: HostCommand = {id: input.commandId, type: 'workbench.source.refresh', threadId: input.logicalOwner.threadId, payload: {logicalOwner: input.logicalOwner, ref: input.ref}};
     const receipt = this.store.receipt(command); if (receipt) {const result = checkedWorkbenchState(capturedSourceV1Schema, receipt.result); this.record(input.logicalOwner, result.ref); return result;}
-    let locator = locatorOf(oldRecord.source);
-    if (locator.kind === 'DIFF_HUNK' && this.projects && input.logicalOwner.projectId) {
-      const comparison = locator.comparison.kind === 'local' ? await this.projects.gitComparison(input.logicalOwner.projectId, input.logicalOwner.threadId, {scope: locator.comparison.scope}) : await this.github?.comparison(input.logicalOwner.projectId, input.logicalOwner.threadId, locator.comparison.number);
-      if (!comparison || !('value' in comparison)) unavailable(); locator = {...locator, sourceId: comparison.value.identity.id};
-    }
+    const locator = locatorOf(oldRecord.source);
     const resolved = await this.resolveSource(input.logicalOwner, locator), source = selectedSourceV1Schema.parse({...oldRecord.source, ...locator, sourceRevision: resolved.descriptor.sourceRevision, contentDigest: resolved.descriptor.contentDigest});
     if (source.kind === 'MESSAGE') source.range = {...source.range, selectedTextDigest: hash(resolved.descriptor.text.slice(source.range.start, source.range.end))};
     return this.retain(command, selectedSourceV1Schema.parse(source), resolved);

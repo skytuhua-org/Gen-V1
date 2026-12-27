@@ -7,7 +7,7 @@ test.afterEach(async ({ page }) => { expect(audits.get(page) ?? []).toEqual([]);
 test.beforeEach(async ({ page }) => {
   const unexpected: string[] = [];
   audits.set(page, unexpected);
-  const allowed = new Set(['/api/bootstrap', '/api/models', '/api/snapshot', '/api/shell-settings', '/api/workspace', '/api/commands', '/api/plugins', '/api/split-workspace', '/api/split-workspace/profiles', '/api/split-workspace/commands']);
+  const allowed = new Set(['/api/bootstrap', '/api/models', '/api/snapshot', '/api/shell-settings', '/api/workspace', '/api/commands', '/api/plugins']);
   const allowedPrefixes = ['/api/session-branches/', '/api/workbench/'];
   const allowedPatterns = [/^\/api\/threads\/[^/]+\/tool-programs(?:\/[^/]+\/results\/[^/]+)?$/, /^\/api\/threads\/[^/]+\/verification(?:\/artifacts\/[^/]+)?$/];
   const expectedApi = (pathname: string) => allowed.has(pathname) || allowedPrefixes.some(prefix => pathname.startsWith(prefix)) || allowedPatterns.some(pattern => pattern.test(pathname));

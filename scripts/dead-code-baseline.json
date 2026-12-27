@@ -41,8 +41,6 @@
     "exports|packages/contracts/session-branch.ts|importedMessageV1Schema",
     "exports|packages/contracts/session-branch.ts|sessionCaptureMessageV1Schema",
     "exports|packages/contracts/session-branch.ts|sourceCutV1Schema",
-    "exports|packages/core/split-workspace-layout.ts|sameSplitWorkspaceView",
-    "exports|packages/core/split-workspace-layout.ts|splitPaneIds",
     "exports|packages/plugins/contracts.ts|pluginWorkspacesSchema",
     "exports|packages/plugins/frame-protocol.ts|pluginWindowOperation",
     "types|packages/contracts/agent-inventory.ts|AgentStatus",

@@ -481,10 +481,9 @@ it('M16 service disposal rejects new control admission and driver reattachment',
     const denied = await Promise.allSettled([
       service.controlTargets(thread.id, 'SELECTED_DESKTOP_APPLICATION'),
       service.controlCapture(thread.id),
-      service.controlObserve(thread.id),
       service.controlAction(thread.id, { action: 'CLICK' }),
     ]);
-    expect(denied).toMatchObject(Array.from({ length: 4 }, () => ({ status: 'rejected', reason: { code: 'CANCELLED_RUN' } })));
+    expect(denied).toMatchObject(Array.from({ length: 3 }, () => ({ status: 'rejected', reason: { code: 'CANCELLED_RUN' } })));
     expect(candidates).not.toHaveBeenCalled();
     expect(codeOf(() => service.attachControlDriver(driver, []))).toBe('CANCELLED_RUN');
     expect(service.controlRuntime.driverAttached()).toBe(false);

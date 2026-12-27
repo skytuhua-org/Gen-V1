@@ -30,12 +30,8 @@ export const accountAuthStatusSchema = accountAuthTargetSchema.extend({
 }).strict();
 export const accountLoginFlowSchema = accountAuthTargetSchema.extend({
   id: z.string().min(1).max(160),
-  state: z.enum(['opening', 'waiting', 'cancelling', 'completed', 'cancelled', 'failed', 'blocked']),
+  state: z.enum(['opening', 'waiting', 'cancelling', 'completed', 'cancelled', 'failed']),
   startedAt: z.string().max(64),
   updatedAt: z.string().max(64),
   message: boundedMessage,
-  // Present only on a flow re-published from durable hold metadata after a
-  // restart: the owning process is gone, so cancellation must confirm native
-  // teardown through the recovery path rather than live handle custody.
-  recovered: z.boolean().optional(),
 }).strict();

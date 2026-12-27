@@ -60,7 +60,6 @@ const M08_FLAG_KEYS = [
   "workspace.restoreV1",
   "workspace.writeDelegateV1",
   "workspace.manualEditV1",
-  "workspace.dependencyCheckV1",
 ] as const;
 type M08FlagKey = (typeof M08_FLAG_KEYS)[number];
 
@@ -130,13 +129,6 @@ type M17FlagKey = (typeof M17_FLAG_KEYS)[number];
 const M18_FLAG_KEYS = ["workspace.ciFixV1"] as const;
 type M18FlagKey = (typeof M18_FLAG_KEYS)[number];
 
-// Publish flag set: one reviewed thread action that commits the managed
-// worktree's changes, pushes its branch and opens a draft pull request.
-// Off until the publish review, fenced operation steps and recovery slices
-// each land their own proof; no milestone claims this key yet.
-const PUBLISH_FLAG_KEYS = ["workspace.publishV1"] as const;
-type PublishFlagKey = (typeof PUBLISH_FLAG_KEYS)[number];
-
 // Data flag set: database browser. Connections, schema browsing, read-only
 // queries and approved writes are all gated behind one release flag.
 const DATA_FLAG_KEYS = ["data.databaseBrowserV1"] as const;
@@ -154,7 +146,7 @@ type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
 type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | DataFlagKey | MediaFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "ui.sourceWorkbenchV1", owner: "m15", description: "Owner-validated source selections and read-only operator workbench contributions." },
@@ -171,7 +163,6 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "workspace.restoreV1", owner: "m08", description: "Reviewed restore protocol with pre-restore checkpoint and per-file preimage checks." },
   { key: "workspace.writeDelegateV1", owner: "m08", description: "Write-capable child worktrees gated by the M03 child profile and an M02 approval." },
   { key: "workspace.manualEditV1", owner: "m08", description: "User-initiated text file edits from the Files surface with SHA precondition and guarded atomic save." },
-  { key: "workspace.dependencyCheckV1", owner: "m08", description: "Permissioned dependency vulnerability scan: sealed inventory, approved egress and bounded scoped evidence." },
   { key: "agents.workV1", owner: "m09", description: "Typed multi-agent work admission: role-gated child dispatch, ordered inputs, budget reservation and verified outputs." },
   { key: "models.requestMetricsV1", owner: "m11", description: "Publish measured per-request observations into the thread Usage dialog." },
   { key: "models.publicStreamingV1", owner: "m11", description: "Public streaming via a typed parser-approved delta channel; off until a real source parser integration exists." },
@@ -192,7 +183,6 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "remote.readSyncV1", owner: "m17", description: "Paired-device read-only synchronization of public task/evidence projections over a configured authenticated TLS transport." },
   { key: "remote.submitInputV1", owner: "m17", description: "Paired-device input submission; reserved and denied until the M09 durable-input and M02 authority bindings are proven." },
   { key: "workspace.ciFixV1", owner: "m18", description: "Pull-request failure log excerpts and one-click fix-with-agent sends; off until host excerpt/redaction proof exists." },
-  { key: "workspace.publishV1", owner: "publish", description: "Reviewed publish operation: commit, push and draft-PR steps with receipts and recovery behind one approval." },
   { key: "data.databaseBrowserV1", owner: "data", description: "Database connections, schema browser, read-only queries and approved writes." },
   { key: "media.imageGenerationV1", owner: "media", description: "Image generation in threads over the signed-in ChatGPT/Codex subscription; off until the provider call path and tool gating are proven." },
   { key: "workspace.secretScanV1", owner: "secret-scan", description: "Scan commits and pushes for secrets and require user approval for findings." },

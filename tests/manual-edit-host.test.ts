@@ -49,7 +49,7 @@ async function routeFixture(overrides:Partial<ProjectTools>={}){
 it('flag off: file() includes attribution and omits edit metadata',async()=>{
  const{tools,projectId}=await hostFixture();
  const result=await tools.file(projectId,'main','one.txt');
- expect(result).toEqual({text:'first\n',binary:false,sha256:expect.stringMatching(/^[a-f0-9]{64}$/),bindingId:expect.stringMatching(/^[a-f0-9]{64}$/),lineAttribution:expect.objectContaining({kind:expect.stringMatching(/^(eligible|unavailable)$/)})});
+ expect(result).toEqual({text:'first\n',binary:false,sha256:expect.stringMatching(/^[a-f0-9]{64}$/),bindingId:expect.stringMatching(/^[a-f0-9]{64}$/)});
  expect('edit' in result).toBe(false);
 });
 

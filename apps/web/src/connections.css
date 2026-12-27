@@ -57,4 +57,3 @@
 @media(pointer:coarse) { .connection-item>header button,.connection-account-actions button,.connection-account-toolbar button { min-height:44px; } }
 
 .connection-flow-message[data-flow-state="failed"] { color:var(--danger-fg); }
-.connection-flow-message[data-flow-state="blocked"] { color:var(--warning-fg); }

@@ -2,10 +2,9 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Store, compactionOwnerKey, type CompactionAttemptRecord } from '../packages/storage/store.ts';
+import { Store } from '../packages/storage/store.ts';
 import { OperationExecutionAdviceHost } from '../packages/core/operation-execution-advice.ts';
 import { withApprovedProjectContext } from '../packages/core/approved-project-context.ts';
-import { readCompactionModelRequests } from '../packages/core/compaction-model-requests.ts';
 import { ServiceContextResults } from '../packages/core/service-context-results.ts';
 import { scanExecutionOperations, storedExecutionResources, storedExecutionTaskMemories } from '../packages/core/execution-context-state.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
@@ -48,19 +47,6 @@ it('rejects resource overflow before using a capped grant list as complete evide
   expect(storedExecutionResources(store, 'thread')).toHaveLength(256);
   store.internal('overflow', 'thread', () => store.put('resource', grant(256).id, 'thread', grant(256)));
   expect(() => storedExecutionResources(store, 'thread')).toThrow(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
-});
-
-it('rejects malformed compaction admission rows before usage evidence reads', () => {
-  const { store } = state(), ownerKey = compactionOwnerKey(thread, 'model', null);
-  const binding = { generation: 1, modelId: 'model', accountId: null, workspaceId: 'thread:thread', instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: 'c'.repeat(64) };
-  const attempt: CompactionAttemptRecord = { id: 'candidate', threadId: 'thread', ownerKey, metadata: { version: 1, candidateId: 'candidate', binding, summaryRef: null, sourceInterval: null, usageObservationRef: null }, candidate: { binding, retained: [], toolPairs: [], status: 'FAILED' }, verdict: 'FAILED' };
-  store.command({ id: 'compact', type: 'run.compact', threadId: 'thread', payload: {} }, () => {
-    store.put('thread', 'thread', 'thread', thread); store.put('compactionAttempt', 'candidate', 'thread', attempt);
-    return { threadId: 'thread', runId: 'compaction:candidate', epoch: 1, accountId: null };
-  });
-  expect(readCompactionModelRequests(store, 'thread', 'candidate')).toEqual([]);
-  store.internal('corrupt', 'thread', () => store.put('compactionAttempt', 'candidate', 'thread', { ...attempt, ownerKey: 7 }));
-  expect(() => readCompactionModelRequests(store, 'thread', 'candidate')).toThrow(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
 });
 
 it('rejects malformed thread custody before background output authority decisions', async () => {

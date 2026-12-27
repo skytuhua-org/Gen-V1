@@ -13,9 +13,8 @@ import {programJournalV1Schema, pythonKernelV1Schema, toolProgramV1Schema} from 
 import {verificationRepairIntentSchema, verificationRepairNextSchema, verificationRepairPlanSchema} from '../packages/contracts/verification-repair.ts';
 import {verificationIntentSchema, verificationPrepareSchema} from '../packages/contracts/verification-workflow.ts';
 import {browserChecklistSchema, checkObservationV1Schema, securityFindingV1Schema, verificationRecipeV1Schema, visualObservationV1Schema} from '../packages/contracts/verification.ts';
-import {editReceiptV1Schema, selectiveCommitV1Schema} from '../packages/contracts/workspace-checkpoints.ts';
+import {editReceiptV1Schema} from '../packages/contracts/workspace-checkpoints.ts';
 import {gitSyncResultSchema} from '../packages/contracts/workspace-sync.ts';
-import {splitWorkspaceLayoutSchema} from '../packages/contracts/split-workspace.ts';
 
 const maximum = Number.MAX_SAFE_INTEGER;
 const unsafe = maximum + 2; // MAX_SAFE_INTEGER + 1 rounds back to MAX_SAFE_INTEGER.
@@ -150,19 +149,9 @@ describe('JSON numeric evidence exactness', () => {
     }
   });
 
-  it('bounds checkpoint, sync and split-workspace counters', () => {
+  it('bounds checkpoint and sync counters', () => {
     expectSafeInteger(element(editReceiptV1Schema.shape.boundedBlobRefs).shape.bytes, 'nonnegative');
-    expectSafeInteger(element(selectiveCommitV1Schema.shape.selectedHunks).shape.index, 'nonnegative');
     expectSafeInteger(gitSyncResultSchema.shape.ahead, 'nonnegative');
     expectSafeInteger(gitSyncResultSchema.shape.behind, 'nonnegative');
-
-    const layout = {
-      version: 2, id: 'workspace', revision: 0,
-      root: {kind: 'pane', paneId: 'pane-main'},
-      panes: {'pane-main': {id: 'pane-main', viewIds: [], collapsed: false}},
-      views: {}, parkedViewIds: [], focusedPaneId: 'pane-main', undoDepth: 0, redoDepth: 0,
-    };
-    expect(splitWorkspaceLayoutSchema.safeParse({...layout, revision: maximum}).success).toBe(true);
-    expect(splitWorkspaceLayoutSchema.safeParse({...layout, revision: unsafe}).success).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ const flow=(id:string,state:AccountLoginFlow['state']='waiting'):AccountLoginFlo
 it('does not report confirmed absence from a getter that raced a newer sign-in',async()=>{
   let release!:(value:null)=>void;
   const monitor=createAccountLoginMonitor({activeSignIn:()=>new Promise(resolve=>{release=resolve;}),signIn:async()=>flow('newer')} as unknown as DesktopBridge,vi.fn(),vi.fn(async()=>{}));
-  try{const recovering=monitor.recover();await monitor.start('openai');release(null);expect(await recovering).toBeUndefined();}
+  try{const recovering=monitor.refreshActive();await monitor.start('openai');release(null);expect(await recovering).toBeUndefined();}
   finally{monitor.close();}
 });
 it('serializes polls and fences a cancelled flow after retry replaces its ID',async()=>{
@@ -29,7 +29,7 @@ it('recovers active metadata and reports completed auth once after checking the 
   vi.useFakeTimers();const active=flow('recovered'),authenticated=vi.fn(async()=>{}),status=vi.fn(async()=>({...active,state:'completed' as const}));
   const monitor=createAccountLoginMonitor({activeSignIn:async()=>active,signInStatus:status} as unknown as DesktopBridge,vi.fn(),authenticated);
   try{
-    await monitor.recover();await vi.advanceTimersByTimeAsync(750);
+    await monitor.refreshActive();await vi.advanceTimersByTimeAsync(750);
     expect(getAccountAuth).toHaveBeenCalledWith({providerId:'openai',accountId:null},expect.any(AbortSignal));
     expect(authenticated).toHaveBeenCalledExactlyOnceWith({providerId:'openai',accountId:null},'completed','recovered');
     await vi.advanceTimersByTimeAsync(3000);expect(status).toHaveBeenCalledOnce();expect(authenticated).toHaveBeenCalledOnce();
@@ -38,13 +38,13 @@ it('recovers active metadata and reports completed auth once after checking the 
 it('rejects malformed native flow observations before publishing them',async()=>{
  const changed=vi.fn(),malformed={...flow('broken'),unexpected:true};
  const monitor=createAccountLoginMonitor({activeSignIn:async()=>malformed} as unknown as DesktopBridge,changed,vi.fn(async()=>{}));
- try{await expect(monitor.recover()).rejects.toThrow('account sign-in response is invalid');expect(changed).not.toHaveBeenCalled();}
+ try{await expect(monitor.refreshActive()).rejects.toThrow('account sign-in response is invalid');expect(changed).not.toHaveBeenCalled();}
  finally{monitor.close();}
 });
 it('does not publish a completion after its application generation is disposed',async()=>{
   vi.useFakeTimers();let release!:(value:Awaited<ReturnType<typeof getAccountAuth>>)=>void;
   vi.mocked(getAccountAuth).mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));
   const authenticated=vi.fn(async()=>{}),monitor=createAccountLoginMonitor({activeSignIn:async()=>flow('old'),signInStatus:async()=>flow('old','completed')} as unknown as DesktopBridge,vi.fn(),authenticated);
-  await monitor.recover();await vi.advanceTimersByTimeAsync(750);monitor.close();release({state:'configured'} as Awaited<ReturnType<typeof getAccountAuth>>);await vi.advanceTimersByTimeAsync(0);
+  await monitor.refreshActive();await vi.advanceTimersByTimeAsync(750);monitor.close();release({state:'configured'} as Awaited<ReturnType<typeof getAccountAuth>>);await vi.advanceTimersByTimeAsync(0);
   expect(authenticated).not.toHaveBeenCalled();
 });
