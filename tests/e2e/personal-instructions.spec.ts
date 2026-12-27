@@ -135,7 +135,7 @@ test('malformed host evidence is rejected without replacing the loaded digest', 
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
   host.setView({text: 'Forged host edit.', digest: null, bytes: 17, updatedAt: null, status: 'OK'} as PersonalInstructionsView);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(page.getByText('The personal instructions response is invalid.')).toBeVisible();
+  await expect(page.getByText('Your instructions could not be loaded.')).toBeVisible();
   await expect(host.editor).toHaveValue('Prefer pnpm.\n');
   await host.editor.fill('My local draft.');
   await page.getByRole('button', {name: 'Save', exact: true}).click();
@@ -149,7 +149,7 @@ test('over-limit drafts block saving and excluded sources explain why', async ({
   await expect(page.getByRole('alert').filter({hasText: 'over the size limit'})).toBeVisible();
   await host.editor.fill('x'.repeat(17 * 1024));
   const save = page.getByRole('button', {name: 'Save', exact: true});
-  await expect(save).toHaveCount(0);
+  await expect(save).toBeDisabled();
   await expect(page.getByText(/too long/)).toBeVisible();
   await expect(page.locator('.personal-instructions-counter')).toHaveClass(/over/);
   expect(host.errors).toEqual([]);
