@@ -39,14 +39,18 @@ async function host(page: Page, snapshot = fixture()) {
   await page.route('**/api/account-auth?*', route => { const query = new URL(route.request().url()).searchParams; return route.fulfill({json:{providerId:query.get('providerId'),accountId:query.get('accountId')||null,state:'configured',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:now,localSignout:!['claude-code','gemini-cli'].includes(query.get('providerId')!),message:'A credential is configured; authenticated identity is unavailable.'}}); });
   return { ...base, commands, discoveries, failNext(message: string) { fail = message; }, holdNext() { return new Promise<void>(resolve => { pending = resolve; }); }, release() { pending?.(); } };
 }
-async function openAccounts(page: Page) { await page.getByRole('button',{name:/^Settings/}).first().click(); await page.getByRole('tab', { name: 'Accounts', exact: true }).click(); const provider = page.locator('.connection-item[data-provider="openai"]'); await provider.locator('.connection-item-toggle').click(); return provider; }
+async function openAccounts(page: Page) { await page.getByRole('button',{name:/^Settings/}).first().click(); await page.getByRole('tab', { name: 'Providers', exact: true }).click(); await page.locator('.providers-list-item[data-provider-nav="openai"]').click(); return page.locator('.providers-detail[data-provider="openai"]'); }
 const openGeneral = (page: Page) => page.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'General', exact: true }).click();
+async function accountAction(provider: import('@playwright/test').Locator, label: string, action: 'Rename' | 'Remove' | 'Restore') {
+  await provider.getByRole('button', { name: `${label} options`, exact: true }).click();
+  await provider.page().getByRole('menuitem', { name: action, exact: true }).click();
+}
 
-test('opening Accounts checks each provider once, then only the account that changes',async({page})=>{
+test('opening Providers checks each provider once, then only the account that changes',async({page})=>{
   await host(page);const checks:URLSearchParams[]=[];
   page.on('request',request=>{if(request.url().includes('/api/account-auth?'))checks.push(new URL(request.url()).searchParams);});
   await page.goto('/');const provider=await openAccounts(page);
-  const providers=await page.locator('.connection-item').count();
+  const providers=await page.locator('.providers-detail').count();
   await expect.poll(()=>checks.length).toBe(providers);
   expect(new Set(checks.map(query=>query.get('providerId'))).size).toBe(providers);
   expect(checks.find(query=>query.get('providerId')==='openai')!.get('accountId')).toBe(personal);
@@ -65,9 +69,11 @@ test('an owned flow completes while Settings is closed and refreshes its bound c
       cancelSignIn:async()=>w.__flow={...w.__flow,state:'cancelled',message:'Cancelled.'},
     };
   });
-  const h=await host(page);let authReads=0;page.on('request',request=>{if(request.url().includes('/api/account-auth?'))authReads++;});await page.goto('/');const provider=await openAccounts(page);
+  const h=await host(page);
+  await page.route('**/api/account-auth?*', route => { const query = new URL(route.request().url()).searchParams; return route.fulfill({ json: { providerId: query.get('providerId'), accountId: query.get('accountId') || null, state: 'signed-out', identity: { availability: 'unavailable', subject: null, email: null, organization: null, subscription: null }, lastCheckedAt: now, localSignout: true, message: 'Not signed in.' } }); });
+  let authReads=0;page.on('request',request=>{if(request.url().includes('/api/account-auth?'))authReads++;});await page.goto('/');const provider=await openAccounts(page);
   await expect(provider.locator('.connection-account-auth')).toHaveAttribute('aria-busy','false');const beforeAuth=authReads;
-  await provider.getByRole('button',{name:'Sign in to Personal',exact:true}).click();
+  await provider.getByRole('button',{name:'Sign in',exact:true}).click();
   await expect(provider.getByRole('button',{name:'Cancel sign-in',exact:true})).toBeVisible();
   await page.waitForFunction(()=>(window as any).__flowPolls>0);expect(authReads).toBe(beforeAuth);
   await page.getByRole('dialog',{name:'Settings',exact:true}).press('Escape');
@@ -85,12 +91,12 @@ test('explicit account CRUD persists two same-provider profiles without starting
   await expect(provider.getByRole('radio', { name: 'Personal', exact: true })).toBeChecked();
   await provider.getByRole('radio', { name: 'Work', exact: true }).check();
   expect(h.commands.filter(c => c.type === 'account.select')).toHaveLength(0);
-  await provider.getByRole('button', { name: 'Use account', exact: true }).click();
-  await expect(provider.getByText('Default for new tasks: Work', { exact: true })).toBeVisible();
+  await provider.getByRole('button', { name: 'Use for new chats', exact: true }).click();
+  await expect(provider.locator(`[data-account-id="${work}"]`).getByText('Default', { exact: true })).toBeVisible();
   await provider.getByRole('button', { name: 'Add account', exact: true }).click();
   await provider.getByRole('textbox', { name: 'Account label', exact: true }).fill('Studio');
   await provider.getByRole('button', { name: 'Save account', exact: true }).click();
-  await provider.getByRole('button', { name: 'Rename Studio', exact: true }).click();
+  await accountAction(provider, 'Studio', 'Rename');
   await provider.getByRole('textbox', { name: 'Account label', exact: true }).fill('Studio renamed');
   await provider.getByRole('button', { name: 'Save account', exact: true }).click();
   await page.reload(); const reloaded = await openAccounts(page);
@@ -102,10 +108,10 @@ test('explicit account CRUD persists two same-provider profiles without starting
 
 test('removed accounts remain visible, cannot be selected, and can be restored', async ({ page }) => {
   const h = await host(page); await page.goto('/'); const provider = await openAccounts(page);
-  await provider.getByRole('button', { name: 'Remove Personal', exact: true }).click();
+  await accountAction(provider, 'Personal', 'Remove');
   await expect(provider.getByRole('radio', { name: 'Personal', exact: true })).toBeDisabled();
   await expect(provider).not.toContainText('Existing tasks keep this account');
-  await provider.getByRole('button', { name: 'Restore Personal', exact: true }).click();
+  await accountAction(provider, 'Personal', 'Restore');
   await expect(provider.getByRole('radio', { name: 'Personal', exact: true })).toBeEnabled();
   expect(h.commands.map(c => c.type)).toEqual(['account.remove', 'account.restore']);
 });
@@ -118,8 +124,8 @@ for (const emptyThread of [false, true]) test(`removing the default refreshes ${
   await host(page, snapshot);
   await page.route('**/api/models*', route => route.fulfill({ json: { models: snapshot.settings.selectedAccounts?.openai === personal ? [model('Personal only', 'openai/personal-only')] : [model('Legacy only', 'openai/legacy-only')] } }));
   await page.goto('/'); await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('Personal only',{timeout:15000});
-  const provider = await openAccounts(page); await provider.getByRole('button', { name: 'Remove Personal', exact: true }).click();
-  await expect(provider).toContainText('Default for new tasks: Main account');
+  const provider = await openAccounts(page); await accountAction(provider, 'Personal', 'Remove');
+  await expect(provider.locator('.connection-account-row').first().getByText('Default', { exact: true })).toBeVisible();
   await openGeneral(page);
   const defaultModel = page.getByRole('combobox', { name: 'Default model', exact: true });
   await expect(defaultModel).not.toContainText('Personal only');
@@ -134,11 +140,11 @@ for (const emptyThread of [false, true]) test(`removing the default refreshes ${
 test('pending account actions block duplicate submissions and expose recoverable host errors', async ({ page }) => {
   const h = await host(page); await page.goto('/'); const provider = await openAccounts(page);
   await provider.getByRole('radio', { name: 'Work', exact: true }).check(); const held = h.holdNext();
-  await provider.getByRole('button', { name: 'Use account', exact: true }).click(); await held;
-  await expect(provider.getByRole('button', { name: 'Saving default…', exact: true })).toBeDisabled(); h.release();
+  await provider.getByRole('button', { name: 'Use for new chats', exact: true }).click(); await held;
+  await expect(provider.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled(); h.release();
   await expect(provider.getByRole('button', { name: 'Add account', exact: true })).toBeEnabled();
   h.failNext('A task is using this account. Try again after it stops.');
-  await provider.getByRole('button', { name: 'Remove Work', exact: true }).click();
+  await accountAction(provider, 'Work', 'Remove');
   await expect(page.getByRole('status').filter({ hasText: 'A task is using this account' })).toBeVisible();
   await expect(provider.getByRole('radio', { name: 'Work', exact: true })).toBeEnabled();
 });
@@ -147,10 +153,10 @@ test('Settings search and section navigation retain the unsaved account choice',
   const h=await host(page);await page.goto('/');const provider=await openAccounts(page),owner=await provider.elementHandle();
   await provider.getByRole('radio',{name:'Work',exact:true}).check();
   const dialog=page.getByRole('dialog',{name:'Settings',exact:true});await dialog.getByRole('searchbox',{name:'Search all settings',exact:true}).fill('ChatGPT');
-  await dialog.getByRole('button',{name:/^ChatGPT \/ Codex Accounts/}).click();
+  await dialog.getByRole('button',{name:/^ChatGPT \/ Codex Providers/}).click();
   await expect(provider.getByRole('radio',{name:'Work',exact:true})).toBeChecked();expect(await owner!.evaluate(node=>node.isConnected)).toBe(true);
   await dialog.getByRole('tablist', {name: 'Settings sections'}).getByRole('tab',{name:'General',exact:true}).click();
-  await dialog.getByRole('tablist', {name: 'Settings sections'}).getByRole('tab',{name:'Accounts',exact:true}).click();
+  await dialog.getByRole('tablist', {name: 'Settings sections'}).getByRole('tab',{name:'Providers',exact:true}).click();
   await expect(provider.getByRole('radio',{name:'Work',exact:true})).toBeChecked();expect(h.snapshot.settings.selectedAccounts?.openai).toBe(personal);expect(h.commands).toHaveLength(0);
 });
 
@@ -162,14 +168,14 @@ test('Settings search retains the pending account write and its hidden failure f
     if(!fail)return route.fallback();fail=false;started();await pending;await route.fulfill({status:409,json:{error:{code:'ACCOUNT_BUSY',message:'Synthetic held account update failed.'}}});failed();
   });
   try{
-    await page.goto('/');const provider=await openAccounts(page);await provider.getByRole('radio',{name:'Work',exact:true}).check();await provider.getByRole('button',{name:'Use account',exact:true}).click();await seen;
+    await page.goto('/');const provider=await openAccounts(page);await provider.getByRole('radio',{name:'Work',exact:true}).check();await provider.getByRole('button',{name:'Use for new chats',exact:true}).click();await seen;
     const dialog=page.getByRole('dialog',{name:'Settings',exact:true}),search=dialog.getByRole('searchbox',{name:'Search all settings',exact:true});
-    await search.fill('ChatGPT');await dialog.getByRole('button',{name:/^ChatGPT \/ Codex Accounts/}).click();
+    await search.fill('ChatGPT');await dialog.getByRole('button',{name:/^ChatGPT \/ Codex Providers/}).click();
     await expect(provider.getByRole('radio',{name:'Work',exact:true})).toBeChecked();await expect(provider.getByRole('radio',{name:'Personal',exact:true})).toBeDisabled();
-    const saving=provider.getByRole('button',{name:'Saving default…',exact:true});await expect(saving).toBeDisabled();await saving.dispatchEvent('click');expect(attempts).toHaveLength(1);
-    await search.fill('ChatGPT');release();await rejected;await dialog.getByRole('button',{name:/^ChatGPT \/ Codex Accounts/}).click();
+    const saving=provider.getByRole('button',{name:'Saving…',exact:true});await expect(saving).toBeDisabled();await saving.dispatchEvent('click');expect(attempts).toHaveLength(1);
+    await search.fill('ChatGPT');release();await rejected;await dialog.getByRole('button',{name:/^ChatGPT \/ Codex Providers/}).click();
     const error=dialog.getByRole('status').filter({hasText:'Synthetic held account update failed.'});await expect(error).toBeVisible();await expect(provider.getByRole('radio',{name:'Work',exact:true})).toBeChecked();
-    await provider.getByRole('button',{name:'Use account',exact:true}).click();await expect(provider.locator(`[data-account-id="${work}"]`).getByText('Default',{exact:true})).toBeVisible();await expect(error).toHaveCount(0);
+    await provider.getByRole('button',{name:'Use for new chats',exact:true}).click();await expect(provider.locator(`[data-account-id="${work}"]`).getByText('Default',{exact:true})).toBeVisible();await expect(error).toHaveCount(0);
     expect(attempts).toHaveLength(2);expect(attempts.every(request=>request.payload.accountId===work)).toBe(true);expect(h.commands.filter(request=>request.type==='account.select')).toHaveLength(1);
   }finally{release();}
 });
@@ -179,31 +185,31 @@ test('an account radio is a pending choice until the new-task default is saved',
   const personalRow = provider.locator(`[data-account-id="${personal}"]`), workRow = provider.locator(`[data-account-id="${work}"]`);
   await expect(personalRow.getByText('Default', { exact: true })).toBeVisible();
   await provider.getByRole('radio', { name: 'Work', exact: true }).check();
-  await expect(provider.getByRole('status').filter({hasText:'Work is selected.'})).toContainText('Work is selected. Use account to make it the default for new tasks.');
+  await expect(provider.getByRole('status').filter({hasText:'Work is selected.'})).toContainText('Work is selected. Use for new chats to make it the default.');
   await expect(personalRow.getByText('Default', { exact: true })).toBeVisible();
   expect(h.commands).toHaveLength(0);
-  const held = h.holdNext(); await provider.getByRole('button', { name: 'Use account', exact: true }).click(); await held;
-  await expect(provider.getByRole('button', { name: 'Saving default…', exact: true })).toBeDisabled();
+  const held = h.holdNext(); await provider.getByRole('button', { name: 'Use for new chats', exact: true }).click(); await held;
+  await expect(provider.getByRole('button', { name: 'Saving…', exact: true })).toBeDisabled();
   await expect(provider.locator('.connection-accounts')).toHaveAttribute('aria-busy', 'true'); h.release();
   await expect(workRow.getByText('Default', { exact: true })).toBeVisible();
   await expect(personalRow.getByText('Default', { exact: true })).toHaveCount(0);
-  await expect(provider.getByRole('status').filter({hasText:'Work is the default for new tasks.'})).toContainText('Work is the default for new tasks.');
+  await expect(provider.getByRole('status').filter({hasText:'Work is the default for new chats.'})).toContainText('Work is the default for new chats.');
 });
 
 test('account labels fit the existing settings layout across dark, light, and narrow views', async ({ page }, testInfo) => {
   const snapshot = fixture(), h = await host(page, snapshot); await page.goto('/'); const provider = await openAccounts(page);
-  await provider.getByRole('button', { name: 'Rename Work', exact: true }).click();
+  await accountAction(provider, 'Work', 'Rename');
   await expect(provider.getByRole('textbox', { name: 'Account label', exact: true })).toHaveAttribute('maxlength', '80');
   await provider.getByRole('textbox', { name: 'Account label', exact: true }).fill('An account label with a long project and workspace name');
   await provider.getByRole('button', { name: 'Save account', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Search all settings', exact: true }).fill('ChatGPT');
-  await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:/^ChatGPT \/ Codex Accounts/}).click();
+  await page.getByRole('dialog',{name:'Settings',exact:true}).getByRole('button',{name:/^ChatGPT \/ Codex Providers/}).click();
   await expect(provider).toBeVisible();
   const settings=page.getByRole('dialog',{name:'Settings',exact:true}),header=settings.locator(':scope>.ui-modal-header');
   const frame=(await settings.boundingBox())!,title=(await header.boundingBox())!;expect(title.y).toBeGreaterThanOrEqual(frame.y);
-  const mark=provider.locator('.connection-status');await expect(mark).toHaveText('Signed in');await expect(provider).toHaveCSS('outline-style','none');
-  const treatment=await mark.evaluate(node=>({background:getComputedStyle(node).backgroundColor,dotWidth:getComputedStyle(node,'::before').width,dotHeight:getComputedStyle(node,'::before').height}));
-  expect(treatment).toEqual({background:'rgba(0, 0, 0, 0)',dotWidth:'6px',dotHeight:'6px'});
+  const mark=provider.locator('.providers-detail-status');await expect(mark).toHaveText('Signed in');await expect(provider).toHaveCSS('outline-style','none');
+  const dot=mark.locator('.providers-dot');
+  expect(await dot.evaluate(node=>({width:getComputedStyle(node).width,height:getComputedStyle(node).height}))).toEqual({width:'6px',height:'6px'});
   expect(await provider.locator('.connection-account-badge').evaluate(node=>getComputedStyle(node).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   for (const theme of ['dark', 'light'] as const) { snapshot.settings.theme = theme; await h.publish(); await expect(page.locator('html')).toHaveAttribute('data-theme', theme); await page.getByRole('dialog', { name: 'Settings', exact: true }).screenshot({ path: testInfo.outputPath(`accounts-${theme}.png`) }); }
   await page.setViewportSize({ width: 390, height: 844 });
@@ -213,7 +219,9 @@ test('account labels fit the existing settings layout across dark, light, and na
 });
 
 test('browser connection commands include the opaque account id and labels stay out of commands', async ({ page }) => {
-  await host(page); await page.goto('/'); const provider = await openAccounts(page);
+  await host(page);
+  await page.route('**/api/account-auth?*', route => { const query = new URL(route.request().url()).searchParams; return route.fulfill({ json: { providerId: query.get('providerId'), accountId: query.get('accountId') || null, state: 'signed-out', identity: { availability: 'unavailable', subject: null, email: null, organization: null, subscription: null }, lastCheckedAt: now, localSignout: true, message: 'Not signed in.' } }); });
+  await page.goto('/'); const provider = await openAccounts(page);
   await provider.getByRole('radio',{name:'Work',exact:true}).check();
   await provider.getByText('Sign in from a terminal',{exact:true}).click();
   await expect(provider.locator('.connection-account-auth code')).toHaveText(`pnpm agent:login --provider openai --account-id ${work}`);
@@ -222,10 +230,12 @@ test('browser connection commands include the opaque account id and labels stay 
 
 test('desktop sign-in targets the chosen provider and account only on an explicit connect click', async ({ page }) => {
   await page.addInitScript(() => { const w = window as any; w.__signIns = []; w.harnessDesktop = { getContext: async () => ({ windowId: 'main', surface: { kind: 'main' }, windows: [] }), ready: async () => ({}), onState: () => () => {}, onCloseRequested: () => () => {}, list: async () => [], signIn: async (...args: unknown[]) => { w.__signIns.push(args); }, browser: async () => ({}) }; });
-  await host(page); await page.goto('/'); const provider = await openAccounts(page);
-  await provider.getByRole('radio', { name: 'Work', exact: true }).check(); await provider.getByRole('button', { name: 'Use account', exact: true }).click();
+  await host(page);
+  await page.route('**/api/account-auth?*', route => { const query = new URL(route.request().url()).searchParams; return route.fulfill({ json: { providerId: query.get('providerId'), accountId: query.get('accountId') || null, state: 'signed-out', identity: { availability: 'unavailable', subject: null, email: null, organization: null, subscription: null }, lastCheckedAt: now, localSignout: true, message: 'Not signed in.' } }); });
+  await page.goto('/'); const provider = await openAccounts(page);
+  await provider.getByRole('radio', { name: 'Work', exact: true }).check(); await provider.getByRole('button', { name: 'Use for new chats', exact: true }).click();
   expect(await page.evaluate(() => (window as any).__signIns)).toEqual([]);
-  await provider.getByRole('button', { name: 'Sign in to Work', exact: true }).click();
+  await provider.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__signIns)).toEqual([['openai', work]]);
 });
 
@@ -235,9 +245,9 @@ test('shows per-account readiness without turning model counts or local labels i
   await page.goto('/');const provider=await openAccounts(page),detail=provider.locator('.connection-account-auth');
   await expect(detail).toContainText('Saved on this computer. The provider has not confirmed it.');await expect(detail).not.toContainText('Authenticated identity unavailable.');await expect(detail).not.toContainText('Last checked');
   await expect(detail.getByRole('button',{name:'Sign out',exact:true})).toBeEnabled();
-  await provider.getByRole('radio',{name:'Work',exact:true}).check();await expect(provider.locator('.connection-status')).toHaveText('Not signed in');
+  await provider.getByRole('radio',{name:'Work',exact:true}).check();await expect(provider.locator('.providers-detail-status')).toHaveText('Not signed in');
   await expect(provider.locator('header').first()).not.toContainText('models available');await expect(provider).not.toContainText('Verified provider user');
-  await expect(detail.getByRole('button',{name:'Sign out',exact:true})).toBeDisabled();
+  await expect(detail.getByRole('button',{name:'Sign out',exact:true})).toHaveCount(0);
 });
 
 test('desktop owned sign-in exposes completion, cancellation and retry on its account row',async({page})=>{
@@ -249,8 +259,10 @@ test('desktop owned sign-in exposes completion, cancellation and retry on its ac
       activeSignIn:async()=>active&&['waiting','opening','cancelling'].includes(active.state)?active:null,
       cancelSignIn:async(id:string)=>{w.__cancelled.push(id);active={...active,state:'cancelled',updatedAt:new Date().toISOString(),message:'Owned console closed.'};return active;}};
   });
-  await host(page);await page.goto('/');let provider=await openAccounts(page);await provider.getByRole('radio',{name:'Work',exact:true}).check();let row=provider.locator('.connection-account-auth');
-  await row.getByRole('button',{name:'Sign in to Work',exact:true}).click();await expect(row).toContainText('Complete native sign-in.');await expect(row.getByRole('button',{name:'Cancel sign-in',exact:true})).toBeVisible();
+  await host(page);
+  await page.route('**/api/account-auth?*', route => { const query = new URL(route.request().url()).searchParams; return route.fulfill({ json: { providerId: query.get('providerId'), accountId: query.get('accountId') || null, state: 'signed-out', identity: { availability: 'unavailable', subject: null, email: null, organization: null, subscription: null }, lastCheckedAt: now, localSignout: true, message: 'Not signed in.' } }); });
+  await page.goto('/');let provider=await openAccounts(page);await provider.getByRole('radio',{name:'Work',exact:true}).check();let row=provider.locator('.connection-account-auth');
+  await row.getByRole('button',{name:'Sign in',exact:true}).click();await expect(row).toContainText('Complete native sign-in.');await expect(row.getByRole('button',{name:'Cancel sign-in',exact:true})).toBeVisible();
   await page.getByRole('dialog',{name:'Settings',exact:true}).press('Escape');provider=await openAccounts(page);await provider.getByRole('radio',{name:'Work',exact:true}).check();row=provider.locator('.connection-account-auth');
   await expect(row.getByRole('button',{name:'Cancel sign-in',exact:true})).toBeVisible();
   await row.getByRole('button',{name:'Cancel sign-in',exact:true}).click();await expect(row).toContainText('Owned console closed.');await expect(row.getByRole('button',{name:'Retry sign-in',exact:true})).toBeEnabled();
@@ -261,7 +273,7 @@ test('local signout names its scope and preserves account metadata',async({page}
   await host(page);let target:any;
   await page.route('**/api/account-auth/signout',async route=>{target=route.request().postDataJSON();await route.fulfill({json:{...target,state:'signed-out',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:now,localSignout:true,message:'Local credentials removed. Remote sessions and provider grants were not revoked.'}});});
   await page.goto('/');const provider=await openAccounts(page);await provider.getByRole('radio',{name:'Work',exact:true}).check();const detail=provider.locator('.connection-account-auth');await detail.getByRole('button',{name:'Sign out',exact:true}).click();
-  await expect(detail).toHaveAttribute('data-state','signed-out');await expect(detail.getByRole('button',{name:'Sign out',exact:true})).toBeDisabled();expect(target).toEqual({providerId:'openai',accountId:work});await expect(provider.getByRole('button',{name:'Rename Work',exact:true})).toBeVisible();
+  await expect(detail).toHaveAttribute('data-state','signed-out');await expect(detail.getByRole('button',{name:'Sign out',exact:true})).toHaveCount(0);expect(target).toEqual({providerId:'openai',accountId:work});await expect(provider.getByRole('button',{name:'Work options',exact:true})).toBeVisible();
 });
 
 for(const lateError of [false,true])test(`switching account cancels readiness and ignores late ${lateError?'failure':'identity'}`,async({page})=>{
@@ -305,6 +317,6 @@ test('terminal-owned sign-in shows progress and blocks conflicting account actio
   await host(page);
   await page.route('**/api/account-auth?*',route=>{const query=new URL(route.request().url()).searchParams;return route.fulfill({json:{providerId:query.get('providerId'),accountId:query.get('accountId'),state:'signing-in',identity:{availability:'unavailable',subject:null,email:null,organization:null,subscription:null},lastCheckedAt:now,localSignout:true,message:'A terminal sign-in is already active.'}});});
   await page.goto('/');const provider=await openAccounts(page),detail=provider.locator('.connection-account-auth');
-  await expect(detail).toHaveAttribute('data-state','signing-in');await expect(provider.locator('.connection-status')).toHaveText('Signing in…');
-  await expect(detail.getByRole('button',{name:'Sign in to Personal',exact:true})).toBeDisabled();await expect(detail.getByRole('button',{name:'Sign out',exact:true})).toBeDisabled();
+  await expect(detail).toHaveAttribute('data-state','signing-in');await expect(provider.locator('.providers-detail-status')).toHaveText('Signing in…');
+  await expect(detail.getByRole('button',{name:'Sign in',exact:true})).toBeDisabled();await expect(detail.getByRole('button',{name:'Sign out',exact:true})).toHaveCount(0);
 });

@@ -43,7 +43,7 @@ export function NetworkProxySettings(){
   finally{if(mounted.current)setBusy(false);}
  };
  return <section className="network-proxy-card" aria-labelledby="network-proxy-heading">
-  <div className="settings-row"><div className="settings-row-copy"><h2 id="network-proxy-heading">Network proxy</h2><p>For the browser, sign-in and model traffic.</p></div><div className="settings-inline-controls"><span className="settings-state" role="status">{notice||(loading?'Loading…':state?(state.url?'On':'Off'):'')}</span>{state&&!loading&&!editing&&<button type="button" className="secondary" disabled={busy} onClick={enter}>{state.url?'Change':'Set up'}</button>}</div></div>
+  <div className="settings-row"><div className="settings-row-copy"><h3 id="network-proxy-heading">HTTP/HTTPS proxy</h3><p>For the browser, sign-in, and model traffic.</p></div><div className="settings-row-control settings-inline-controls"><span className="settings-state" role="status">{notice||(loading?'Loading…':state?(state.url?'On':'Off'):'')}</span>{state&&!loading&&!editing&&<button type="button" className="secondary" disabled={busy} onClick={enter}>{state.url?'Change':'Set up'}</button>}</div></div>
   {problem&&<p className="error-text" role="alert">{problem}</p>}
   {state&&!loading&&<>
    {editing?<form autoComplete="off" onSubmit={event=>{event.preventDefault();void save();}}>

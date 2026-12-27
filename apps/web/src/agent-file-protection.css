@@ -5,7 +5,7 @@
 .afp-inherited h3 { font-size:12px; font-weight:500; }
 .afp-inherited ul { display:flex; flex-direction:column; gap:2px; max-height:120px; overflow:auto; }
 .afp-inherited code { font-family:var(--ui-font-mono,ui-monospace,monospace); font-size:11px; color:var(--muted); }
-.afp-editor textarea { min-height:96px; font-family:var(--ui-font-mono,ui-monospace,monospace); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.afp-editor textarea { min-height:132px; font-family:var(--ui-font-mono,ui-monospace,monospace); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .afp-errors { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--danger,#c0392b); }
 .afp-conflict { font-size:12px; color:var(--danger,#c0392b); }
 .afp-footer { font-size:11px; color:var(--muted); }

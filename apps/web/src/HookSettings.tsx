@@ -79,7 +79,7 @@ export function HookSettings() {
   const saveDisabled = (card: CardState) => card.saving || !card.draft.command.trim() || !matcherOk(card.draft.matcher) || (card.saved ? sameDraft(card.draft, draftOf(card.saved)) : false);
 
   return <div className="hook-settings" data-enabled={view?.enabled !== false}>
-    <section className="settings-row" data-setting-id="hooks-enabled"><div className="settings-row-copy"><h2>Hooks</h2><p>Run your own commands when the agent does something.</p></div>
+    <section className="settings-row" data-setting-id="hooks-enabled"><div className="settings-row-copy"><h3>Enable hooks</h3><p>Turn all hooks on or off.</p></div>
       <div className="settings-row-control settings-inline-controls">{view && !view.enabled ? <span className="settings-state" role="status">Hooks are off.</span> : view && view.hooks.length === 0 && cards.every(card => card.saved) && <span className="settings-state">No hooks yet.</span>}<button type="button" className="secondary" disabled={!view} onClick={addHook}>Add hook</button><button type="button" role="switch" aria-label="Hooks" aria-checked={view?.enabled ?? false} disabled={!view || busy} className="settings-switch" onClick={() => toggleMaster(!(view?.enabled ?? false))}><span/></button></div></section>
     {error && <p role="status" className="error-text">{error}</p>}
     {cards.length > 0 && <div role="list" className="hook-list" data-setting-id="hooks-list">
