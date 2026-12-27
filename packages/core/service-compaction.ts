@@ -34,7 +34,7 @@ export interface ServiceCompactionCustodyDeps {
   thread(id: string): Thread;
   assertNoOtherRun(threadId: string): void;
   requestBasis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined): RequestContextBasis;
-  binding(thread: Thread, providerId: string): { accountId: string | null; bound: boolean };
+  binding(thread: Thread, providerId: string): { accountId: string | null };
   memoryRequirement(threadId: string): Promise<MemoryCheckpointRequirementV1 | undefined>;
   retainController(control: AbortController): void;
   releaseController(threadId: string, control: AbortController): void;

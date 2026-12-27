@@ -45,7 +45,6 @@
 .composer-toolbar-error{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-basis:100%;color:var(--danger);padding:4px 7px;font-size:12px;white-space:normal}
 .composer-dismiss{font:inherit;color:var(--danger);background:none;border:0;border-radius:5px;cursor:pointer;padding:4px}
 .composer-dismiss>svg{width:14px;height:14px}
-.composer-account{color:var(--muted);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:160px}
 @media(max-width:420px){
  .composer-toolbar .model-picker-trigger{max-width:170px;font-size:12px;padding-inline:5px;gap:4px}
  .composer-toolbar-right{gap:2px}

@@ -36,8 +36,8 @@ it('renders nothing for non-project sources', () => {
 });
 
 it('keeps per-owner journal keys distinct and locks resolved sources', () => {
-  expect(modelChoiceKey('new')).toBe('modelChoice:new');
-  expect(modelChoiceKey('thread-1')).toBe('modelChoice:thread-1');
+  expect(modelChoiceKey('new')).toBe('modelPick:new');
+  expect(modelChoiceKey('thread-1')).toBe('modelPick:thread-1');
   expect(thinkingExplicitKey('new')).toBe('thinkingExplicit:new');
   expect(modelSourceLocks('explicit')).toBe(true);
   expect(modelSourceLocks('project')).toBe(true);

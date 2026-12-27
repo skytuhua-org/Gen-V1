@@ -1,3 +1,4 @@
+import { providerFailure } from '../runtime/provider-failure.ts';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { AccountInfo, Options, Query, SDKPartialAssistantMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
@@ -119,6 +120,7 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
   const usageCapture = onAttemptUsage && createClaudeUsageCapture(onAttemptUsage,
     context.purpose === 'prediction' ? 'prediction' : context.purpose === 'memory-extraction' ? 'memory' : context.purpose ? 'unknown' : 'foreground');
   let usageWireUuid: string | undefined;
+  let failureDetail = '';
   let compact: { boundary: boolean; resolve: () => void; reject: (error: Error) => void } | undefined;
   const allowed = new Set([...context.mcp.names].map(name => `mcp__host__${name}`));
   const authority = () => {
@@ -260,7 +262,7 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
         if (frame.type === 'assistant') {
           const content = frame.error ? '' : textContent(frame.message?.content);
           if (content) { context.event('assistant.message', { messageId, content, inputIds: [...turnIds] }); emittedText = true; messageId = randomUUID(); }
-          if (frame.error) context.event('error', { message: 'Official Claude Code reported an assistant error.' });
+          if (frame.error) { failureDetail = `${String(frame.error)} ${textContent(frame.message?.content)}`; context.event('error', { message: providerFailure(failureDetail, 'claude-code') }); }
         }
         if (frame.type === 'system' && frame.subtype === 'compact_boundary' && compact) compact.boundary = true;
         if (frame.type === 'result') {
@@ -271,7 +273,8 @@ export async function openClaude(context: DriverContext, sdk: ClaudeSdk, modelId
           } else if (frame.subtype === 'success' && !frame.is_error && !emittedText && typeof frame.result === 'string' && frame.result) {
             context.event('assistant.message', { messageId, content: frame.result, inputIds: [...turnIds] });
           }
-          if (frame.subtype !== 'success' || frame.is_error) context.event('error', { message: 'Official Claude Code ended the turn with an error. Persisted history will determine input delivery.' });
+          if (frame.subtype !== 'success' || frame.is_error) context.event('error', { message: providerFailure(`${failureDetail} ${typeof frame.result === 'string' ? frame.result : ''}`, 'claude-code') });
+          failureDetail = '';
           // This optional snapshot cannot hold up terminal settlement.
           const usage = await bounded(Promise.resolve().then(() => query.getContextUsage({ detail: 'summary' })), 1000, 'Claude context usage was not available.').catch(() => undefined);
           if (closed || failed || !context.current()) continue;

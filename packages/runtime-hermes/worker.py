@@ -2477,8 +2477,6 @@ class Worker:
                 raise RuntimeError("An agent or its review is still active")
             session_key = params.get("sessionPath") or params.get("sessionId") or (params.get("ctx") or {}).get("threadId")
             changed_session = self.session_key != session_key
-            if not changed_session and self.history and params.get("accountId") != self.params.get("accountId"):
-                raise PermissionError("Source history belongs to another account")
             history = copy.deepcopy(params.get("history", [] if changed_session else self.history))
             if params.get("sessionPath"):
                 thread = (params.get("ctx") or {}).get("threadId")
@@ -2496,8 +2494,8 @@ class Worker:
                 if ownership is None and saved.get("identity"):
                     legacy = json.loads(saved["identity"])
                     ownership = self.history_ownership(legacy)
-                if ownership != self.history_ownership(params):
-                    raise PermissionError("Saved source session belongs to another thread or account")
+                if not self.same_thread_history(ownership, params):
+                    raise PermissionError("Saved source session belongs to another thread")
                 history = saved["messages"]
             params = dict(params)
             with self.integration_lock:
@@ -2703,6 +2701,13 @@ class Worker:
         return {"threadId": (params.get("ctx") or {}).get("threadId") or params.get("threadId"),
                 "accountId": params.get("accountId"), "sessionPath": params.get("sessionPath"), "sourceCommit": COMMIT}
 
+    @classmethod
+    def same_thread_history(cls, ownership, params):
+        # The account is recorded, not compared: the user may continue a thread on another account or provider.
+        expected = cls.history_ownership(params)
+        return isinstance(ownership, dict) and set(ownership) == set(expected) and all(
+            ownership[key] == expected[key] for key in ("threadId", "sessionPath", "sourceCommit"))
+
     def cancel(self):
         self.cancelled.set()
         if self.integrations is not None:
@@ -2745,7 +2750,7 @@ class Worker:
                 ownership = saved.get("ownership")
                 if ownership is None and saved.get("identity"):
                     ownership = self.history_ownership(json.loads(saved["identity"]))
-                if saved.get("sourceCommit") != COMMIT or ownership != self.history_ownership(params):
+                if saved.get("sourceCommit") != COMMIT or not self.same_thread_history(ownership, params):
                     raise PermissionError("Maintenance history belongs to another source owner")
                 self.params = dict(params)
                 self.ctx = params.get("ctx")

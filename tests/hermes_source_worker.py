@@ -1732,6 +1732,25 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(saved["messages"], self.request("agent.history", {})["messages"])
         self.assertEqual(saved["format"], "hermes-source-session-v1")
 
+    def test_a_thread_continues_on_another_model_and_account_from_memory_and_from_disk(self):
+        self.hello()
+        def turn(thread, run, model, account, prompt):
+            params = {"ctx": {"threadId": thread, "runId": run, "epoch": 1}, "modelId": model, "accountId": account, "prompt": prompt,
+                      "hostTools": [], "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread)}
+            self.request("agent.start", params)
+            self.until_settled()
+            return json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))
+        first = turn("switch", "one", "fixture-model", None, "PLAIN_REPLY_ONLY first question")
+        second = turn("switch", "two", "other-model", "work", "PLAIN_REPLY_ONLY second question")
+        self.assertEqual(second["messages"][:len(first["messages"])], first["messages"])
+        self.assertEqual(second["ownership"]["accountId"], "work")
+        # Another thread takes the worker, so the next turn has to read the saved file.
+        other = turn("other", "one", "fixture-model", None, "PLAIN_REPLY_ONLY unrelated")
+        self.assertNotIn("first question", json.dumps(other["messages"]))
+        third = turn("switch", "three", "fixture-model", "home", "PLAIN_REPLY_ONLY third question")
+        self.assertEqual(third["messages"][:len(second["messages"])], second["messages"])
+        self.assertIn("third question", json.dumps(third["messages"]))
+
     def test_m04_progressive_hook_filters_host_schemas_at_the_original_acp_boundary(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
         self.m04_snapshot = {"names": ["m04_direct_fixture"]}

@@ -62,7 +62,7 @@ export interface ServiceRequestContextHost {
 	isClosing(): boolean;
 	thread(threadId: string): Thread;
 	assertRun(ctx: RunContext): Thread;
-	binding(thread: Thread, providerId: string): { accountId: string | null; bound: boolean };
+	binding(thread: Thread, providerId: string): { accountId: string | null };
 	planningInspect(threadId: string): unknown;
 	source(): RequestContextSource | undefined;
 }

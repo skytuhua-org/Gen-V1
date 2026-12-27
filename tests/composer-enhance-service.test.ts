@@ -61,7 +61,6 @@ it('validates a new-draft model against the account binding without a thread and
 it('rejects missing, stale and busy thread owners before reserving an adapter',async()=>{
  const x=await fixture(),run=await x.start(),threadId=x.settle(run);
  await expect(x.service.composerEnhance({draft:'x',target:{kind:'thread',threadId:'missing'}})).rejects.toMatchObject({code:'ENHANCE_NOT_FOUND'});
- await expect(x.service.composerEnhance({draft:'x',target:{kind:'thread',threadId,modelId:'openai/other'}})).rejects.toMatchObject({code:'ENHANCE_STALE'});
  x.store.internal('fixture.busy',threadId,()=>{const thread=x.store.get<Thread>('thread',threadId)!;x.store.put('thread',threadId,threadId,{...thread,runId:'other',status:'working'});});
  await expect(x.service.composerEnhance({draft:'x',target:{kind:'thread',threadId}})).rejects.toMatchObject({code:'ENHANCE_STALE'});
  expect(x.enhancements).toEqual([]);

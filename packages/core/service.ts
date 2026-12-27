@@ -62,7 +62,8 @@ import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
 import type {ApprovedWriteOrigin,CompletedWriteReceipt,WriteHookDiagnostic} from '../contracts/index.ts';
-import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type MessageAttachment, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
+import type {ConnectionAccount} from '../contracts/accounts.ts';
+import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ModelInfo, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type MessageAttachment, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
@@ -250,6 +251,7 @@ export interface ServiceOptions {
 }
 const AUTO_COMPACTION_THRESHOLD_TOKENS = 4000;
 
+type AccountBinding={accountId:string|null;requested?:string|null};
 export class Service {
   readonly sourceWorkbench: SourceWorkbench;
   readonly controlConsent: BrowserConsentHost;
@@ -742,7 +744,6 @@ export class Service {
     };
     const thread=eligible(),modelId=thread.modelId??target.modelId;
     if(!modelId)throw new HarnessError('ENHANCE_UNAVAILABLE','No composer model is selected for this draft.');
-    if(target.modelId&&thread.modelId&&target.modelId!==thread.modelId)throw new HarnessError('ENHANCE_STALE','The composer model changed.');
     assertEnhanceModel(modelId);
     const provider=modelProvider(modelId),epoch=thread.epoch,binding=this.binding(thread,provider),accountId=binding.accountId;
     const scope=(value:Thread)=>digest([value.epoch,value.modelId??null,value.accountId??null,value.sessionPath??null,value.projectId??null,value.workspaceId??null,value.thinkingLevel??null,value.mode??null]);
@@ -897,17 +898,26 @@ export class Service {
   private isAccountBound(thread:Thread):boolean {
     return thread.accountId!==undefined||!!thread.modelId||!!thread.sessionPath||thread.epoch>0||this.store.all('message',thread.id).length>0||this.store.all('outbox',thread.id).length>0;
   }
-  private binding(thread:Thread,providerId:string):{accountId:string|null;bound:boolean} {
-    const bound=this.isAccountBound(thread);
-    if(bound&&thread.modelId&&modelProvider(thread.modelId)!==providerId)throw new HarnessError('ACCOUNT_PROVIDER_MISMATCH','Start a new thread to change subscription providers.');
-    if(bound){const accountId=thread.accountId??null;assertAccountAvailable(this.store,providerId,accountId);return {accountId,bound};}
-    if(thread.sideParentId){const inherited=this.binding(this.thread(thread.sideParentId),providerId);return {...inherited,bound:false};}
-    const settings=this.store.get<Snapshot['settings']>('settings','global'),accountId=isConnectionProviderId(providerId)?settings?.selectedAccounts?.[providerId]??null:null;
-    assertAccountAvailable(this.store,providerId,accountId,false);return {accountId,bound:false};
+  /** The chat owns the conversation; its provider and account may change between runs. An explicit
+   * choice wins, then the chat's own account, then the default account of a newly chosen provider. */
+  private binding(thread:Thread,providerId:string,requested?:string|null):AccountBinding {
+    const sameProvider=thread.modelId?modelProvider(thread.modelId)===providerId:this.isAccountBound(thread);
+    // A side chat talks to its provider directly, so its saved session cannot move.
+    if(thread.sideParentId&&thread.sessionPath&&(!sameProvider||requested!==undefined&&requested!==(thread.accountId??null)))throw new HarnessError('ACCOUNT_PROVIDER_MISMATCH','Start a new side question to use another provider or account.');
+    const settings=this.store.get<Snapshot['settings']>('settings','global');
+    const accountId=requested!==undefined?requested
+      :sameProvider?thread.accountId??null
+      :thread.sideParentId?this.binding(this.thread(thread.sideParentId),providerId).accountId
+      :isConnectionProviderId(providerId)?settings?.selectedAccounts?.[providerId]??null:null;
+    assertAccountAvailable(this.store,providerId,accountId,false);
+    return {accountId,requested};
   }
-  private assertBinding(thread:Thread,providerId:string,captured:{accountId:string|null;bound:boolean}):void {
-    const current=this.binding(thread,providerId);
+  private assertBinding(thread:Thread,providerId:string,captured:AccountBinding):void {
+    const current=this.binding(thread,providerId,captured.requested);
     if(current.accountId!==captured.accountId)throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The selected account changed. Send the message again using the current selection.');
+  }
+  private requestedAccount(payload:Record<string,unknown>):string|null|undefined {
+    return payload.accountId===undefined||payload.accountId===null?payload.accountId:text(payload,'accountId',200);
   }
   private requestContextEnabled():boolean { return this.requestContext.enabled(); }
   /** Advisory shadow observation after the foreground request is already
@@ -952,38 +962,20 @@ export class Service {
   getRequestPreparation(threadId:string,requestId:string):RequestPreparationV1 {
     return this.requestContext.getPreparation(threadId,requestId);
   }
-  async models(options:{refresh?:boolean;threadId?:string;target?:AccountAuthTarget}={}) {
-    const thread=options.threadId===undefined?undefined:this.thread(options.threadId);
+  /** Every signed-in account's models. An account that cannot answer never hides the others. */
+  async models(options:{refresh?:boolean;target?:AccountAuthTarget}={}):Promise<ModelInfo[]> {
+    const tagged=(models:ModelInfo[],accountId:string|null)=>models.filter(model=>model.provider===modelProvider(model.id)).map(model=>({...model,accountId}));
     if(options.target){
-      const target={...options.target},bound=thread&&this.isAccountBound(thread);
-      if(!isConnectionProviderId(target.providerId))throw new HarnessError('INVALID_INPUT','Choose an available subscription provider.');
-      const matches=()=>{
-        if(thread){const current=this.thread(thread.id);if(current.accountId!==thread.accountId||current.modelId!==thread.modelId)return false;}
-        return thread&&bound?((thread.accountId??null)===target.accountId&&(!thread.modelId||modelProvider(thread.modelId)===target.providerId)):(this.store.get<Snapshot['settings']>('settings','global')?.selectedAccounts?.[target.providerId]??null)===target.accountId;
-      };
-      if(!matches())throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The catalog account changed. Refresh the current selection.');
-      assertAccountAvailable(this.store,target.providerId,target.accountId,Boolean(bound));
-      const models=await this.runtime.models({refresh:options.refresh,providerId:target.providerId,accountId:target.accountId});
-      if(!matches())throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The catalog account changed during discovery.');
-      assertAccountAvailable(this.store,target.providerId,target.accountId,Boolean(bound));
-      return models.filter(model=>model.provider===target.providerId&&modelProvider(model.id)===target.providerId);
+      const {providerId,accountId}=options.target;
+      if(!isConnectionProviderId(providerId))throw new HarnessError('INVALID_INPUT','Choose an available subscription provider.');
+      assertAccountAvailable(this.store,providerId,accountId,false);
+      return tagged(await this.runtime.models({refresh:options.refresh,providerId,accountId}),accountId).filter(model=>model.provider===providerId);
     }
-    if(thread&&this.isAccountBound(thread)){
-      const accountId=thread.accountId??null,providerId=thread.modelId?modelProvider(thread.modelId):undefined;
-      if(providerId)assertAccountAvailable(this.store,providerId,accountId);
-      const models=await this.runtime.models({refresh:options.refresh,accountId});
-      const current=this.thread(thread.id);if(current.accountId!==thread.accountId||current.modelId!==thread.modelId)throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The thread account changed during model discovery.');
-      if(providerId)assertAccountAvailable(this.store,providerId,accountId);
-      return models.filter(model=>!providerId||(modelProvider(model.id)===providerId&&model.provider===providerId));
-    }
-    const selections={...this.store.get<Snapshot['settings']>('settings','global')?.selectedAccounts};
-    const selected=Object.entries(selections).filter((entry):entry is [string,string]=>entry[1]!==null&&entry[1]!==undefined);
-    for(const [providerId,accountId]of selected){if(!isConnectionProviderId(providerId))throw new HarnessError('ACCOUNT_PROVIDER_MISMATCH','The selected provider is unavailable.');assertAccountAvailable(this.store,providerId,accountId,false);}
-    const results=await Promise.allSettled([this.runtime.models({refresh:options.refresh,accountId:null}),...selected.map(([,accountId])=>this.runtime.models({refresh:options.refresh,accountId}))]);
-    const current=this.store.get<Snapshot['settings']>('settings','global')?.selectedAccounts??{};
-    if(digest(current)!==digest(selections))throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The selected accounts changed during model discovery.');
-    const models=results.flatMap((result,index)=>result.status==='fulfilled'?result.value.filter(model=>index===0?!selected.some(([providerId])=>providerId===modelProvider(model.id)):modelProvider(model.id)===selected[index-1][0]&&model.provider===selected[index-1][0]):[]);
-    if(!models.length){const failure=results.find(result=>result.status==='rejected');if(failure?.status==='rejected')throw failure.reason;}
+    const accountIds=[null,...this.store.all<ConnectionAccount>('account').filter(account=>account.enabled).map(account=>account.id)];
+    const results=await Promise.allSettled(accountIds.map(accountId=>this.runtime.models({refresh:options.refresh,accountId})));
+    const models=results.flatMap((result,index)=>result.status==='fulfilled'?tagged(result.value,accountIds[index]):[]);
+    const failure=results.find(result=>result.status==='rejected');
+    if(!models.length&&failure?.status==='rejected')throw failure.reason;
     return models;
   }
   private assertMutation(threadId: string): void { this.resources.assertMutation(threadId); }
@@ -1948,11 +1940,11 @@ export class Service {
       const blocking = hookSettingsFor(this.store.dataDir).snapshot().hooks.find(hook => hook.id === promptBlocked.record.hookId), name = blocking ? blocking.name || blocking.command.slice(0, 60) : '';
       throw new HarnessError('HOOK_BLOCKED', name && !promptBlocked.reason.startsWith('Blocked by hook') ? `Blocked by hook ${name}: ${promptBlocked.reason}` : promptBlocked.reason, { sendAccepted: false });
     }
-    const providerId=modelProvider(modelId),binding=this.binding(thread,providerId);
+    const providerId=modelProvider(modelId),binding=this.binding(thread,providerId,this.requestedAccount(command.payload));
     if(this.reviewing){await this.cancelReview();this.assertBinding(this.thread(thread.id),providerId,binding);}
     const availableModels = await this.runtime.models({accountId:binding.accountId});
     const concurrentReceipt = this.store.receipt(command); if (concurrentReceipt) return concurrentReceipt;
-    const model=availableModels.find(m=>m.id===modelId);if(!model)throw new HarnessError("MODEL_UNAVAILABLE", "Connect this account and choose an available model");
+    const model=availableModels.find(m=>m.id===modelId);if(!model)throw new HarnessError("MODEL_UNAVAILABLE", "This model is not available on the chosen account. Pick another one from the model menu.");
     if(this.reviewing)await this.cancelReview();
     this.assertNoOtherRun(thread.id);
     let current = this.thread(thread.id);
@@ -1961,6 +1953,7 @@ export class Service {
     if(requested!==undefined&&requested!==null&&(typeof requested!=="string"||!model.thinkingLevels?.includes(requested)))throw new HarnessError("INVALID_INPUT","Choose a reasoning level supported by this model");
     const thinkingLevel=requested as string|null|undefined;
     if(current.runId&&thinkingLevel!==current.thinkingLevel)throw new HarnessError("RUN_BUSY","Stop the current run before changing its reasoning level");
+    if(current.runId&&(modelId!==current.modelId||binding.accountId!==(current.accountId??null)))throw new HarnessError("RUN_BUSY","Wait for this answer to finish, or stop it, before switching models.");
     let requestContextId:string|undefined;
     if(command.payload.requestContextId!==undefined){requestContextId=text(command.payload,'requestContextId',200);if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');this.getRequestPreparation(thread.id,requestContextId);}
     else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,content,{modelId,thinkingLevel})).requestId;
@@ -2035,7 +2028,7 @@ export class Service {
     if (this.store.all<Operation>("operation", thread.id).some(o => o.status === "unknown" || o.status === "running")) throw new HarnessError("RECONCILIATION_REQUIRED", "Inspect uncertain operation outcomes before resuming");
     const modelId=command.payload.modelId===undefined?thread.modelId:text(command.payload,'modelId',300);
     if(!modelId)throw new HarnessError('MODEL_UNAVAILABLE','Choose an authenticated model before resuming');
-    const providerId=modelProvider(modelId),binding=this.binding(thread,providerId);
+    const providerId=modelProvider(modelId),binding=this.binding(thread,providerId,this.requestedAccount(command.payload));
     if(this.reviewing){await this.cancelReview();this.assertBinding(this.thread(thread.id),providerId,binding);}
     const model=(await this.runtime.models({accountId:binding.accountId})).find(m=>m.id===modelId);
     if (!modelId || !model) throw new HarnessError("MODEL_UNAVAILABLE", "Choose an authenticated model before resuming");
@@ -2043,7 +2036,7 @@ export class Service {
     if(requested!==undefined&&requested!==null&&(typeof requested!=='string'||!model.thinkingLevels?.includes(requested)))throw new HarnessError('INVALID_INPUT','Choose a reasoning level supported by this model');
     const thinkingLevel=requested as string|null|undefined;
     this.assertBinding(this.thread(thread.id),providerId,binding);
-    const history = thread.sessionPath ? await this.runtime.history(thread.sessionPath,binding.accountId) : [];
+    const history = thread.sessionPath ? await this.runtime.history(thread.sessionPath,thread.accountId??null) : [];
     if(this.reviewing)await this.cancelReview();
     this.assertNoOtherRun(thread.id);
     const receipt = this.store.command(command, () => {

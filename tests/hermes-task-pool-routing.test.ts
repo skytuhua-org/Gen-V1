@@ -1,3 +1,4 @@
+import {join} from 'node:path';
 import {describe,expect,it,vi} from 'vitest';
 import {createHermesTaskPool} from '../packages/runtime-hermes/task-pool.ts';
 import type {RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun} from '../packages/contracts/index.ts';
@@ -17,7 +18,7 @@ function engineStub(){
  return {engine,start,followUp,cancel};
 }
 
-function fixture(){
+function fixture(initialHistory?:(input:StartRun)=>Promise<unknown[]>){
  let catalogCallbacks:RuntimeCallbacks|undefined;
  const catalogStart=vi.fn(async()=>{}),catalogFollowUp=vi.fn(async()=>{}),catalogCancel=vi.fn(async()=>{});
  const catalog={
@@ -26,13 +27,21 @@ function fixture(){
   compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{}),
  } as unknown as RuntimeAdapter;
  const made:ReturnType<typeof engineStub>[]=[];
- const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:catalog},{},()=>{const item=engineStub();made.push(item);return item.engine;});
+ const pool=createHermesTaskPool({dataDir:'unused',nativeCatalog:catalog,...(initialHistory?{initialHistory}:{})},{},()=>{const item=engineStub();made.push(item);return item.engine;});
  const events:RuntimeEvent[]=[];
  pool.configure({onEvent:event=>events.push(event),onTool:vi.fn(async()=>({ok:true}))});
  return{pool,catalogStart,catalogFollowUp,catalogCancel,made,events,emit:(event:RuntimeEvent)=>catalogCallbacks?.onEvent(event)};
 }
 
 describe('Hermes direct-local routing ownership',()=>{
+ it('hands a local model the conversation so far, newest first, when a chat moves to it',async()=>{
+  const history=[{role:'user',content:'old '.repeat(6000)},{role:'user',content:'Name the port.'},{role:'assistant',content:'4317'}],f=fixture(async()=>history);
+  try{
+   await f.pool.start({...local('run-a',1),sessionPath:join('unused','hermes','sessions','thread.json'),prompt:'Which port was it?'});
+   expect(f.catalogStart).toHaveBeenCalledWith(expect.objectContaining({sessionPath:null,prompt:['Earlier in this conversation:','User: Name the port.','Assistant: 4317','Now answer this message:','Which port was it?'].join(String.fromCharCode(10,10))}));
+  }finally{await f.pool.dispose();}
+ });
+
  it('preserves the current direct-local owner when a replacement start fails',async()=>{
   const f=fixture(),first=local('run-a',1),replacement=local('run-b',2);
   try{

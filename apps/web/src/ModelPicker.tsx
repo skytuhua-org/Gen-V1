@@ -4,6 +4,8 @@ import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {workareaBoundary} from './popover-boundary';
 import {Check,ChevronDown,CircleAlert,Search,SearchX,Star} from 'lucide-react';
 import type {ModelInfo} from '../../../packages/contracts';
+import type {ConnectionAccount} from '../../../packages/contracts/accounts';
+import {splitModelKey} from './model-key';
 import type {ModelSource} from './project-model-defaults';
 import {SUBSCRIPTION_CONNECTIONS} from '../../../packages/contracts/connections';
 import {useDesktop} from './desktop-context';
@@ -12,9 +14,10 @@ import './model-picker.css';
 export interface ModelPickerHandle {open():void}
 export interface ModelPickerProps {
  ref?:Ref<ModelPickerHandle>;
+ /** Entries are keyed by model and account (see model-key.ts). */
  models:ModelInfo[];modelId:string;onChange:(id:string)=>void;disabled?:boolean;
+ accounts?:readonly Pick<ConnectionAccount,'id'|'label'>[];
  thinkingLevel?:string;onThinkingChange?:(level:string)=>void;
-  /** New-task binding note; selecting a profile never rebinds an existing thread. */
   /** Resolved model provenance (issue #1481): `project` shows the color dot, `project-unavailable` asks for a pick. */
  source?:ModelSource;projectColor?:string;projectName?:string;
  /** Why the picker is locked while the thread is held (read-only/archived/detached/pending/closing). */
@@ -32,7 +35,7 @@ function readFavorites():string[]{
  {const value=readJson<unknown>(storageKeys.modelFavoritesV1,[]);return Array.isArray(value)?value.filter((id):id is string=>typeof id==='string'):[];}
 }
 
-export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinkingLevel='',onThinkingChange,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
+export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=false,thinkingLevel='',onThinkingChange,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
  const desktop=useDesktop();
  const id=useId(),trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null),efforts=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[present,setPresent]=useState(false),[query,setQuery]=useState(''),[activeId,setActiveId]=useState(modelId);
@@ -40,25 +43,29 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
  const selected=models.find(model=>model.id===modelId),locked=disabled||(!models.length&&!modelId),combined=Boolean(onThinkingChange),unavailable=Boolean(modelId)&&!models.some(model=>model.id===modelId);
  const levels=[...new Set(selected?.thinkingLevels?.filter(level=>typeof level==='string'&&level.length>0)??[])];
  const selectedEffort=levels.includes(thinkingLevel)?thinkingLevel:'';
+ // A provider with several accounts gets one group per account, named after it.
+ const accountName=(accountId:string|null|undefined)=>accountId?accounts.find(account=>account.id===accountId)?.label??'Other account':'Main';
+ const groupLabel=(model:ModelInfo)=>providerLabel(model.provider)+(model.accountId||models.some(other=>other.provider===model.provider&&other.accountId)?' · '+accountName(model.accountId):'');
  const filtered=useMemo(()=>{
   const tokens=query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  return models.filter(model=>tokens.every(token=>(model.name+' '+model.id+' '+providerLabel(model.provider)).toLowerCase().includes(token)));
- },[models,query]);
+  return models.filter(model=>tokens.every(token=>(model.name+' '+model.id+' '+groupLabel(model)).toLowerCase().includes(token)));
+ },[models,accounts,query]);
  // Starred models lead in their own group; the rest stay under their provider.
  const groups=useMemo(()=>{
   const starred=filtered.filter(model=>favorites.includes(model.id)),result=new Map<string,ModelInfo[]>();
-  for(const model of filtered){if(starred.includes(model))continue;const label=providerLabel(model.provider),group=result.get(label)??[];group.push(model);result.set(label,group);}
+  for(const model of filtered){if(starred.includes(model))continue;const label=groupLabel(model),group=result.get(label)??[];group.push(model);result.set(label,group);}
   return [...(starred.length?[['Favorites',starred] as const]:[]),...result.entries()];
  },[filtered,favorites]);
  const visible=groups.flatMap(([,group])=>group),active=visible.find(model=>model.id===activeId)??visible[0];
  const optionId=(model:ModelInfo)=>id+'-option-'+models.indexOf(model);
- const name=source==='project-unavailable'?'Choose a model':selected?.name??(modelId||'Select model'),caption=combined&&selectedEffort?effortLabel(selectedEffort):'';
+ const chosen=splitModelKey(modelId),account=chosen.accountId?accountName(chosen.accountId):'';
+ const name=source==='project-unavailable'?'Choose a model':selected?.name??(chosen.modelId||'Select model'),caption=combined&&selectedEffort?effortLabel(selectedEffort):'';
  function close(restoreFocus=false){setOpen(false);if(restoreFocus)trigger.current?.focus();}
  function show(){if(locked)return;setQuery('');setActiveId(modelId);setKeyboard(false);setPresent(true);setOpen(true);}
  useImperativeHandle(ref,()=>({open:show}));
- const emptyModels=!models.length,missingSelection=emptyModels&&!modelId,label=emptyModels?(modelId||'No model'):name;
- const triggerTitle=missingSelection?'No model connected. Open Settings › Models to connect one':heldReason&&disabled?`Model selection is locked: thread is ${heldReason}`:disabled?'Wait for the active run to finish to change models':source==='project'?'Project default for '+(projectName??'project'):name+(caption?' · '+caption:'');
- const triggerLabel=unavailable?'Model, '+modelId+', unavailable':missingSelection||heldReason&&disabled?triggerTitle:'Model';
+ const emptyModels=!models.length,missingSelection=emptyModels&&!modelId,label=emptyModels?(chosen.modelId||'No model'):name;
+ const triggerTitle=missingSelection?'No model connected. Open Settings › Models to connect one':heldReason&&disabled?`Model selection is locked: thread is ${heldReason}`:disabled?'Wait for the active run to finish to change models':source==='project'?'Project default for '+(projectName??'project'):[name,account,caption].filter(Boolean).join(' · ');
+ const triggerLabel=unavailable?'Model, '+chosen.modelId+', unavailable':missingSelection||heldReason&&disabled?triggerTitle:'Model';
  function choose(model:ModelInfo){if(locked)return;onChange(model.id);if(!combined)close(true);}
  function chooseEffort(level:string){if(locked||!onThinkingChange||level===thinkingLevel||(level!==''&&!levels.includes(level)))return;onThinkingChange(level);}
  function toggleFavorite(model:ModelInfo){
@@ -113,7 +120,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
   return()=>cancelAnimationFrame(frame);},[open,active?.id]);
  return <>
   <button ref={trigger} type="button" role="combobox" aria-label={triggerLabel} aria-expanded={open&&!locked} aria-haspopup={combined?'dialog':'listbox'} aria-controls={open?(combined?id+'-picker':id+'-list'):undefined} aria-disabled={locked||undefined} data-locked={locked||undefined} data-unavailable={unavailable||undefined} className="composer-tool model-picker-trigger" title={triggerTitle} onClick={()=>{if(locked)return;open?close(true):show()}} onKeyDown={event=>{if(isComposing(event)||event.altKey||event.ctrlKey||event.metaKey)return;if(['ArrowDown','ArrowUp','Enter',' '].includes(event.key)){event.preventDefault();if(open)search.current?.focus();else show();}}}>
-   {unavailable&&<CircleAlert className="model-picker-trigger-icon" size={14} strokeWidth={2} aria-hidden="true"/>}{source==='project'&&<span className="model-picker-project-dot" style={{background:projectColor}} aria-hidden="true"/>}<span className="model-picker-trigger-name" title={unavailable?modelId:undefined}>{label}</span>{caption&&<span className="model-picker-trigger-effort">{caption}</span>}<ChevronDown size={12} data-open={open}/>
+   {unavailable&&<CircleAlert className="model-picker-trigger-icon" size={14} strokeWidth={2} aria-hidden="true"/>}{source==='project'&&<span className="model-picker-project-dot" style={{background:projectColor}} aria-hidden="true"/>}<span className="model-picker-trigger-name" title={unavailable?chosen.modelId:undefined}>{label}</span>{account&&<span className="model-picker-trigger-effort">{account}</span>}{caption&&<span className="model-picker-trigger-effort">{caption}</span>}<ChevronDown size={12} data-open={open}/>
 
   </button>
   <Popover anchor={trigger} contentRef={popover} initialFocus={search} open={open&&!locked} present={present}
@@ -143,7 +150,7 @@ export function ModelPicker({ref,models,modelId,onChange,disabled=false,thinking
    <div className="model-picker-main">
     <div className="model-picker-search"><Search size={16} aria-hidden="true"/><input ref={search} type="search" aria-label="Search models" placeholder="Search models…" value={query} autoComplete="off" spellCheck={false} aria-autocomplete="list" aria-controls={id+'-list'} aria-activedescendant={active?optionId(active):undefined} onChange={event=>{setQuery(event.target.value);setActiveId(modelId);setKeyboard(false);}} onKeyDown={navigate}/></div>
     <div id={id+'-list'} role={emptyModels?undefined:'listbox'} aria-label="Available models" tabIndex={-1} className="model-picker-list">
-     {emptyModels&&<div className="model-picker-unavailable"><h3>No models available</h3><p>Connect the original account to use this conversation.</p>{onOpenSettings&&<button type="button" className="secondary model-picker-settings" onClick={()=>{close();onOpenSettings();}}>Open model settings</button>}</div>}
+     {emptyModels&&<div className="model-picker-unavailable"><h3>No models available</h3><p>Sign in to a provider first.</p>{onOpenSettings&&<button type="button" className="secondary model-picker-settings" onClick={()=>{close();onOpenSettings();}}>Open accounts</button>}</div>}
      {!emptyModels&&groups.length===0&&<div className="model-picker-empty" aria-live="polite"><SearchX size={16} aria-hidden="true"/><h3>No matching models</h3>
       <p>No models match “{query.trim()}”.</p>
       <button type="button" className="quiet" onClick={()=>{setQuery('');setActiveId(modelId);search.current?.focus();}}>Clear search</button>

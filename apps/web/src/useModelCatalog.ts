@@ -12,6 +12,7 @@ import {modelChoiceKey,modelSourceLocks,pickWritesGlobalDefault,projectModelDefa
 import type {ComposerModelResolution} from './Composer';
 import {journalRead} from './journal';
 import {hasPinnedAccount} from './thread-helpers';
+import {defaultModelKey,threadModelKey} from './model-key';
 import {messageOf} from './app-panels';
 
 export interface ModelCatalogInput {
@@ -60,10 +61,10 @@ export function useModelCatalog({
   const modelResolutionRef=useRef<ComposerModelResolution>({});
 
   const loadModels=useCallback(async(refresh=false,target?:AccountAuthTarget)=>{
-    const owner=modelThreadRef.current,ownerId=owner?.id,context=modelContextRef.current,request=++modelRequest.current;
+    const owner=modelThreadRef.current,context=modelContextRef.current,request=++modelRequest.current;
     modelRead.current?.abort();const controller=new AbortController();modelRead.current=controller;
     try{
-      const result=await getModels(refresh,ownerId,controller.signal,target,`${owner?.accountId??''}/${owner?.modelId??''}`);
+      const result=await getModels(refresh,controller.signal,target);
       if(request!==modelRequest.current||modelContextRef.current!==context)return;
       modelRateLimitRetries.current=0;
       // Resolve against the merged catalog the picker shows, not only the
@@ -74,6 +75,9 @@ export function useModelCatalog({
       const first=target?(catalog.find(item=>modelsRef.current.some(old=>old.id===item.id))??catalog[0]):catalog[0];
       setModels(current=>mergeAccountModels(current,result.models,target));setModelError(result.error??'');
       const bound=hasPinnedAccount(owner,snapshotRef.current);
+      // An open chat stays on its model and account until the person picks another.
+      const picked=bound?await journalRead<string>(modelChoiceKey(owner!.id)):undefined;
+      if(request!==modelRequest.current||modelContextRef.current!==context)return;
       let resolution:ComposerModelResolution={source:bound?'bound':undefined},resolved:ReturnType<typeof resolveNewThreadModel>|undefined,explicitChoice='',retainedUnavailableExplicit=false;
       // Also resolve on catalog refreshes (target set): a sign-in can make the
       // saved project model available, and the unavailable notice must re-resolve.
@@ -88,7 +92,7 @@ export function useModelCatalog({
         const [choice,thinking,explicitFlag]=await Promise.all([journalRead<string>(modelChoiceKey(ownerKey)),journalRead<string>('thinking:'+ownerKey),journalRead<string>(thinkingExplicitKey(ownerKey))]);
         if(request!==modelRequest.current||modelContextRef.current!==context)return;
         explicitChoice=(typeof choice==='string'&&choice)||'';
-        resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||owner?.modelId||null,explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault,globalModelId:snapshotRef.current.settings.modelId,catalog});
+        resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||threadModelKey(owner),explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault,globalModelId:defaultModelKey(snapshotRef.current.settings),catalog});
         resolution={source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:projectDefault?.thinkingLevel??'',projectId:project?.id??null,projectName:project?.name??'',projectDefault,projectColor:project?projectColor(project.authority,project.id,preferences.projectColors):undefined};
         retainedUnavailableExplicit=Boolean(target&&explicitChoice&&!catalog.some(item=>item.id===explicitChoice)&&modelIdRef.current===explicitChoice);
         if(retainedUnavailableExplicit)resolution={...resolution,source:'explicit',reasoningDropped:false};
@@ -101,15 +105,8 @@ export function useModelCatalog({
           const keep=previous&&catalog.some(item=>item.id===previous)?previous:undefined;
           return resolved.modelId||(resolved.source==='project-unavailable'?'':keep??first?.id??'');
         }
-        if(target)return previous;
-        if(previous&&catalog.some(item=>item.id===previous))return previous;
-        // Bound tasks never silently move to another account or model when its
-        // pinned connection is unavailable. Setup and model changes are explicit.
-        // A binding whose model has not propagated yet keeps the current
-        // selection or the first advertised model instead of an empty one.
-        if(hasPinnedAccount(owner,snapshotRef.current))return owner?.modelId??(previous||first?.id||'');
-        const preferred=owner?.modelId??snapshotRef.current.settings.modelId;
-        return catalog.some(item=>item.id===preferred)?preferred!:first?.id??preferred??'';
+        if(target&&previous)return previous;
+        return picked||threadModelKey(owner)||previous||first?.id||'';
       });
     }catch(error){
       if(!controller.signal.aborted&&request===modelRequest.current&&modelContextRef.current===context){
@@ -144,11 +141,6 @@ export function useModelCatalog({
   },[]);
 
   useEffect(()=>onAccountCatalogChanged(async target=>{
-    const current=modelThreadRef.current,state=snapshotRef.current;
-    if(hasPinnedAccount(current,state)){
-      const provider=current?.modelId?.split('/')[0]??state.accounts?.find(account=>account.id===current?.accountId)?.providerId;
-      if((current?.accountId??null)!==target.accountId||provider!==target.providerId)return;
-    }else if((state.settings.selectedAccounts?.[target.providerId]??null)!==target.accountId)return;
     await loadModels(true,target);
   }),[loadModels]);
 
@@ -160,21 +152,18 @@ export function useModelCatalog({
 
   const acceptedModel=useRef<string|null|undefined>(undefined);
   useEffect(()=>{
-    const saved=snapshotRef.current.settings.modelId;
+    const saved=defaultModelKey(snapshotRef.current.settings);
     if(!loaded||hasPinnedAccount(modelThreadRef.current,snapshotRef.current)||modelSourceLocks(modelResolutionRef.current.source)||acceptedModel.current===saved||saved&&!models.some(model=>model.id===saved))return;
     acceptedModel.current=saved;
     if(saved)setModelId(saved);
-  },[loaded,models,snapshotRef.current.settings.modelId]);
+  },[loaded,models,defaultModelKey(snapshotRef.current.settings)]);
 
   useLayoutEffect(()=>{
     if(!loaded)return;
     const ownerChanged=loadedModelOwner.current!==modelOwner;
-    // A same-owner context refresh must not empty a still-valid catalog: when the
-    // re-read fails transiently the composer would otherwise lose availability it
-    // already had (issue #2808). Owner changes still reset the catalog.
-    if(ownerChanged)setModels([]);
+    // Every chat is offered the same catalog, so it stays while it is read again.
     setModelError('');
-    if(ownerChanged)setModelId(modelThreadRef.current?.modelId??snapshotRef.current.settings.modelId??'');
+    if(ownerChanged)setModelId(threadModelKey(modelThreadRef.current)??defaultModelKey(snapshotRef.current.settings)??'');
     loadedModelOwner.current=modelOwner;
     void loadModels();
     return()=>{modelRequest.current++;modelRead.current?.abort();modelRead.current=null;if(modelRetryTimer.current!==null){clearTimeout(modelRetryTimer.current);modelRetryTimer.current=null;}};

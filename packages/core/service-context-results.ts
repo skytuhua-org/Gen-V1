@@ -22,7 +22,7 @@ export interface ServiceContextResultsHost {
 	readonly store: Store;
 	readonly hostToolRegistryDigest: string;
 	isClosed(): boolean;
-	binding(thread: Thread, providerId: string): { accountId: string | null; bound: boolean };
+	binding(thread: Thread, providerId: string): { accountId: string | null };
 }
 
 /** Context-result vault + relevance observation domain extracted from
