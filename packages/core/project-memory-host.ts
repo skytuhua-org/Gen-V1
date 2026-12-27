@@ -4,7 +4,7 @@ import type { RequestPreparationV1 } from '../contracts/request-context.ts';
 import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryPreparedRequest, type MemoryRecallResult, type MemoryRecallV1, type MemoryScope } from '../contracts/project-memory.ts';
 import type { ProjectSummary } from '../contracts/workspace.ts';
 import { Store, digest } from '../storage/store.ts';
-import { ProjectMemory, type ProjectMemoryOptions } from './project-memory.ts';
+import { ProjectMemory } from './project-memory.ts';
 import { MemoryRequestSnapshots } from './memory-retrieval.ts';
 import { MemoryExtractionCoordinator, type MemoryExtractionAdmission, type MemoryExtractionJob } from './memory-extraction.ts';
 import { MemoryConsolidator, checkpointBeforeCompaction } from './memory-consolidation.ts';
@@ -29,7 +29,6 @@ interface Captured {
 interface Scheduled { id: string; source: RunContext; modelId: string; thinkingLevel: string | null; access: MemoryAccess; controller: AbortController; work?: Promise<void> }
 export interface ProjectMemoryHostOptions {
   memory?: ProjectMemory;
-  readFileSource?: ProjectMemoryOptions['readFileSource'];
   extractionFactory?: (job: Readonly<MemoryExtractionJob>) => RuntimeAdapter | Promise<RuntimeAdapter>;
   extractionAdmission?: MemoryExtractionAdmission;
   extractionTimeoutMs?: number;
@@ -60,7 +59,7 @@ export class ProjectMemoryHost {
   private readonly consolidator: MemoryConsolidator;
   private closed = false;
   constructor(private readonly store: Store, private readonly options: ProjectMemoryHostOptions = {}) {
-    this.memory = options.memory ?? new ProjectMemory(store, {readFileSource: options.readFileSource});
+    this.memory = options.memory ?? new ProjectMemory(store);
     this.extractor = new MemoryExtractionCoordinator(store, this.memory, {admit: options.extractionAdmission, timeoutMs: options.extractionTimeoutMs, factory: job => {
       if (!options.extractionFactory) throw new HarnessError('MEMORY_EXTRACTION_UNAVAILABLE', 'This host has no ephemeral extraction runtime.');
       return options.extractionFactory(job);

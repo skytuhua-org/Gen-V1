@@ -2,17 +2,13 @@ import {describe, expect, it} from 'vitest';
 import {diagnosticObservationV1Schema, renamePlanV1Schema} from '../packages/contracts/code-intelligence.ts';
 import {executionProfileV1Schema, packageScreeningV1Schema, projectTrustV1Schema} from '../packages/contracts/execution-profile.ts';
 import {benchmarkRecordSchema, commandEvidenceSchema} from '../packages/contracts/implementation-evidence.ts';
-import {managedChildWorkspaceBindingV1Schema} from '../packages/contracts/managed-child-workspace.ts';
 import {manualEditSaveResponseV1} from '../packages/contracts/manual-edit.ts';
 import {modelRequestObservationV1Schema, warmTransportKeySchema} from '../packages/contracts/model-request.ts';
 import {operationExecutionTargetSchema} from '../packages/contracts/operation-execution-review.ts';
 import {memoryActionSchema, memoryMutationResultSchema, memoryRecallV1Schema, memorySourceRefV1Schema, memoryUsageReportSchema, projectMemoryViewSchema} from '../packages/contracts/project-memory.ts';
 import {researchPassageSchema} from '../packages/contracts/research.ts';
-import {draftContextV1Schema, selectedSourceV1Schema, sourceLocatorV1Schema, workbenchViewV1Schema} from '../packages/contracts/source-selection.ts';
+import {selectedSourceV1Schema} from '../packages/contracts/source-selection.ts';
 import {programJournalV1Schema, pythonKernelV1Schema, toolProgramV1Schema} from '../packages/contracts/tool-program.ts';
-import {verificationRepairIntentSchema, verificationRepairNextSchema, verificationRepairPlanSchema} from '../packages/contracts/verification-repair.ts';
-import {verificationIntentSchema, verificationPrepareSchema} from '../packages/contracts/verification-workflow.ts';
-import {browserChecklistSchema, checkObservationV1Schema, securityFindingV1Schema, verificationRecipeV1Schema, visualObservationV1Schema} from '../packages/contracts/verification.ts';
 import {editReceiptV1Schema, selectiveCommitV1Schema} from '../packages/contracts/workspace-checkpoints.ts';
 import {gitSyncResultSchema} from '../packages/contracts/workspace-sync.ts';
 import {splitWorkspaceLayoutSchema} from '../packages/contracts/split-workspace.ts';
@@ -69,7 +65,6 @@ describe('JSON numeric evidence exactness', () => {
   });
 
   it('bounds revision and byte evidence in workspace edit contracts', () => {
-    expectSafeInteger(managedChildWorkspaceBindingV1Schema.shape.revision, 'positive');
     expectSafeInteger(manualEditSaveResponseV1.shape.bytes, 'nonnegative');
     expectSafeInteger(operationExecutionTargetSchema.shape.operationRevision, 'positive');
   });
@@ -105,7 +100,7 @@ describe('JSON numeric evidence exactness', () => {
     expectSafeInteger(researchPassageSchema.shape.start, 'nonnegative');
     expectSafeInteger(researchPassageSchema.shape.end, 'positive');
 
-    const diffLocator = unionOption(sourceLocatorV1Schema, 'kind', 'DIFF_HUNK');
+    const diffLocator = unionOption(selectedSourceV1Schema, 'kind', 'DIFF_HUNK');
     expectSafeInteger(unionOption(diffLocator.shape.comparison, 'kind', 'pull-request').shape.number, 'positive');
     const message = unionOption(selectedSourceV1Schema, 'kind', 'MESSAGE');
     expectSafeInteger(message.shape.range.shape.start, 'nonnegative');
@@ -115,8 +110,6 @@ describe('JSON numeric evidence exactness', () => {
       expectSafeInteger(range.shape.startLine, 'positive');
       expectSafeInteger(range.shape.endLine, 'positive');
     }
-    expectSafeInteger(draftContextV1Schema.shape.revision, 'nonnegative');
-    expectSafeInteger(workbenchViewV1Schema.shape.revision, 'nonnegative');
   });
 
   it('bounds tool-program clocks and kernel generations', () => {
@@ -129,25 +122,6 @@ describe('JSON numeric evidence exactness', () => {
     expectSafeInteger(element(programJournalV1Schema.shape.deliveries).shape.clock, 'nonnegative');
     expectSafeInteger(pythonKernelV1Schema.shape.generation, 'positive');
     expectSafeInteger(pythonKernelV1Schema.shape.updatedAt, 'nonnegative');
-  });
-
-  it('bounds verification revisions, exits, lines and viewport evidence', () => {
-    expectSafeInteger(verificationRepairNextSchema.shape.revision, 'positive');
-    expectSafeInteger(verificationRepairIntentSchema.shape.planRevision, 'positive');
-    expectSafeInteger(verificationRepairPlanSchema.shape.revision, 'positive');
-    expectSafeInteger(verificationRepairPlanSchema.shape.chargedTokens, 'nonnegative');
-    const attempt = element(verificationRepairPlanSchema.shape.attempts);
-    expectSafeInteger(attempt.shape.reservedTokens, 'nonnegative');
-    expectSafeInteger(attempt.shape.observedTokens, 'nonnegative');
-    expectSafeInteger(verificationPrepareSchema.shape.baseRevision, 'nonnegative');
-    expectSafeInteger(verificationIntentSchema.shape.baseRecipeRevision, 'nonnegative');
-    expectSafeInteger(verificationRecipeV1Schema.shape.revision, 'positive');
-    expectSafeInteger(checkObservationV1Schema.shape.exitCode, 'signed');
-    expectSafeInteger(securityFindingV1Schema.shape.source.shape.line, 'positive');
-    for (const schema of [visualObservationV1Schema, browserChecklistSchema]) {
-      expectSafeInteger(schema.shape.viewport.shape.width, 'positive');
-      expectSafeInteger(schema.shape.viewport.shape.height, 'positive');
-    }
   });
 
   it('bounds checkpoint, sync and split-workspace counters', () => {

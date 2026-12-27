@@ -259,8 +259,6 @@
 @keyframes zoom-indicator-value { from { opacity:.55; } }
 :root:is([data-motion="reduced"],[data-motion="off"]) .zoom-indicator,:root:is([data-motion="reduced"],[data-motion="off"]) .zoom-indicator-value { animation:none; }
 @media(prefers-reduced-motion:reduce) { .zoom-indicator,.zoom-indicator-value { animation:none; } }
-.verification-panel { min-width:0; max-width:100%; margin:8px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); padding:10px 12px; font-size:12px; }
-.verification-panel > header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin-bottom:8px; overflow-wrap:anywhere; }
 .message-meta { max-width:var(--narrative-width); margin-left:auto; margin-right:auto; }
 .message-user>.message-meta { max-width:min(86%,var(--narrative-width)); margin-right:0; }
 @media(prefers-reduced-motion:reduce) { .sidebar-settings-button { transition:none; } }

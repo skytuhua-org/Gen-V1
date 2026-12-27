@@ -235,7 +235,6 @@ describe('appearance theme contrast audit', () => {
   it('keeps scroll containers and landmarks subtle', () => {
     for (const [path, selector] of [
       ['task-table.css', '.task-table .task-table-scroll'],
-      ['shell.css', '.verification-panel'],
     ]) {
       const rule = [...source('apps/web/src/' + path).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
         .find(rule => rule[1]!.trim() === selector);

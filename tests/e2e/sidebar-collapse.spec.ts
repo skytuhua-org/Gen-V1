@@ -37,9 +37,6 @@ async function fixture(page: Page, preferences: Record<string, unknown> = {}, mo
       canvases: [{id: 'all-agents', name: 'All Agents', preset: 'all-agents', version: 1, panels: [], filter: 'all', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}],
       profiles: [], disabledKinds: [], integrations: {},
     }}}));
-    await page.route('**/api/agents**', route => route.fulfill({json: {
-      authority: 'personal', scopeKey: 'sidebar-fixture', sequence: 1, items: [], ancestors: [], nextCursor: null,
-    }}));
   }
   await page.goto('/');
   await expect(collapse(page)).toBeVisible();

@@ -3,7 +3,6 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {Service,type ServiceOptions} from '../packages/core/service.ts';
-import {AgentWorkCoordinator} from '../packages/core/agent-work.ts';
 import {Store} from '../packages/storage/store.ts';
 import type {RunContext,RuntimeAdapter,StartRun,Thread} from '../packages/contracts/index.ts';
 
@@ -229,12 +228,12 @@ it('waits for child revocation before returning a native Stop failure',async()=>
  vi.mocked(f.runtime.cancel).mockRejectedValueOnce(failure);
  let release!:()=>void;
  const gate=new Promise<void>(resolve=>{release=resolve;});
- const revoke=vi.spyOn(AgentWorkCoordinator.prototype,'revokeForParent').mockImplementationOnce(()=>gate);
+ const revoke=vi.spyOn(f.service.planning,'cancel').mockImplementationOnce(()=>gate);
  const rejected=vi.fn();
  const stop=f.send('run.stop',{},thread.id).catch(rejected);
  try{
   await new Promise<void>(resolve=>setImmediate(resolve));
-  expect(revoke).toHaveBeenCalledWith(thread.id);
+  expect(revoke).toHaveBeenCalledWith(expect.objectContaining({threadId:thread.id}));
   expect(rejected).not.toHaveBeenCalled();
   release();
   await stop;

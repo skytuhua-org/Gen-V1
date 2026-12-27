@@ -7,7 +7,6 @@ import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.t
 import { SUPPLEMENTAL_EVIDENCE_HEADER } from '../packages/core/request-custody.ts';
 import { type MemoryAction, type MemoryPreparedRequest } from '../packages/contracts/project-memory.ts';
 import type { MemoryExtractionJob } from '../packages/core/memory-extraction.ts';
-import type { AgentWorkChild } from '../packages/core/agent-work.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
 import { memoryFixture, useTestModelThreads } from './project-memory-fixture.ts';
 import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
@@ -17,7 +16,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
   __setCapabilityFlagForTests('memory.projectV1', undefined);
-  __setCapabilityFlagForTests('agents.workV1', undefined);
   __setCapabilityFlagForTests('context.lossAwareCompactionV1', undefined);
 });
 async function fixture(options: ServiceOptions = {}) {
@@ -210,26 +208,6 @@ it('extracts only the actual settled run through a fresh pinned tool-free auxili
   expect(f.service.projectMemory.usage(current).extraction).toMatchObject({ modelCalls: 1, inputTokens: 40, outputTokens: 12, cacheReadTokens: 25, cacheWriteTokens: 5, cost: 0.002, pending: 0 });
   f.callbacks().onEvent({ ...foreground, type: 'settled' });
   await f.service.deliverOutbox('thread'); expect(factory).toHaveBeenCalledOnce();
-});
-
-it('defers optional extraction while an admitted M09 child is awaiting its runtime factory', async () => {
-  __setCapabilityFlagForTests('agents.workV1', true);
-  let release!: (child: AgentWorkChild) => void; const gate = new Promise<AgentWorkChild>(done => { release = done; });
-  const child: AgentWorkChild = { supportsLiveSteer: false, send: vi.fn(async input => ({inputId: input.inputId, owner: input.owner, receiptId: `fake:${input.inputId}`, entered: true as const})), cancel: vi.fn(async () => {}), dispose: vi.fn(async () => {}) };
-  const childFactory = vi.fn(() => gate), auxiliary = extractionAdapter((input, callbacks) => { callbacks.onEvent({ ...input, type: 'assistant.message', content: '[]' }); callbacks.onEvent({ ...input, type: 'settled' }); });
-  const factory = vi.fn((_job: MemoryExtractionJob) => auxiliary.runtime), f = await fixture({ agentWorkRuntimeFactory: childFactory, memoryExtractionRuntimeFactory: factory });
-  let admission: ReturnType<typeof f.service.agentWork.admit> | undefined;
-  try {
-    await f.send('SQLite source with admitted child work.'); await f.service.deliverOutbox('thread');
-    const foreground = f.starts[0];
-    admission = f.service.agentWork.admit(foreground, { commandId: randomUUID(), workId: 'queued-memory-child', role: 'PLAN_READ', childThreadId: 'queued-memory-child-thread', prompt: 'Read and report.', expectedOutputSchema: { type: 'object', properties: { summary: { type: 'string' } }, required: ['summary'] }, grantSubset: [], budget: { tokens: 100, ms: 5000 } }, new AbortController().signal);
-    await vi.waitFor(() => expect(childFactory).toHaveBeenCalledOnce());
-    expect(f.store.get('thread', 'queued-memory-child-thread')).toMatchObject({ kind: 'delegate', status: 'working', runId: null });
-    f.settle(foreground);
-    await vi.waitFor(async () => expect(f.service.projectMemory.usage(await f.currentAccess()).extraction.pending).toBe(0));
-    expect(factory).not.toHaveBeenCalled();
-    expect(f.service.projectMemory.usage(await f.currentAccess()).extraction.modelCalls).toBe(0);
-  } finally { release(child); if (admission) await admission.catch(() => {}); }
 });
 
 it('makes pending extraction spend visible synchronously at settled while its factory is unresolved', async () => {

@@ -125,12 +125,11 @@ For an enabled project-memory review build:
 
 ```powershell
 $env:HARNESS_FLAG_MEMORY_PROJECT_V1 = '1'
-$env:HARNESS_FLAG_UI_SOURCE_WORKBENCH_V1 = '1'
 $env:HARNESS_FLAG_CONTEXT_COMPILER_V1 = '1'
 pnpm desktop:dev
 ```
 
-Project memory still requires explicit project opt-in and selected source conversations. The source-workbench flag allows explicit captured FILE sources; it does not scan the project. External recall, precompute, deferred tools and loss-aware compaction each retain their separate flags and proof requirements. Embedders can supply a finite `capabilityFlags` map to `launchHost`; unknown keys reject, and concurrent hosts in one process must use the same configuration.
+Project memory still requires explicit project opt-in and selected source conversations. External recall, precompute, deferred tools and loss-aware compaction each retain their separate flags and proof requirements. Embedders can supply a finite `capabilityFlags` map to `launchHost`; unknown keys reject, and concurrent hosts in one process must use the same configuration.
 
 ## Build a Windows installer
 

@@ -81,12 +81,6 @@ type M04CoreFlagKey = (typeof M04_CORE_FLAG_KEYS)[number];
 const M05_FLAG_KEYS = ["memory.projectV1", "memory.externalRecallExperimentV1"] as const;
 type M05FlagKey = (typeof M05_FLAG_KEYS)[number];
 
-// M09 flag set: typed multi-agent work. The single key admits the
-// AgentWorkV1 coordinator surface; role availability stays separately gated
-// by each role's own registered host capability proof.
-const M09_FLAG_KEYS = ["agents.workV1"] as const;
-type M09FlagKey = (typeof M09_FLAG_KEYS)[number];
-
 // M11 flag set: model transport. Instrumentation ships on; the optimizer
 // surfaces each stay behind its own key until paired cold/repeated evidence,
 // account isolation and cancellation tests pass.
@@ -94,7 +88,6 @@ const M11_FLAG_KEYS = [
   "models.requestMetricsV1",
   "models.publicStreamingV1",
   "models.statelessPoolExperimentV1",
-  "models.newTaskProfilesV1",
 ] as const;
 type M11FlagKey = (typeof M11_FLAG_KEYS)[number];
 
@@ -103,9 +96,6 @@ type M11FlagKey = (typeof M11_FLAG_KEYS)[number];
 // creation/import while preserving captured and imported provenance.
 const M14_FLAG_KEYS = ["sessions.branchV1", "sessions.inertImportV1"] as const;
 type M14FlagKey = (typeof M14_FLAG_KEYS)[number];
-
-const M15_FLAG_KEYS = ["ui.sourceWorkbenchV1"] as const;
-type M15FlagKey = (typeof M15_FLAG_KEYS)[number];
 
 // M16 flag set: consented browser/desktop control. Each risky sub-capability
 // keeps its own key and its own proof; one core test never unlocks both.
@@ -154,10 +144,9 @@ type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
 type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
-export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
+export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M11FlagKey | M14FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
 
 const hostDefinitions: readonly CapabilityFlagDefinition[] = [
-  { key: "ui.sourceWorkbenchV1", owner: "m15", description: "Owner-validated source selections and read-only operator workbench contributions." },
   { key: "control.consentedBrowserV1", owner: "m16", description: "Consented control of an explicitly selected browser tab; requires an approved driver and explicit per-session consent." },
   { key: "control.selectedDesktopV1", owner: "m16", description: "Consented control of an explicitly selected desktop application; requires an approved driver and explicit per-session consent." },
   { key: "context.compilerV1", owner: "m04-core", description: "Host-issued immutable request preparation and measured context receipts." },
@@ -172,11 +161,9 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "workspace.writeDelegateV1", owner: "m08", description: "Write-capable child worktrees gated by the M03 child profile and an M02 approval." },
   { key: "workspace.manualEditV1", owner: "m08", description: "User-initiated text file edits from the Files surface with SHA precondition and guarded atomic save." },
   { key: "workspace.dependencyCheckV1", owner: "m08", description: "Permissioned dependency vulnerability scan: sealed inventory, approved egress and bounded scoped evidence." },
-  { key: "agents.workV1", owner: "m09", description: "Typed multi-agent work admission: role-gated child dispatch, ordered inputs, budget reservation and verified outputs." },
   { key: "models.requestMetricsV1", owner: "m11", description: "Publish measured per-request observations into the thread Usage dialog." },
   { key: "models.publicStreamingV1", owner: "m11", description: "Public streaming via a typed parser-approved delta channel; off until a real source parser integration exists." },
   { key: "models.statelessPoolExperimentV1", owner: "m11", description: "Warm stateless transport reuse experiment; off until adapter proof and paired evidence." },
-  { key: "models.newTaskProfilesV1", owner: "m11", description: "Operator-approved static task-role routing applied only at new-task creation." },
   { key: "tools.deferredV1", owner: "m04", description: "Progressive tool schema disclosure." },
   { key: "context.lossAwareCompactionV1", owner: "m04", description: "Loss-aware native compaction." },
   { key: "context.autoCompactionV1", owner: "m04", description: "Cost-driven automatic compaction triggering; off until trigger custody and memory-preservation evidence pass." },

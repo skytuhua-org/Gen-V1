@@ -16,7 +16,7 @@ import type { PiCheckpointOptions } from "./memory-checkpoint.ts";
 import { createTaskMemoryProjection, installTaskMemoryCompaction } from "./task-memory-projection.ts";
 import {assertModelOnlyInput,CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES,CONTEXT_AUXILIARY_MAX_TOKENS,ENHANCE_MAX_OUTPUT_BYTES,ENHANCE_MAX_TOKENS,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;verificationWorkflow?:boolean;deferredTools?:boolean;progressiveSchemaCandidate?:boolean }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;deferredTools?:boolean;progressiveSchemaCandidate?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
@@ -70,7 +70,7 @@ async function initialize(command: Command) {
     taskMemory.observeToolResult(name, args, value);
     return value;
   };
-  const baseTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), executeHostTool, input.programTools, { verificationWorkflow: command.verificationWorkflow === true, profile: toolProfile });
+  const baseTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), executeHostTool, input.programTools, { profile: toolProfile });
   const customTools = progressive?applyPiToolExposure(baseTools,command.progressiveSchemaCandidate===true):baseTools;
   const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");

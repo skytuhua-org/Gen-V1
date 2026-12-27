@@ -22,7 +22,6 @@
       "packages/widgets"
     ],
     "3": [
-      "packages/agent-projection",
       "packages/capabilities",
       "packages/integrations",
       "packages/plugins",

@@ -1,7 +1,7 @@
 import { HarnessError, type HostCommand } from "../contracts/index.ts";
 import { BACKGROUND_SCHEDULER_LIMITS, type M10FlagKey } from "../contracts/background-work.ts";
 import type { Store } from "../storage/store.ts";
-import type { LaunchedProcess } from "./project-verification.ts";
+import type { LaunchedProcess } from "./execution-policy.ts";
 import { canonical } from "./security.ts";
 import { waitForBackgroundDrain, type DurableWakeupScheduler } from "./durable-wakeups.ts";
 import type { BackgroundWorkRecord } from "./background-work-state.ts";

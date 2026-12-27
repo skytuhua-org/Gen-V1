@@ -1,14 +1,15 @@
 import {describe, expect, it} from 'vitest';
-import {sha256Hex as sha} from '../packages/core/hash.ts';
+import {Service} from '../packages/core/service.ts';
+import {Store} from '../packages/storage/store.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 
 const owner = {threadId: 'thread-a', projectId: 'project-a', workspaceId: 'workspace-a'};
 const common = {sourceId: 'source-a', sourceRevision: 'a'.repeat(64), logicalOwner: owner, contentDigest: 'a'.repeat(64), capturedAt: '2026-11-15T10:00:00.000Z'};
 const message = {...common, kind: 'MESSAGE', range: {encoding: 'UTF16', start: 1, end: 3, selectedTextDigest: 'b'.repeat(64)}};
-const ref = {captureId: 'capture-a', source: message, keepCaptured: false};
 
 async function contract() {
   const loaded = await import('../packages/contracts/source-selection.ts').catch(() => null);
-  expect(loaded, 'M15 strict source contracts must be implemented').not.toBeNull();
+  expect(loaded, 'Saved source reference contracts must be available').not.toBeNull();
   return loaded!;
 }
 
@@ -38,59 +39,34 @@ describe('SelectedSourceV1', () => {
   });
 });
 
-describe('exact source selection from authorized read models', () => {
-  async function validate() {
-    const loaded = await import('../packages/core/source-workbench.ts');
-    expect(loaded).toHaveProperty('validateSourceSelection'); return loaded.validateSourceSelection;
+it('reopens historical messages without rewriting retired records or resending a selected source', async () => {
+  const fixture = serviceTestFixture('legacy-sources-', {removeRoot: true, keepRootOnClose: true});
+  const threadId = owner.threadId, createdAt = common.capturedAt;
+  const sourceRefs = [{captureId: 'capture', source: message, keepCaptured: true}];
+  const saved = {id: 'saved', threadId, role: 'user', content: 'Historical message', createdAt, runId: null, sourceRefs};
+  const retained = ['agentWork', 'verificationDeclaration', 'verificationManaged', 'sourceCapture'];
+  const rows = (store: Store) => store.db.prepare("SELECT kind, id, thread_id, body FROM entities WHERE id = 'legacy' ORDER BY kind").all();
+  fixture.store.internal('test.legacy', threadId, () => {
+    fixture.store.put('thread', threadId, threadId, {id: threadId, title: 'History', projectId: null, accountId: null, kind: 'main',
+      mode: 'build', status: 'ready', createdAt, updatedAt: createdAt, modelId: 'test/model', sessionPath: null, runId: null, epoch: 1});
+    fixture.store.put('message', saved.id, threadId, saved);
+    for (const kind of retained) fixture.store.put(kind, 'legacy', threadId, {opaque: kind});
+  });
+  const original = rows(fixture.store);
+  expect(original).toHaveLength(retained.length);
+  await fixture.close();
+
+  const store = new Store(fixture.root), service = new Service(store, fixture.runtime);
+  try {
+    await service.recover();
+    expect(store.snapshot().messages).toEqual([saved]);
+    expect(store.messagesFor(threadId).messages).toEqual([saved]);
+    expect(rows(store)).toEqual(original);
+    await expect(service.command({type: 'message.send', id: 'retry', threadId,
+      payload: {content: saved.content, sourceRefs, modelId: 'test/model'}})).rejects.toMatchObject({code: 'CAPABILITY_DENIED'});
+    expect(store.all('outbox', threadId)).toEqual([]);
+  } finally {
+    await service.dispose();
+    store.close();
   }
-  it('uses inclusive one-based file lines and refuses bytes or revisions from another read', async () => {
-    const select = await validate(), text = 'one\ntwo\nthree\n';
-    const observed = {text, sourceRevision: 'revision-one', contentDigest: sha(text)};
-    const ref = {...common, sourceRevision: observed.sourceRevision, contentDigest: observed.contentDigest, kind: 'FILE_RANGE', range: {encoding: 'LINES_1_BASED', startLine: 2, endLine: 3}};
-    expect(select(ref, observed)).toBe('two\nthree');
-    expect(() => select({...ref, range: {...ref.range, endLine: 4}}, observed)).toThrowError(expect.objectContaining({code: 'INVALID_SOURCE_RANGE'}));
-    expect(() => select(ref, {...observed, text: 'one\nforged\nthree\n'})).toThrowError(expect.objectContaining({code: 'STALE_SOURCE'}));
-    expect(() => select(ref, {...observed, sourceRevision: 'revision-two'})).toThrowError(expect.objectContaining({code: 'STALE_SOURCE'}));
-  });
-  it('admits an entire exact diff hunk and rejects partial or spanning hunks', async () => {
-    const select = await validate(), text = 'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n@@ -8 +8 @@\n-other\n+changed\n';
-    const observed = {text, sourceRevision: 'comparison-revision', contentDigest: sha(text)};
-    const source = {...common, sourceId: 'c'.repeat(64), sourceRevision: observed.sourceRevision, contentDigest: observed.contentDigest, kind: 'DIFF_HUNK', path: 'a', comparison: {kind: 'local', scope: 'worktree'}, range: {encoding: 'DIFF_LINES_1_BASED', startLine: 4, endLine: 6}};
-    expect(select(source, observed)).toBe('@@ -1 +1 @@\n-old\n+new');
-    for (const range of [{startLine: 5, endLine: 6}, {startLine: 4, endLine: 9}, {startLine: 4, endLine: 5}]) expect(() => select({...source, range: {...source.range, ...range}}, observed)).toThrow();
-  });
-  it('selects only declared JSON array entries while preserving ordinary object properties',async()=>{
-    const select=await validate(),text='["declared row"]',observed={text,sourceRevision:'artifact-revision',contentDigest:sha(text)};
-    const source={...common,sourceRevision:observed.sourceRevision,contentDigest:observed.contentDigest,kind:'ARTIFACT_REGION',binding:'rows',range:{encoding:'JSON_POINTER',pointer:'/0'}};
-    expect(select(source,observed)).toBe('"declared row"');
-    for(const pointer of ['/length','/01','/-1','/1'])expect(()=>select({...source,range:{...source.range,pointer}},observed)).toThrowError(expect.objectContaining({code:'INVALID_SOURCE_RANGE'}));
-    const objectText='{"length":17}',objectObserved={text:objectText,sourceRevision:'object-revision',contentDigest:sha(objectText)};
-    expect(select({...source,sourceRevision:objectObserved.sourceRevision,contentDigest:objectObserved.contentDigest,range:{...source.range,pointer:'/length'}},objectObserved)).toBe('17');
-  });
-});
-
-describe('draft and presentation contracts', () => {
-  it('retains the existing 100000-character unsent draft limit independently of send budgets', async () => {
-    const {draftContextV1Schema} = await contract();
-    expect(draftContextV1Schema.safeParse({draftId: 'draft-long', logicalOwner: owner, revision: 3, text: 'a'.repeat(100000), sourceRefs: [], sendMode: 'NOW', conflictState: 'NONE'}).success).toBe(true);
-  });
-  it('limits drafts to eight distinct source identities belonging to the same owner', async () => {
-    const {draftContextV1Schema} = await contract();
-    const draft = {draftId: 'draft-a', logicalOwner: owner, revision: 0, text: 'Explain this', sourceRefs: [ref], sendMode: 'NOW', conflictState: 'NONE'};
-    expect(draftContextV1Schema.safeParse(draft).success).toBe(true);
-    expect(draftContextV1Schema.safeParse({...draft, sourceRefs: [ref, ref]}).success).toBe(false);
-    expect(draftContextV1Schema.safeParse({...draft, sourceRefs: Array.from({length: 9}, (_, index) => ({...ref, captureId: 'capture-' + index}))}).success).toBe(false);
-    expect(draftContextV1Schema.safeParse({...draft, sourceRefs: [{...ref, source: {...message, logicalOwner: {...owner, workspaceId: 'other'}}}]}).success).toBe(false);
-    expect(draftContextV1Schema.safeParse({...draft, sendMode: 'AUTOMATIC', conflictState: 'NONE'}).success).toBe(false);
-    expect(draftContextV1Schema.safeParse({...draft, runId: 'forged-authority'}).success).toBe(false);
-  });
-
-  it('stores presentation with a local device identity and no canonical task facts', async () => {
-    const {workbenchViewV1Schema} = await contract();
-    const view = {logicalOwner: owner, revision: 1, viewType: 'SOURCES', selectedItem: 'capture-a', scrollAnchor: {itemId: 'message-a', offset: 12}, deviceId: 'device-a', updatedAt: common.capturedAt};
-    expect(workbenchViewV1Schema.safeParse(view).success).toBe(true);
-    expect(workbenchViewV1Schema.safeParse({...view, status: 'completed'}).success).toBe(false);
-    expect(workbenchViewV1Schema.safeParse({...view, verified: true}).success).toBe(false);
-    expect(workbenchViewV1Schema.safeParse({...view, panelGeometry: {x: 0, y: 0, width: 0, height: 0}}).success).toBe(false);
-  });
 });

@@ -8,7 +8,7 @@ import { createProjectTrust } from '../packages/core/project-trust.ts';
 import { digestFileSha256, type ApprovedLaunch, type ExecutionBackend } from '../packages/core/execution-policy.ts';
 import { executionProfileV1Schema, WORKSPACE_EXECUTE_NO_NETWORK } from '../packages/contracts/execution-profile.ts';
 import type { RuntimeAdapter, StartRun, Thread } from '../packages/contracts/index.ts';
-import type { LaunchedProcess } from '../packages/core/project-verification.ts';
+import type { LaunchedProcess } from '../packages/core/execution-policy.ts';
 import { spawn } from 'node:child_process';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 
@@ -23,7 +23,7 @@ function runtimeStub(): RuntimeAdapter {
   return { configure: () => {}, models: async () => [{ id: 'test/model', provider: 'test', name: 'Test' }], start: async (_input: StartRun) => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
 }
 
-function observedBackend(launches: ApprovedLaunch[]): ExecutionBackend & { launchObserved: NonNullable<import('../packages/core/verification-executor-binding.ts').ObservedVerificationBackend['launchObserved']> } {
+function observedBackend(launches: ApprovedLaunch[]): ExecutionBackend & { launchObserved: NonNullable<import('../packages/core/execution-policy.ts').ObservedExecutionBackend['launchObserved']> } {
   return {
     backendId: 'backend-a', platform: process.platform, installed: true, approved: true,
     proof: { platformProofRef: 'proof-fixture-v1', platform: process.platform, status: 'PASS', recordedAt: new Date().toISOString(), backendId: 'backend-a' },

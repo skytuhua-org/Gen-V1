@@ -16,7 +16,6 @@ import { terminateProcessTree } from "./process-tree.ts";
 import {assertModelOnlyInput,type ModelPurpose} from '../runtime/model-only.ts';
 import {MEMORY_CHECKPOINT_TIMEOUT_MS,requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
 import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from "../core/trusted-module-resolution.ts";
-import { hostFlagEnabled } from '../core/host-flags.ts';
 import { capabilityEnabled } from "../core/capability-flags.ts";
 
 interface Worker {
@@ -199,7 +198,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       try {
         const measureAttemptUsage = (command === 'start' || command === 'compact') && callbacks?.onNativeAttemptUsage;
         const deferredTools = capabilityEnabled('context.compilerV1') && capabilityEnabled('tools.deferredV1');
-        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...(retryDisabled===true?{retryDisabled:true}:{}), ...((command === 'start' || command === 'compact') && hostFlagEnabled('verification.workflowV1') ? { verificationWorkflow: true } : {}), ...(deferredTools?{deferredTools:true}:{}), ...(progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}), ...args }, error => {
+        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...(retryDisabled===true?{retryDisabled:true}:{}), ...(deferredTools?{deferredTools:true}:{}), ...(progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}), ...args }, error => {
           if (error) fail(error);
         });
       } catch (error) { fail(error); }

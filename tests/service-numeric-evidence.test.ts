@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ZodError } from 'zod';
-import { agentSummarySchema } from '../packages/contracts/agent-inventory.ts';
 import { AgentJobSchema } from '../packages/contracts/planning.ts';
 import { publishOperationV1Schema } from '../packages/contracts/workspace-publish.ts';
 import { contextResultReadArgs } from '../packages/core/context-result-tool.ts';
@@ -34,16 +33,7 @@ afterEach(async () => {
 });
 
 describe('service numeric evidence boundaries', () => {
-  it('requires exactly representable inventory, planning and publish revisions', () => {
-    const summary = {
-      agentId: 'agent', parentId: null, rootId: 'agent', jobId: null, threadId: null,
-      projectId: null, projectName: null, title: 'Agent', status: 'ready', modelId: null,
-      currentAction: null, reportedPercent: null, createdAt: stamp, updatedAt: stamp, orderKey: '1',
-      revision: maximum, archived: false, readOnly: false, metadata: 'thread',
-    };
-    expect(agentSummarySchema.safeParse(summary).success).toBe(true);
-    expect(agentSummarySchema.safeParse({ ...summary, revision: unsafe }).success).toBe(false);
-
+  it('requires exactly representable planning and publish revisions', () => {
     const job = {
       id: 'job', commandId: 'command', taskId: 'task', name: 'Job', task: 'Do the task', status: 'completed',
       requirements: [], completedRequirementIds: [], reportedPercent: null,

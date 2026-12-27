@@ -4,9 +4,7 @@
     "exports|apps/web/src/WorkspaceSurfaceBody.tsx|PullRequestsBody",
     "exports|packages/ui-shell/Popover.tsx|nextNonmodalFocusable"
   ],
-  "intentional-compatibility-type-reexports": [
-    "types|packages/core/agent-work.ts|AgentWorkSendReceipt"
-  ],
+  "intentional-compatibility-type-reexports": [],
   "intentional-public-alias-groups": [
     "duplicates|apps/web/src/account-api.ts|notifyAccountAuthChanged+notifyAccountCatalogChanged"
   ],
@@ -21,10 +19,6 @@
     "exports|apps/web/src/journal.ts|journalEntries"
   ],
   "host-contracts-without-a-front-end-reader": [
-    "exports|packages/contracts/agent-inventory.ts|historyPageSchema",
-    "exports|packages/contracts/agent-inventory.ts|inventoryPageSchema",
-    "exports|packages/contracts/agent-inventory.ts|inventoryUpdatesSchema",
-    "exports|packages/contracts/agent-inventory.ts|messageSliceSchema",
     "exports|packages/contracts/background-work.ts|backgroundHumanStepResponseSchema",
     "exports|packages/contracts/background-work.ts|backgroundScheduleResponseSchema",
     "exports|packages/contracts/code-intelligence.ts|codeIntelligenceCapabilitySchema",
@@ -45,16 +39,12 @@
     "exports|packages/core/split-workspace-layout.ts|splitPaneIds",
     "exports|packages/plugins/contracts.ts|pluginWorkspacesSchema",
     "exports|packages/plugins/frame-protocol.ts|pluginWindowOperation",
-    "types|packages/contracts/agent-inventory.ts|AgentStatus",
     "types|packages/contracts/integrations.ts|PonytailMode",
     "types|packages/contracts/paired-device.ts|DeviceSurface",
     "types|packages/contracts/paired-device.ts|DeviceSurfacePending",
     "types|packages/contracts/paired-device.ts|DeviceSurfaceRow",
     "types|packages/contracts/session-branch.ts|ForkCapability",
     "types|packages/contracts/workspace.ts|PanelBounds",
-    "types|packages/core/verification-qa.ts|VerificationQaRuntimePolicy",
-    "types|packages/core/verification-read-models.ts|VerificationFindingRow",
-    "types|packages/core/verification-read-models.ts|VerificationPanelRow",
     "types|packages/plugins/contracts.ts|ConversationAdapter",
     "types|packages/plugins/contracts.ts|PluginCatalogResponse"
   ]

@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { open } from "node:fs/promises";
 import type { ProcessIdentityV1 } from "../contracts/background-work.ts";
-import type { LaunchedProcess } from "./project-verification.ts";
+import type { LaunchedProcess } from "./execution-policy.ts";
 import type { ExitReceipt } from "./background-work-state.ts";
 
 const PROBE_MAX_BYTES = 64 * 1024;

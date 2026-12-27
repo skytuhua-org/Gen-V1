@@ -34,13 +34,3 @@ export function storedPlanningMessage(store: Store, id: string): Message | null 
   if (message.id !== id || row.threadId !== message.threadId) invalidPlanningEvidence();
   return message;
 }
-
-export function archivedPlanningThread(store: Store, threadId: string): boolean {
-  const row = durableStateRow(store, 'archivedThread', threadId, invalidPlanningEvidence);
-  if (!row) return false;
-  const marker = row.value;
-  if (!marker) return false;
-  const legacyThreadMarker = typeof marker === 'object' && !Array.isArray(marker) && (marker as { id?: unknown }).id === threadId;
-  if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidPlanningEvidence();
-  return true;
-}

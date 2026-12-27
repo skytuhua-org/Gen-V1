@@ -61,6 +61,40 @@ export interface ExecutionBackend {
   launch(request: ApprovedLaunch): Promise<ExecutionHandle>;
 }
 
+export interface LaunchedProcess {
+  /** Host-level identity of the launched root process, for ownership checks. */
+  pid: number;
+  /** Backend-owned immutable instance token when the backend can supply one
+   * stronger than a host PID alone (for example a container identity). */
+  identityToken?: string;
+  /** PIDs this launch owns (root + observed children). */
+  tree(): Promise<number[]>;
+  wait(): Promise<{ exitCode: number | null; termination: 'NONE' | 'TIMEOUT' | 'CANCELLED' | 'SPAWN_ERROR' }>;
+  /** Terminate only this process tree; never unrelated processes. */
+  terminate(): Promise<void>;
+  log(): Promise<{ text: string; truncated: boolean }>;
+  /** Resolves when inherited output streams can no longer produce a tail;
+   * absent for backends whose wait/log custody is already atomic. */
+  stdioClosed?: Promise<void>;
+  /** Retained ordered stdout/stderr byte observations when the backend can
+   * preserve stream boundaries; 0 is stdout, 1 is stderr. `start` is the
+   * absolute combined byte offset of the first retained byte, so eviction
+   * cannot be mistaken for a complete log. `streamStart` is the same offset
+   * per stream, allowing the consumer to discard an incomplete UTF-8 sequence
+   * whose continuation was evicted without inventing output. */
+  outputEvents?: () => Promise<{ start: number; streamStart: readonly [number, number]; events: readonly { stream: 0 | 1; bytes: Uint8Array }[] }>;
+}
+
+export interface ObservedExecutionBackend extends ExecutionBackend {
+  /** The approved backend owns atomic confinement, the observed handle and
+   * tree cleanup. It repeats assertCurrent immediately before native spawn. */
+  launchObserved(request: ApprovedLaunch & {
+    environment: Readonly<Record<string, string>>; timeoutMs: number;
+    rootIdentities: readonly RootIdentity[]; executableIdentity: { dev: string; ino: string };
+    signal: AbortSignal; assertCurrent: () => void;
+  }): Promise<LaunchedProcess>;
+}
+
 /** A proof is valid only for the backend and host platform that it tested. */
 export function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
   if (backend.platform !== process.platform || backend.proof?.status !== 'PASS' || backend.proof.platform !== backend.platform) return false;
@@ -103,7 +137,7 @@ export function classifyShellCommand(_command: string): { effectful: true; effec
   return { effectful: true, effect: 'shell', reason: 'Arbitrary shell expressions are effectful commands requiring explicit approval and confinement.' };
 }
 
-export const MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024;
+const MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024;
 export const digestFileSha256 = (path: string) => sha256File(path, MAX_EXECUTABLE_BYTES, 'Executable exceeds the digest size limit');
 
 export interface AdvisoryRisk {

@@ -122,7 +122,6 @@ export const LINUX_TEST_EXCLUSIONS: readonly LinuxTestExclusion[] = [
   linuxBroker("tests/selective-commit-v3.test.ts"),
   linuxBroker("tests/service.test.ts"),
   linuxBroker("tests/skills-integration.test.ts"),
-  linuxBroker("tests/source-workbench-host-v3.test.ts"),
   linuxBroker("tests/task-memory-recovery.test.ts"),
   linuxBroker("tests/workspace-action-outcome-routes.test.ts"),
   linuxBroker("tests/workspace-action-outcomes.test.ts"),
