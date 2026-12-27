@@ -26,7 +26,7 @@ function fixture() {
   const host: ServiceLearningHost = {
     store,
     learning: { busy: false, start } as unknown as ServiceLearningHost['learning'],
-    learningCalls: new Map(),
+    learningCalls: new Map([[thread.id, 10]]),
     isClosed: () => false,
     reviewing: () => false,
     preferences: () => ({ learningEnabled: true, learningInterval: 10, skillCurator: true }) as ReturnType<ServiceLearningHost['preferences']>,

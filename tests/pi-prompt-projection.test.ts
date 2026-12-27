@@ -237,7 +237,7 @@ it('uses host transport identity for ephemeral model-only sessions', async () =>
 });
 
 it('keeps ephemeral system prefixes stable inside one transport cache scope', async () => {
-  const stable = 'context-auxiliary-' + 'b'.repeat(48);
+  const stable = 'context-auxiliary-' + 'b'.repeat(46);
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-ephemeral-prefix-'));
   try {
     const first = await capture('ephemeral-first', true, false, undefined, stable, 'context-auxiliary', dataDir);

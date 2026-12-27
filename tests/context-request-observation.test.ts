@@ -611,7 +611,7 @@ it.each(['legacy', 'saved'] as const)('preserves the %s session account when a p
   expect(Object.hasOwn(thread, 'accountId')).toBe(mode === 'saved');
   expect(thread.accountId).toBe(mode === 'saved' ? saved.id : undefined);
   expect(f.runtime.compactProtected).toHaveBeenCalledWith(expect.objectContaining({accountId: expectedAccount}), '/owned-session', 'openai/model', expectedAccount,
-    expect.objectContaining({plan: expect.objectContaining({sourceSha256: 'd'.repeat(64), owner: expect.objectContaining({accountId: expectedAccount})})}), undefined);
+    expect.objectContaining({plan: expect.objectContaining({sourceSha256: 'd'.repeat(64), owner: expect.objectContaining({accountId: expectedAccount})})}));
   expect(f.store.snapshot().settings.selectedAccounts?.openai).toBe(selected.id);
 });
 
