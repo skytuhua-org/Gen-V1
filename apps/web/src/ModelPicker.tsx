@@ -128,7 +128,7 @@ export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=fa
   return()=>cancelAnimationFrame(frame);},[open,active?.id]);
  return <>
   <button ref={trigger} type="button" role="combobox" aria-label={triggerLabel} aria-expanded={open&&!locked} aria-haspopup={combined?'dialog':'listbox'} aria-controls={open?(combined?id+'-picker':id+'-list'):undefined} aria-disabled={locked||undefined} data-locked={locked||undefined} data-unavailable={unavailable||undefined} className="composer-tool model-picker-trigger" title={triggerTitle} onClick={()=>{if(locked)return;open?close(true):show();}} onKeyDown={event=>{if(isComposing(event)||event.altKey||event.ctrlKey||event.metaKey)return;if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();if(!open)show();}else if(event.key==='Escape'&&open){event.preventDefault();event.stopPropagation();close(true);}}}>
-   {unavailable?<CircleAlert className="model-picker-trigger-icon" size={14} strokeWidth={2} aria-hidden="true"/>:modelId&&<span className="provider-mark"><ProviderIcon provider={provider}/>{account&&<span className="provider-badge" aria-hidden="true">{account.charAt(0).toUpperCase()}</span>}</span>}
+   {unavailable?<CircleAlert className="model-picker-trigger-icon" size={14} strokeWidth={2} aria-hidden="true"/>:modelId&&<span className="provider-mark"><ProviderIcon provider={provider}/>{account&&<span className="provider-badge" data-letter={account.charAt(0).toUpperCase()} aria-hidden="true"/>}</span>}
    {source==='project'&&<span className="model-picker-project-dot" style={{background:projectColor}} aria-hidden="true"/>}
    <span className="model-picker-trigger-name">{label}{caption&&' '+caption}</span>{account&&<span className="sr-only">{account}</span>}
   </button>
@@ -158,7 +158,7 @@ export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=fa
    <div className="model-picker-grid">
     <div className="model-picker-rail" role="group" aria-label="Providers">
      <button type="button" aria-label="Favorites" title="Favorites" aria-pressed={!searching&&current===FAVORITES} onClick={()=>chooseSection(FAVORITES)}><Star size={18} fill="currentColor" aria-hidden="true"/></button>
-     {sections.map(([key,model])=><button type="button" key={key} aria-label={fullLabel(model)} title={fullLabel(model)} aria-pressed={!searching&&current===key} onClick={()=>chooseSection(key)}><span className="provider-mark"><ProviderIcon provider={model.provider} size={20}/>{severalAccounts(model)&&<span className="provider-badge" aria-hidden="true">{accountName(model.accountId).charAt(0).toUpperCase()}</span>}</span></button>)}
+     {sections.map(([key,model])=><button type="button" key={key} aria-label={fullLabel(model)} title={fullLabel(model)} aria-pressed={!searching&&current===key} onClick={()=>chooseSection(key)}><span className="provider-mark"><ProviderIcon provider={model.provider} size={20}/>{severalAccounts(model)&&<span className="provider-badge" data-letter={accountName(model.accountId).charAt(0).toUpperCase()} aria-hidden="true"/>}</span></button>)}
      {onOpenSettings&&<button type="button" className="model-picker-add" aria-label="Add a provider or account" title="Add a provider or account" onClick={()=>{close();onOpenSettings();}}><Plus size={18} aria-hidden="true"/></button>}
     </div>
     <div className="model-picker-main">

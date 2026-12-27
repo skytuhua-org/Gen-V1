@@ -32,6 +32,6 @@ MARKS['openai-codex']=MARKS.openai!;
 export function ProviderIcon({provider,size=16}:{provider:string;size?:number}){
  const mark=MARKS[provider];
  if(provider==='local-openai')return <HardDrive className="provider-icon" size={size} aria-hidden="true"/>;
- if(!mark)return <span className="provider-icon provider-icon-initial" style={{width:size,height:size,fontSize:size*.6}} aria-hidden="true">{provider.charAt(0).toUpperCase()}</span>;
+ if(!mark)return <span className="provider-icon provider-icon-initial" style={{width:size,height:size,fontSize:size*.6}} data-letter={provider.charAt(0).toUpperCase()} aria-hidden="true"/>;
  return <svg className="provider-icon" width={size} height={size} viewBox={mark.box} fill={mark.color??'currentColor'} fillRule="evenodd" aria-hidden="true">{mark.paths.map(path=><path key={path} d={path}/>)}</svg>;
 }

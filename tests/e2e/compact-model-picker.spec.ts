@@ -257,7 +257,7 @@ test('the chat sends the chosen model, reasoning level and account', async ({ pa
     { id: 'openai/alpha', name: 'Alpha', provider: 'openai', accountId: work, thinkingLevels: ['low'] },
     { id: 'openai/beta', name: 'Beta', provider: 'openai', accountId: null, thinkingLevels: ['max'] },
   ] } }));
-  await page.goto('/'); await expect(trigger(page)).toHaveText('WAlphaWork', { timeout: 20000 });
+  await page.goto('/'); await expect(trigger(page)).toHaveText('AlphaWork', { timeout: 20000 });
   await trigger(page).click(); await page.getByRole('button', { name: 'ChatGPT / Codex · Main', exact: true }).click(); await page.getByRole('option', { name: 'Beta', exact: true }).click();
   await page.getByRole('radio', { name: 'Max', exact: true }).click();
   await page.keyboard.press('Escape');
