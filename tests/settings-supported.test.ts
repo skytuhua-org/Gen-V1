@@ -93,7 +93,7 @@ describe('five-section settings contract', () => {
     expect(updated).toMatchObject({ ...oldProfile, density: 'compact' });
   });
   it('keeps rejecting invalid writes', () => {
-    for (const patch of [{ uiFontSize: 4 }, { customAccent: 'url(https://bad)' }, { controlRadius: 100 }, { inventedNewSetting: true }]) {
+    for (const patch of [{ composerPredictions: true }, { uiFontSize: 4 }, { customAccent: 'url(https://bad)' }, { controlRadius: 100 }, { inventedNewSetting: true }]) {
       expect(() => mergePreferences(getPreferences({}), patch)).toThrow();
     }
   });

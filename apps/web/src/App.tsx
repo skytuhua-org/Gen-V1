@@ -1149,7 +1149,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
           starterInput={starterInput}
           sharedComposers={composers}
           selectProject={openProjectSelection}
-          predictionBlocked={Boolean(projectPicker || projectConnectOpen || settingsOpen || resourcePicker || rename || (mobile && sidebarOpen))}
+          overlayOpen={Boolean(projectPicker || projectConnectOpen || settingsOpen || resourcePicker || rename || (mobile && sidebarOpen))}
           key={thread?.id ?? 'new'}
           thread={thread}
           models={models}

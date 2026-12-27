@@ -82,13 +82,7 @@ The runtime router selects Pi or the official adapter by the captured model and 
 
 Cursor stages login and verifies a native authenticated user ID before replacing credentials. Claude checks authenticated metadata at process initialization; its SDK caches `accountInfo()` and does not provide an immutable subject. Pi/Gemini do not expose verified person identity through the installed APIs. Local labels and credential presence do not replace these missing proofs.
 
-## Composer predictions and auxiliary work
-
-Predictions have an independent runtime and bounded, non-durable eligibility slots created by accepted foreground settlement. They use recent canonical chat text and the selected model/account. At most one prediction runs globally; context/output are bounded, and the generation deadline is fifteen seconds.
-
-Pi predictions use an in-memory conversation with no tools, retries or compaction. Official prediction sessions refuse existing conversation manifests. New real work, credential changes and cancellation wait for optional runtime teardown; no prediction row is added to the task conversation.
-
-The frontend displays suggestions outside the draft journal. Tab acceptance writes through the normal draft path. Typing, IME, selection changes and late responses retain generation/ownership checks. A whole suggestion must fit before it can be accepted.
+## Planning and side conversations
 
 Planning readers use separate read-only native sessions under the parent run's grants. They cannot mutate resources, approve operations or finish the parent. Side conversations also have separate read-only authority. These helpers do not create independent mutating primary agents.
 

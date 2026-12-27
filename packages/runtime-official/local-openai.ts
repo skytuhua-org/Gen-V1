@@ -101,7 +101,7 @@ export async function openLocalOpenAi(context: DriverContext, modelId: string | 
       { role: 'user', content: text },
     ];
     const tokenBudget = maxTokens(env);
-    const shortCompletion = context.purpose === 'prediction' || context.purpose === 'context-auxiliary';
+    const shortCompletion = context.purpose === 'context-auxiliary';
     const value = await readJson(base + '/chat/completions', {
       method: 'POST', redirect: 'error', cache: 'no-store', signal: controller.signal,
       headers: { 'content-type': 'application/json' },

@@ -12,7 +12,7 @@ import { openTaskSession, piTaskPathIdentity, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
 import { applyPiToolExposure, createProgressiveHostResourceLoader, progressivePiToolOptions } from "./progressive-tools.ts";
 import { createTaskMemoryProjection, installTaskMemoryCompaction } from "./task-memory-projection.ts";
-import {assertModelOnlyInput,CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES,CONTEXT_AUXILIARY_MAX_TOKENS,ENHANCE_MAX_OUTPUT_BYTES,ENHANCE_MAX_TOKENS,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
+import {assertModelOnlyInput,CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES,CONTEXT_AUXILIARY_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
 interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;deferredTools?:boolean;progressiveSchemaCandidate?:boolean }
 let session: AgentSession | undefined;
@@ -38,15 +38,15 @@ function assertInputAuthority() {
 async function initialize(command: Command) {
   const input = command.input!;
   initialInput=structuredClone(input);
-  const prediction=command.purpose==='prediction',enhance=command.purpose==='composer-enhance',contextAuxiliary=command.purpose==='context-auxiliary',bounded=prediction||enhance||contextAuxiliary,retryDisabled=command.retryDisabled===true;
-  const outputLimit=prediction?PREDICTION_MAX_OUTPUT_BYTES:enhance?ENHANCE_MAX_OUTPUT_BYTES:CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES;let outputBytes=0,outputExceeded=false;
+  const contextAuxiliary=command.purpose==='context-auxiliary',retryDisabled=command.retryDisabled===true;
+  const outputLimit=CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES;let outputBytes=0,outputExceeded=false;
   context = { threadId: input.threadId, runId: input.runId, epoch: input.epoch };
   normalizer = new EventNormalizer(context, event => {
     if(outputExceeded&&event.type!=='settled'&&event.type!=='usage')return;
-    if(bounded&&(event.type==='assistant.delta'||event.type==='assistant.message')){
+    if(contextAuxiliary&&(event.type==='assistant.delta'||event.type==='assistant.message')){
       const bytes=Buffer.byteLength(String(event.type==='assistant.delta'?event.delta??'':event.content??''));
       if(event.type==='assistant.delta')outputBytes+=bytes;
-      if(bytes>outputLimit||outputBytes>outputLimit){outputExceeded=true;shuttingDown=true;projection?.clearPending();void session?.abort().catch(()=>{});send({type:'event',event:{...context,type:'error',code:enhance?'ENHANCE_OUTPUT_LIMIT':contextAuxiliary?'CONTEXT_AUXILIARY_OUTPUT_LIMIT':'PREDICTION_OUTPUT_LIMIT',message:enhance?'The enhancement exceeded its output limit.':contextAuxiliary?'The context auxiliary output exceeded its output limit.':'The prediction exceeded its output limit.'},ctx:context});return;}
+      if(bytes>outputLimit||outputBytes>outputLimit){outputExceeded=true;shuttingDown=true;projection?.clearPending();void session?.abort().catch(()=>{});send({type:'event',event:{...context,type:'error',code:'CONTEXT_AUXILIARY_OUTPUT_LIMIT',message:'The context auxiliary output exceeded its output limit.'},ctx:context});return;}
     }
     // Revoke locally before the host can observe settlement and clear its active run.
     if (event.type === "settled") { settled = true; projection?.clearPending(); session?.clearQueue(); }
@@ -70,14 +70,14 @@ async function initialize(command: Command) {
   const customTools = progressive?applyPiToolExposure(baseTools,command.progressiveSchemaCandidate===true):baseTools;
   const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
-  const settingsManager = sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !bounded && !retryDisabled, maxRetries: bounded || retryDisabled?0:2 }, compaction: { enabled: !bounded } });
+  const settingsManager = sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !contextAuxiliary && !retryDisabled, maxRetries: contextAuxiliary || retryDisabled?0:2 }, compaction: { enabled: !contextAuxiliary } });
   const resourceLoader = progressive
     ? await createProgressiveHostResourceLoader(sdk,paths.taskDir,paths.agentDir,settingsManager,input.memory,command.modelOnly,command.purpose,input.personalInstructions,toolProfile)
     : createHostResourceLoader(sdk,input.memory,command.modelOnly,command.purpose,input.personalInstructions,toolProfile);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   const created = await sdk.createAgentSession({
     cwd: paths.taskDir, agentDir: paths.agentDir, modelRuntime: runtime, model,
-    thinkingLevel:prediction||enhance?'off':thinkingForModel(model,input.thinkingLevel),
+    thinkingLevel:thinkingForModel(model,input.thinkingLevel),
     sessionManager, resourceLoader, settingsManager,
     customTools,...(command.modelOnly?{noTools:'all' as const}:progressive?progressivePiToolOptions():{tools:customTools.map(tool=>tool.name)}),
   });
@@ -87,10 +87,10 @@ async function initialize(command: Command) {
     const owner = context;
     projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, true);
   }
-  if(bounded){
-    const maxTokens=prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:CONTEXT_AUXILIARY_MAX_TOKENS;
+  if(contextAuxiliary){
+    const maxTokens=CONTEXT_AUXILIARY_MAX_TOKENS;
     const stream=session.agent.streamFunction;
-    session.agent.streamFunction=contextAuxiliary?enforceResponsesMaxOutputTokenCap(stream,maxTokens):(model,context,options)=>stream(model,context,{...options,maxTokens});
+    session.agent.streamFunction=enforceResponsesMaxOutputTokenCap(stream,maxTokens);
   }
   if (command.measureAttemptUsage === true) {
     const measuredSession = session;
@@ -99,7 +99,7 @@ async function initialize(command: Command) {
       measuredSession.agent.streamFunction,
       model,
       () => measuredSession.isCompacting ? 'compaction' : measuredSession.isRetrying ? 'retry' :
-        prediction ? 'prediction' : (command.purpose === 'context-auxiliary' || enhance) ? 'unknown' : 'foreground',
+        contextAuxiliary ? 'unknown' : 'foreground',
       attemptUsage => {
         // Separate from normal runtime events and host usage summaries. The
         // owning host must admit the private IPC message before joining it.
@@ -130,10 +130,7 @@ async function handle(command: Command) {
     if(command.providerId!==undefined&&!isSubscriptionProviderId(command.providerId))throw new HarnessError('INVALID_INPUT','Choose a subscription provider for model discovery.');
     return subscriptionModels(taskPaths(command.dataDir, "models").authPath,command.providerId);
   }
-  if(command.purpose==='prediction'&&(command.command==='followUp'||command.command==='compact'))throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions require a fresh conversation.');
-  if(command.purpose==='composer-enhance'&&(command.command==='followUp'||command.command==='compact'))throw new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement requires a fresh ephemeral conversation.');
   if(command.purpose==='context-auxiliary'&&(command.command==='followUp'||command.command==='compact'))throw new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work requires a fresh ephemeral conversation.');
-  if(command.purpose==='composer-enhance'&&!command.modelOnly)throw new HarnessError('ENHANCE_INPUT_INVALID','Composer enhancement requires a tool-free ephemeral transport.');
   if(command.purpose==='context-auxiliary'&&!command.modelOnly)throw new HarnessError('CONTEXT_AUXILIARY_INPUT_INVALID','Context auxiliary work requires a tool-free ephemeral transport.');
   if(command.modelOnly&&command.input)assertModelOnlyInput(command.input,command.purpose);
   assertInputAuthority();

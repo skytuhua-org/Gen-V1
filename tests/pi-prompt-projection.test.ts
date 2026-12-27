@@ -38,7 +38,7 @@ it('extracts the exact semantic JSON body inside the backward-compatible envelop
 });
 
 type Cancellation = 'before-dispatch' | 'after-dispatch';
-type EphemeralPurpose = 'prediction' | 'composer-enhance' | 'context-auxiliary';
+type EphemeralPurpose = 'context-auxiliary';
 async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation, transportSessionId?: string, purpose?: EphemeralPurpose, sharedDataDir?: string) {
   vi.resetModules();
   const sdk = await import('@earendil-works/pi-coding-agent');
@@ -224,11 +224,10 @@ it('uses an explicit host transport session as provider cache affinity', async (
 it('uses host transport identity for ephemeral model-only sessions', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-ephemeral-transport-'));
   try {
-    for (const purpose of ['prediction', 'composer-enhance', 'context-auxiliary'] as const) {
-      const id = purpose + '-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-      const manager = await openTaskSession(dataDir, { threadId: 'thread-' + purpose, sessionPath: null, transportSessionId: id }, purpose);
-      expect(manager.getSessionId()).toBe(id);
-    }
+    const id = 'context-auxiliary-' + 'a'.repeat(48);
+    const ephemeral = await openTaskSession(dataDir, { threadId: 'thread-context-auxiliary', sessionPath: null, transportSessionId: id }, 'context-auxiliary');
+    expect(ephemeral.getSessionId()).toBe(id);
+    expect(ephemeral.isPersisted()).toBe(false);
     const transportOnly = 'hermes-transport-' + 'c'.repeat(40);
     expect(piTaskPathIdentity({ threadId: 'thread-transport-only', transportSessionId: transportOnly })).toBe(transportOnly);
     const manager = await openTaskSession(dataDir, { threadId: 'thread-transport-only', sessionPath: null, transportSessionId: transportOnly });
@@ -238,11 +237,11 @@ it('uses host transport identity for ephemeral model-only sessions', async () =>
 });
 
 it('keeps ephemeral system prefixes stable inside one transport cache scope', async () => {
-  const stable = 'prediction-' + 'b'.repeat(48);
+  const stable = 'context-auxiliary-' + 'b'.repeat(48);
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-ephemeral-prefix-'));
   try {
-    const first = await capture('ephemeral-first', true, false, undefined, stable, 'prediction', dataDir);
-    const second = await capture('ephemeral-second', true, false, undefined, stable, 'prediction', dataDir);
+    const first = await capture('ephemeral-first', true, false, undefined, stable, 'context-auxiliary', dataDir);
+    const second = await capture('ephemeral-second', true, false, undefined, stable, 'context-auxiliary', dataDir);
     const instruction = (request: ProviderRequest) => request.input.find(message => message.role === 'system' || message.role === 'developer')?.content;
     expect(first.request.prompt_cache_key).toBe(stable);
     expect(second.request.prompt_cache_key).toBe(stable);

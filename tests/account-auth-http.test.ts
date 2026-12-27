@@ -11,17 +11,14 @@ it('uses existing session/CSRF protection and requires a provider plus explicit 
   expect(response.statusCode).toBe(200);expect(response.headers['cache-control']).toBe('no-store');expect(response.json()).toMatchObject({providerId:'gemini-cli',accountId:null,state:'unknown',identity:{availability:'unavailable'}});
   expect((await app.inject({method:'POST',url:'/api/account-auth/signout',headers:{host:headers.host,cookie:headers.cookie},payload:{providerId:'openai',accountId:null}})).statusCode).toBe(403);
 });
-it('awaits prediction teardown before exclusive local signout and never accepts credentials',async()=>{
-  const {app,service,headers}=await serverTestApp('account-auth-http-');let release!:()=>void;
-  const teardown = new Promise<void>(resolve=>{release=resolve;}), cancel=vi.spyOn(service,'cancelComposerPredictions').mockReturnValue(teardown);
-  const pending=app.inject({method:'POST',url:'/api/account-auth/signout',headers,payload:{providerId:'openai',accountId:null}});
-  let finished=false;void pending.then(()=>{finished=true;});await vi.waitFor(()=>expect(cancel).toHaveBeenCalledOnce());expect(finished).toBe(false);release();
-  const response=await pending;expect(response.statusCode).toBe(200);expect(response.json()).toMatchObject({state:'signed-out',accountId:null,message:expect.stringContaining('not revoked')});
+it('performs exclusive local signout and never accepts credentials',async()=>{
+  const {app,headers}=await serverTestApp('account-auth-http-');
+  const response=await app.inject({method:'POST',url:'/api/account-auth/signout',headers,payload:{providerId:'openai',accountId:null}});
+  expect(response.statusCode).toBe(200);expect(response.json()).toMatchObject({state:'signed-out',accountId:null,message:expect.stringContaining('not revoked')});
   expect((await app.inject({method:'POST',url:'/api/account-auth/signout',headers,payload:{providerId:'openai',accountId:null,accessToken:'must-not-accept'}})).statusCode).toBe(400);
 },15000);
 it('sign-out invalidates the signed-out account model catalog while leaving the runtime usable (AUD-07)',async()=>{
-  const {app,service,headers,runtime}=await serverTestApp('account-auth-http-');
-  vi.spyOn(service,'cancelComposerPredictions').mockResolvedValue(undefined);
+  const {app,headers,runtime}=await serverTestApp('account-auth-http-');
   const response=await app.inject({method:'POST',url:'/api/account-auth/signout',headers,payload:{providerId:'openai',accountId:null}});
   expect(response.statusCode).toBe(200);expect(response.json()).toMatchObject({state:'signed-out'});
   expect(runtime.invalidateModels).toHaveBeenCalledWith({accountId:null,providerId:'openai'});

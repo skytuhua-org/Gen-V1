@@ -81,7 +81,7 @@ export interface ComposerProps {
  onModelPickerOpened?: (request: number) => void;
  sharedComposers?: SharedAgentComposers;
  selectProject?: (id: string | undefined, opener?: HTMLElement | null, prepare?: PrepareThread) => void;
- predictionBlocked?: boolean;
+ overlayOpen?: boolean;
  thread: Thread | undefined;
  models: ModelInfo[];
  modelId: string;
@@ -101,7 +101,7 @@ export interface ComposerProps {
  onCompactionInspectorOpenChange?: (threadId: string, open: boolean) => void;
 }
 
-export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, thread, models, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, reportError, predictionBlocked = false, selectProject, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError, compactionOutcome, onCompactionInspectorOpenChange }: ComposerProps) {
+export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, thread, models, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, reportError, overlayOpen = false, selectProject, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError, compactionOutcome, onCompactionInspectorOpenChange }: ComposerProps) {
   const key = thread?.id ?? 'new';
   const sendReasonId = useId();
   const draftTarget = useRef(key);
@@ -171,21 +171,21 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const autofocusKey = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (autofocusKey.current === key) return;
-    if (!emptyConversation || !ready || busy || working || predictionBlocked) return;
+    if (!emptyConversation || !ready || busy || working || overlayOpen) return;
     if (draft || document.querySelector('[role="dialog"],.ui-modal')) { autofocusKey.current = key; return; }
     // A floating/docked surface remounting on restore must not steal focus it did not ask for.
     if (restoredSurface && navigator.userActivation?.isActive === false) return;
     if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) return;
     autofocusKey.current = key;
     input.current?.focus({ preventScroll: true });
-  }, [key, emptyConversation, ready, busy, working, predictionBlocked, draft, restoredSurface]);
+  }, [key, emptyConversation, ready, busy, working, overlayOpen, draft, restoredSurface]);
   useLayoutEffect(() => {
     const restore=composerFocusRestores.get(key);
     if(!restore)return;
     const textarea=input.current,form=textarea?.closest('form');
     if(!textarea||!form||!ready||textarea.disabled)return;
     takeComposerFocusRestore(key);
-    if(restore.composing()||predictionBlocked||document.querySelector('[role="dialog"],.ui-modal'))return;
+    if(restore.composing()||overlayOpen||document.querySelector('[role="dialog"],.ui-modal'))return;
     const active=document.activeElement;
     if(active instanceof HTMLElement&&active!==document.body&&active!==restore.origin&&active!==textarea)return;
     textarea.focus({preventScroll:true});
@@ -350,7 +350,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     <ComposerView className={dragging ? 'dragging' : ''} onSubmit={event => { event.preventDefault(); void send(); }} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void upload(event.dataTransfer.files); }}>
       <ComposerAttachments resources={resources} excerpts={excerpts} pastes={pastes} disabled={busy||!ready||retry} onEditExcerpt={(id,text)=>updateExcerpt(id,text)} onRemoveExcerpt={id=>updateExcerpt(id)} onEditPaste={(id,text)=>updatePaste(id,text)} onRemovePaste={id=>updatePaste(id)} onInsertPaste={(id,text)=>{insertPasteText(text);void updatePaste(id);}} onRemoveResource={attachNotice.removeResource} onArtifactAttached={attachNotice.showAttached} externalAnnouncement={attachNotice.announcement} announceRemovalExternally removeBlocked={removeBlocked} timeFormat={getPreferences(snapshot.settings).timeFormat}/>
       <ComposerSkillBindings bindings={skills} retry={retry} onRemove={id=>{void (sharedComposers&&sharedTarget?sharedComposers.removeSkill(sharedTarget,id):localSkills.remove(id)).catch(cause=>fail(cause));}}/>
-      <ComposerCommands ref={commands} input={input} draft={draft} threadId={thread?.id} projectId={thread?.projectId} disabled={!ready||!skillsReady||busy||predictionBlocked} mode={thread?.mode??draftMode} onDraft={updateDraft} onModel={()=>modelPicker.current?.open()} onMode={chooseMode} skills={skills} onSkill={(_entry,binding)=>sharedComposers&&sharedTarget?sharedComposers.addSkill(sharedTarget,binding):localSkills.add(binding)}/>
+      <ComposerCommands ref={commands} input={input} draft={draft} threadId={thread?.id} projectId={thread?.projectId} disabled={!ready||!skillsReady||busy||overlayOpen} mode={thread?.mode??draftMode} onDraft={updateDraft} onModel={()=>modelPicker.current?.open()} onMode={chooseMode} skills={skills} onSkill={(_entry,binding)=>sharedComposers&&sharedTarget?sharedComposers.addSkill(sharedTarget,binding):localSkills.add(binding)}/>
       <PromptHistorySearch ref={historySearch} input={input} open={promptHistory.searchOpen} entries={promptHistory.entries} titles={historyTitles} onClose={promptHistory.closeSearch} onChoose={promptHistory.choose}/>
 
       <div className="composer-entry-row">

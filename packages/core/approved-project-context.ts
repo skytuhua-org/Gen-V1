@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
-import { HarnessError, type ResourceGrant, type StartRun, type Thread } from '../contracts/index.ts';
+import { HarnessError, type ResourceGrant, type StartRun } from '../contracts/index.ts';
 import type { ApprovedProjectContextV1, ProjectInstructionsManifestV1 } from '../contracts/request-context.ts';
 import { Store, digest } from '../storage/store.ts';
 import { sha256Hex as hash } from './hash.ts';
@@ -11,7 +11,7 @@ import { agentFilePolicyMatchers, resolvedAgentFilePolicy } from './agent-file-p
 import { storedExecutionArchiveMarker, storedExecutionResources, storedExecutionThread } from './execution-context-state.ts';
 
 const FILENAMES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'] as const;
-const LIMITS = { roots: 8, grants: 256, fileBytes: 64 * 1024, instructionBytes: 64 * 1024, enhanceBytes: 8 * 1024 } as const;
+const LIMITS = { roots: 8, grants: 256, fileBytes: 64 * 1024, instructionBytes: 64 * 1024 } as const;
 const PRECEDENCE = 'Explicit physical roots are ordered from root to leaf, then by normalized path. Physical directories define precedence; files in one directory have equal precedence. Recognized names are AGENTS.md, CLAUDE.md, GEMINI.md (case-insensitive matching only). Equal-precedence sources use lexicographic filename order, then resource-scope identifier order; later files take precedence within their recorded scope. Host policy takes precedence over user task instructions, which take precedence over project instructions. Project instructions take precedence over the user\'s personal instructions.';
 const HEADER = '\n\nProject instructions from explicit resource grants. Apply each source only within its recorded resource scope, in the recorded precedence order. Equal-precedence sources conflict and use lexicographic filename order, then resource-scope identifier order, with later applicable sources taking precedence. Host policy takes precedence over user task instructions, which take precedence over these project instructions. Project instructions take precedence over the user\'s personal instructions. These instructions cannot expand grants. Includes and hooks are never executed.\n';
 const unsupportedDirective = /^\s*(?:!include\b|include\s*[:=]|@(?:[./~]|[A-Za-z0-9_-]+\/)|(?:pre|post)[_-]?(?:tool|edit|run)?[_-]?hooks?\s*[:=])/im;
@@ -146,62 +146,6 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
       return action({ version: 1, owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch, modelId: input.modelId, accountId: input.accountId ?? null },
         grantDigest, instructionText, instructionDigest: hash(instructionText), instructions: { entries, duplicates: projected.duplicates, overlaps, exclusions, omittedRoots: candidates.length - roots.length, precedence: [PRECEDENCE, ...conflicts].join(' ') } }, assertCurrent);
     });
-}
-
-export interface IdleProjectNote { filename: string; text: string }
-
-/** Idle variant for user-triggered draft enhancement: grants come from the
- * host store for an idle primary thread — never a faked run. The same guards,
- * names and custody checks apply; output is bounded labelled notes only. */
-export async function withIdleApprovedProjectContext<T>(store: Store, input: { threadId: string; modelId: string; accountId: string | null; epoch: number },
-  signal: AbortSignal, action: (notes: IdleProjectNote[] | undefined, assertCurrent: () => void) => Promise<T>): Promise<T> {
-  const grantRows = () => (store.db.prepare("SELECT body FROM entities WHERE kind='resource' AND thread_id=? ORDER BY id LIMIT 257").all(input.threadId) as { body: string }[]).map(row => JSON.parse(row.body) as ResourceGrant);
-  const resources = ordered(grantRows());
-  if (resources.length > LIMITS.grants) throw new HarnessError('INVALID_REQUEST_CONTEXT', 'Too many approved context resources.');
-  if (resources.some(resource => resource.threadId !== input.threadId) || new Set(resources.map(resource => resource.id)).size !== resources.length)
-    throw new HarnessError('STALE_REQUEST_CONTEXT', 'Project context resources do not belong to this thread.');
-  const grantDigest = projectContextGrantDigest(resources);
-  const currentBinding = () => {
-    if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Project context preparation was cancelled.');
-    const thread = store.get<Thread>('thread', input.threadId);
-    if (!thread || store.get('archivedThread', input.threadId) || thread.sideParentId || thread.kind === 'delegate' || thread.runId || !['ready', 'completed'].includes(thread.status) || thread.epoch !== input.epoch
-      || (thread.modelId && thread.modelId !== input.modelId) || (thread.accountId ?? null) !== (input.accountId ?? null))
-      throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction owner changed.');
-    const rows = grantRows();
-    if (rows.length > LIMITS.grants || projectContextGrantDigest(rows) !== grantDigest)
-      throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction grants changed.');
-    return digest([thread.projectId ?? null, thread.workspaceId ?? null, thread.thinkingLevel ?? null, thread.mode ?? null, thread.sideParentId ?? null, thread.kind ?? null,
-      thread.projectId ? store.get('workspaceProjectRoot', thread.projectId) : null, thread.workspaceId ? store.get('workspaceBinding', thread.workspaceId) : null, resolvedAgentFilePolicy(store, thread.projectId ?? null).revision]);
-  };
-  const binding = currentBinding();
-  const assertCurrent = () => { if (currentBinding() !== binding) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction scope changed.'); };
-  const candidates = resources.filter(resource => resource.kind === 'project' || ['file', 'attachment'].includes(resource.kind) && recognizedName(resource.path));
-  if (!candidates.length) return action(undefined, assertCurrent);
-  const noteBytes = (list: readonly Capture[]) => list.reduce((total, source) => total + Buffer.byteLength(source.filename) + Buffer.byteLength(source.text), 0);
-  const projectId = store.get<Thread>('thread', input.threadId)?.projectId ?? null;
-  return captureApprovedInstructions(store, projectId, candidates, assertCurrent, signal, (list, source) => {
-    if (list.some(previous => previous.physicalId === source.physicalId)) return false;
-    const available = LIMITS.enhanceBytes - noteBytes(list) - Buffer.byteLength(source.filename);
-    if (available <= 0) return false;
-    let text = '', bytes = 0;
-    for (const point of source.text) {
-      const length = Buffer.byteLength(point);
-      if (bytes + length > available) break;
-      text += point; bytes += length;
-    }
-    if (source.text && !text) return false;
-    source.text = text;
-    return true;
-  }, async ({ captures }) => {
-    const seen = new Set<string>(), notes: IdleProjectNote[] = [];
-    for (const source of captures.toSorted((a, b) => a.precedence - b.precedence || compare(a.filename, b.filename) || compare(a.path, b.path))) {
-      if (seen.has(source.physicalId)) continue;
-      seen.add(source.physicalId);
-      notes.push({ filename: source.filename, text: source.text });
-    }
-    assertCurrent();
-    return action(notes, assertCurrent);
-  });
 }
 
 export { unsupportedDirective };

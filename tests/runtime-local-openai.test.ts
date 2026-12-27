@@ -58,9 +58,8 @@ it('discovers loopback models and completes with wire memory and zero monetary c
 it.each([
  { purpose: undefined, configured: undefined, expected: 2048 },
  { purpose: undefined, configured: '16384', expected: 16384 },
- { purpose: 'composer-enhance', configured: '512', expected: 512 },
- { purpose: 'prediction', configured: '512', expected: 64 },
- { purpose: 'prediction', configured: '12', expected: 12 },
+ { purpose: 'context-auxiliary', configured: '512', expected: 64 },
+ { purpose: 'context-auxiliary', configured: '12', expected: 12 },
 ] as const)('sends $expected output tokens for purpose=$purpose and limit=$configured', async ({purpose,configured,expected}) => {
  let received: number | undefined;
  const base=await endpoint((body,path)=>{

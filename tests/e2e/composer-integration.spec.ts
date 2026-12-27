@@ -275,7 +275,6 @@ test('disabled composer controls expose their reasons through aria-describedby',
  await expect(page.locator('[id="'+sendDesc+'"]')).toHaveText('Connect an available model in Settings to send.');
  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Keep this draft visible');
  await expect(page.locator('.composer-caption')).toContainText('The model used by this conversation is unavailable.');
- await expect(page.locator('.composer-caption')).not.toContainText('Enhance is unavailable for this model.');
 });
 test('redesigned composer shows four controls without overflow or deleted actions at 390px',async({page})=>{
  const empty=taskFixture(spec);empty.threads=[];empty.activeThreadId=null;empty.messages=[];empty.artifacts=[];empty.userStates=[];

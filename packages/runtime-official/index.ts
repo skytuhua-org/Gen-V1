@@ -13,7 +13,7 @@ import { officialRuntimeHome, type OfficialProvider } from './environment.ts';
 import { openManifest, readManifest, saveManifest, secureDirectory, threadDirectory, type ManifestState } from './manifest.ts';
 import { createHostMcp, type HostMcp } from './mcp.ts';
 import { bounded, type DriverContext, type HistoryReceipt, type OfficialDriver } from './internal.ts';
-import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from '../runtime/model-only.ts';
+import {assertModelOnlyInput,type ModelPurpose} from '../runtime/model-only.ts';
 
 export { officialRuntimeHome } from './environment.ts';
 export interface OfficialRuntimeDependencies {
@@ -23,7 +23,7 @@ export interface OfficialRuntimeDependencies {
 }
 interface Authority {
   ctx: RunContext; provider: OfficialProvider; revoked: boolean; settled: boolean;
-  modelId?: string;outputBytes?:number;messageBytes?:number;
+  modelId?: string;
   mcp?: HostMcp; driver?: OfficialDriver; manifest?: ManifestState; children: Set<ChildProcess>; closing?: Promise<void>;
 }
 function providerModel(modelId: string): { provider: OfficialProvider; modelId: string } {
@@ -33,8 +33,7 @@ function providerModel(modelId: string): { provider: OfficialProvider; modelId: 
   return { provider: match[1], modelId: match[2] };
 }
 
-export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose }, dependencies: OfficialRuntimeDependencies = {}): RuntimeAdapter {
-  const modelOnly=requestedModelOnly||purpose==='prediction';
+export function createOfficialRuntime({ dataDir,modelOnly,purpose }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose }, dependencies: OfficialRuntimeDependencies = {}): RuntimeAdapter {
   const storage = resolve(dataDir);
   const authorities = new Set<Authority>();
   const runs = new Map<string, Authority>();
@@ -116,7 +115,7 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
   async function context(authority: Authority, sessionPath: string | null, memory?: string,thinkingLevel?:string|null, personalInstructions?:{text:string;digest:string}, toolProfile?:StartRun['toolProfile']): Promise<DriverContext> {
     assert(authority);
     await prepareHome(authority.provider); assert(authority);
-    const manifest = authority.manifest = await openManifest(storage, authority.provider, authority.ctx.threadId, sessionPath,purpose==='prediction'); assert(authority);
+    const manifest = authority.manifest = await openManifest(storage, authority.provider, authority.ctx.threadId, sessionPath); assert(authority);
     const tools = modelOnly?[]:createHostTools(await loadDomainTools(), async () => { throw new Error('Official tools execute through the host MCP bridge.'); }, { profile: toolProfile }); assert(authority);
     const mcp = authority.mcp = await createHostMcp({ ctx: authority.ctx, current: () => current(authority), onTool: (call, ctx) => {if(modelOnly)throw new HarnessError('MODEL_ONLY_TOOL_DENIED','Native tools are unavailable to the Hermes model transport.');return callbacks!.onTool(call, ctx);}, tools: tools.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters as Record<string, unknown> })) });
     if (!current(authority)) { await mcp.close(); assert(authority); }
@@ -125,12 +124,6 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       current: () => current(authority),
       event(type, value = {}) {
         if (!current(authority)) return;
-        if(purpose==='prediction'&&(type==='assistant.delta'||type==='assistant.message')){
-          const bytes=Buffer.byteLength(String(type==='assistant.delta'?value.delta??'':value.content??''));
-          // Deltas and assembled messages describe the same text; bound each stream separately.
-          if(type==='assistant.delta')authority.outputBytes=(authority.outputBytes??0)+bytes;else authority.messageBytes=(authority.messageBytes??0)+bytes;
-          if(bytes>PREDICTION_MAX_OUTPUT_BYTES||Math.max(authority.outputBytes??0,authority.messageBytes??0)>PREDICTION_MAX_OUTPUT_BYTES){void stop(authority).catch(()=>{});callbacks?.onEvent({...authority.ctx,type:'error',code:'PREDICTION_OUTPUT_LIMIT',message:'The prediction exceeded its output limit.'});return;}
-        }
         if (type === 'session.identity') { void saveManifest(manifest).catch(() => stop(authority)); return; }
         if (type === 'settled') {
           authority.settled = true;
@@ -286,7 +279,6 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     },
     start(input) { return queue(input, false); },
     followUp(input) {
-      if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));
       return serial(input.threadId, async () => {
         const authority = runs.get(input.threadId);
         if (!authority || !sameContext(authority.ctx, input)) throw new HarnessError('OFFICIAL_STALE_RUN', 'No matching active official run for this follow-up.');
@@ -299,9 +291,8 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       await Promise.all(matches.map(stop));
       if (!disposed && matches.length && !matches[0].settled) { matches[0].settled = true; callbacks?.onEvent({ ...matches[0].ctx, type: 'settled', aborted: true }); }
     },
-    compact(ctx, sessionPath, modelId,accountId) { if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot compact conversations.'));return queue({ ...ctx, sessionPath, modelId,accountId, inputId: '', prompt: '', resources: [] }, true); },
+    compact(ctx, sessionPath, modelId,accountId) { return queue({ ...ctx, sessionPath, modelId,accountId, inputId: '', prompt: '', resources: [] }, true); },
     async history(sessionPath) {
-      if(purpose==='prediction')throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot read conversations.');
       if (disposed) throw new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.');
       return serial(`official-history-${randomUUID()}`, async () => {
         if (disposed) throw new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.');

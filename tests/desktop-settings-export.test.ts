@@ -10,7 +10,7 @@ import { sha256Hex } from '../packages/core/hash.ts';
 
 const documentUrl = 'http://127.0.0.1:4317/?desktopWindow=main-1#launch=owned';
 const filename = 'gen-settings-2026-11-22.json';
-const serialized = () => buildSettingsFile({theme: 'dark', preferences: {...DEFAULT_PREFERENCES, composerPredictions: true}, now: new Date('2026-11-22T00:00:00Z'), appVersion: '0.6.5'});
+const serialized = () => buildSettingsFile({theme: 'dark', preferences: DEFAULT_PREFERENCES, now: new Date('2026-11-22T00:00:00Z'), appVersion: '0.6.5'});
 type Outcome = {result?: DesktopSettingsExportResult; error?: Error};
 
 class NativeContents extends EventEmitter {

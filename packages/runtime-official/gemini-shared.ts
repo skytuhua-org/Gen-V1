@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { HarnessError, type ModelInfo } from '../contracts/index.ts';
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { profileSystemPrompt, withPersonalInstructions } from '../runtime-pi/tool-definitions.ts';
-import {modelOnlySystemPrompt,MODEL_ONLY_MAX_WIRE_BYTES,PREDICTION_MAX_OUTPUT_BYTES} from '../runtime/model-only.ts';
+import {modelOnlySystemPrompt,MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 import { AcpConnection } from './acp.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
 import { bounded, finite, type DriverContext, type OfficialDriver, type WireInput } from './internal.ts';
@@ -52,7 +52,7 @@ export function geminiUsageReporter(context: GeminiUsageContext, wireId: string,
     const source = Object.values(raw).some(counter => counter !== null) ? 'sdk_session_aggregate' : 'unavailable';
     try {
       observe({
-        wireId, attemptId, phase: context.purpose === 'prediction' ? 'prediction' : 'unknown',
+        wireId, attemptId, phase: 'unknown',
         attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', outcome, source, format: 'unknown', raw,
         measurementRef: `gemini-cli@0.66.0:${surface}`,
       });
@@ -80,7 +80,6 @@ function advertisedModels(response: { configOptions?: unknown; models?: { availa
 export async function openGeminiAcp(context: GeminiUsageContext, spawnProcess: typeof spawn, modelId?: string, historyOnly = false): Promise<OfficialDriver> {
   await assertGoogleLogin(context.dataDir);
   if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
-  if(context.purpose==='prediction'&&context.manifest.value.sessionId)throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions require a fresh conversation.');
   const connectionId=randomUUID();
   const settingsPath = join(context.taskDir, `runtime-settings-${connectionId}.json`);
   const promptPath = join(context.taskDir, `system-${connectionId}.md`);
@@ -141,7 +140,6 @@ export async function openGeminiAcp(context: GeminiUsageContext, spawnProcess: t
     }
     if (replaying || historyOnly || initializing) return;
     if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && typeof update.content.text === 'string'){
-      if(context.purpose==='prediction'&&Buffer.byteLength(content)+Buffer.byteLength(update.content.text)>PREDICTION_MAX_OUTPUT_BYTES){context.event('error',{code:'PREDICTION_OUTPUT_LIMIT',message:'The prediction exceeded its output limit.'});void driver.close();return;}
       content += update.content.text;
     }
     if (update.sessionUpdate === 'usage_update') contextUsage = { contextTokens: finite(update.used), contextWindow: finite(update.size) };

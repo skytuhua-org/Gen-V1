@@ -19,7 +19,7 @@ export function recordingRuntimeAdapter(modelId: string, modelName: string) {
   return { runtime, starts, get callbacks() { return callbacks; } };
 }
 
-// Shared stub for the enhance/model-only router tests: captures callbacks and
+// Shared stub for the model-only router tests: captures callbacks and
 // exposes tool/event helpers driven through the supplied input factory.
 export function routerRuntimeAdapter(input: (modelId: string) => StartRun) {
   let callbacks!: RuntimeCallbacks;

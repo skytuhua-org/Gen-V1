@@ -220,7 +220,6 @@ describe('redesigned 4-control composer', () => {
     expect(await page.locator('.composer-secondary-actions').count()).toBe(0);
     expect(await page.locator('.saved-drafts-trigger').count()).toBe(0);
     expect(await page.locator('.prompt-snippets-trigger').count()).toBe(0);
-    expect(await page.locator('.composer-enhance').count()).toBe(0);
     expect(await page.locator('.composer-project-row .composer-project').count()).toBe(1);
     expect(await page.getByRole('combobox', { name: 'Model', exact: true }).textContent()).toContain('GPT-6.2 Sol');
     expect(await page.getByRole('combobox', { name: 'Model', exact: true }).textContent()).toContain('High');

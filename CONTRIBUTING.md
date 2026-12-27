@@ -75,7 +75,7 @@ For a focused unit run after the widget assets have been built:
 
 ```powershell
 pnpm build:widgets
-pnpm exec vitest run tests/composer-prediction.test.ts --maxWorkers=1
+pnpm exec vitest run tests/settings-supported.test.ts --maxWorkers=1
 ```
 
 Install the bundled Playwright Chromium, plus Google Chrome and Microsoft Edge for suites that explicitly select those channels. The Chromium download does not install either branded browser. Then run the full browser suite:

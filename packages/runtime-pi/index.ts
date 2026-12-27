@@ -32,7 +32,7 @@ const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
 }).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
 export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput,retryDisabled,progressiveSchemaCandidate }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean;progressiveSchemaCandidate?:boolean }): RuntimeAdapter {
-  const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='context-auxiliary'||purpose==='composer-enhance';
+  const modelOnly=requestedModelOnly||purpose==='context-auxiliary';
   const storage = resolve(dataDir);
   let callbacks: RuntimeCallbacks | undefined;
   let disposed = false;
@@ -266,7 +266,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       modelCache = options?.providerId?modelCache?.filter(model=>model.provider!==options.providerId):undefined;
     },
     start(input) { return queueRun(input, "start"); },
-    followUp(input) { if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));if(purpose==='composer-enhance')return Promise.reject(new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot continue a conversation.'));if(purpose==='context-auxiliary')return Promise.reject(new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work cannot continue a conversation.'));return serial(input.threadId, async () => {
+    followUp(input) { if(purpose==='context-auxiliary')return Promise.reject(new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work cannot continue a conversation.'));return serial(input.threadId, async () => {
       assertContext(input);
       const worker = runs.get(input.threadId);
       if (!worker || !sameContext(worker.ctx, input) || !current(worker) || !worker.active) throw new HarnessError("PI_STALE_RUN", "No matching active Pi run for this follow-up. Start or resume the task first.");
@@ -286,15 +286,11 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       }
     },
     compact(ctx, sessionPath, modelId,accountId) {
-      if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot compact conversations.'));
-      if(purpose==='composer-enhance')return Promise.reject(new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot compact conversations.'));
       if(purpose==='context-auxiliary')return Promise.reject(new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work cannot compact conversations.'));
       const input: StartRun = { ...ctx, sessionPath, modelId,accountId, prompt: "", inputId: "", resources: [] };
       return queueRun(input, "compact", 180_000);
     },
     async history(sessionPath) {
-      if(purpose==='prediction')throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot read conversations.');
-      if(purpose==='composer-enhance')throw new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot read conversations.');
       if(purpose==='context-auxiliary')throw new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work cannot read conversations.');
       const file = await validateSessionPath(storage, sessionPath);
       const absent = (error: unknown): never => { if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new HarnessError("PI_SESSION_MISSING", "Pi session history is missing or moved. Restore the session file or start a new session."); throw error; };

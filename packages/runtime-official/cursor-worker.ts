@@ -8,7 +8,7 @@ import { officialRuntimeEnvironment } from './environment.ts';
 import { secureDirectory, within } from './manifest.ts';
 import { assertCursorLoginUrl, CURSOR_LOGIN_BACKEND, CURSOR_LOGIN_WEBSITE, cursorAuthRequired, cursorCredentialStore } from './cursor-credentials.ts';
 import { createCursorMcpGate } from './cursor-mcp.ts';
-import {MODEL_ONLY_MAX_WIRE_BYTES,PREDICTION_MAX_OUTPUT_BYTES} from '../runtime/model-only.ts';
+import {MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 import { assertSameIdentity, bindOfficialIdentity, cursorIdentity, readOfficialIdentity } from './account-identity.ts';
 import type { AccountIdentity } from '../contracts/authentication.ts';
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
@@ -18,7 +18,7 @@ type CursorUsageOutcome = 'completed' | 'failed' | 'cancelled';
 
 export interface CursorWorkerInit {
   mode: 'run' | 'discover' | 'history' | 'login' | 'auth-status' | 'logout'; dataDir: string; taskDir?: string;
-  sessionId?: string | null; modelId?: string; thinkingLevel?: string | null; systemPrompt?: string;modelOnly?:boolean;purpose?:'prediction';
+  sessionId?: string | null; modelId?: string; thinkingLevel?: string | null; systemPrompt?: string;modelOnly?:boolean;
   observeUsage?: boolean;
   mcp?: { url: string; headers: Record<string, string>; names: string[] };
 }
@@ -77,7 +77,7 @@ function canonicalUserText(row: AgentMessage, sessionId: string): string | undef
 /** The fixed transport installs a private environment before calling this loader. */
 export async function runCursorWorker(init: CursorWorkerInit, emit: (event: CursorWorkerEvent) => void, loadSdk: () => Promise<CursorSdk> = () => import('@cursor/sdk')): Promise<CursorWorkerController | undefined> {
   if (!['run', 'discover', 'history', 'login', 'auth-status', 'logout'].includes(init.mode) || typeof init.dataDir !== 'string' || !init.dataDir) throw invalid();
-  if (init.purpose !== undefined && (init.purpose !== 'prediction' || !init.modelOnly)) throw invalid();
+  if ('purpose' in init) throw invalid();
   const store = cursorCredentialStore(init.dataDir, init.mode === 'login' || init.mode === 'logout');
   let credentials: StoredSdkCredentials | undefined;
   if (init.mode === 'run' || init.mode === 'discover' || init.mode === 'auth-status') { credentials = await store.load(); if (!credentials && init.mode !== 'auth-status') throw cursorAuthRequired(); }
@@ -233,7 +233,6 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
           }
           if (frame.type === 'assistant') {
             const text=textContent(frame.message.content);
-            if(init.purpose==='prediction'&&Buffer.byteLength(output)+Buffer.byteLength(text)>PREDICTION_MAX_OUTPUT_BYTES){await bounded(run.cancel(),500,'Prediction cancellation grace elapsed.').catch(()=>{});throw new HarnessError('PREDICTION_OUTPUT_LIMIT','The prediction exceeded its output limit.');}
             output += text; if (output) evidence = true;
           }
           if (frame.type === 'usage') {

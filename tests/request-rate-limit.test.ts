@@ -131,7 +131,7 @@ it('allows normal widget and production navigation requests', async()=>{
 
 it('bounds account status and sign-out independently before reaching their operations', async () => {
   vi.spyOn(performance, 'now').mockReturnValue(1_000);
-  const { app, headers, service } = await fixture();
+  const { app, headers } = await fixture();
   const target = { providerId: 'openai', accountId: null } as const;
   const result: AccountAuthStatus = {
     ...target, state: 'signed-out', identity: unavailableIdentity(), lastCheckedAt: null,
@@ -139,11 +139,9 @@ it('bounds account status and sign-out independently before reaching their opera
   };
   const status = vi.spyOn(accountAuth, 'readAccountAuth').mockResolvedValue(result);
   const signout = vi.spyOn(accountAuth, 'signOutAccount').mockResolvedValue(result);
-  const cancel = vi.spyOn(service, 'cancelComposerPredictions').mockResolvedValue(undefined);
   await expectBudget(() => app.inject({ url: '/api/account-auth?providerId=openai&accountId=', headers }), 30, 'account status');
   await expectBudget(() => app.inject({ method: 'POST', url: '/api/account-auth/signout', headers, payload: target }), 12, 'account sign-out');
   expect(status).toHaveBeenCalledTimes(30);
-  expect(cancel).toHaveBeenCalledTimes(12);
   expect(signout).toHaveBeenCalledTimes(12);
 });
 
