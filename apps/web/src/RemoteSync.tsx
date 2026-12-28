@@ -29,13 +29,14 @@ export function useGitSync({base,query,active,tick=0,onChanged}:{base:string;que
  const queryKey=query.toString(),threadId=query.get('threadId');
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;generation.current++;};},[]);
 
- const load=useCallback(async()=>{
+ const readSync=useCallback(async()=>{
   const captured=++generation.current;
   try{
    const next=await getSync(base+'/git/sync?'+queryKey);
    if(mounted.current&&captured===generation.current)setSync(next);
   }catch{/* Keep the last good read; the chip is advisory. */}
  },[base,queryKey]);
+ const load=useCallback(()=>{setError('');setErrorCode('');return readSync();},[readSync]);
  useEffect(()=>{if(active)void load();},[active,load,tick]);
 
  const action=useCallback(async(type:'fetch'|'pull')=>{
@@ -63,9 +64,9 @@ export function useGitSync({base,query,active,tick=0,onChanged}:{base:string;que
    else if(code==='REVISION_CHANGED')setError('Your working copy changed. Refresh, then pull again.');
    else if(code==='ACTION_UNCERTAIN')setError('We could not confirm the pull finished. Check the branch, then Refresh.');
    else setError(cause instanceof Error?cause.message:'The sync action could not complete.');
-   void load();
+   void readSync();
   }finally{if(mounted.current)setBusy(null);}
- },[sync,busy,base,queryKey,threadId,onChanged,load]);
+ },[sync,busy,base,queryKey,threadId,onChanged,readSync]);
 
  return {sync,busy,error,errorCode,load,action};
 }

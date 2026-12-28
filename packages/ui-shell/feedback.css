@@ -38,7 +38,7 @@
   animation: ui-toast-in var(--ui-motion-toast-enter) var(--ui-ease-enter) both;
 }
 .ui-toast[data-state="closed"] { pointer-events: none; animation: ui-toast-out var(--ui-motion-toast-exit) var(--ui-ease-move) both; }
-.ui-toast > svg { flex-shrink: 0; align-self: flex-start; margin-top: 1px; color: var(--muted, #a0a0a0); }
+.ui-toast > svg { flex-shrink: 0; color: var(--muted, #a0a0a0); }
 .ui-toast[data-tone="success"] > svg { color: var(--success, #5fb878); }
 .ui-toast[data-tone="error"] > svg { color: var(--danger, #e5686e); }
 .ui-toast > span { min-width: 0; overflow-wrap: anywhere; }

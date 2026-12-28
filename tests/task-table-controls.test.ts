@@ -19,7 +19,7 @@ describe('local table controls', () => {
     const values = ['2', '10', { nested: 1 }, false, 3];
     const sorted = tableView(values.map(value => ({ value })), columns, '', { key: 'value', direction: 'ascending' });
     expect(sorted.map(row => row.item.value)).toEqual([3, '2', '10', false, { nested: 1 }]);
-    expect(tableText(null)).toBe('NULL'); expect(tableText(undefined)).toBe('—');
+    expect(tableText(null)).toBe('—'); expect(tableText(true)).toBe('Yes'); expect(tableText(undefined)).toBe('—');
   });
   it('filters literal displayed values across supplied cells before sorting, ignoring outer whitespace and case', () => {
     const rows = [{ value: 'A.*', other: 'no' }, { value: 'a', other: 'A.*' }, { value: 'aaa' }, { value: { key: 'A.*' } }];

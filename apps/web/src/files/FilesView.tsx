@@ -303,7 +303,7 @@ export function FilesView({
                 <PanelEmptyState
                   className="files-folder-empty"
                   icon={filter.trim() ? <Search size={22} /> : <FolderOpen size={22} />}
-                  message={filter.trim() ? 'No matching files.' : 'This folder is empty.'}
+                  message={filter.trim() ? 'Nothing in this folder matches.' : 'This folder is empty.'}
                   action={
                     <button
                       type="button"
@@ -339,9 +339,11 @@ export function FilesView({
                   icon={<AlertCircle size={22} />}
                   message={preview.error}
                   action={
-                    <button type="button" className="secondary" onClick={onRetryFile}>
-                      Retry
-                    </button>
+                    preview.errorCode === 'RESOURCE_LIMIT' ? undefined : (
+                      <button type="button" className="secondary" onClick={onRetryFile}>
+                        Retry
+                      </button>
+                    )
                   }
                 />
               ) : (

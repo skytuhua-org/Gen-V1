@@ -69,9 +69,9 @@ it('sizes the slash palette for every footer block before the cap forces scrolli
   expect(height({skillStatus: true}) - bare).toBe(29);
   expect(height({loading: true, skillStatus: true}) - bare).toBe(58);
   expect(height({loading: true, error: true}) - bare).toBe(58);
-  expect(commandPaletteHeight({...base, options: 0, unavailableSources: 2, nextCursor: true})).toBe(137);
+  expect(commandPaletteHeight({...base, options: 0, unavailableSources: 2, nextCursor: true})).toBe(125);
   expect(commandPaletteHeight({...base, options: 1, unavailableSources: 8})).toBeGreaterThanOrEqual(76 + 26 + 16 + 42);
-  expect(commandPaletteHeight({...base, options: 0})).toBe(113);
+  expect(commandPaletteHeight({...base, options: 0})).toBe(71);
   expect(commandPaletteHeight({...base, options: 50, skillStatus: true, unavailableSources: 8, nextCursor: true})).toBe(352);
   expect(height({unavailableSources: 2})).toBeGreaterThan(170);
 });

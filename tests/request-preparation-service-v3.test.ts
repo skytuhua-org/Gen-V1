@@ -431,3 +431,23 @@ it.each(['foreign custody', 'malformed generation'] as const)('fails closed for 
   else f.store.internal('fixture.corrupt-generation', f.thread.id, () => f.store.put('requestContextGeneration', f.thread.id, f.thread.id, { generation: '1' }));
   await expect(f.prepare('Durable counter evidence')).rejects.toMatchObject({ code: 'INVALID_REQUEST_CONTEXT' });
 });
+
+it('prepares a message sent after Stop, sends the unread one first, and still refuses a plain preview', async () => {
+  const f = await fixture();
+  await f.message('First'); await vi.waitFor(() => expect(f.starts).toHaveLength(1));
+  await f.send('run.stop', {}, f.thread.id);
+  await expect(f.prepare()).rejects.toMatchObject({ code: 'STALE_REQUEST_CONTEXT' });
+  await f.message('Second'); await vi.waitFor(() => expect(f.starts).toHaveLength(2));
+  await vi.waitFor(() => expect(f.followUps).toHaveLength(1));
+  expect(f.starts[1]!.prompt).toContain('First'); expect(f.starts[1]!.prompt).not.toContain('Second'); expect(f.followUps[0]!.prompt).toContain('Second');
+  expect(f.service.thread(f.thread.id)).toMatchObject({ status: 'working', runId: f.starts[1]!.runId });
+});
+
+it('does not prepare a message past an action nobody has checked', async () => {
+  const f = await fixture();
+  await f.message('First'); await vi.waitFor(() => expect(f.starts).toHaveLength(1));
+  await f.send('run.stop', {}, f.thread.id);
+  f.store.internal('fixture.operation', f.thread.id, () => f.store.put('operation', 'unchecked', f.thread.id, { id: 'unchecked', threadId: f.thread.id, revision: 1, kind: 'fixture.check', description: 'Unchecked', args: {}, resourceIds: [], preconditions: {}, status: 'unknown', approved: true, createdAt: new Date().toISOString() }));
+  await expect(f.message('Second')).rejects.toMatchObject({ code: 'RECONCILIATION_REQUIRED' });
+  expect(f.starts).toHaveLength(1);
+});

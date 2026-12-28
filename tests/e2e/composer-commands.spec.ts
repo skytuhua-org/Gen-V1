@@ -210,7 +210,7 @@ test('a retained retry keeps its original identity after removal, reload and a l
   await expect(page.getByRole('button', {name: 'Retry send', exact: true})).toBeEnabled();
   await page.getByRole('button', {name: 'Remove skill Procedure 03'}).click();
   await expect(page.getByRole('group', {name: 'Selected skills'})).toHaveCount(0);
-  await expect(page.getByRole('status').filter({hasText: 'Retry keeps the original message and skill selections'})).toBeVisible();
+  await expect(page.getByRole('status').filter({hasText: 'Retry sends your earlier message.'})).toBeVisible();
   await f.input.fill('/btw A later side question'); await page.reload();
   await expect(f.input).toHaveValue('/btw A later side question');
   await expect.poll(() => journalValue(page, 'agents-pending:task-thread')).toEqual(pending);

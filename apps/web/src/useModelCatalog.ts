@@ -30,6 +30,9 @@ export interface ModelCatalogInput {
   recoverSignIn:(()=>Promise<unknown>)|undefined;
 }
 
+/** What the last read of this window brought, so a chat opened beside another one starts with it. */
+let lastModels:ModelInfo[]=[];
+
 export function useModelCatalog({
   loaded,
   modelThread,
@@ -50,10 +53,11 @@ export function useModelCatalog({
   const loadedModelOwner=useRef('');
   const modelRequest=useRef(0);
   const modelRead=useRef<AbortController|null>(null);
-  const modelRateLimitRetries=useRef(0);
+  const modelRetries=useRef(0);
   const modelRetryTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
-  const [models,setModels]=useState<ModelInfo[]>([]);
-  const [modelsKnown,setModelsKnown]=useState(false);
+  const [models,setModels]=useState<ModelInfo[]>(()=>lastModels);
+  const [modelsKnown,setModelsKnown]=useState(()=>lastModels.length>0);
+  useEffect(()=>{if(modelsKnown)lastModels=models;},[models,modelsKnown]);
   const modelsRef=useRef<ModelInfo[]>(models);modelsRef.current=models;
   const [modelError,setModelError]=useState('');
   const [modelId,setModelId]=useState('');
@@ -67,14 +71,14 @@ export function useModelCatalog({
     try{
       const result=await getModels(refresh,controller.signal,target);
       if(request!==modelRequest.current||modelContextRef.current!==context)return;
-      modelRateLimitRetries.current=0;
+      modelRetries.current=0;
       // Resolve against the merged catalog the picker shows, not only the
       // provider subset a sign-in refresh returns. A refresh appends the
       // refreshed provider's models, so the fallback keeps the previously
       // first-listed model instead of drifting providers.
       const catalog=mergeAccountModels(modelsRef.current,result.models,target);
       const first=target?(catalog.find(item=>modelsRef.current.some(old=>old.id===item.id))??catalog[0]):catalog[0];
-      setModels(current=>mergeAccountModels(current,result.models,target));setModelError(result.error??'');
+      setModels(current=>mergeAccountModels(current,result.models,target));setModelsKnown(true);setModelError(result.error??'');
       const bound=hasPinnedAccount(owner,snapshotRef.current);
       // An open chat stays on its model and account until the person picks another.
       const picked=bound?await journalRead<string>(modelChoiceKey(owner!.id)):undefined;
@@ -118,17 +122,17 @@ export function useModelCatalog({
     }catch(error){
       if(!controller.signal.aborted&&request===modelRequest.current&&modelContextRef.current===context){
         const rateLimited=error instanceof ApiError&&error.code==='RATE_LIMITED';
-        // A transient rate limit must not empty a still-valid same-owner catalog
-        // (issue #2808); other failures keep the existing reset behavior.
-        if(!rateLimited)setModels(current=>mergeAccountModels(current,[],target));
+        const again=!target&&modelRetries.current<5;
+        // A read that is tried again says nothing about the models: the catalog stays (issue #2808),
+        // and a first read keeps "loading" instead of asking to connect a model.
+        if(!rateLimited&&!again){setModels(current=>mergeAccountModels(current,[],target));setModelsKnown(true);}
         setModelError(messageOf(error));
-        // Nothing otherwise re-reads after the host's rate-limit window resets,
-        // so a single 429 could disable Send for the rest of the session. Schedule
-        // one bounded recovery re-read at the server's Retry-After; the chain is
-        // superseded by any newer owner/context read and capped to avoid polling.
-        if(rateLimited&&!target&&modelRateLimitRetries.current<5){
-          modelRateLimitRetries.current+=1;
-          const delay=(error as ApiError).retryAfterMs??60_000;
+        // Nothing otherwise re-reads after a failure, so a single one could disable Send
+        // for the rest of the session. The chain is superseded by any newer owner/context
+        // read and capped to avoid polling; a rate limit waits for the server's Retry-After.
+        if(again){
+          modelRetries.current+=1;
+          const delay=rateLimited?(error as ApiError).retryAfterMs??60_000:3_000;
           if(modelRetryTimer.current!==null)clearTimeout(modelRetryTimer.current);
           modelRetryTimer.current=setTimeout(()=>{
             modelRetryTimer.current=null;
@@ -136,8 +140,10 @@ export function useModelCatalog({
           },delay);
         }
       }
-    }finally{if(modelRead.current===controller){modelRead.current=null;setModelsKnown(true);}}
+    }finally{if(modelRead.current===controller)modelRead.current=null;}
   },[]);
+
+  const retryModels=useCallback(()=>{modelRetries.current=0;setModelError('');void loadModels();},[loadModels]);
 
   const markExplicitModelChoice=useCallback(()=>{
     const resolution=modelResolutionRef.current;
@@ -177,5 +183,5 @@ export function useModelCatalog({
     return()=>{modelRequest.current++;modelRead.current?.abort();modelRead.current=null;if(modelRetryTimer.current!==null){clearTimeout(modelRetryTimer.current);modelRetryTimer.current=null;}};
   },[loaded,modelOwner,modelContext,projectModelReady,projectDefaultsStamp,loadModels]);
 
-  return {models,modelsKnown,modelError,modelId,setModelId,modelResolution,loadModels,markExplicitModelChoice};
+  return {models,modelsKnown,modelError,modelId,setModelId,modelResolution,loadModels,retryModels,markExplicitModelChoice};
 }

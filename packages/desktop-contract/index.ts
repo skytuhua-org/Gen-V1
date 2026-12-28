@@ -59,7 +59,7 @@ export interface DesktopSpellcheckLanguages {platformManaged:boolean;available:s
 export const PERSONAL_INSTRUCTIONS_CHANNEL = 'harness-desktop:personal-instructions';
 
 /** The strip along the top of the main window that takes a dragged chat window, in page pixels. */
-export const DOCK_STRIP_HEIGHT=64;
+export const DOCK_STRIP_HEIGHT=52;
 /** A chat window on its way back: where it is over the main window, and where it was dropped. No position means its own button asked for it. */
 export type DesktopDockEvent={type:'drag';x:number;y:number}|{type:'leave'}|{type:'drop';threadId:string;x?:number;y?:number};
 

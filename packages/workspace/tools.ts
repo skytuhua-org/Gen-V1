@@ -47,11 +47,15 @@ export interface ProjectToolOptions{
  trash?:(absolutePath:string,signal:AbortSignal)=>Promise<void>;
 }
 const id=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),label=z.string().trim().min(1).max(100);
-const identity=async(path:string):Promise<Identity>=>{const info=await lstat(path,{bigint:true});if(info.isSymbolicLink()||!info.isDirectory())throw new HarnessError('CAPABILITY_DENIED','Project directories must be ordinary directories.');return{dev:String(info.dev),ino:String(info.ino)};};
+const identity=async(path:string):Promise<Identity>=>{const info=await lstat(path,{bigint:true});if(info.isSymbolicLink()||!info.isDirectory())throw new HarnessError('CAPABILITY_DENIED','Choose a folder. A file or a link to a folder does not work.');return{dev:String(info.dev),ino:String(info.ino)};};
 const equal=(a:Identity,b:Identity)=>a.dev===b.dev&&a.ino===b.ino;
 const pathName=z.string().min(1).max(1024).refine(path=>!path.includes('\0')&&!path.includes(':')&&!/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path),'Choose a file inside the project.');
 // Git metadata is never project content, whatever its case or nesting depth.
 const gitSegment=(value:string)=>value.split(/[\\/]/).some(part=>part.toLowerCase()==='.git');
+/** The Diff view finds a file's part by its name, so Git must not quote accents in it. */
+const plainNames=['-c','core.quotepath=false'];
+const presentPath=(target:string,name:string)=>realpath(target).catch((error:NodeJS.ErrnoException)=>{if(error?.code==='ENOENT')throw new HarnessError('NOT_FOUND',`${name} is no longer in the project.`);throw error;});
+const tooBig=(error:unknown):never=>{throw error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'?new HarnessError('RESOURCE_LIMIT','This file is too big to show here.'):error;};
 // Project Files image preview: extension routes to this allowlist, then the bytes must match the signature.
 const IMAGE_TYPES:Record<string,{mime:string;label:string;signature:(data:Buffer)=>boolean}>={
  '.png':{mime:'image/png',label:'PNG',signature:data=>data.length>=8&&data[0]===0x89&&data[1]===0x50&&data[2]===0x4e&&data[3]===0x47&&data[4]===0x0d&&data[5]===0x0a&&data[6]===0x1a&&data[7]===0x0a},
@@ -183,7 +187,7 @@ export class ProjectTools{
    // it before the recoverable import/copy path so read-only project context
    // cannot spend a cold filesystem-guard startup scanning nothing.
    try{const dot=await lstat(join(binding.path,'.git'));if(!dot.isDirectory()||dot.isSymbolicLink())throw new HarnessError('CAPABILITY_DENIED','Only ordinary repositories and verified application-managed worktrees are supported.');}
-   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')throw new HarnessError('CAPABILITY_DENIED','Only ordinary repositories and verified application-managed worktrees are supported.');throw error;}
+   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')throw new HarnessError('NO_GIT','This folder has no Git, so there are no changes to show.');throw error;}
   }
   const imported=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
   const expected=binding.workspace?.identity??storedWorkspaceProjectRoot(this.store,projectId)?.identity;
@@ -205,7 +209,7 @@ export class ProjectTools{
  }
  private async status(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string,retryDrift=false):Promise<GitStatus>{
   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
-  const head=(await git(['rev-parse','HEAD'])).trim(),raw=await git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),diff=await git(['diff','--full-index','--no-ext-diff','--no-textconv']),stagedDiff=await git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),files:GitFile[]=[],untracked:string[]=[];
+  const head=(await git(['rev-parse','HEAD'])).trim(),raw=await git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),diff=await git([...plainNames,'diff','--full-index','--no-ext-diff','--no-textconv']),stagedDiff=await git([...plainNames,'diff','--cached','--full-index','--no-ext-diff','--no-textconv']),files:GitFile[]=[],untracked:string[]=[];
   const entries=raw.split('\0'),header=entries[0]??'';entries.shift();
   const branch=statusBranch(header);
   const pending:{name:string,item:GitFile}[]=[];for(let i=0;i<entries.length;i++){
@@ -227,7 +231,7 @@ export class ProjectTools{
     const lsFiles=await git(['ls-files','-s','-z']),index=lsEntries(lsFiles,1,2),headIndex=lsEntries(await git(['ls-tree','-r','-z','--full-tree','HEAD']),2);
     const initialReviews=await this.fileReviews(tracked,index,headIndex,path,signal);
     for(const file of tracked)file.review=initialReviews.get(file);
-    const[rawAgain,lsAgain,diffAgain,stagedDiffAgain,headAgain]=await Promise.all([git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),git(['ls-files','-s','-z']),git(['diff','--full-index','--no-ext-diff','--no-textconv']),git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),git(['rev-parse','HEAD'])]);
+    const[rawAgain,lsAgain,diffAgain,stagedDiffAgain,headAgain]=await Promise.all([git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),git(['ls-files','-s','-z']),git([...plainNames,'diff','--full-index','--no-ext-diff','--no-textconv']),git([...plainNames,'diff','--cached','--full-index','--no-ext-diff','--no-textconv']),git(['rev-parse','HEAD'])]);
     const before={trackedStatus:trackedStatusPorcelain(raw),diff,stagedDiff,index:lsFiles},after={trackedStatus:trackedStatusPorcelain(rawAgain),diff:diffAgain,stagedDiff:stagedDiffAgain,index:lsAgain};
     const drifted=reviewSnapshotDrift(before,after)||headAgain.trim()!==head;
     if(drifted&&retryDrift)throw new HarnessError('GIT_STATUS_CHANGED','Git status changed while reading.');
@@ -379,6 +383,7 @@ export class ProjectTools{
    else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');beforeWrite?.();await git(['restore','--staged','--',...paths]);}
    else if(input.type==='commit'){
     const message=z.string().trim().min(1).max(4000).parse(input.message),scanHost=this.secretScanHost();
+    if(current.files.some(unmerged))throw new HarnessError('CONFLICTED_PATH','Resolve the conflicts in these files first.');
     // §3: scan the staged diff after the revision fence and before the write;
     // the approval retry re-scans the same bytes.
     let scanResult;
@@ -490,7 +495,7 @@ export class ProjectTools{
   // A run admitted to this working copy can be writing these files right now.
   const thread=threadId?storedWorkspaceCustodyThread(this.store,threadId):undefined;
   if(isRunActive(thread))throw new HarnessError('RUN_ACTIVE','Stop the run before discarding files.');
-  if(file.index==='U'||file.worktree==='U'||file.index+file.worktree==='AA'||file.index+file.worktree==='DD')throw new HarnessError('CONFLICTED_PATH','Resolve the conflict in this file first.');
+  if(unmerged(file))throw new HarnessError('CONFLICTED_PATH','Resolve the conflict in this file first.');
   // Git links (submodule entries) are never restorable one-file writes.
   // Literal pathspecs: Git treats '[]*?' as globs, which would let one row's
   // discard rewrite unrelated matching files the backup never covered.
@@ -619,7 +624,7 @@ export class ProjectTools{
  terminalDirectoryStamp(_projectId:string,binding:{project:ProjectSummary;workspace?:WorkspaceBinding}):string{
   return this.filesBindingId(binding);
  }
- async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await realpath(target);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async manifest=>{const entry=manifest.find(item=>item.path===target),data=await readBoundFile(target,1024*1024,entry?{dev:entry.dev,ino:entry.ino,size:entry.size}:undefined),binary=data.includes(0),result:{text:string|null;binary:boolean;sha256:string;bindingId:string;edit?:ManualEditFileStateV1}={text:binary?null:data.toString('utf8'),binary,sha256:hash(data),bindingId};if(capabilityEnabled('workspace.manualEditV1'))result.edit=manualEditState(relativePath,data,binary);return result;});}
+ async file(projectId:string,threadId:string|undefined,relativePath:string){const admitted=await this.binding(projectId,threadId),path=admitted.path,target=join(path,pathName.parse(relativePath)),resolved=await presentPath(target,relativePath);if(!inside(path,resolved)||gitSegment(relative(path,resolved))||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');const bindingId=this.filesBindingId(admitted);return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async manifest=>{const entry=manifest.find(item=>item.path===target),data=await readBoundFile(target,1024*1024,entry?{dev:entry.dev,ino:entry.ino,size:entry.size}:undefined).catch(tooBig),binary=data.includes(0),result:{text:string|null;binary:boolean;sha256:string;bindingId:string;edit?:ManualEditFileStateV1}={text:binary?null:data.toString('utf8'),binary,sha256:hash(data),bindingId};if(capabilityEnabled('workspace.manualEditV1'))result.edit=manualEditState(relativePath,data,binary);return result;});}
  // Manual edit save (issue #1344): SHA-256 precondition + guarded atomic replace.
  // Mirrors the file.replace write sequence in packages/capabilities/index.ts.
  async saveFile(projectId:string,threadId:string|undefined,relativePath:string,text:string,expectedSha256:string,preWrite?:(preimage:Buffer,identity:Identity)=>Promise<void>){
@@ -650,7 +655,7 @@ export class ProjectTools{
   const type=IMAGE_TYPES[extname(relativePath).toLowerCase()];if(!type)throw new HarnessError('INVALID_INPUT','This file type has no image preview.');
   const{path}=await this.binding(projectId,threadId),root=resolve(path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
   if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
-  const resolved=await realpath(target),resolvedOffset=relative(root,resolved);if(!inside(path,resolved)||resolvedOffset==='..'||resolvedOffset.startsWith('..'+sep)||isAbsolute(resolvedOffset)||gitSegment(resolvedOffset)||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  const resolved=await presentPath(target,relativePath),resolvedOffset=relative(root,resolved);if(!inside(path,resolved)||resolvedOffset==='..'||resolvedOffset.startsWith('..'+sep)||isAbsolute(resolvedOffset)||gitSegment(resolvedOffset)||gitSegment(relativePath))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
   return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{const data=await readBoundFile(target,10*1024*1024);if(!type.signature(data))throw new HarnessError('UNSUPPORTED','This file is not a valid '+type.label+' image.');const ext=extname(relativePath).toLowerCase(),dimensions=sniffImageDimensions(ext,data);if(!dimensions&&ext!=='.svg')throw new HarnessError('UNSUPPORTED','The dimensions of this image could not be verified for safe decoding.');if(dimensions&&(dimensions.width>16384||dimensions.height>16384||dimensions.width*dimensions.height>64000000))throw new HarnessError('RESOURCE_LIMIT','This image is too large to decode safely.');if(dimensions&&dimensions.animated&&ext==='.png')throw new HarnessError('UNSUPPORTED','Animated PNG images are not previewed.');return{bytes:data,mime:type.mime,sha256:hash(data)};});
  }
  /** Desktop reveal/open resolves a real file or directory under the selected working copy. */

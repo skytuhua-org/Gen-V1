@@ -22,7 +22,7 @@ async function panel(page:import('@playwright/test').Page,theme='dark'){
  await page.route('**/api/projects/project-one/pull-requests/12/failures?*',route=>route.fulfill({json:report([job('101','lint'),job('103','retention')])}));
  await page.goto('/shared-panels-check?project=1&pr-panels=pull-request');
  const region=page.getByRole('region',{name:'first PR panel'});
- await expect(region.locator('.pr-review')).toContainText('#12 PR 12');
+ await expect(region.locator('.pr-toolbar-number')).toHaveText('#12');await expect(region.locator('.pr-summary-title')).toHaveText('PR 12');
  return region;
 }
 

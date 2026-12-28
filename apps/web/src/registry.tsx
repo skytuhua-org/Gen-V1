@@ -1,8 +1,10 @@
 import {ArtifactImage} from './ArtifactImage';
-import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useRef, useState, useEffect } from 'react';
+import { Children, createContext, lazy, Suspense, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useEffect } from 'react';
 import { useStateStore, type ComponentRegistry, type ComponentRenderProps } from '@json-render/react';
 import { ExternalLink, FileText, CornerDownLeft, LoaderCircle } from 'lucide-react';
-import { Markdown } from './Markdown';
+import { Markdown, WebImageLink } from './Markdown';
+import { axisNumber, axisTicks, chartNumber, chartValue } from './chart-scale';
+import { lcs } from './intraline-diff';
 import {splitDiffLines} from './diff-line-kind';
 import { ArtifactTitle, ChoiceList, Status, Steps } from './task-interface';
 export { ArtifactTitle } from './task-interface';
@@ -28,6 +30,7 @@ import { Disclosure } from './TaskDisclosure';
 import { animateTask } from './task-motion';
 import { readMotionPolicy } from './motion-policy';
 import { Table } from './TaskTable';
+import { numberText } from './task-table-model';
 import { tabStateData } from '../../../packages/ui-catalog/workflow';
 import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
 import { Select as ShellSelect } from '../../../packages/ui-shell/Select';
@@ -231,12 +234,19 @@ function Chart({ element: { props } }: ComponentRenderProps) {
   const data = list(useData(props) ?? props.data);
   const xKey = string(props.xKey, 'label'), yKey = string(props.yKey, 'value');
   const titleText = string(props.title);
-  const values = data.map(row => {
-    try {
-      const value = Number(obj(row)[yKey]);
-      return Number.isFinite(value) ? value : 0;
-    } catch { return 0; }
-  });
+  const values = data.map(row => chartValue(obj(row)[yKey])), known = values.filter(value => value !== null);
+  const frame = useRef<HTMLElement>(null), [width, setWidth] = useState(600);
+  useLayoutEffect(() => {
+    const node = frame.current;
+    if (!node) return;
+    const measure = () => setWidth(node.clientWidth || 600);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  // The drawing is 600 units wide and scales with its place; its text stays readable.
+  const font = Math.round(Math.max(11.5, 11.5 * 600 / width) * 10) / 10, letter = font * .58;
   const truncate = (value: string, max: number) => value.length > max ? `${value.slice(0, max - 1)}…` : value;
   const line = props.kind === 'line' || props.kind === 'scatter';
   // Normalize an overflowing signed range before subtraction. Ordinary ranges
@@ -248,51 +258,58 @@ function Chart({ element: { props } }: ComponentRenderProps) {
     const scale = Math.max(Math.abs(minimum), Math.abs(maximum));
     return (value / scale - minimum / scale) / (maximum / scale - minimum / scale);
   };
-  const yMin = values.reduce((minimum, value) => Math.min(minimum, value), 0);
-  const yMax = values.reduce((maximum, value) => Math.max(maximum, value), 0);
-  const numericXs = data.map(row => obj(row)[xKey]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
-  const numericX = props.kind === 'scatter' && numericXs.length === data.length;
-  const xMin = numericXs.reduce((minimum, value) => Math.min(minimum, value), Infinity);
-  const xMax = numericXs.reduce((maximum, value) => Math.max(maximum, value), -Infinity);
-  const points = values.map((value, i) => ({
-    x: values.length === 1 ? 300 : 30 + (numericX ? fraction(numericXs[i]!, xMin, xMax) : i / (values.length - 1)) * 540,
-    y: yMin === yMax ? 120 : 210 - fraction(value, yMin, yMax) * 180,
-  }));
-  const labelStep = Math.max(1, Math.ceil(values.length / 8));
-  const barTrackLeft = 148, barTrackWidth = 372, barHeight = Math.max(44, data.length * 36);
-  const zeroX = yMin < 0 && yMax > 0 ? barTrackLeft + fraction(0, yMin, yMax) * barTrackWidth : yMax <= 0 && yMin < 0 ? barTrackLeft + barTrackWidth : barTrackLeft;
-  const barScale = Math.max(Math.abs(yMin), Math.abs(yMax)) || 1;
-  return <figure className="chart">
+  const names = data.map(row => display(obj(row)[xKey]));
+  const drawing = () => {
+    if (!line) {
+      const texts = values.map(value => value === null ? '—' : chartNumber(value)), row = Math.max(36, font * 2.2), middle = row / 2 + font * .35;
+      const left = 148, right = 600 - Math.max(...texts.map(text => text.length)) * letter - 12;
+      const low = known.reduce((a, b) => Math.min(a, b), 0), high = known.reduce((a, b) => Math.max(a, b), 0);
+      const place = (value: number) => low === high ? left : left + fraction(value, low, high) * (right - left);
+      const zero = place(0);
+      return <svg role="img" aria-label={titleText || 'Data chart'} viewBox={`0 0 600 ${Math.max(44, data.length * row)}`}>
+        <title>{titleText || 'Data chart'}</title>
+        {low < 0 && <line className="chart-zero" x1={zero} y1="0" x2={zero} y2={data.length * row} />}
+        {values.map((value, i) => <g key={i} transform={`translate(0,${i * row})`}>
+          <text x="0" y={middle} fontSize={font}><title>{names[i]}</title>{truncate(names[i]!, Math.floor((left - 8) / letter))}</text>
+          {value !== null && <rect x={Math.min(zero, place(value))} y={(row - 21) / 2} width={Math.abs(place(value) - zero)} height="21" rx="3"><title>{names[i]}: {texts[i]}</title></rect>}
+          <text x="600" y={middle} textAnchor="end" fontSize={font}>{texts[i]}</text>
+        </g>)}
+      </svg>;
+    }
+    const ticks = axisTicks(known), left = Math.max(...ticks.map(tick => axisNumber(tick).length)) * letter + 12, right = 590, top = font * .7, bottom = 244 - font * 1.6;
+    const numericXs = data.map(row => obj(row)[xKey]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+    const numericX = props.kind === 'scatter' && numericXs.length === data.length;
+    const xMin = numericXs.reduce((a, b) => Math.min(a, b), Infinity), xMax = numericXs.reduce((a, b) => Math.max(a, b), -Infinity);
+    const across = (i: number) => left + (values.length === 1 ? .5 : numericX ? fraction(numericXs[i]!, xMin, xMax) : i / (values.length - 1)) * (right - left);
+    const up = (value: number) => bottom - fraction(value, ticks[0]!, ticks.at(-1)!) * (bottom - top);
+    // A missing value breaks the line instead of drawing it through zero.
+    const parts: string[][] = [[]];
+    values.forEach((value, i) => { if (value === null) parts.push([]); else parts.at(-1)!.push(`${across(i)},${up(value)}`); });
+    // The first and last names always show; the others only where they fit.
+    const last = values.length - 1, shown = names.map(name => truncate(name, 14)), step = Math.max(1, Math.ceil((Math.max(...shown.map(name => name.length)) * letter + 10) * values.length / (right - left)));
+    const span = (i: number): [number, number] => { const size = shown[i]!.length * letter, x = across(i); return last === 0 ? [x - size / 2, x + size / 2] : i === 0 ? [x, x + size] : i === last ? [x - size, x] : [x - size / 2, x + size / 2]; };
+    const taken: [number, number][] = [], labels: number[] = [];
+    for (const i of [0, last, ...names.keys()]) {
+      if (labels.includes(i) || i !== 0 && i !== last && i % step) continue;
+      const [from, to] = span(i);
+      if (taken.some(([start, end]) => from < end + 8 && to > start - 8)) continue;
+      taken.push([from, to]); labels.push(i);
+    }
+    return <svg role="img" aria-label={titleText || 'Data chart'} viewBox="0 0 600 250">
+      <title>{titleText || 'Data chart'}</title>
+      {ticks.map(tick => <g key={tick} className="chart-tick">
+        <line className={tick === 0 ? 'chart-zero' : undefined} x1={left} y1={up(tick)} x2={right} y2={up(tick)} />
+        <text x={left - 8} y={up(tick) + font * .35} textAnchor="end" fontSize={font}>{axisNumber(tick)}</text>
+      </g>)}
+      {props.kind === 'line' && parts.filter(part => part.length > 1).map((part, i) => <polyline key={i} fill="none" strokeWidth="2" points={part.join(' ')} />)}
+      {values.map((value, i) => value !== null && <circle key={i} cx={across(i)} cy={up(value)} r={props.kind === 'line' && values.length > 60 ? 1.5 : 4}><title>{names[i]}: {chartNumber(value)}</title></circle>)}
+      {labels.map(i => <text key={i} className="chart-name" x={across(i)} y="244" textAnchor={last === 0 ? 'middle' : i === 0 ? 'start' : i === last ? 'end' : 'middle'} fontSize={font}><title>{names[i]}</title>{shown[i]}</text>)}
+    </svg>;
+  };
+  return <figure className="chart" ref={frame}>
     {titleText && titleText !== artifactTitle ? <figcaption>{titleText}</figcaption> : null}
     {!data.length ? <p className="muted">No data yet.</p> : <>
-      <svg role="img" aria-label={titleText || 'Data chart'} viewBox={`0 0 600 ${line ? 250 : barHeight}`}>
-        <title>{titleText || 'Data chart'}</title>
-        {line ? <>
-          <line x1="25" y1="215" x2="580" y2="215" stroke="var(--border)" />
-          {props.kind === 'line' && values.length > 1 && <polyline fill="none" stroke="var(--accent)" strokeWidth="2" points={points.map(point => `${point.x},${point.y}`).join(' ')} />}
-          {values.map((value, i) => {
-            const rawLabel = display(obj(data[i])[xKey]);
-            const showLabel = values.length <= 10 || i === 0 || i === values.length - 1 || i % labelStep === 0;
-            const anchor = values.length === 1 ? 'middle' : i === 0 ? 'start' : i === values.length - 1 ? 'end' : 'middle';
-            return <g key={i}>
-              <circle cx={points[i]!.x} cy={points[i]!.y} r="4" fill="var(--accent)"><title>{rawLabel}: {value}</title></circle>
-              {showLabel && <text x={points[i]!.x} y="237" textAnchor={anchor} fill="currentColor" fontSize="10"><title>{rawLabel}</title>{truncate(rawLabel, 14)}</text>}
-            </g>;
-          })}
-        </> : <>
-          {yMin < 0 && <line x1={zeroX} y1="0" x2={zeroX} y2={barHeight} stroke="var(--border)" />}
-          {data.map((row, i) => {
-            const rawLabel = display(obj(row)[xKey]), value = values[i]!;
-            const endX = yMin < 0 && yMax > 0 ? barTrackLeft + fraction(value, yMin, yMax) * barTrackWidth : value < 0 ? zeroX - Math.abs(value) / barScale * barTrackWidth : zeroX + Math.abs(value) / barScale * barTrackWidth;
-            const x = Math.min(zeroX, endX), width = Math.max(0, Math.abs(endX - zeroX));
-            return <g key={i} transform={`translate(0,${i * 36})`}>
-              <text x="0" y="23" fill="currentColor" fontSize="12"><title>{rawLabel}</title>{truncate(rawLabel, 16)}</text>
-              <rect x={x} y="7" width={width} height="21" rx="3" fill={'var(--accent)'}><title>{rawLabel}: {value}</title></rect>
-              <text x="530" y="23" fill="currentColor" fontSize="12">{value}</text>
-            </g>;
-          })}
-        </>}
-      </svg>
+      {known.length ? drawing() : <p className="muted">There are no numbers to draw.</p>}
       <details><summary>View chart data</summary><pre>{JSON.stringify(data, null, 2)}</pre></details>
     </>}
   </figure>;
@@ -315,13 +332,26 @@ function Code({ element: { props } }: ComponentRenderProps) {
   return <figure className="code-block">{title && title !== artifactTitle ? <figcaption>{title}</figcaption> : null}<pre><code>{typeof data === 'string' ? data : string(props.code, string(props.content, data ? display(data) : ''))}</code></pre></figure>;
 }
 const artifactDiffClass = {context:'',add:'added',remove:'removed',header:'diff-header',hunk:'diff-hunk'};
+/** Only lines that differ are marked; without this every line of a before and after would be. */
+function pairLines(before: string, after: string): { text: string; kind: 'context' | 'add' | 'remove' }[] {
+  const split = (text: string) => text ? text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : [], old = split(before), next = split(after);
+  const rows: ReturnType<typeof pairLines> = [];
+  let i = 0, j = 0;
+  for (const [a, b] of [...(lcs(old, next, (x, y) => x === y, 4_000_000) ?? []), [old.length, next.length]] as [number, number][]) {
+    while (i < a) rows.push({ text: `- ${old[i++]}`, kind: 'remove' });
+    while (j < b) rows.push({ text: `+ ${next[j++]}`, kind: 'add' });
+    if (a < old.length) { rows.push({ text: `  ${old[a]}`, kind: 'context' }); i++; j++; }
+  }
+  return rows;
+}
 function Diff({ element: { props } }: ComponentRenderProps) {
   const data = useData(props);
   const pair = data && typeof data === 'object' ? obj(data) : props;
-  const code = typeof data === 'string' ? data : typeof pair.before === 'string' || typeof pair.after === 'string'
-    ? [...string(pair.before).split('\n').map(line => `- ${line}`), ...string(pair.after).split('\n').map(line => `+ ${line}`)].join('\n')
+  const patch = typeof data === 'string' ? data : typeof pair.before === 'string' || typeof pair.after === 'string' ? undefined
     : string(pair.diff, string(pair.content, string(props.diff, string(props.content))));
-  return <pre className="diff">{splitDiffLines(code).map((line, index) => <span key={index} className={artifactDiffClass[line.kind]}>{line.text || ' '}</span>)}</pre>;
+  const before = string(pair.before), after = string(pair.after);
+  const lines = useMemo(() => patch === undefined ? pairLines(before, after) : splitDiffLines(patch), [patch, before, after]);
+  return <pre className="diff">{lines.map((line, index) => <span key={index} className={artifactDiffClass[line.kind]}>{line.text || ' '}</span>)}</pre>;
 }
 function Document({ element: { props }, children }: ComponentRenderProps) {
   const artifactTitle = useContext(ArtifactTitle), store = useStateStore(), data = useData(props), title = string(props.title);
@@ -336,7 +366,7 @@ function Progress({ element: { props } }: ComponentRenderProps) {
   const numeric = typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
   const hasValue = Number.isFinite(numeric) && numeric >= 0;
   const rawMax = Number(props.max), max = Number.isFinite(rawMax) && rawMax > 0 ? rawMax : 100;
-  return <div className="surface-progress"><div><span>{string(props.label)}</span>{hasValue && <span className="surface-progress-value">{numeric} / {max}</span>}</div><progress aria-label={string(props.label, 'Progress')} value={hasValue ? Math.min(numeric, max) : undefined} max={max} /></div>;
+  return <div className="surface-progress"><div><span>{string(props.label)}</span><span className="surface-progress-value">{hasValue ? `${numeric} / ${max}` : 'Not known yet'}</span></div>{hasValue && <progress aria-label={string(props.label, 'Progress')} value={Math.min(numeric, max)} max={max} />}</div>;
 }
 const timelineStatusKind:Record<string,StatusKind>={...operationStatusKind,pending:'pending',working:'running',completed:'success',success:'success',error:'error',stopped:'neutral','needs-input':'pending',awaiting_input:'pending'};
 function Timeline({ element: { props } }: ComponentRenderProps) {
@@ -345,7 +375,7 @@ function Timeline({ element: { props } }: ComponentRenderProps) {
   return <ol className="timeline">{items.map((entry, i) => {
     const item = obj(entry), status = string(item.status), tone = Object.hasOwn(timelineStatusKind, status) ? timelineStatusKind[status] : 'neutral';
     const body = item.description ?? item.detail;
-    return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{body != null && body !== '' ? <p>{display(body)}</p> : null}</div><small>{string(item.time, status.charAt(0).toUpperCase() + status.slice(1).replaceAll('_', ' '))}</small></li>;
+    return <li key={i}><span className={`timeline-dot status-${tone}`} /><div><strong>{string(item.title, string(item.label))}</strong>{body != null && body !== '' ? <p>{display(body)}</p> : null}</div><small>{string(item.time, status.charAt(0).toUpperCase() + status.slice(1).replace(/[-_]/g, ' '))}</small></li>;
   })}</ol>;
 }
 function Tabs({ element: { props }, children, bindings }: ComponentRenderProps) {
@@ -537,8 +567,8 @@ function Form({ element: { props }, children }: ComponentRenderProps) {
   }}>{props.title && props.title !== artifactTitle ? <h3>{string(props.title)}</h3> : null}<FormBusy.Provider value={submission.busy}>{children}</FormBusy.Provider><button ref={button} type="submit" className="widget-action-trigger primary" title={label} disabled={disabled} aria-disabled={disabled} aria-busy={submission.busy || undefined} aria-describedby={unmet ? hintId : undefined}>{submission.busy && <LoaderCircle className="form-submit-spinner ui-spinner" size={14} aria-hidden="true" />}<span className="form-submit-label">{submission.busy ? 'Saving…' : label}</span><ActionIndicator state={submission.busy ? 'idle' : submission.indicator} idleIcon={<CornerDownLeft className="form-submit-icon" size={15} aria-hidden="true" />} /></button>{unmet && !submission.busy && <span id={hintId} className="form-submit-hint">{unmet}</span>}<SubmissionFeedback submission={submission} retry={retry} errorRef={errorRef} focusSuccessor={button} /></form>;
 }
 function BoundMarkdown({ element: { props } }: ComponentRenderProps) { const data = useData(props); return <Markdown text={string(props.text, string(data))} animate />; }
-function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? value.toLocaleString(undefined, { maximumSignificantDigits: 21 }) : display(value)}{props.unit && value != null ? ` ${string(props.unit)}` : ''}</strong></div>; }
-function Image({ element: { props } }: ComponentRenderProps) { if (typeof props.resourceId === 'string') return <ArtifactImage key={props.resourceId} resourceId={props.resourceId} alt={string(props.alt)} />; const src = /^https?:\/\//.test(string(props.src)) ? string(props.src) : undefined; return src ? <img className="surface-image" src={src} alt={string(props.alt)} loading="lazy" referrerPolicy="no-referrer" /> : <p className="muted">This image is not available.</p>; }
+function Metric({ element: { props } }: ComponentRenderProps) { const data = useData(props), value = data ?? props.value; return <div className="surface-metric"><span className="muted">{string(props.label)}</span><strong>{typeof value === 'number' ? numberText(value) : display(value)}{props.unit && value != null ? ` ${string(props.unit)}` : ''}</strong></div>; }
+function Image({ element: { props } }: ComponentRenderProps) { if (typeof props.resourceId === 'string') return <ArtifactImage key={props.resourceId} resourceId={props.resourceId} alt={string(props.alt)} />; return typeof props.src === 'string' && /^https?:\/\//.test(props.src) ? <p><WebImageLink target={props.src} alt={string(props.alt)} /></p> : <p className="muted">This image is not available.</p>; }
 
 export const registry: ComponentRegistry = {
   ...SOFTWARE_REGISTRY,

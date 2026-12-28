@@ -105,8 +105,7 @@ test("markdown line reveals open in source mode with the line highlighted", asyn
 	const { open } = await fixture(page, "?refs&reply=" + encodeURIComponent("See `src/readme-copy.md:2`."));
 	await open();
 	await link(page, "Open src/readme-copy.md at line 2 in Files").click();
-	await expect(page.getByRole("button", { name: "Source", exact: true })).toHaveAttribute("aria-pressed", "true");
-	await expect(page.getByRole("button", { name: "Preview", exact: true })).toHaveAttribute("aria-pressed", "false");
+	await expect(page.getByRole("button", { name: "Preview Markdown", exact: true })).toHaveAttribute("aria-pressed", "true");
 	await expect(page.locator("mark.files-reveal-line", { hasText: "line2" })).toBeVisible();
 	await expect(page.locator(".files-message", { hasText: "Line 2" })).toBeVisible();
 });
@@ -172,7 +171,7 @@ test("reveals deliver only to the targeted panel", async ({ page }) => {
 	await link(page, "Open src/a.ts at line 3 in Files").click();
 	const surfaces = page.locator(".files-surface");
 	await expect(surfaces.nth(1).locator(".files-message", { hasText: "Line 3" })).toBeVisible();
-	await expect(surfaces.nth(0)).toContainText("Choose a file");
+	await expect(surfaces.nth(0)).toHaveAttribute("data-has-selection", "false");
 });
 
 test("reduced motion drops the reveal pulse", async ({ page }) => {

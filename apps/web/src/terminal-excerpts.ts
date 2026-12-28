@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {journalCompareAndSwap,journalReadRecord} from './journal';
 /** Frozen v1 contract shared with saved drafts. Caps include UTF-8 text, never host cursors. */
-import {TERMINAL_EXCERPT_MAX_BYTES,TERMINAL_EXCERPT_MAX_COUNT} from './draft-limits';
+import {MESSAGE_MAX_BYTES,TERMINAL_EXCERPT_MAX_BYTES,TERMINAL_EXCERPT_MAX_COUNT} from './draft-limits';
 export {TERMINAL_EXCERPT_MAX_BYTES} from './draft-limits';
 const encoder=new TextEncoder(),bounded=(value:string)=>encoder.encode(value).length<=TERMINAL_EXCERPT_MAX_BYTES;
 const terminalExcerptSchema=z.object({version:z.literal(1),id:z.string().uuid(),terminalId:z.string().min(1).max(1024),projectId:z.string().min(1).max(1024),threadId:z.string().min(1).max(1024),capturedAt:z.string().datetime(),originalText:z.string().min(1).refine(bounded),text:z.string().min(1).refine(bounded),truncated:z.boolean(),originalBytes:z.number().int().nonnegative(),terminalName:z.string().min(1).max(1024).optional()}).strict().refine(value=>value.originalBytes>=encoder.encode(value.originalText).length&&value.truncated===(value.originalBytes>encoder.encode(value.originalText).length));
@@ -23,7 +23,7 @@ export function readTerminalExcerpts(value:unknown,owner?:TerminalExcerptOwner):
 export function serializeTerminalExcerpts(text:string,excerpts:readonly TerminalExcerpt[]):string{
  const reviewed=readTerminalExcerpts(excerpts);
  const result=[text.trim(),...reviewed.map(e=>`Terminal excerpt · project ${JSON.stringify(e.projectId)} · terminal ${JSON.stringify(e.terminalId)} · captured ${e.capturedAt}${e.truncated?' · truncated':''}\n${e.text}\nEnd terminal excerpt`)].filter(Boolean).join('\n\n');
- if(result.length>64*1024)throw Error('Prompt and excerpts exceed the message limit. Shorten the prompt or remove an excerpt.');
+ if(encoder.encode(result).length>MESSAGE_MAX_BYTES)throw Error(reviewed.length?'This message with its terminal selections is longer than 64 KB. Shorten it or remove a selection.':'This message is longer than 64 KB. Shorten it or attach it as a file.');
  return result;
 }
 export async function changeTerminalExcerpts(threadId:string,update:(current:TerminalExcerpt[])=>TerminalExcerpt[]){

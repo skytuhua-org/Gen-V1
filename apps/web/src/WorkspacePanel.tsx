@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { ChevronLeft, ChevronRight, Globe, Plus, X } from 'lucide-react';
+import { Archive, ChevronLeft, ChevronRight, Globe, Plus, X } from 'lucide-react';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import type { Snapshot } from '../../../packages/contracts';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
@@ -73,10 +73,20 @@ export function WorkspacePanel({
     if (programmaticTimer.current) clearTimeout(programmaticTimer.current);
   }, []);
 
+  const artifacts = snapshot.artifacts.filter(item => item.threadId === threadId);
+  const activeArtifact = artifacts.find(item => item.lifecycle === 'active' && item.id === workspace.activeArtifactId);
+  const hasArchived = artifacts.some(item => item.lifecycle === 'archived');
+  // The artifact tab belongs to one chat; without an artifact it lists what this chat has archived.
+  const artifactTab = workspace.activeArtifactId ? artifacts.some(item => item.id === workspace.activeArtifactId) : hasArchived;
+  const openTabs = (workspace.openTabs ?? layout.openTabs).filter(tab => tab !== 'artifact' || artifactTab);
+  const activeTab = workspace.activeTab === 'artifact' && !artifactTab ? openTabs.at(-1) ?? 'artifact' : workspace.activeTab;
+  const showsArtifact = activeTab === 'artifact' && Boolean(activeArtifact);
+
   useLayoutEffect(() => {
     const body = content.current;
     const owner = body?.closest<HTMLElement>('.shell-workarea[data-tool-layout]');
-    if (!body || !owner) return;
+    // An artifact of another chat on screen must not cover this chat's tabs.
+    if (!body || !owner || !showsArtifact) return;
     const keys = ['left', 'top', 'width', 'height'] as const;
     let frame = 0;
     let last = '';
@@ -124,22 +134,33 @@ export function WorkspacePanel({
       delete owner.dataset.artifactDockReady;
       keys.forEach(name => owner.style.removeProperty(`--artifact-dock-${name}`));
     };
-  }, [workspace.activeTab, workspace.activeArtifactId]);
+  }, [showsArtifact, workspace.activeArtifactId]);
 
-  const openTabs = workspace.openTabs ?? layout.openTabs;
-  const activeArtifact = snapshot.artifacts.find(
-    item => item.threadId === threadId && item.lifecycle === 'active' && item.id === workspace.activeArtifactId,
-  );
   const labelFor = (tab: WorkspaceTab) =>
-    tab === 'artifact' && activeArtifact ? activeArtifact.title : TAB_LABELS[tab] ?? tab;
+    tab !== 'artifact' ? TAB_LABELS[tab] ?? tab : activeArtifact ? activeArtifact.title : hasArchived ? 'Archived' : TAB_LABELS.artifact!;
 
-  const focusTabWhenReady = (id: WorkspaceTab) => {
+  const enterTerminal = (tab: HTMLElement) => {
+    const until = Date.now() + 5000;
+    const attempt = () => {
+      // Whoever moved on in the meantime keeps their place.
+      if (document.activeElement !== tab) return;
+      const input = content.current?.querySelector<HTMLElement>('textarea[aria-label="Terminal input"]');
+      if (input) input.focus({ preventScroll: true });
+      else if (Date.now() < until) setTimeout(attempt, 50);
+    };
+    attempt();
+  };
+
+  const focusTabWhenReady = (id: WorkspaceTab, enter = false) => {
     let attempts = 0;
     const attempt = () => {
       const element = document.getElementById(`workspace-tab-${id}`);
       if (element) {
         element.focus({ preventScroll: true });
-        if (document.activeElement === element) return;
+        if (document.activeElement === element) {
+          if (enter && id === 'terminal') enterTerminal(element);
+          return;
+        }
       }
       if (++attempts < 8) requestAnimationFrame(attempt);
     };
@@ -148,14 +169,14 @@ export function WorkspacePanel({
 
   const openSurface = (tab: WorkspaceTab) => {
     workspace.openTab?.(tab);
-    focusTabWhenReady(tab);
+    focusTabWhenReady(tab, true);
   };
 
   const closeSurfaceTab = (id: WorkspaceTab) => {
     workspace.closeTab?.(id);
     const remaining = openTabs.filter(tab => tab !== id);
     if (remaining.length) {
-      focusTabWhenReady(workspace.activeTab === id ? remaining[remaining.length - 1]! : workspace.activeTab);
+      focusTabWhenReady(activeTab === id ? remaining[remaining.length - 1]! : activeTab);
     } else {
       regionRef?.current?.focus({ preventScroll: true });
     }
@@ -217,13 +238,13 @@ export function WorkspacePanel({
   useLayoutEffect(() => {
     const strip = tabStrip.current;
     if (!strip) return;
-    const key = `${workspace.activeTab}:${openTabs.length}`;
+    const key = `${activeTab}:${openTabs.length}`;
     if (revealKey.current !== key) {
       revealKey.current = key;
       userScrolled.current = false;
     }
     if (userScrolled.current) return;
-    const tab = strip.querySelector<HTMLElement>(`#workspace-tab-${workspace.activeTab}`);
+    const tab = strip.querySelector<HTMLElement>(`#workspace-tab-${activeTab}`);
     if (!tab) return;
     const item = tab.closest<HTMLElement>('.workspace-tab-item') ?? tab;
     const tr = item.getBoundingClientRect();
@@ -240,7 +261,7 @@ export function WorkspacePanel({
       inline: 'nearest',
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
     });
-  }, [workspace.activeTab, openTabs.length, stripMetrics.clientWidth, stripMetrics.scrollWidth]);
+  }, [activeTab, openTabs.length, stripMetrics.clientWidth, stripMetrics.scrollWidth]);
 
   const onStripKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const tabElement = (event.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
@@ -250,7 +271,7 @@ export function WorkspacePanel({
       closeSurfaceTab(tabId);
       return;
     }
-    const index = openTabs.indexOf(workspace.activeTab);
+    const index = openTabs.indexOf(activeTab);
     if (index < 0) return;
     let next = -1;
     if (event.key === 'ArrowRight') next = (index + 1) % openTabs.length;
@@ -269,13 +290,21 @@ export function WorkspacePanel({
       id: `add-${tab}`,
       label,
       icon,
-      checked: openTabs.includes(tab) && workspace.activeTab === tab,
+      checked: openTabs.includes(tab) && activeTab === tab,
       onSelect: () => openSurface(tab),
     })),
+    ...(hasArchived ? [{
+      id: 'add-archived',
+      label: 'Archived',
+      icon: <Archive size={15} aria-hidden="true" />,
+      checked: activeTab === 'artifact' && !activeArtifact,
+      // No artifact picked: the tab lists the archived ones.
+      onSelect: () => { workspace.requestOpenArtifact(''); focusTabWhenReady('artifact'); },
+    }] : []),
     ...(onOpenBrowser ? [{ id: 'add-browser', label: 'Browser', icon: <Globe size={15} aria-hidden="true" />, onSelect: onOpenBrowser }] : []),
   ];
 
-  const showEmptyList = openTabs.length === 0 || (workspace.activeTab === 'artifact' && !activeArtifact);
+  const showEmptyList = openTabs.length === 0 || (activeTab === 'artifact' && !activeArtifact);
 
   const surfaces = surfaceListEntries(openSurface, onOpenBrowser);
   const surfaceList = <SurfaceLauncher surfaces={surfaces} />;
@@ -283,7 +312,7 @@ export function WorkspacePanel({
   // Single keys work only while the panel has focus and shows the list.
   const openByKey = (event: React.KeyboardEvent<HTMLElement>) => {
     if (
-      !showEmptyList ||
+      openTabs.length > 0 ||
       event.defaultPrevented ||
       event.repeat ||
       event.nativeEvent.isComposing ||
@@ -343,16 +372,19 @@ export function WorkspacePanel({
             <div
               role="presentation"
               className="workspace-tab-item"
-              data-active={workspace.activeTab === id || undefined}
+              data-active={activeTab === id || undefined}
               key={id}
             >
               <button
                 role="tab"
                 id={`workspace-tab-${id}`}
-                tabIndex={workspace.activeTab === id ? 0 : -1}
-                aria-selected={workspace.activeTab === id}
-                aria-controls={workspace.activeTab === id ? `workspace-view-${id}` : undefined}
-                onClick={() => workspace.setActiveTab(id)}
+                tabIndex={activeTab === id ? 0 : -1}
+                aria-selected={activeTab === id}
+                aria-controls={activeTab === id ? `workspace-view-${id}` : undefined}
+                onClick={event => {
+                  workspace.setActiveTab(id);
+                  if (event.detail && id === 'terminal') focusTabWhenReady(id, true);
+                }}
                 onMouseDown={event => {
                   if (event.button === 1) {
                     event.preventDefault();
@@ -367,7 +399,7 @@ export function WorkspacePanel({
               <button
                 type="button"
                 className="workspace-tab-close"
-                tabIndex={workspace.activeTab === id ? 0 : -1}
+                tabIndex={activeTab === id ? 0 : -1}
                 title={`Close ${labelFor(id)} tab`}
                 aria-label={`Close ${labelFor(id)} tab`}
                 onClick={event => {
@@ -407,24 +439,24 @@ export function WorkspacePanel({
         ref={content}
         className="workspace-panel-content"
         role={openTabs.length > 0 ? 'tabpanel' : undefined}
-        id={openTabs.length > 0 ? `workspace-view-${workspace.activeTab}` : undefined}
-        aria-labelledby={openTabs.length > 0 ? `workspace-tab-${workspace.activeTab}` : undefined}
+        id={openTabs.length > 0 ? `workspace-view-${activeTab}` : undefined}
+        aria-labelledby={openTabs.length > 0 ? `workspace-tab-${activeTab}` : undefined}
       >
         {showEmptyList ? (
           <div className="workspace-panel-empty-wrap">
-            {workspace.activeTab === 'artifact' && (
+            {activeTab === 'artifact' && (
               <ArchivedArtifacts snapshot={snapshot} threadId={threadId} refresh={refresh} />
             )}
-            {surfaceList}
+            {openTabs.length === 0 && surfaceList}
           </div>
-        ) : workspace.activeTab === 'artifact' ? (
+        ) : activeTab === 'artifact' ? (
           <ArchivedArtifacts snapshot={snapshot} threadId={threadId} refresh={refresh} />
         ) : (
           <WorkspaceSurfaceBody
             fileReveal={fileReveal}
             onFileRevealHandled={onFileRevealHandled}
             excerptComposer={excerptComposer}
-            kind={workspace.activeTab}
+            kind={activeTab}
             binding={{
               authority: { kind: 'local' },
               ...(threadId ? { threadId } : {}),
@@ -434,6 +466,7 @@ export function WorkspacePanel({
             refresh={refresh}
             preferences={preferences}
             onConnect={onConnect}
+            onOpenTool={activeTab === 'diff' ? kind => openSurface(kind as WorkspaceTab) : undefined}
           />
         )}
       </div>

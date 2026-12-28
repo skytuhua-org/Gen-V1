@@ -52,7 +52,7 @@ async function host(page:Page,fixture?:ConnectionFixture,platform='Linux x86_64'
 
 async function openDialog(page:Page){
   await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();
-  await page.locator('.project-context-card').getByRole('button',{name:'Connect this project to a local folder',exact:true}).click();
+  await page.locator('.project-context-card').getByRole('button',{name:'Choose a project folder',exact:true}).click();
   return page.getByRole('dialog',{name:'Connect project',exact:true});
 }
 
@@ -60,7 +60,7 @@ test('Project overview keyboard traversal enters, exits, and restores without a 
   await host(page);
   const trigger=page.locator('.workspace-overview-trigger');
   await trigger.focus();await page.keyboard.press('Enter');
-  const overview=page.locator('.project-overview-popover'),connect=overview.getByRole('button',{name:'Connect this project to a local folder',exact:true});
+  const overview=page.locator('.project-overview-popover'),connect=overview.getByRole('button',{name:'Choose a project folder',exact:true});
   await expect(overview).toBeVisible();await expect(connect).toBeFocused();
   expect(await overview.evaluate(node=>node.hasAttribute('tabindex'))).toBe(false);
   expect(await trigger.evaluate(node=>node.hasAttribute('aria-haspopup'))).toBe(false);
@@ -83,7 +83,7 @@ test('Project overview pointer opening keeps trigger focus and Tab enters the fi
   await host(page);
   const trigger=page.locator('.workspace-overview-trigger');
   await trigger.click();
-  const overview=page.locator('.project-overview-popover'),connect=overview.getByRole('button',{name:'Connect this project to a local folder',exact:true});
+  const overview=page.locator('.project-overview-popover'),connect=overview.getByRole('button',{name:'Choose a project folder',exact:true});
   await expect(trigger).toBeFocused();await expect(connect).not.toBeFocused();
   await page.keyboard.press('Tab');await expect(connect).toBeFocused();
   await page.keyboard.press('Escape');
@@ -340,7 +340,7 @@ test('Connect project from the picker continues its empty draft into the new pro
   await expect(message).toHaveValue('My unsubmitted draft');
   await expect(message).toBeFocused();
   expect(await message.evaluate((element:HTMLTextAreaElement)=>element.selectionStart)).toBe('My unsubmitted draft'.length);
-  expect(h.commands.filter(command=>command.type==='thread.create')).toHaveLength(1);
+  expect(h.commands.filter(command=>command.type==='thread.create')).toHaveLength(0);
   expect(h.commands.filter(command=>command.type==='message.send')).toHaveLength(0);
 });
 

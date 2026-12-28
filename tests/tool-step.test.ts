@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { groupWorkActivity, stepCounts, stepRows } from '../apps/web/src/WorkActivity';
+import { groupWorkActivity, readSteps, stepCounts, stepRows } from '../apps/web/src/WorkActivity';
 import type { Message, MessageStep } from '../packages/contracts';
 import { savedStep } from '../packages/core/saved-step';
 import { endedStep, toolFailed, toolSteps } from '../packages/runtime-hermes/steps';
@@ -35,6 +35,10 @@ const update = (id: string, content: string, step?: MessageStep): Message => ({ 
 it('shortens the steps of older chats and counts equal steps', () => {
   const old = ['Using a tool.', 'Using a tool.', 'Reading the result.', 'Reading the result.', 'Using a tool.', 'Reading the result.'].map((text, index) => update(String(index), text));
   expect(stepRows(old).map(row => [row.update.id, row.count])).toEqual([['0', 3]]);
+  // Even older chats name the tool and its state.
+  const named = ['plan_update: running', 'plan_update: finished', 'repository_read: running', 'repository_read: finished', 'repository_read: running', 'repository_read: failed', 'ui_present: running'].map((text, index) => update(String(index), text));
+  expect(stepRows(named).map(row => [row.update.content, row.update.step?.state])).toEqual([['Updated the plan', 'done'], ['Used repository read', 'done'], ['Used repository read', 'failed'], ['Used ui present', 'running']]);
+  expect(stepCounts(readSteps(named))).toBe('2 reads, 1 view');
   const read = (id: string, target: string, state: MessageStep['state'] = 'done') => update(id, `Read ${target}`, { kind: 'read', label: 'Read', target, state });
   expect(stepRows([read('a', 'x.ts'), read('b', 'x.ts'), read('c', 'y.ts'), read('d', 'y.ts', 'running')]).map(row => [row.update.id, row.count])).toEqual([['a', 2], ['c', 1], ['d', 1]]);
   // A step that failed never hides behind one that worked.

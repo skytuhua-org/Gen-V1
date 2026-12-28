@@ -1,12 +1,12 @@
 import type { CSSProperties, DragEvent, ReactNode } from 'react';
 import { Bot, Check, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerDownRight, MessageCircle, MessagesSquare, Undo2 } from 'lucide-react';
 import type { ThreadNavigationRow as Thread } from '../../../packages/contracts/shell-read-models';
-import type { UiPreferences } from '../../../packages/contracts/preferences';
+import { fillInk, type UiPreferences } from '../../../packages/contracts/preferences';
 import { displayThreadTitle } from './thread-title';
 import { searchTokens, threadSearchTitleParts } from './thread-search';
 import { projectColor } from './project-colors';
 import { ProviderIcon } from './provider-icons';
-import { isWorking, sidebarStatus, type SidebarDetail, type SidebarStatus } from './sidebar-rows';
+import { isWorking, runFailed, sidebarStatus, type SidebarDetail, type SidebarStatus } from './sidebar-rows';
 
 export const threadAge = (value: string, now: number) => {
   const date = Date.parse(value);
@@ -25,7 +25,7 @@ const STATUS: Record<SidebarStatus, { label: string; icon: ReactNode }> = {
 const threadStatus = (thread: Thread) =>
   thread.status === 'awaiting_input' ? 'Needs you'
     : isWorking(thread) ? 'Working'
-      : thread.status.charAt(0).toUpperCase() + thread.status.slice(1);
+      : runFailed(thread) ? 'Failed' : thread.status.charAt(0).toUpperCase() + thread.status.slice(1);
 
 export const threadRowLabel = (thread: Thread) =>
   `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
@@ -41,7 +41,7 @@ const projectInitials = (name: string) => {
 
 export function ProjectIcon({ project, preferences }: { project: Pick<Thread, 'projectId' | 'projectName'>; preferences: UiPreferences }) {
   const color = projectColor({ kind: 'local' }, project.projectId ?? project.projectName ?? undefined, preferences.projectColors);
-  return <span className="thread-project-icon" style={{ '--project-color': color } as CSSProperties} aria-hidden="true">
+  return <span className="thread-project-icon" style={{ '--project-color': color, '--project-ink': color && fillInk(color) } as CSSProperties} aria-hidden="true">
     {project.projectName?.trim() ? projectInitials(project.projectName) : <MessagesSquare size={11} />}
   </span>;
 }
@@ -53,13 +53,15 @@ const marked = (text: string, search: string) => {
     part.marked ? <mark key={index} className="thread-search-hit">{part.text}</mark> : part.text);
 };
 
-export function SidebarThreadRow({ item, detail, helpers = 0, child, settled, selected, search, now, preferences, shortcut, tabIndex, focused, onFocus, onBlur, onKeyDown, onOpen, onMenu, onPoint, settle, menu, drag }: {
+export function SidebarThreadRow({ item, detail, helpers = 0, child, settled, busy, selected, search, now, preferences, shortcut, tabIndex, focused, onFocus, onBlur, onKeyDown, onOpen, onMenu, onPoint, settle, menu, drag }: {
   item: Thread;
   detail?: SidebarDetail;
   /** Side chats and helpers that belong to this chat. */
   helpers?: number;
   child?: boolean;
   settled?: boolean;
+  /** It works, or one of its helpers does. */
+  busy?: boolean;
   selected: boolean;
   search: string;
   now: number;
@@ -128,8 +130,8 @@ export function SidebarThreadRow({ item, detail, helpers = 0, child, settled, se
           type="button"
           className="sidebar-row-action"
           aria-label={`${settled ? 'Un-settle' : 'Settle'} ${title}`}
-          title={settled ? 'Un-settle thread' : item.runId ? 'Stop the agent before you settle this thread' : 'Settle thread'}
-          disabled={!settled && Boolean(item.runId)}
+          title={settled ? 'Un-settle thread' : busy ? 'Stop the agent before you settle this thread' : 'Settle thread'}
+          disabled={!settled && busy}
           tabIndex={focused ? 0 : -1}
           onClick={settle}
         >

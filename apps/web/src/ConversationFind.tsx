@@ -251,7 +251,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
    <button type="button" className="quiet" aria-label="Next match" disabled={!count} onClick={()=>jump(nextFindIndex(index,1,count))}><ArrowDown size={14}/></button>
    <button type="button" className="quiet" aria-label="Close find" onClick={close}><X size={14}/></button>
   </div>
-  <div className="conversation-find-scope"><Select aria-label="Find scope" value={includeSurfaces?'surfaces':'messages'} onValueChange={value=>setIncludeSurfaces(value==='surfaces')} options={[{value:'surfaces',label:'Messages + surfaces'},{value:'messages',label:'Messages only'}]}/>{onLoadEarlier&&<button className="quiet" type="button" disabled={historyPending||historyLimited} onClick={()=>{onLoadEarlier();input.current?.focus({preventScroll:true});}}>{historyLimited?'History limit reached':historyPending?'Loading older messages…':'Load older messages'}</button>}</div>
+  <div className="conversation-find-scope"><Select aria-label="Find scope" value={includeSurfaces?'surfaces':'messages'} onValueChange={value=>setIncludeSurfaces(value==='surfaces')} options={[{value:'surfaces',label:'Everything'},{value:'messages',label:'Messages only'}]}/>{onLoadEarlier&&<button className="quiet" type="button" disabled={historyPending||historyLimited} onClick={()=>{onLoadEarlier();input.current?.focus({preventScroll:true});}}>{historyLimited?'History limit reached':historyPending?'Loading older messages…':'Load older messages'}</button>}</div>
   {historyError&&<p role="alert">{historyError}</p>}
  </div></div></div>:null;
  return {open:active&&present,trigger:triggerButton,bar};

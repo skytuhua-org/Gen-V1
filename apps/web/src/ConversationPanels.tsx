@@ -14,7 +14,14 @@ import {OperationExecutionReviewPanel} from './OperationExecutionReview';
 import {operationView} from './operation-view';
 import type {SharedAgentComposers} from './agents-workspace/composer';
 
-export const visibleInputRequest = (item: InputRequest, threadId: string | undefined) => item.threadId === threadId && (item.status === 'pending' || (item.status === 'accepted' && Boolean(item.presentation)));
+export const visibleInputRequest = (item: InputRequest, threadId: string | undefined) => item.threadId === threadId && (item.status === 'pending' || item.status === 'accepted');
+/** The answer as the person gave it, with the names of its fields. */
+const answerText = (value: unknown, schema: Record<string, unknown> = {}): string => {
+  if (Array.isArray(value)) return value.map(item => answerText(item)).join(', ');
+  if (!value || typeof value !== 'object') return typeof value === 'boolean' ? value ? 'Yes' : 'No' : String(value ?? '');
+  const fields = (schema.properties ?? {}) as Record<string, Record<string, unknown>>, entries = Object.entries(value as Record<string, unknown>);
+  return entries.length === 1 ? answerText(entries[0]![1]) : entries.map(([name, item]) => `${typeof fields[name]?.title === 'string' ? fields[name].title : name}: ${answerText(item)}`).join(', ');
+};
 /** A question with one short list of answers needs no form: each answer is a button. */
 function singleChoice(schema: Record<string, unknown>): { name?: string; options: unknown[] } | null {
   const properties = schema.properties as Record<string, { enum?: unknown }> | undefined, names = Object.keys(properties ?? {});
@@ -74,6 +81,7 @@ export function InputDecision({ request, refresh, snapshot }: { request: InputRe
     if (pending) wasPending.current = true;
     if (receiptShown && wasPending.current && root.current?.contains(document.activeElement)) receiptHeading.current?.focus({ preventScroll: true });
   }, [receiptShown, submitted, request.status, request.presentation]);
+  if (!request.presentation && request.status === 'accepted') return <div className="decision is-done"><PlanningAnswerReceipt title={request.title} answer={answerText(request.response, request.responseSchema)} state="accepted" /></div>;
   if(request.presentation){
     const answerFor = (response: unknown) => {
       if (typeof response !== 'string' || !response) return null;
@@ -114,7 +122,7 @@ export function OperationDecision({ operation, refresh, owner }: { operation: Op
   const view = operationView(operation), caption = operation.status === 'succeeded' ? view.done : view.title;
   const approve = operation.status === 'prepared' && !operation.approved;
   const reconcile = operation.status === 'unknown';
-  const execute = async (type: string, resolution?: 'failed' | 'cancelled') => { if (type === 'operation.approve' && !trustReady) return; setBusy(true); setError(''); try { const observed = await command(type, { operationId: operation.id, revision: operation.revision, ...(resolution ? { resolution } : {}) }, operation.threadId) as { status?: string } | undefined; if (type === 'operation.reconcile' && !resolution) setUnresolved(observed?.status === 'unknown'); await refresh(); } catch (error) { setError(messageOf(error)); } finally { setBusy(false); } };
+  const execute = async (type: string, resolution?: 'failed' | 'cancelled') => { if (type === 'operation.approve' && !trustReady) return; setBusy(true); setError(''); try { const receipt = await command(type, { operationId: operation.id, revision: operation.revision, ...(resolution ? { resolution } : {}) }, operation.threadId), observed = receipt.result as { status?: string } | undefined; if (type === 'operation.reconcile' && !resolution) setUnresolved(observed?.status === 'unknown'); await refresh(); } catch (error) { setError(messageOf(error)); } finally { setBusy(false); } };
   if (operation.status === 'succeeded' || operation.status === 'failed' || operation.status === 'cancelled') {
     const status = operation.status === 'succeeded' ? 'Succeeded' : operation.status === 'failed' ? 'Failed' : 'Cancelled';
     return <section className="decision is-done operation-outcome" data-operation-id={operation.id} data-operation-status={operation.status} aria-label="Operation outcome"><details className="operation-receipt"><summary>
@@ -153,14 +161,14 @@ export function OperationDecision({ operation, refresh, owner }: { operation: Op
 }
 
 
-export function ResourcePicker({ threadId, close, refresh, opener }: { threadId: string; close: () => void; refresh: () => Promise<void>; opener: HTMLElement | null }) {
+export function ResourcePicker({ threadId, close, refresh, opener }: { threadId: string | (() => Promise<string>); close: () => void; refresh: () => Promise<void>; opener: HTMLElement | null }) {
   useEffect(() => () => { requestAnimationFrame(() => { if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true }); }); }, [opener]);
   const [path, setPath] = useState('');
   const [kind, setKind] = useState('project');
   const [writable, setWritable] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  return <Dialog title="Add a resource" close={close}><p className="muted">Choose a file, folder or database. The agent can use only what you add.</p><form onSubmit={event => { event.preventDefault(); setBusy(true); void command('resource.grant', { path, kind, writable }, threadId).then(async () => { await refresh(); close(); }).catch(error => setError(messageOf(error))).finally(() => setBusy(false)); }}><label className="field">Resource type<Select aria-label="Resource type" value={kind} onValueChange={setKind} options={[{value:"project",label:"Project folder"},{value:"file",label:"File"},{value:"database",label:"SQLite database"},{value:"export",label:"Export folder"}]}/></label><label className="field">Absolute local path<input autoFocus required value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Users\you\Documents\project" /></label><label className="check-field"><input type="checkbox" checked={writable} onChange={event => setWritable(event.target.checked)} />Allow approved changes</label><p className="muted">You still approve every change.</p>{error && <p role="alert" className="error-text">{error}</p>}<footer className="dialog-actions"><button type="button" className="quiet" onClick={close}>Cancel</button><button className="primary" disabled={busy}>{busy ? 'Granting…' : 'Add resource'}</button></footer></form></Dialog>;
+  return <Dialog title="Add a resource" close={close}><p className="muted">Choose a file, folder or database. The agent can use only what you add.</p><form onSubmit={event => { event.preventDefault(); setBusy(true); void Promise.resolve(typeof threadId === 'string' ? threadId : threadId()).then(id => command('resource.grant', { path, kind, writable }, id)).then(async () => { await refresh(); close(); }).catch(error => setError(messageOf(error))).finally(() => setBusy(false)); }}><label className="field">Resource type<Select aria-label="Resource type" value={kind} onValueChange={setKind} options={[{value:"project",label:"Project folder"},{value:"file",label:"File"},{value:"database",label:"SQLite database"},{value:"export",label:"Export folder"}]}/></label><label className="field">Absolute local path<input autoFocus required value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Users\you\Documents\project" /></label><label className="check-field"><input type="checkbox" checked={writable} onChange={event => setWritable(event.target.checked)} />Allow approved changes</label><p className="muted">You still approve every change.</p>{error && <p role="alert" className="error-text">{error}</p>}<footer className="dialog-actions"><button type="button" className="quiet" onClick={close}>Cancel</button><button className="primary" disabled={busy}>{busy ? 'Granting…' : 'Add resource'}</button></footer></form></Dialog>;
 }
 
 

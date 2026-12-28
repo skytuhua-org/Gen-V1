@@ -34,7 +34,7 @@ function Fixture() {
     <ShellSidebar elementRef={sidebar} searchRef={search} mobile={false} open layout={readShellLayout()} preferences={preferences}
       matching={[{ id: 'synthetic-thread', title: 'Existing thread', projectId: 'alpha', projectName: 'Alpha', status: 'ready', epoch: 0, runId: null, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as Thread]}
       loaded creating={false} search="" setSearch={() => {}} close={() => {}} toggleCollapsed={() => {}} setFolded={() => {}} select={() => {}} create={() => setOpen(true)} settings={() => {}} presentation={async () => true} rename={() => {}} settle={() => {}} remove={() => {}} />
-    <ProjectPicker open={open} authority={query.has('plugin') ? plugin : local} projects={projects} selectedProjectId={selected} recentProjectIds={query.has('recent') ? ['beta', 'alpha'] : []}
+    <ProjectPicker open={open} authority={query.has('plugin') ? plugin : local} projects={projects} preferences={preferences} selectedProjectId={selected} recentProjectIds={query.has('recent') ? ['beta', 'alpha'] : []}
       onClose={() => setOpen(false)} onSelect={async (value: ProjectSummary | null) => {
         await new Promise(resolve => setTimeout(resolve, 100));
         if (query.has('fail')) throw Error('Synthetic creation failed');

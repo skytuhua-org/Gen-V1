@@ -1,9 +1,13 @@
-import { Fragment, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { FileReferenceContext, FileReferenceNode } from './FileReference';
 import { findTextReferences, parseCodeSpanReference } from './file-references';
+import {Image as ImageIcon} from 'lucide-react';
 import {CopyButton} from './CopyButton';
+import {openWebLink} from './open-web-link';
+import {toast} from '../../../packages/ui-shell/Toast';
 import {highlightable, parseFenceLanguage} from './code-language';
 import {MarkdownMath,useMathRenderOwner,type MathRenderOwner} from './MarkdownMath';
+import {inlineText,isWebAddress,mendTail,parseInline,type Inline} from './markdown-inline';
 import {admitMath,findDisplayMath,findInlineMath,mathScanAllowed,type MathBudget,type MathSpan} from './markdown-math';
 import type {HighlightParser} from './code-highlight';
 import './markdown.css';
@@ -47,28 +51,47 @@ function inlineCodeRef(content: string, key: number): ReactNode {
 
 type InlineEnhancer=(value:string,keyPrefix:string)=>ReactNode;
 const plainEnhancer:InlineEnhancer=value=>value;
-function inlineBase(text: string, policy?: MarkdownPolicy, enhance:InlineEnhancer=plainEnhancer, codeRef?:(content:string,key:number)=>ReactNode): ReactNode {
-  if (!policy)
-    return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/[^\s)]+|#[^\s)]+)\))/g).map((part, index) => {
-      if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{enhance(part.slice(2, -2),`${index}b`)}</strong>;
-      if (part.startsWith('`') && part.endsWith('`')) { const content = part.slice(1, -1); const refNode = codeRef?.(content, index); if (refNode) return refNode; return <code key={index}>{content}</code>; }
-      const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+|#[^\s)]+)\)$/);
-      if (link) return <a key={index} href={link[2]} target={link[2].startsWith('#') ? undefined : '_blank'} rel="noreferrer">{enhance(link[1]!,`${index}l`)}</a>;
-      return <Fragment key={index}>{enhance(part,`${index}p`)}</Fragment>;
-    });
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`|!\[[^\]]*\]\([^\s)]+\)|\[[^\]]+\]\([^\s)]+\))/g).map((part, index) => {
-    if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{enhance(part.slice(2, -2),`${index}b`)}</strong>;
-    if (part.startsWith('`') && part.endsWith('`')) { const content = part.slice(1, -1); const refNode = codeRef?.(content, index); if (refNode) return refNode; return <code key={index}>{content}</code>; }
-    const image = part.match(/^!\[([^\]]*)\]\(([^\s)]+)\)$/);
-    if (image) return <Fragment key={index}>{policy.image ? policy.image(image[2]!, image[1]!) : part}</Fragment>;
-    const link = part.match(/^\[([^\]]+)\]\(([^\s)]+)\)$/);
-    if (link) {
-      const target = link[2]!;
-      if (/^https?:\/\//i.test(target)) return <a key={index} href={target} target="_blank" rel="noreferrer">{enhance(link[1]!,`${index}l`)}</a>;
-      return <Fragment key={index}>{policy.link ? policy.link(target, link[1]!) : enhance(part,`${index}p`)}</Fragment>;
+interface InlineContext {policy?:MarkdownPolicy;enhance:InlineEnhancer;plain:InlineEnhancer;codeRef?:(content:string,key:number)=>ReactNode;fileRefs:boolean}
+/** A project path as models write it in a link: `./src/a.ts#L12`, `src/a.ts:12`, `docs/GUIDE.md#setup`. */
+const linkedFile=(target:string)=>parseCodeSpanReference(target.replace(/#L(\d{1,7})\S*$/,':$1').replace(/#\S*$/,''));
+const onDesktop=()=>Boolean((globalThis as {harnessDesktop?:{openExternal?:unknown}}).harnessDesktop?.openExternal);
+/** The desktop window refuses new windows, so there a link opens through the bridge. */
+function openLink(event:MouseEvent<HTMLAnchorElement>){
+  if(!onDesktop())return;
+  event.preventDefault();
+  void openWebLink(event.currentTarget.href).catch(()=>toast('The link could not be opened. Copy its address instead.',{tone:'error'}));
+}
+/** A web image is a link, never fetched by itself: its address could carry text out of the chat. */
+export function WebImageLink({target,alt,content}:{target:string;alt:string;content?:ReactNode}){
+  return <a className="markdown-image-link" href={target} target="_blank" rel="noreferrer" title={target} onClick={openLink}><ImageIcon size={14} aria-hidden="true"/>{content??(alt||'Image')}</a>;
+}
+function renderInline(nodes:Inline[],context:InlineContext,keyPrefix=''):ReactNode{
+  const {policy}=context,inLink={...context,enhance:context.plain,codeRef:undefined};
+  return nodes.map((node,index)=>{
+    const key=`${keyPrefix}${index}`;
+    if(typeof node==='string')return <Fragment key={key}>{context.enhance(node,key)}</Fragment>;
+    if(node.type==='code'){const reference=context.codeRef?.(node.text,index);return reference??<code key={key}>{node.text}</code>;}
+    if(node.type==='note')return <sup key={key}>{node.id}</sup>;
+    if(node.type!=='link'&&node.type!=='image'){const Mark=node.type;return <Mark key={key}>{renderInline(node.children,context,`${key}.`)}</Mark>;}
+    // Only when it is shown: it spends the budget of file references.
+    const literal=()=><Fragment key={key}>{context.enhance(node.raw,key)}</Fragment>,label=node.type==='image'?node.alt:inlineText(node.children);
+    if(policy){
+      if(node.type==='image')return policy.image?<Fragment key={key}>{policy.image(node.target,node.alt)}</Fragment>:literal();
+      if(!/^https?:/i.test(node.target))return policy.link?<Fragment key={key}>{policy.link(node.target,label)}</Fragment>:literal();
     }
-    return <Fragment key={index}>{enhance(part,`${index}p`)}</Fragment>;
+    if(node.type==='image'&&/^https?:/i.test(node.target)&&isWebAddress(node.target))return <WebImageLink key={key} target={node.target} alt={label} content={context.plain(label||'Image',key)}/>;
+    // The desktop window opens web pages only, so a mail address stays readable text there.
+    if(node.type==='link'&&/^mailto:/i.test(node.target)&&isWebAddress(node.target)&&onDesktop()){const mail=node.target.slice(7).replace(/\?.*$/,'');return <Fragment key={key}>{context.plain(label.includes(mail)?label:`${label} (${mail})`,key)}</Fragment>;}
+    if(node.type==='link'&&(isWebAddress(node.target)||node.target.startsWith('#')))return <a key={key} href={node.target} target={node.target.startsWith('#')?undefined:'_blank'} rel="noreferrer" onClick={node.target.startsWith('#')?undefined:openLink}>{renderInline(node.children,inLink,`${key}.`)}</a>;
+    const reference=linkedFile(node.target);
+    if(!reference)return literal();
+    if(!context.fileRefs||REF_BUDGET.count>=64)return <span key={key} title={node.target}>{context.plain(label||node.target,key)}</span>;
+    REF_BUDGET.count++;
+    return <span key={key} title={node.target}><FileReferenceNode reference={reference} raw={label||node.target} code={node.type==='link'&&node.children.length===1&&typeof node.children[0]==='object'&&node.children[0].type==='code'}/></span>;
   });
+}
+function inlineBase(text:string,policy:MarkdownPolicy|undefined,fileRefs:boolean,plain:InlineEnhancer=plainEnhancer):ReactNode{
+  return renderInline(parseInline(text),{policy,plain,fileRefs,enhance:fileRefs?(value,key)=>withFileRefs(value,key,plain):plain,codeRef:fileRefs?inlineCodeRef:undefined});
 }
 
 interface MarkdownMathContext {
@@ -85,13 +108,12 @@ function renderMathLeaf(span:MathSpan,context:MarkdownMathContext){
 }
 
 function inline(text:string,policy?:MarkdownPolicy,math?:MarkdownMathContext,fileRefs=false):ReactNode{
- const codeRef=fileRefs?inlineCodeRef:undefined;
- if(!math)return inlineBase(text,policy,fileRefs?(value,key)=>withFileRefs(value,key,plainEnhancer):plainEnhancer,codeRef);
+ if(!math)return inlineBase(text,policy,fileRefs);
  const admitted:MathSpan[]=[];
  for(const span of findInlineMath(text))if(admitMath(span,math.budget))admitted.push(span);
- if(!admitted.length)return inlineBase(text,policy,fileRefs?(value,key)=>withFileRefs(value,key,plainEnhancer):plainEnhancer,codeRef);
+ if(!admitted.length)return inlineBase(text,policy,fileRefs);
  // Mask formulas as private-use sentinel atoms before the deliberately small
- // legacy inline grammar runs. This keeps surrounding emphasis and link labels
+ // inline grammar runs. This keeps surrounding emphasis and link labels
  // intact while the scanner (not regex splitting) decides what is math.
  let codepoint=0xe000,markerStart='';
  do{markerStart=String.fromCharCode(codepoint++);}while(text.includes(markerStart));
@@ -117,7 +139,7 @@ function inline(text:string,policy?:MarkdownPolicy,math?:MarkdownMathContext,fil
   if(offset<value.length)pieces.push(<Fragment key={`${keyPrefix}t${part++}`}>{value.slice(offset)}</Fragment>);
   return pieces.length?pieces:value;
  };
- return inlineBase(masked,policy,fileRefs?(value,key)=>withFileRefs(value,key,enhance):enhance,codeRef);
+ return inlineBase(masked,policy,fileRefs,enhance);
 }
 
 let markdownMathOwnerSequence=0;
@@ -135,8 +157,7 @@ function mathContextOf(base:{enabled:boolean;owner:MathRenderOwner;ownerKey:stri
 export interface ReplyHeading {key:string;level:number;label:string}
 /** Visible text of a heading label, from the same inline grammar the renderer uses. */
 function inlineLabel(text:string):string{
-  const label=text.replaceAll(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/[^\s)]+|#[^\s)]+)\))/g,part=>part.startsWith('**')?part.slice(2,-2):part.startsWith('`')?part.slice(1,-1):(part.match(/^\[([^\]]+)\]\(/)?.[1]??part));
-  return label.replace(/\s+/g,' ').trim()||'Untitled section';
+  return inlineText(parseInline(text)).replace(/\s+/g,' ').trim()||'Untitled section';
 }
 
 type Alignment='left'|'center'|'right'|undefined;
@@ -162,12 +183,28 @@ function tableRow(line:string){
 function tableStart(lines:string[],index:number){
   if(!lines[index]?.includes('|')||!lines[index+1]?.includes('-'))return null;
   const header=tableRow(lines[index]!),separator=tableRow(lines[index+1]!);
-  if(!header.pipes||!header.cells.length||header.cells.length!==separator.cells.length||!separator.cells.every(cell=>/^:?-{3,}:?$/.test(cell)))return null;
+  if(!header.pipes||!header.cells.length||header.cells.length!==separator.cells.length||!separator.cells.every(cell=>/^:?-+:?$/.test(cell))||!separator.pipes&&!separator.cells[0]!.includes('---'))return null;
   return {header:header.cells,oversized:header.cells.length>MAX_TABLE_COLUMNS,align:header.cells.length>MAX_TABLE_COLUMNS?[]:separator.cells.map<Alignment>(cell=>cell.startsWith(':')?cell.endsWith(':')?'center':'left':cell.endsWith(':')?'right':undefined)};
 }
+/** Three or more of one mark alone on a line. */
+const rule=(line:string)=>/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line);
+const quoted=(line:string)=>/^ {0,3}>/.test(line);
+const note=(line:string)=>/^ {0,3}\[\^(\d{1,3})\]:[ \t]*(.*)$/.exec(line);
+const indentOf=(line:string)=>/^[ \t]*/.exec(line)![0].replaceAll('\t','    ').length;
+/** The leading characters that cover `width` columns; with `whole` a tab that reaches further stays out. */
+function indentation(line:string,width:number,whole=false){
+  let index=0,columns=0;
+  while(columns<width&&(line[index]===' '||line[index]==='\t')){const size=line[index]==='\t'?4:1;if(whole&&columns+size>width)break;columns+=size;index++;}
+  return {text:line.slice(0,index),extra:Math.max(0,columns-width)};
+}
+/** Removes up to `width` columns of indentation and keeps every other character. */
+const dedent=(line:string,width:number)=>{const {text,extra}=indentation(line,width);return ' '.repeat(extra)+line.slice(text.length);};
+/** A line of code loses what its fence lost. */
+const dedentCode=(line:string,lost:string,width:number)=>line.slice(line.startsWith(lost)?lost.length:indentation(line,width,true).text.length);
 function marker(line:string){
+  if(rule(line))return null;
   const match=/^([ \t]*)([-+*]|\d{1,9}[.)])[ \t]+(.*)$/.exec(line);
-  return match?{indent:match[1]!.replaceAll('\t','    ').length,ordered:/^\d/.test(match[2]!),start:Number.parseInt(match[2]!,10),text:match[3]!}:null;
+  return match?{indent:indentOf(line),offset:indentOf(line)+match[2]!.length+1,ordered:/^\d/.test(match[2]!),start:Number.parseInt(match[2]!,10),text:match[3]!}:null;
 }
 let highlightModule:typeof import('./code-highlight')|undefined;
 let highlightModulePromise:Promise<typeof import('./code-highlight')>|undefined;
@@ -207,27 +244,37 @@ const fence=(line:string)=>/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
 const numeric=(value:string)=>/^[+\-−]?\d[\d,]*(?:\.\d+)?(?:\s*(?:%|ms|s|bytes?|[kmg]i?b))?$/i.test(value);
 const startsList=(line:string)=>{const item=marker(line);return item!==null&&item.indent<4;};
 
-function list(lines:string[],start:number,key:string,depth=0,policy?:MarkdownPolicy,math?:MarkdownMathContext,fileRefs=false):{node:ReactNode;next:number}{
+interface BlockContext {policy?:MarkdownPolicy;animate:boolean;math?:MarkdownMathContext;fileRefs:boolean;streaming:boolean;tables:{cells:number};depth:number}
+const MAX_DEPTH=12;
+function list(lines:string[],start:number,key:string,context:BlockContext):{node:ReactNode;next:number}{
   const first=marker(lines[start]!)!,items:ReactNode[]=[];let index=start;
   while(index<lines.length){
     const current=marker(lines[index]!);if(!current||current.indent!==first.indent||current.ordered!==first.ordered)break;
-    let text=current.text;const children:ReactNode[]=[];index++;
+    const task=/^\[([ xX])\][ \t]+(.*)$/.exec(current.text),body=[task?task[2]!:current.text];let open='',lost=' '.repeat(current.offset),loose=false;index++;
+    const opening=fence(body[0]!);if(opening)open=opening[1]!;
     while(index<lines.length){
-      const line=lines[index]!,next=marker(line);
+      const line=lines[index]!;
+      if(open){
+        body.push(dedentCode(line,lost,current.offset));index++;
+        if(new RegExp(`^ *${open[0]}{${open.length},}[ \\t]*$`).test(line))open='';
+        continue;
+      }
       if(!line.trim()){
         let after=index+1;while(after<lines.length&&!lines[after]!.trim())after++;
-        const following=marker(lines[after]??'');
-        if(following&&following.indent===first.indent&&following.ordered===first.ordered)index=after;
+        const following=lines[after]??'',item=marker(following);
+        // Text or code indented under the item still belongs to it.
+        if(following&&indentOf(following)>=Math.min(first.indent+2,current.offset)){loose ||= !item;body.push('');index=after;continue;}
+        if(item&&item.indent===first.indent&&item.ordered===first.ordered)index=after;
         break;
       }
-      if(next){
-        if(next.indent<=first.indent)break;
-        if(depth<12){const nested=list(lines,index,`${key}-${items.length}-${children.length}`,depth+1,policy,math,fileRefs);children.push(nested.node);index=nested.next;continue;}
-      }
-      if(heading(line)||fence(line)||tableStart(lines,index))break;
-      text+='\n'+line.trim();index++;
+      const next=marker(line),indent=indentOf(line);
+      if(next?next.indent<=first.indent:indent<=first.indent&&(rule(line)||quoted(line)||note(line)||heading(line)||fence(line)||tableStart(lines,index)))break;
+      const text=dedent(line,current.offset),inner=fence(text);
+      if(inner){open=inner[1]!;lost=indentation(line,current.offset).text;}
+      body.push(text);index++;
     }
-    items.push(<li key={items.length}>{inline(text,policy,math,fileRefs)}{children}</li>);
+    const inside=blocks(body.join('\n'),{...context,depth:context.depth+1,streaming:context.streaming&&index>=lines.length},undefined,`${key}-${items.length}-`,!loose);
+    items.push(<li key={items.length} className={task?'markdown-task':undefined}>{task&&<input type="checkbox" checked={task[1]!==' '} disabled readOnly aria-label={task[1]===' '?'Open':'Done'}/>}{inside}</li>);
   }
   return {node:first.ordered?<ol key={key} className="markdown-list" start={first.start}>{items}</ol>:<ul key={key} className="markdown-list">{items}</ul>,next:index};
 }
@@ -236,19 +283,28 @@ function list(lines:string[],start:number,key:string,depth=0,policy?:MarkdownPol
  * When `headings` is supplied (opt-in reply outline), each emitted heading also
  * records a descriptor and gains a local target marker; prose output and keys
  * are otherwise unchanged. */
-function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],animate=false,math?:MarkdownMathContext,fileRefs=false):ReactNode[]{
-  const source=text.replaceAll('\r\n','\n'),lines=source.split('\n'),nodes:ReactNode[]=[];let index=0,tableCells=0;
+function blocks(text:string,context:BlockContext,headings?:ReplyHeading[],prefix='',tight=false):ReactNode[]{
+  const {policy,animate,math,fileRefs,streaming,tables}=context;
+  const source=text.replaceAll('\r\n','\n'),lines=source.split('\n'),nodes:ReactNode[]=[];let index=0;
   const lineStarts:number[]=[];let lineOffset=0;for(const line of lines){lineStarts.push(lineOffset);lineOffset+=line.length+1;}
   while(index<lines.length){
     if(!lines[index]!.trim()){index++;continue;}
-    const key=String(index),opening=fence(lines[index]!);
+    const key=prefix+index,opening=fence(lines[index]!);
     if(opening){
       const start=++index,character=opening[1]![0]!,minimum=opening[1]!.length;
       while(index<lines.length&&!new RegExp(`^ {0,3}${character}{${minimum},}[ \\t]*$`).test(lines[index]!))index++;
       const code=lines.slice(start,index).join('\n')+(index<lines.length&&index>start?'\n':'');
       const tag=parseFenceLanguage(opening[2]??'');
       const block=<CodeBlock key={`${key}:${tag??''}`} code={code} tag={tag} animate={animate}/>;
-      nodes.push(tag==='architecture'?<Suspense key={`${key}:architecture`} fallback={block}><ArchitectureBlock code={code} writing={index>=lines.length}/></Suspense>:block);if(index<lines.length)index++;continue;
+      nodes.push(tag==='architecture'?<Suspense key={`${key}:architecture`} fallback={block}><ArchitectureBlock code={code} writing={streaming&&index>=lines.length} cut={index>=lines.length}/></Suspense>:block);if(index<lines.length)index++;continue;
+    }
+    if(rule(lines[index]!)){nodes.push(<hr key={key}/>);index++;continue;}
+    const footnote=note(lines[index]!);
+    if(footnote){nodes.push(<p key={key} className="markdown-footnote"><sup>{footnote[1]}</sup> {inline(footnote[2]!,policy,math,fileRefs)}</p>);index++;continue;}
+    if(context.depth<MAX_DEPTH&&quoted(lines[index]!)){
+      const inside:string[]=[];
+      while(index<lines.length&&quoted(lines[index]!))inside.push(lines[index++]!.replace(/^ {0,3}> ?/,''));
+      nodes.push(<blockquote key={key}>{blocks(inside.join('\n'),{...context,depth:context.depth+1,streaming:streaming&&index>=lines.length},undefined,`${key}-`)}</blockquote>);continue;
     }
     const displayMath=math?findDisplayMath(source,lineStarts,index):null;
     if(math&&displayMath&&admitMath(displayMath.span,math.budget)){
@@ -264,24 +320,27 @@ function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],anim
     }
     const table=tableStart(lines,index);
     if(table){
-      const start=index,rows:string[][]=[];let rowCount=0,oversized=table.oversized||tableCells+table.header.length>MAX_TABLE_CELLS;index+=2;
+      const start=index,rows:string[][]=[];let rowCount=0,oversized=table.oversized||tables.cells+table.header.length>MAX_TABLE_CELLS;index+=2;
       while(index<lines.length&&lines[index]!.trim()){
         const row=tableRow(lines[index]!);
-        if(!row.pipes||row.cells.length>table.header.length)break;
+        if(!row.pipes)break;
+        // Extra cells stay readable in the last column.
+        if(row.cells.length>table.header.length)row.cells.push(row.cells.splice(table.header.length-1).join(' | '));
         rowCount++;
-        oversized ||= rowCount>MAX_TABLE_ROWS||tableCells+(rowCount+1)*table.header.length>MAX_TABLE_CELLS;
+        oversized ||= rowCount>MAX_TABLE_ROWS||tables.cells+(rowCount+1)*table.header.length>MAX_TABLE_CELLS;
         if(!oversized)rows.push([...row.cells,...Array<string>(table.header.length-row.cells.length).fill('')]);index++;
       }
       if(oversized){nodes.push(<p key={key} className="markdown-table-fallback">{lines.slice(start,index).join('\n')}</p>);continue;}
-      tableCells+=(rowCount+1)*table.header.length;
+      tables.cells+=(rowCount+1)*table.header.length;
       const align=table.align.map((value,column)=>value??(rows.some(row=>row[column])&&rows.every(row=>!row[column]||numeric(row[column]!))?'right':undefined));
       nodes.push(<div key={key} className="markdown-table-scroll" role="region" aria-label="Table" tabIndex={0}><table className="markdown-table"><thead><tr>{table.header.map((cell,column)=><th key={column} scope="col" style={{textAlign:align[column]}}>{inline(cell,policy,math,fileRefs)}</th>)}</tr></thead><tbody>{rows.map((row,item)=><tr key={item}>{row.map((cell,column)=><td key={column} style={{textAlign:align[column]}}>{inline(cell,policy,math,fileRefs)}</td>)}</tr>)}</tbody></table></div>);continue;
     }
     const first=marker(lines[index]!);
-    if(first&&first.indent<4){const rendered=list(lines,index,key,0,policy,math,fileRefs);nodes.push(rendered.node);index=rendered.next;continue;}
+    if(first&&first.indent<4&&context.depth<MAX_DEPTH){const rendered=list(lines,index,key,context);nodes.push(rendered.node);index=rendered.next;continue;}
     const paragraph=[lines[index++]!];
-    while(index<lines.length&&lines[index]!.trim()&&!fence(lines[index]!)&&!heading(lines[index]!)&&!tableStart(lines,index)&&!startsList(lines[index]!))paragraph.push(lines[index++]!);
-    nodes.push(<p key={key}>{inline(paragraph.join('\n'),policy,math,fileRefs)}</p>);
+    while(index<lines.length&&lines[index]!.trim()&&!fence(lines[index]!)&&!heading(lines[index]!)&&!tableStart(lines,index)&&!startsList(lines[index]!)&&!rule(lines[index]!)&&!quoted(lines[index]!)&&!note(lines[index]!))paragraph.push(lines[index++]!);
+    const prose=inline(paragraph.map(line=>line.trimStart()).join('\n'),policy,math,fileRefs);
+    nodes.push(tight?<Fragment key={key}>{prose}</Fragment>:<p key={key}>{prose}</p>);
   }
   return nodes;
 }
@@ -292,8 +351,9 @@ export const Markdown = memo(function Markdown({ text,animate=false,policy,strea
   // run ends, but references must linkify then.
   const referenceContext = useContext(FileReferenceContext);
   const fileRefs = Boolean(referenceContext) && !streaming;
-  const rendered = useMemo(() => { REF_BUDGET.count = 0; return blocks(text,policy,undefined,animate,mathContextOf(math),fileRefs); }, [text,policy,animate,fileRefs,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
-  return <div className="markdown">{rendered}</div>;
+  const rendered = useMemo(() => { REF_BUDGET.count = 0; return blocks(streaming?mendTail(text):text,{policy,animate,math:mathContextOf(math),fileRefs,streaming,tables:{cells:0},depth:0}); }, [text,policy,animate,fileRefs,streaming,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
+  // A document in a project is wrapped by hand; in a chat a line break is meant.
+  return <div className={policy?'markdown':'markdown markdown-chat'}>{rendered}</div>;
 });
 
 /** Main-reply adapter: shares one memoized block walk between the prose and an
@@ -306,7 +366,7 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,re
   const parsed = useMemo(() => {
     REF_BUDGET.count = 0;
     const headings:ReplyHeading[]=[];
-    const nodes=blocks(text,undefined,renderOutline?headings:undefined,animate,mathContextOf(math),fileRefs);
+    const nodes=blocks(streaming?mendTail(text):text,{animate,math:mathContextOf(math),fileRefs,streaming,tables:{cells:0},depth:0},renderOutline?headings:undefined);
     if(renderOutline){
       const counts=new Map<string,number>(),seen=new Map<string,number>();
       for(const heading of headings)counts.set(heading.label,(counts.get(heading.label)??0)+1);
@@ -316,6 +376,6 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,re
       }
     }
     return {nodes,headings};
-  }, [text,renderOutline,animate,fileRefs,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
-  return <>{renderOutline?.(parsed.headings)}<div className="markdown">{parsed.nodes}</div></>;
+  }, [text,renderOutline,animate,fileRefs,streaming,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
+  return <>{renderOutline?.(parsed.headings)}<div className="markdown markdown-chat">{parsed.nodes}</div></>;
 });

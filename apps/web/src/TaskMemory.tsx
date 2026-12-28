@@ -4,6 +4,7 @@ import type { Snapshot, TaskMemory as Note } from '../../../packages/contracts';
 import { command } from './api';
 import { journalCompareAndSwap, journalGeneration, journalRead, journalWrite } from './journal';
 import { PanelEmptyState, plainErrorText } from './PanelEmptyState';
+import { editableShortcutTarget } from './shell-layout';
 import './task-memory.css';
 
 type Draft = { key: string; content: string; baseRevision: number };
@@ -16,6 +17,8 @@ export function memoryErrorField(cause: unknown, key: string): 'key' | 'content'
   return MEMORY_KEY_RE.test(key) ? 'content' : 'key';
 }
 
+/** A count is noise until the limit is near. */
+const nearLimit = (used: number, limit: number) => used >= limit * 0.8;
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).length;
 export const noteKeyTaken = (key: string, existingKeys: ReadonlySet<string>): boolean => existingKeys.has(key);
 
@@ -161,9 +164,9 @@ export function MemoryNote({
     key.length > 64
       ? 'Use 64 characters or fewer.'
       : key && !MEMORY_KEY_CHARS_RE.test(key)
-        ? 'Use letters, digits, periods, underscores, and dashes; start with a letter or digit.'
+        ? 'Start with a letter or number. Use only letters, numbers, dots, dashes and underscores.'
         : '';
-  const clientContentError = overBytes ? `Shorten this note by ${contentBytes - 768} UTF-8 bytes.` : '';
+  const clientContentError = overBytes ? `Shorten this note by ${contentBytes - 768} bytes.` : '';
   const visibleKeyError = keyError || clientKeyError;
   const visibleContentError = contentError || clientContentError;
   const journalKey = `memory-draft:${threadId}:${fresh ? 'create' : 'saved:' + note.key}`;
@@ -202,7 +205,8 @@ export function MemoryNote({
     }
   }, [note.key, note.content, note.revision]);
   useEffect(() => {
-    if (fresh && expanded && recovery === 'ready') keyInput.current?.focus();
+    // A recovered note opens by itself; it must not take the keyboard from someone who types.
+    if (fresh && expanded && recovery === 'ready' && !editableShortcutTarget(document.activeElement)) keyInput.current?.focus();
   }, [fresh, expanded, recovery]);
   useEffect(() => {
     if (fresh && !expanded) {
@@ -419,9 +423,12 @@ export function MemoryNote({
       <>
         {recoveryError}
         {dirtyUi && (
-          <button type="button" className="secondary memory-resume" onClick={() => onExpandedChange?.(true)}>
-            Resume unsaved note
-          </button>
+          <div className="memory-unsaved">
+            <span>{content || key}</span>
+            <button type="button" className="secondary memory-resume" onClick={() => onExpandedChange?.(true)}>
+              Resume unsaved note
+            </button>
+          </div>
         )}
       </>
     );
@@ -460,10 +467,10 @@ export function MemoryNote({
       {fresh ? (
         <>
           <label>
-            <span className="memory-field-label">Note key</span>
+            <span className="memory-field-label">Name</span>
             <input
               ref={keyInput}
-              aria-label="Note key"
+              aria-label="Name"
               required
               pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}"
               placeholder="e.g. date-format"
@@ -474,8 +481,8 @@ export function MemoryNote({
               onChange={e => edit(e.target.value, content)}
             />
             {visibleKeyError && <p className="memory-field-error" role="alert" id={keyErrorId}>{visibleKeyError}</p>}
-            <span className={`memory-count${key.length > 64 ? ' is-over' : ''}`} aria-hidden="true">{key.length}/64</span>
-            <span className="sr-only" id={keyLimitId}>Maximum 64 characters</span>
+            {nearLimit(key.length, 64) && <span className={`memory-count${key.length > 64 ? ' is-over' : ''}`} aria-hidden="true">{key.length}/64</span>}
+            <span className="sr-only" id={keyLimitId}>Up to 64 characters</span>
           </label>
           {showKeyTaken && <NoteKeyTaken id={keyTakenId} noteKey={key} onEdit={editExisting} />}
         </>
@@ -508,8 +515,8 @@ export function MemoryNote({
           onChange={e => edit(key, e.target.value)}
         />
         {visibleContentError && <p className="memory-field-error" role="alert" id={contentErrorId}>{visibleContentError}</p>}
-        <span className={`memory-count${contentBytes > 768 ? ' is-over' : ''}`} aria-hidden="true">{contentBytes}/768 bytes</span>
-        <span className="sr-only" id={contentLimitId}>Maximum 768 UTF-8 bytes</span>
+        {nearLimit(contentBytes, 768) && <span className={`memory-count${contentBytes > 768 ? ' is-over' : ''}`} aria-hidden="true">{contentBytes}/768 bytes</span>}
+        <span className="sr-only" id={contentLimitId}>Up to 768 bytes</span>
       </label>
       {fresh ? (
         <div className="memory-recovery-slot">
@@ -669,7 +676,10 @@ export function TaskMemory({ snapshot, threadId }: { snapshot: Snapshot; threadI
     (value: boolean) => {
       setAddingThread(value ? threadId : undefined);
       if (value) setAnnounced('');
-      if (!value) requestAnimationFrame(() => addButton.current?.focus());
+      // "Edit existing note" has already moved the keyboard to that note.
+      if (!value) requestAnimationFrame(() => {
+        if (!editableShortcutTarget(document.activeElement)) addButton.current?.focus();
+      });
     },
     [threadId],
   );
@@ -826,7 +836,7 @@ export function TaskMemory({ snapshot, threadId }: { snapshot: Snapshot; threadI
             : '12 notes saved. Remove a note to add another.'}
         </p>
       )}
-      {empty ? (
+      {empty && (
         <PanelEmptyState
           className="memory-empty"
           icon={<BookOpen size={22} />}
@@ -842,45 +852,45 @@ export function TaskMemory({ snapshot, threadId }: { snapshot: Snapshot; threadI
             </button>
           }
         />
-      ) : (
-        <div className="memory-list">
-          {threadId &&
-            notes.map(note => (
-              <MemoryNote
-                key={`${threadId}:saved:${note.key}`}
-                note={note}
-                threadId={threadId}
-                entering={enteringKeys.has(note.key)}
-                confirmingDelete={confirmingDeleteKey === note.key}
-                onArmDelete={() => setConfirmingDeleteKey(note.key)}
-                onDisarmDelete={announce => {
-                  setConfirmingDeleteKey(null);
-                  if (announce) setAnnounced('Forget cancelled; the note is unchanged.');
-                }}
-                onForgotten={key => setAnnounced(`Note “${key}” forgotten.`)}
-                onDeleted={deleted}
-                forgetRef={node => {
-                  if (node) forgetButtons.current.set(note.key, node);
-                  else forgetButtons.current.delete(note.key);
-                }}
-                contentRef={registerNote(note.key)}
-              />
-            ))}
-          {threadId && (
-            <MemoryNote
-              key={`${threadId}:create`}
-              fresh
-              expanded={adding}
-              existingKeys={existingKeys}
-              onEditExisting={editExisting}
-              onExpandedChange={setExpanded}
-              onAdded={noteAdded}
-              threadId={threadId}
-              note={{ id: '', threadId, key: '', content: '', revision: 0, author: 'user', updatedAt: '' }}
-            />
-          )}
-        </div>
       )}
+      {/* Always here: the new note finds its unsaved draft only when it is on the page. */}
+      <div className="memory-list" data-empty={empty || undefined}>
+        {threadId &&
+          notes.map(note => (
+            <MemoryNote
+              key={`${threadId}:saved:${note.key}`}
+              note={note}
+              threadId={threadId}
+              entering={enteringKeys.has(note.key)}
+              confirmingDelete={confirmingDeleteKey === note.key}
+              onArmDelete={() => setConfirmingDeleteKey(note.key)}
+              onDisarmDelete={announce => {
+                setConfirmingDeleteKey(null);
+                if (announce) setAnnounced('Forget cancelled; the note is unchanged.');
+              }}
+              onForgotten={key => setAnnounced(`Note “${key}” forgotten.`)}
+              onDeleted={deleted}
+              forgetRef={node => {
+                if (node) forgetButtons.current.set(note.key, node);
+                else forgetButtons.current.delete(note.key);
+              }}
+              contentRef={registerNote(note.key)}
+            />
+          ))}
+        {threadId && (
+          <MemoryNote
+            key={`${threadId}:create`}
+            fresh
+            expanded={adding}
+            existingKeys={existingKeys}
+            onEditExisting={editExisting}
+            onExpandedChange={setExpanded}
+            onAdded={noteAdded}
+            threadId={threadId}
+            note={{ id: '', threadId, key: '', content: '', revision: 0, author: 'user', updatedAt: '' }}
+          />
+        )}
+      </div>
     </section>
   );
 }

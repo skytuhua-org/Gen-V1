@@ -31,3 +31,7 @@ html:not([data-native-titlebar="true"]) .chat-view-header[aria-label]{padding-in
 /* The strip over the top of the chats that takes a dragged chat. */
 .dock-zones { position:absolute; inset:0 0 auto; z-index:40; display:flex; gap:6px; padding:6px; background:var(--canvas); border-bottom:1px solid var(--border); animation:dock-zones-in var(--ui-motion-insert) var(--ui-ease-enter); }
 @keyframes dock-zones-in { from { opacity:0; transform:translateY(-8px); } }
+/* Notices of the app, centred under the header. They lie over the page and never move it. */
+.workspace-notifications { position:absolute; inset:54px 0 auto; z-index:30; display:flex; justify-content:center; pointer-events:none; }
+.workspace-notifications-toolbar { border:1px solid var(--border); border-radius:999px; background:var(--surface); }
+.workspace-notifications-toolbar[data-quiet] { border-color:transparent; background:transparent; }

@@ -1,4 +1,5 @@
 import { CiCheckLogDisclosure, CiFixSection, type useCiFailureReport } from './CiFailurePanel';
+import { formatLocalClock, formatLocalDateTime, localDayKey, type TimeFormat } from './time-format';
 import { checkSummary, type CheckRow, type PRDetails } from './pull-request-utils';
 
 export function PullRequestSummary({
@@ -19,6 +20,8 @@ export function PullRequestSummary({
   ciFix,
   ciFailures,
   threadId,
+  chatTitle,
+  timeFormat,
   onMoveReviewToLatest,
 }: {
   title?: string;
@@ -38,6 +41,8 @@ export function PullRequestSummary({
   ciFix: boolean;
   ciFailures: ReturnType<typeof useCiFailureReport>;
   threadId?: string;
+  chatTitle?: string;
+  timeFormat: TimeFormat;
   onMoveReviewToLatest: () => void;
 }) {
   return (
@@ -63,6 +68,7 @@ export function PullRequestSummary({
               <CiFixSection
                 hasFailed={checks.some(check => check.state === 'fail')}
                 threadId={threadId}
+                chatTitle={chatTitle}
                 prStale={prStale}
                 staleText={
                   checks.length > 0
@@ -74,11 +80,12 @@ export function PullRequestSummary({
             )}
           </div>
           {observation && (
-            <p className="pr-meta-line" title={`Observed head ${observation.headOid}`}>
-              {observationStale ? 'Stale source observation' : 'Source observation'} ·{' '}
-              {new Date(observation.observedAt).toLocaleString()} · tested {observation.headOid.slice(0, 10)}
-              {observation.attempt ? ` · retry ${observation.attempt}` : ''}
-              {observationStale ? ` · next provider retry ${new Date(observation.nextEligibleAt).toLocaleTimeString()}` : ''}
+            <p className="pr-meta-line" title={`Commit ${observation.headOid}`}>
+              Checked{' '}
+              {localDayKey(observation.observedAt) === localDayKey(Date.now())
+                ? formatLocalClock(observation.observedAt, timeFormat)
+                : formatLocalDateTime(observation.observedAt, timeFormat, undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+              {observationStale ? `, may be out of date. Next try ${formatLocalClock(observation.nextEligibleAt, timeFormat)}.` : ''}
             </p>
           )}
           {prStale && (

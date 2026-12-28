@@ -19,7 +19,7 @@ async function panel(page:import('@playwright/test').Page,{flag=true,checks=[
  await page.route('**/api/projects/project-one/pull-requests/12?*',route=>route.fulfill({json:{item:{number:12,title:'PR 12',headRefOid:'b'.repeat(40),state:'OPEN',files:[],statusCheckRollup:checks},head:'a'.repeat(40),revision:'c'.repeat(64),canReview:true}}));
  await page.goto('/shared-panels-check?project=1&pr-panels=pull-request');
  const region=page.getByRole('region',{name:'first PR panel'});
- await expect(region.locator('.pr-review')).toContainText('#12 PR 12');
+ await expect(region.locator('.pr-toolbar-number')).toHaveText('#12');await expect(region.locator('.pr-summary-title')).toHaveText('PR 12');
  return region;
 }
 
@@ -101,7 +101,7 @@ test('fix launcher only with a failed check and a thread',async({page})=>{
  // Failed check, no thread -> note instead of the button.
  await page.goto('/shared-panels-check?project=1&pr-panels=pull-request&nothread=1');
  const bare=page.getByRole('region',{name:'first PR panel'});
- await expect(bare.locator('.pr-review')).toContainText('#12 PR 12');
+ await expect(bare.locator('.pr-toolbar-number')).toHaveText('#12');await expect(bare.locator('.pr-summary-title')).toHaveText('PR 12');
  await expect(bare.getByRole('button',{name:'Fix with agent'})).toHaveCount(0);
  await expect(bare.getByText('Open this panel from a thread to send failures to its agent.')).toBeVisible();
 });

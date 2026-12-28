@@ -1,6 +1,6 @@
 import path from 'path';
 
-declare global { interface Window { setTab?: (id: string) => void } }
+declare global { interface Window { setTab?: (id: string) => void; setThread?: (id: string) => void } }
 import {beforeAll, describe, expect, it} from 'vitest';
 import {type Page} from '@playwright/test';
 import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
@@ -17,8 +17,9 @@ function Fixture(){
   const [openTabs,setOpenTabs]=useState(['diff','files','terminal','pull-request','plan','notes','artifact']);
   const [activeTab,setActiveTab]=useState('diff');
   window.setTab=(id)=>setActiveTab(id);
+  const [threadId,setThread]=useState('chat');window.setThread=setThread;
   const value={activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:true,activeTab,setActiveTab,openTabs,openTab:(t)=>setOpenTabs(o=>o.includes(t)?o:[...o,t]),closeTab:(t)=>{const remaining=openTabs.filter(x=>x!==t);setOpenTabs(remaining);setActiveTab(a=>a===t?(remaining[remaining.length-1]??'artifact'):a);}};
-  return <div style={{width:280,overflow:'hidden'}}><WorkspaceProvider value={value}><WorkspacePanel snapshot={{artifacts:[],threads:[],counts:{}} as never} preferences={DEFAULT_PREFERENCES} layout={layout} setWidth={()=>{}}/></WorkspaceProvider></div>;
+  return <div style={{width:280,overflow:'hidden'}}><WorkspaceProvider value={value}><WorkspacePanel threadId={threadId} snapshot={{artifacts:[{id:'old',threadId:'chat',title:'Old view',lifecycle:'archived',updatedAt:''}],threads:[],counts:{}} as never} preferences={DEFAULT_PREFERENCES} layout={layout} setWidth={()=>{}}/></WorkspaceProvider></div>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
@@ -32,6 +33,18 @@ describe('Workspace tab strip (#1741)', () => {
   });
   const strip = () => page.locator('[role=tablist]');
   const active = () => page.locator('[role=tab][aria-selected="true"]');
+
+  it('hides the artifact tab in a chat that has nothing to show there, and brings it back', async () => {
+    const names = () => page.locator('[role=tab]').allInnerTexts();
+    await page.evaluate(() => window.setTab!('artifact'));
+    await expect.poll(async () => active().innerText()).toBe('Archived');
+    await page.evaluate(() => window.setThread!('other'));
+    await expect.poll(async () => active().innerText()).toBe('Notes');
+    expect(await names()).not.toContain('Archived');
+    await page.evaluate(() => window.setThread!('chat'));
+    await expect.poll(async () => active().innerText()).toBe('Archived');
+    await page.evaluate(() => window.setTab!('diff'));
+  });
 
   it('scrolls an activated offscreen tab into view', async () => {
     const smoothScrollTimeout = {timeout: 5000};
@@ -104,7 +117,7 @@ describe('Workspace tab strip (#1741)', () => {
     expect(await strip().evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
     await page.evaluate(() => window.setTab!('artifact'));
     await expect.poll(() => itemVisible('artifact'), {timeout: 5000}).toBe(true);
-    await page.getByRole('button', {name: 'Close Artifact tab', exact: true}).click();
+    await page.getByRole('button', {name: 'Close Archived tab', exact: true}).click();
     await expect.poll(async () => active().getAttribute('id')).toBe('workspace-tab-notes');
     await expect.poll(() => itemVisible('notes'), {timeout: 5000}).toBe(true);
   });

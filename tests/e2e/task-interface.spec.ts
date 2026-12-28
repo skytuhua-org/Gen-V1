@@ -208,6 +208,23 @@ test('a pending question cannot duplicate or erase a newer draft and source erro
   await expect(page.getByRole('button', { name: 'Ask question', exact: true })).toBeEnabled();
 });
 
+test('asking again for a failed answer waits for the agent instead of starting another turn', async ({ page }) => {
+  const snapshot = taskFixture(growingQaSpec, { answer: { status: 'error', error: 'The file was gone.' } });
+  const fixture = await serveTaskFixture(page, snapshot);
+  await page.goto('/'); await page.getByRole('button', { name: 'Can delivery be split?', exact: true }).click();
+  const sent = () => fixture.commands.filter(command => command.type === 'action.submit' && command.payload.actionId === 'expand').length;
+  await page.getByRole('button', { name: 'Try again' }).dblclick();
+  await expect.poll(sent).toBe(1);
+  await expect(page.locator('.disclosure-pending')).toContainText('Preparing an answer…');
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  await fixture.publish();
+  await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  fixture.setInput('answer', { status: 'error', error: 'The file is still gone.' }); await fixture.publish();
+  await expect(page.getByText('The file is still gone.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  expect(sent()).toBe(1);
+});
+
 test('a differently worded nested composition uses the same registry without scenario routing', async ({ page }) => {
   const novel = { root: 'review', elements: {
     review: { type: 'Stack', props: { gap: 'md' }, children: ['intro', 'views'] },

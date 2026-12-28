@@ -21,10 +21,13 @@ export type SidebarStatus = 'input' | 'working' | 'failed' | 'done';
 
 export const isWorking = (thread: Thread) => Boolean(thread.runId) || thread.status === 'working';
 
+/** A run that broke off with an error is stored as interrupted. */
+export const runFailed = (thread: Pick<Thread, 'status' | 'error'>) => thread.status === 'failed' || thread.status === 'interrupted' && Boolean(thread.error);
+
 export const sidebarStatus = (thread: Thread): SidebarStatus | undefined =>
   thread.status === 'awaiting_input' ? 'input'
     : isWorking(thread) ? 'working'
-      : thread.status === 'failed' ? 'failed'
+      : runFailed(thread) ? 'failed'
         : thread.presentation?.unread ? 'done' : undefined;
 
 /** The status a closed group shows: the one that needs you most. */
@@ -94,7 +97,7 @@ export function sidebarDetails(snapshot: Pick<Snapshot, 'threads' | 'messages' |
       return [thread.id, { ...base, note: file ? `Changed ${file}` : text ? excerpt(text, missing[0]!) : 'Found in an older message' }];
     }
     if (waits) return [thread.id, { ...base, note: plainLine(waits), tone: 'input' as const }];
-    if (thread.status === 'failed' && thread.error) return [thread.id, { ...base, note: plainLine(thread.error), tone: 'failed' as const }];
+    if (runFailed(thread) && thread.error) return [thread.id, { ...base, note: plainLine(thread.error), tone: 'failed' as const }];
     // The title usually repeats the first question, so a chat with one question shows its answer.
     const answer = lineOf(known?.answer), only = known?.last === known?.first;
     const note = !asked || only && answer && !thread.runId ? answer : asked === thread.title && thread.runId ? 'Writing the first answer' : asked;

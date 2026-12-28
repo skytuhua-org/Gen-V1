@@ -70,3 +70,10 @@ it('keeps the project-default global-write fence in the App wiring', () => {
   const app = readFileSync(new URL('../apps/web/src/App.tsx', import.meta.url), 'utf8');
   expect(app).toContain('if (!markExplicitModelChoice()) return;');
 });
+
+it('says that the models could not be read, before anything about the chosen model', () => {
+  const html = render({failed: true, onRetry: () => {}, source: 'project-unavailable', modelName: '', onChooseModel: () => {}, onDismiss: () => {}});
+  expect(html).toContain('Models could not be loaded.');
+  expect(html).toContain('>Try again</button>');
+  expect(html).not.toContain('Choose model');
+});

@@ -1,5 +1,9 @@
+export const NOT_ANSWERING='Gen V1 is not answering. Try again.';
+
 export function errorMessage(cause:unknown,fallback:string):string{
- return cause instanceof Error?cause.message:fallback;
+ if(!(cause instanceof Error))return fallback;
+ // What browsers say when the connection itself fails.
+ return cause instanceof TypeError&&/^(?:failed to fetch|load failed|networkerror.*)$/i.test(cause.message)?NOT_ANSWERING:cause.message;
 }
 
 export function clamp(value:number,minimum:number,maximum:number):number{

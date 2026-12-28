@@ -18,9 +18,9 @@ describe('canonical workspace surface names', () => {
     expect(source).not.toContain('Device');
     expect(source).not.toContain('Usage (dialog)');
   });
-  it('the terminal unconfirmed phase reads Awaiting confirmation', () => {
+  it('the terminal unconfirmed phase reads Could not start', () => {
     const source = readFileSync('apps/web/src/TerminalBody.tsx', 'utf8');
-    expect(source).toContain("unconfirmed:'Awaiting confirmation'");
+    expect(source).toContain("unconfirmed:'Could not start'");
     expect(source).not.toContain('Start unconfirmed');
   });
 });

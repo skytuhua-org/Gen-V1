@@ -1,4 +1,6 @@
-.terminal-selection-actions {display:flex;flex-wrap:wrap;align-items:center;gap:var(--ui-space-2);padding:var(--ui-space-2) var(--ui-panel-inset);border-top:1px solid var(--border);}
+/* Over the output: taking height from it would resize the terminal and drop the selection. */
+.live-terminal {position:relative;}
+.terminal-selection-actions {position:absolute;inset-inline-end:16px;bottom:12px;display:flex;align-items:center;gap:var(--ui-space-2);padding:var(--ui-space-1);border:1px solid var(--border);border-radius:var(--control-radius,8px);background:var(--surface);}
 .terminal-selection-actions p {margin:0;color:var(--muted);font-size:12px;}
 .terminal-excerpt-chip {display:inline-flex;align-items:center;max-width:100%;border:1px solid var(--control-border);border-radius:var(--control-radius,8px);color:var(--text);}
 .terminal-excerpt-chip>.quiet {display:inline-flex;align-items:center;gap:var(--ui-space-1);padding:var(--ui-space-1) var(--ui-space-2);min-width:0;min-height:var(--ui-row-compact);white-space:normal;text-align:start;}

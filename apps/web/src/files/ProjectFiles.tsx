@@ -526,9 +526,6 @@ function ProjectFilesReader({
 					onMode={setImageMode}
 					hideBar
 				/>
-				<small className="files-checksum">
-					SHA-256 {previewValue.image.sha256}
-				</small>
 			</>
 		) : file ? (
 		editing ? (
@@ -595,7 +592,6 @@ function ProjectFilesReader({
 						{renderTextPreview(file.text)}
 					</>
 				)}
-				<small className="files-checksum">SHA-256 {file.sha256}</small>
 			</div>
 		)
 	) : null;
@@ -719,7 +715,7 @@ function ProjectFilesReader({
 			>
 				{confirm && (
 					<>
-						<p>Your unsaved edits will be kept in the editor draft.</p>
+						<p>If you don't save, your edits are lost.</p>
 						<footer className="dialog-actions">
 							<button
 								type="button"

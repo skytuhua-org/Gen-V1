@@ -154,7 +154,8 @@ window.fetch = async (url, init) => {
   }
   return new Response('not found', {status: 404});
 };
-createRoot(document.getElementById('root')).render(<TaskMemory snapshot={{memory: [saved]}} threadId="t1" />);
+function Notes() { const [shown, setShown] = React.useState(true); window.showNotes = setShown; return shown && <TaskMemory snapshot={{memory: [saved]}} threadId="t1" />; }
+createRoot(document.getElementById('root')).render(<><input aria-label="Search threads" /><div aria-label="Rename" contentEditable /><Notes /></>);
 `;
 
 describeUi('TaskMemory structural announcements', () => {
@@ -178,7 +179,7 @@ describeUi('TaskMemory structural announcements', () => {
     const page = await open();
     await expectUi(region(page)).toHaveText('');
     await page.getByRole('button', {name: 'Add memory note'}).click();
-    await page.getByLabel('Note key').fill('qaadd');
+    await page.getByLabel('Name', { exact: true }).fill('qaadd');
     await page.getByLabel('Note content: new thread note').fill('A fresh note.');
     await page.getByRole('button', {name: 'Add note'}).click();
     await expectUi(region(page)).toHaveText('Note “qaadd” added.', {timeout: 5000});
@@ -188,6 +189,18 @@ describeUi('TaskMemory structural announcements', () => {
     await page.getByRole('button', {name: 'Forget qa-note-1'}).click();
     await page.getByRole('button', {name: 'Confirm forget qa-note-1'}).click();
     await expectUi(region(page)).toHaveText('Note “qa-note-1” forgotten.', {timeout: 5000});
+  });
+  it.each(['Search threads', 'Rename'])('opens a recovered note without taking the keyboard from %s', async field => {
+    const page = await open();
+    await page.getByRole('button', {name: 'Add memory note'}).click();
+    await page.getByLabel('Note content: new thread note').fill('Unsaved.');
+    await page.waitForTimeout(300);
+    await page.evaluate(() => (window as unknown as { showNotes(shown: boolean): void }).showNotes(false));
+    await page.getByLabel(field).focus();
+    await page.evaluate(() => (window as unknown as { showNotes(shown: boolean): void }).showNotes(true));
+    await expectUi(page.getByLabel('Note content: new thread note')).toHaveValue('Unsaved.');
+    await expectUi(page.getByLabel('Name', { exact: true })).toBeEnabled();
+    await expectUi(page.getByLabel(field)).toBeFocused();
   });
   it('clears the announcement when a subsequent add starts', async () => {
     const page = await open();

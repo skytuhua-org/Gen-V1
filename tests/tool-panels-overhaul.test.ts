@@ -201,6 +201,36 @@ describe('tool panel overhaul proofs', () => {
     await page.close();
   });
 
+  it('asks to resolve a conflict before a commit, and an old sync error goes away on Refresh', async () => {
+    const page = await openPage();
+    await page.route('**/api/projects/p1/git?*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      head: headA, branch: 'main', revision, gitWrite: true, stagedDiff: '',
+      diff: 'diff --cc src/app.ts\nindex 1,2..0\n--- a/src/app.ts\n+++ b/src/app.ts\n@@@ -1,1 -1,1 +1,2 @@@\n++<<<<<<< HEAD\n',
+      files: [{ path: 'src/app.ts', index: 'U', worktree: 'U', staged: true, binary: false, untracked: false, added: 2, removed: 1 }, { path: 'src/b.ts', index: 'M', worktree: ' ', staged: true, binary: false, untracked: false, added: 1, removed: 1 }],
+    }) }));
+    await page.route('**/api/projects/p1/git/sync?*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
+      branch: 'main', head: headA, revision, remote: { name: 'origin', repo: 'owner/repo' }, upstream: { ref: 'refs/remotes/origin/main', short: 'origin/main', oid: headA }, lastFetchedAt: null, state: 'ahead', ahead: 2, behind: 0, blockers: ['AHEAD_ONLY'],
+    }) }));
+    await page.route('**/api/projects/p1/actions', route => route.fulfill({ status: 504, contentType: 'application/json', body: JSON.stringify({ error: { code: 'FETCH_TIMEOUT', message: 'slow' } }) }));
+    await page.goto(`http://127.0.0.1:${port}/?mode=changes`);
+    const row = page.locator('.diff-file-item').first();
+    await browserExpect(row.locator('.live-change-status')).toHaveText('Conflict');
+    await browserExpect(row.locator('.changes-staged-badge')).toHaveCount(0);
+    await browserExpect(row.locator('pre')).toContainText('<<<<<<< HEAD');
+    await browserExpect(row.locator('pre')).not.toContainText('index 1,2');
+    await page.getByLabel('Commit message').fill('Merge');
+    await browserExpect(page.locator('.changes-commit-status')).toHaveText('Resolve 1 conflict first');
+    await browserExpect(page.getByRole('button', { name: 'Commit', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Fetch', exact: true }).click();
+    // The failure stays although the panel reads the state again by itself.
+    await browserExpect(page.getByText('Fetch timed out.')).toBeVisible();
+    await page.waitForTimeout(300);
+    await browserExpect(page.getByText('Fetch timed out.')).toBeVisible();
+    await page.getByRole('button', { name: 'Refresh changes' }).click();
+    await browserExpect(page.getByText('Fetch timed out.')).toHaveCount(0);
+    await page.close();
+  });
+
   it('offers Push when ahead, and Pull when behind', async () => {
     const page = await openPage();
     let sync: Record<string, unknown> = { state: 'ahead', ahead: 2, behind: 0, blockers: ['AHEAD_ONLY'] };

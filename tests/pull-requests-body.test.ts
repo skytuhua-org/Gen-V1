@@ -83,9 +83,7 @@ it('shows number, title, state, checks, GitHub link, and Review menu when a pull
   await browserExpect(page.locator('.pr-review')).toContainText('Add the thing');
   await browserExpect(page.locator('.pr-state').first()).toContainText('Open');
   await browserExpect(page.getByRole('link', { name: 'Open #7 on GitHub' })).toHaveAttribute('href', 'https://github.com/owner/repo/pull/7');
-  await browserExpect(page.getByText(/Stale source observation/)).toBeVisible();
-  await browserExpect(page.getByText(/tested aaaaaaaaaa/)).toBeVisible();
-  await browserExpect(page.getByText(/retry 2/)).toBeVisible();
+  await browserExpect(page.getByText(/^Checked .*may be out of date\. Next try /)).toBeVisible();
   await page.getByRole('button', { name: 'Review', exact: true }).click();
   await browserExpect(page.getByRole('menuitem', { name: 'Comment' })).toBeVisible();
   await browserExpect(page.getByRole('menuitem', { name: 'Approve' })).toBeVisible();
@@ -137,6 +135,43 @@ it('wires link validation errors inside the link form and clears them when valid
   await browserExpect(page.locator('#pr-link-error')).toHaveCount(0);
   expect(await input.getAttribute('aria-invalid')).toBeNull();
   expect((await input.getAttribute('aria-describedby')) ?? '').not.toContain('pr-link-error');
+  await page.close();
+});
+
+it('leaves the errors of a form behind when the user goes back', async () => {
+  const page = await mount([]);
+  await page.getByRole('button', { name: 'Link existing pull request', exact: true }).click();
+  const input = page.locator('.pr-link-form input');
+  await input.fill('9'.repeat(40));
+  await browserExpect(input).toHaveValue('9'.repeat(10));
+  await input.fill('0'); await input.blur();
+  await browserExpect(page.locator('#pr-link-error')).toBeVisible();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Create draft PR', exact: true }).click();
+  await browserExpect(page.locator('.pr-draft-form')).toBeVisible();
+  await browserExpect(page.locator('.error-text')).toHaveCount(0);
+  await page.close();
+});
+
+it('needs words for a comment and shows a failed review inside its dialog', async () => {
+  const page = await mount([{ number: 7, title: 'Add the thing', url: 'https://github.com/owner/repo/pull/7', state: 'OPEN' }], detailFixture);
+  await page.route('**/api/actions**', route => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'GITHUB_FAILED', message: 'GitHub refused this review.', details: { state: 'not-applied', operationId: (route.request().postDataJSON() as { id: string }).id } } }) }));
+  await browserExpect(page.locator('.pr-check-list')).toBeVisible();
+  const open = async (name: string) => { await page.getByRole('button', { name: 'Review', exact: true }).click(); await page.getByRole('menuitem', { name }).click(); };
+  const dialog = page.getByRole('dialog');
+  await open('Approve');
+  await browserExpect(dialog.getByRole('button', { name: 'Approve', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await open('Request changes');
+  const send = dialog.getByRole('button', { name: 'Request changes', exact: true });
+  await browserExpect(send).toBeDisabled();
+  await dialog.getByLabel('Review comment').fill('Please add a test');
+  await send.click();
+  await browserExpect(dialog.getByRole('alert')).toHaveText('GitHub refused this review.');
+  await browserExpect(dialog.getByLabel('Review comment')).toHaveValue('Please add a test');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await open('Request changes');
+  await browserExpect(dialog.getByRole('alert')).toHaveCount(0);
   await page.close();
 });
 

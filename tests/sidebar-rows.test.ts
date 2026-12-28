@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { Message, Operation, Snapshot, Thread } from '../packages/contracts';
-import { groupStatus, plainLine, sidebarDetails, sidebarSections, threadGroups, visibleChildren, type SidebarEntry } from '../apps/web/src/sidebar-rows';
+import { groupStatus, plainLine, sidebarDetails, sidebarSections, sidebarStatus, threadGroups, visibleChildren, type SidebarEntry } from '../apps/web/src/sidebar-rows';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z'), DAY = 86_400_000;
 const thread = (id: string, over: Partial<Thread> = {}, age = 0): Thread => ({ id, title: id, projectName: 'Shop', projectId: 'shop', createdAt: new Date(NOW - age * DAY).toISOString(), updatedAt: new Date(NOW - age * DAY).toISOString(), status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null, ...over });
@@ -23,6 +23,9 @@ it('says what a chat waits for, why it failed, or what you asked last', () => {
   expect(details.get('One question')?.note).toBe('Answer first point');
   expect(details.get('Edit')).toMatchObject({ note: 'Edit src/server.ts', tone: 'input' });
   expect(details.get('Broken')).toMatchObject({ note: 'The model reached its usage limit.', tone: 'failed' });
+  // A run that ends with an error is stored as interrupted; one without an error was only cut short.
+  expect(sidebarStatus(thread('Limit', { status: 'interrupted', error: 'The usage limit is reached.' }))).toBe('failed');
+  expect(sidebarStatus(thread('Cut short', { status: 'interrupted' }))).toBeUndefined();
   expect(details.get('New')?.note).toBe('');
   expect(details.get('Hi')).toMatchObject({ note: 'Writing the first answer', startedAt: '2026-12-27T11:00:00Z' });
 });

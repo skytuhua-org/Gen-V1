@@ -182,7 +182,8 @@ export function Table({ element: { props }, bindings }: ComponentRenderProps) {
     {(controls.filter || hasChangeCounts) && <div className="task-table-summary">{controls.filter && <span>{controls.view.length} of {rows.length} {rows.length === 1 ? 'row' : 'rows'}</span>}{(Object.keys(changeCounts) as (keyof typeof changeCounts)[]).filter(status => changeCounts[status]).map(status => <span key={status} data-change={status}>{' '}{changeCounts[status]} {status}</span>)}{columns.length > 0 && controls.filter}</div>}
     {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the overflow region must be keyboard-scrollable. */}
     <section ref={scroll} className="table-scroll task-table-scroll" tabIndex={overflowing ? 0 : undefined} aria-label={captionText || 'Table records'} data-following={!inline && following} onWheel={takeOver} onTouchStart={takeOver} onPointerDown={takeOver} onScroll={event => { if (following && Math.abs(event.currentTarget.scrollTop - followMotion.current.position) > 1) takeOver(); }} onKeyDown={event => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) takeOver(); }}>
-      <table data-numeric={columns.some(column => column.type === 'number') || undefined}>
+      {/* Below this width words break apart, so the table scrolls instead. */}
+      <table style={{ minWidth: columns.length * 90 + (interactive ? 40 : 0) }} data-numeric={columns.some(column => column.type === 'number') || undefined}>
         {showCaption && <caption>{captionText}</caption>}
         <thead><tr>{interactive && <th scope="col" className="task-table-select"><span className="sr-only">Selected</span></th>}{controls.headers}</tr></thead>
         <tbody>{renderedRows.map(({ id, change, cells, index }) => {

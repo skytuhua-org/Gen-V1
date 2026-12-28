@@ -1,51 +1,44 @@
-/* The parts of a system as coloured cards in rows, joined by lines. */
-[data-part] { --part-fg:var(--muted); --part-bg:var(--subtle); }
-[data-part=client] { --part-fg:var(--accent-fg); --part-bg:var(--accent-bg); }
-[data-part=service] { --part-fg:var(--category-fg); --part-bg:var(--category-bg); }
-[data-part=store] { --part-fg:var(--success-fg); --part-bg:var(--success-bg); }
-[data-part=queue] { --part-fg:var(--warning-fg); --part-bg:var(--warning-bg); }
+/* The parts of a system as cards in rows, joined by lines. Only the picked part and its lines have a colour. */
 
 .architecture-scroll { min-width:0; overflow:hidden; }
 /* Cards are measured against the stage, so nothing between them may be positioned. */
 .architecture-stage { position:relative; display:flex; flex-direction:column; gap:34px; isolation:isolate; }
 .architecture-layer { padding:10px 14px 14px; border:1px solid var(--border); border-radius:14px; background:color-mix(in srgb,var(--subtle) 55%,transparent); }
 .architecture-layer-label { display:block; margin-bottom:8px; color:var(--muted); font-size:11.5px; font-weight:500; line-height:16px; }
-.architecture-row { display:flex; flex-wrap:wrap; justify-content:center; gap:30px 26px; }
-.architecture-node { position:relative; z-index:2; flex:0 1 208px; align-items:center; justify-content:flex-start; gap:10px; min-width:150px; min-height:54px; padding:9px 11px; border:1px solid color-mix(in srgb,var(--part-fg) 45%,var(--control-border)); border-radius:11px; background:var(--surface); color:var(--text); text-align:left; animation:architecture-in var(--ui-motion-success) var(--ui-ease-enter) backwards; transition:opacity var(--ui-motion-status) var(--ui-ease-move),border-color var(--ui-motion-status) var(--ui-ease-move),box-shadow var(--ui-motion-status) var(--ui-ease-move); }
+.architecture-row { display:flex; flex-wrap:wrap; justify-content:center; column-gap:26px; }
+.architecture-node { position:relative; z-index:2; flex:0 1 208px; align-items:center; justify-content:flex-start; gap:10px; min-width:150px; min-height:54px; padding:9px 11px; border:1px solid var(--control-border); border-radius:11px; background:var(--surface); color:var(--text); text-align:left; animation:architecture-in var(--ui-motion-success) var(--ui-ease-enter) backwards; transition:opacity var(--ui-motion-status) var(--ui-ease-move),border-color var(--ui-motion-status) var(--ui-ease-move),box-shadow var(--ui-motion-status) var(--ui-ease-move); }
 @keyframes architecture-in { from { opacity:0; transform:translateY(8px) scale(.98); } }
 .architecture-node[data-part=external] { border-style:dashed; }
-.architecture-node:hover { border-color:var(--part-fg); }
+.architecture-node:hover { background:var(--subtle); }
 .architecture-node:active { transform:none; }
-.architecture-node[aria-pressed=true] { border-color:var(--text); box-shadow:0 0 0 3px var(--part-bg); }
+.architecture-node[aria-pressed=true] { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent); }
 .architecture-node:focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:2px; }
-.architecture-icon { display:grid; flex:none; place-items:center; width:30px; height:30px; border-radius:9px; background:var(--part-bg); color:var(--part-fg); }
+.architecture-icon { display:grid; flex:none; place-items:center; width:30px; height:30px; border-radius:9px; background:var(--hover); color:var(--text); }
 .architecture-words { flex:1; min-width:0; }
-.architecture-words strong { display:block; font-size:12.5px; font-weight:600; line-height:17px; overflow-wrap:anywhere; }
-.architecture-note { display:-webkit-box; overflow:hidden; color:var(--muted); font-size:11.5px; line-height:15px; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
-.architecture-node[data-dimmed=true],.architecture-stage :is(g,.architecture-edge-label)[data-dimmed=true] { opacity:.28; }
-.architecture-node[data-dimmed=true]:focus-visible { opacity:1; }
+.architecture-words strong { display:block; text-align:start; font-size:12.5px; font-weight:600; line-height:17px; overflow-wrap:anywhere; }
+.architecture-note { display:-webkit-box; text-align:start; overflow:hidden; color:var(--muted); font-size:11.5px; line-height:15px; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+/* Parts that are not joined to the picked one step back; no colour fades. */
+.architecture-node[data-dimmed=true] :is(strong,.architecture-icon) { color:var(--muted); }
+.architecture-stage g[data-dimmed=true] { opacity:.4; }
 
 .architecture-stage>svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; }
 .architecture-stage g { transition:opacity var(--ui-motion-status) var(--ui-ease-move); }
-.architecture-edge { fill:none; stroke:color-mix(in srgb,var(--muted) 70%,var(--canvas)); stroke-width:1.5; opacity:1; }
-.architecture-arrow path { fill:color-mix(in srgb,var(--muted) 70%,var(--canvas)); }
-.architecture-arrow-on path { fill:var(--accent-fg); }
+.architecture-edge { fill:none; stroke:var(--muted); stroke-width:1.5; opacity:1; }
+.architecture-arrow path { fill:var(--muted); }
+.architecture-arrow-on path { fill:var(--accent); }
 /* The lines of the part you point at run in the direction of the traffic. */
-.architecture-stage g[data-focused=true] .architecture-edge { stroke:var(--accent-fg); stroke-width:2; stroke-dasharray:7 5; animation:architecture-flow .7s linear infinite; }
+.architecture-stage g[data-focused=true] .architecture-edge { stroke:var(--accent); stroke-width:2; stroke-dasharray:7 5; animation:architecture-flow .7s linear infinite; }
 @keyframes architecture-flow { to { stroke-dashoffset:-12; } }
 .architecture-edge-label { position:absolute; max-width:240px; padding:0 7px; overflow:hidden; transform:translate(-50%,-50%); border:1px solid var(--border); border-radius:7px; background:var(--canvas); color:var(--muted); font-size:11px; line-height:18px; text-overflow:ellipsis; white-space:nowrap; transition:opacity var(--ui-motion-status) var(--ui-ease-move); }
-.architecture-edge-label[data-focused=true] { border-color:var(--accent-fg); color:var(--text); }
+.architecture-edge-label[data-focused=true] { border-color:var(--accent); color:var(--text); }
 
-.architecture-legend.architecture-legend { display:flex; flex-wrap:wrap; gap:4px 14px; margin:0; padding:0; color:var(--muted); font-size:11.5px; list-style:none; }
-.architecture-legend.architecture-legend li { display:flex; align-items:center; gap:6px; margin:0; }
-.architecture-legend i { width:8px; height:8px; border-radius:3px; background:var(--part-fg); }
 
 .architecture-block { position:relative; display:flex; flex-direction:column; gap:12px; margin:14px 0; }
 .architecture-block-head { display:flex; align-items:center; gap:8px; min-height:24px; }
 .architecture-block-head strong { flex:1; min-width:0; font-size:14px; font-weight:600; }
 .architecture-block .architecture-about { margin:0; color:var(--muted); font-size:13px; line-height:1.55; }
 .architecture-block .architecture-about strong { color:var(--text); font-weight:600; }
-.architecture-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 16px; color:var(--muted); font-size:11.5px; }
+.architecture-block .architecture-foot { margin:0; color:var(--muted); font-size:11.5px; }
 
 @media (prefers-reduced-motion:reduce) { .architecture-node,.architecture-stage g[data-focused=true] .architecture-edge { animation:none; } .architecture-node,.architecture-stage g,.architecture-edge-label { transition:none; } }
 :root:is([data-motion="reduced"],[data-motion="off"]) :is(.architecture-node,.architecture-edge,.architecture-stage g,.architecture-edge-label) { animation:none!important; transition:none; }

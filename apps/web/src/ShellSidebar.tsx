@@ -91,6 +91,7 @@ export function ShellSidebar({
   remove,
   askSide,
   openBeside,
+  besideFull,
   chatDrag,
   popOut,
   positionalShortcuts = false,
@@ -128,6 +129,8 @@ export function ShellSidebar({
   remove: (thread: Thread) => void;
   askSide?: (id: string) => void;
   openBeside?: (id: string) => void;
+  /** Why no more chats fit beside each other. */
+  besideFull?: string;
   /** A row can be dragged out of the window, or onto the strip above the chat. */
   chatDrag?: ChatDrag;
   popOut?: (id: string) => void;
@@ -151,6 +154,8 @@ export function ShellSidebar({
   useEffect(() => {
     setActiveThreadIndex(null);
   }, [search, layout.folded]);
+  // Enter opens the first match, so the first match is in view.
+  useLayoutEffect(() => { if (navRef.current) navRef.current.scrollTop = 0; }, [search]);
 
   useEffect(() => {
     let timer: number | undefined;
@@ -193,8 +198,9 @@ export function ShellSidebar({
   // A closed or long shelf still shows the open chat.
   const settledEntries = settled.filter((entry, index) => settledOpen && index < settledShown || (entry.group ? entry.members.some(holdsOpenChat) : holdsOpenChat(entry.thread)));
   const settledRows = (entry: SidebarEntry) => settledOpen || !entry.group ? shownRows(entry, 'settled') : entry.members.filter(holdsOpenChat).flatMap(withChildren);
+  const pinnedRows = (entry: SidebarEntry) => pinnedOpen ? shownRows(entry, 'pinned') : (entry.group ? entry.members : [entry.thread]).filter(holdsOpenChat).flatMap(withChildren);
   const navigableThreads = [
-    ...(pinnedOpen ? pinned.flatMap(entry => shownRows(entry, 'pinned')) : []),
+    ...pinned.flatMap(pinnedRows),
     ...active.flatMap(entry => shownRows(entry)),
     ...settledEntries.flatMap(settledRows),
   ];
@@ -243,17 +249,27 @@ export function ShellSidebar({
       .finally(() => { exportBusy.current = false; });
   };
 
-  // Pinning and settling move the row to another section, which remounts it and drops its focus.
-  const movedRow = useRef<string | null>(null);
-  const sectionKey = [pinned, settled].map(list => list.map(entry => entry.group ? entry.members.map(item => item.id).join('+') : entry.thread.id).join(',')).join('|');
+  // A move to another section or group remounts the row, and "Show more" and a group can go away: each drops the focus.
+  const focusStops = () => [...navRef.current?.querySelectorAll<HTMLElement>('.thread-item,.thread-group-heading>button,h2 button,.thread-shelf-more') ?? []];
+  const focused = useRef<{ element: Element; id?: string; group?: string; index: number } | null>(null);
+  const rememberFocus = (element: Element) => {
+    const row = element.closest<HTMLElement>('[data-thread-id]'), heading = element.closest('.thread-group-heading');
+    const holder = row ?? heading ?? element;
+    focused.current = {
+      element, id: row?.dataset.threadId, group: heading?.closest<HTMLElement>('[data-group]')?.dataset.group,
+      index: Math.max(0, focusStops().findIndex(stop => holder.contains(stop))),
+    };
+  };
   useLayoutEffect(() => {
-    const id = movedRow.current;
-    movedRow.current = null;
-    if (!id || (document.activeElement && document.activeElement !== document.body)) return;
-    const row = navRef.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"] .thread-item`);
-    (row ?? navRef.current?.querySelector<HTMLElement>('h2 button'))?.focus({ preventScroll: true });
-  }, [sectionKey]);
-  const settleRow = (item: Thread, next: boolean) => { movedRow.current = item.id; settle(item, next); announceTransition(`"${announcementTitle(item)}" ${next ? 'settled' : 'active again'}`); };
+    const last = focused.current;
+    if (!last || last.element.isConnected || document.activeElement && document.activeElement !== document.body) return;
+    const find = (selector: string) => navRef.current?.querySelector<HTMLElement>(selector);
+    const stops = focusStops();
+    (last.id && find(`[data-thread-id="${CSS.escape(last.id)}"] .thread-item`)
+      || last.group && find(`[data-group="${CSS.escape(last.group)}"] .thread-group-heading>button`)
+      || stops[Math.min(last.index, stops.length - 1)])?.focus({ preventScroll: true });
+  });
+  const settleRow = (item: Thread, next: boolean) => { settle(item, next); announceTransition(`"${announcementTitle(item)}" ${next ? 'settled' : 'active again'}`); };
 
   const [card, setCard] = useState<{ item: Thread; anchor: HTMLElement } | null>(null);
   const cardTimer = useRef<number>(0);
@@ -264,8 +280,12 @@ export function ShellSidebar({
     else cardTimer.current = window.setTimeout(() => setCard({ item, anchor }), CARD_DELAY_MS);
   };
   useEffect(() => () => window.clearTimeout(cardTimer.current), []);
+  // A search or a move can take the row away from under its card.
+  useLayoutEffect(() => { if (card && !card.anchor.isConnected) setCard(null); });
 
-  const renderMenu = (item: Thread, put?: ShelfKey) => { const away = archivedIds.has(item.id); return (
+  /** A chat with a helper at work stays with the active ones, so it cannot be put away either. */
+  const busyChat = (item: Thread) => isWorking(item) || Boolean(children.get(item.id)?.some(isWorking));
+  const renderMenu = (item: Thread, put?: ShelfKey) => { const away = archivedIds.has(item.id), busy = busyChat(item); return (
     <span className="sidebar-thread-menu-button">
       <ActionMenu
         label={`Options for ${displayThreadTitle(item)}`}
@@ -274,10 +294,10 @@ export function ShellSidebar({
         open={menuId === item.id}
         onOpenChange={open => { point(item, null); setMenuId(open ? item.id : null); }}
         menuClassName="sidebar-thread-options"
-        menuWidth={190}
+        menuWidth={220}
         triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
-          ...(openBeside && !away && item.id !== selectedId ? [{ id: 'beside', label: 'Open beside', icon: <Columns2 size={13} aria-hidden="true" />, onSelect: () => openBeside(item.id) }] : []),
+          ...(openBeside && !away && item.id !== selectedId ? [{ id: 'beside', label: 'Open beside', icon: <Columns2 size={13} aria-hidden="true" />, disabled: Boolean(besideFull), title: besideFull, onSelect: () => openBeside(item.id) }] : []),
           ...(askSide && !away && !isChild(item) ? [{ id: 'side', label: 'Ask a side question', icon: <MessageCircle size={13} aria-hidden="true" />, onSelect: () => askSide(item.id) }] : []),
           ...(popOut && !away ? [{ id: 'window', label: 'Open in new window', icon: <AppWindow size={13} aria-hidden="true" />, onSelect: () => popOut(item.id) }] : []),
           ...(groups && !away && !isChild(item) ? [
@@ -291,9 +311,7 @@ export function ShellSidebar({
             icon: <Pin size={13} aria-hidden="true" />,
             onSelect: async () => {
               const next = !item.presentation?.pinned;
-              movedRow.current = item.id;
               if (await presentation(item, { pinned: next })) announceTransition(`"${announcementTitle(item)}" ${next ? 'pinned' : 'unpinned'}`);
-              else movedRow.current = null;
             },
           },
           {
@@ -310,8 +328,8 @@ export function ShellSidebar({
             id: 'settle',
             label: put === 'settled' ? 'Un-settle' : 'Settle',
             icon: put === 'settled' ? <Undo2 size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />,
-            disabled: put !== 'settled' && isWorking(item),
-            title: put !== 'settled' && isWorking(item) ? 'Stop the agent before you settle this thread' : undefined,
+            disabled: put !== 'settled' && busy,
+            title: put !== 'settled' && busy ? 'Stop the agent before you settle this thread' : undefined,
             onSelect: () => settleRow(item, put !== 'settled'),
           }]),
           // A subagent goes with the chat that started it.
@@ -319,8 +337,8 @@ export function ShellSidebar({
             id: 'delete',
             label: 'Delete…',
             icon: <Trash2 size={13} aria-hidden="true" />,
-            disabled: isWorking(item),
-            title: isWorking(item) ? 'Stop the agent before you delete this thread' : undefined,
+            disabled: busy,
+            title: busy ? 'Stop the agent before you delete this thread' : undefined,
             onSelect: () => remove(item),
           }]),
         ]}
@@ -354,6 +372,7 @@ export function ShellSidebar({
       helpers={children.get(item.id)?.length}
       child={child}
       settled={put && !child}
+      busy={busyChat(item)}
       selected={item.id === selectedId}
       search={search}
       now={now}
@@ -421,7 +440,7 @@ export function ShellSidebar({
               open={menuId === key}
               onOpenChange={next => setMenuId(next ? key : null)}
               menuClassName="sidebar-thread-options"
-              menuWidth={190}
+              menuWidth={220}
               items={[
                 ...homes.map(item => ({
                   id: `new:${item.projectId ?? ''}`,
@@ -431,7 +450,7 @@ export function ShellSidebar({
                 })),
                 shelfKey === 'settled'
                   ? { id: 'settle', label: 'Un-settle all', icon: <Undo2 size={13} aria-hidden="true" />, onSelect: () => members.forEach(item => settle(item, false)) }
-                  : { id: 'settle', label: 'Settle all', icon: <Check size={13} aria-hidden="true" />, disabled: members.some(isWorking), title: members.some(isWorking) ? 'Stop the agents in this group first' : undefined, onSelect: () => members.forEach(item => settle(item, true)) },
+                  : { id: 'settle', label: 'Settle all', icon: <Check size={13} aria-hidden="true" />, disabled: members.some(busyChat), title: members.some(busyChat) ? 'Stop the agents in this group first' : undefined, onSelect: () => members.forEach(item => settle(item, true)) },
                 { id: 'rename', label: 'Rename group', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => groups.rename(group, newest) },
                 { id: 'dissolve', label: 'Ungroup chats', icon: <Ungroup size={13} aria-hidden="true" />, onSelect: () => groups.dissolve(newest) },
               ]}
@@ -455,8 +474,9 @@ export function ShellSidebar({
           <ChevronRight size={12} aria-hidden="true" />
         </button>
       </h2>
-      <MotionRegion open={open} animate={animateFold} className="thread-shelf-content">{(open || key !== 'settled') && content()}</MotionRegion>
+      <MotionRegion open={open} animate={animateFold} className="thread-shelf-content">{open && content()}</MotionRegion>
       {!open && key === 'settled' && settledEntries.flatMap(settledTop)}
+      {!open && key === 'pinned' && pinned.flatMap(entry => (entry.group ? entry.members : [entry.thread]).filter(holdsOpenChat).flatMap(item => rows(item, 'pinned')))}
     </section>
   );
   const filterName = projectFilter === undefined ? undefined : projects.find(item => (item.projectId ?? null) === projectFilter)?.projectName ?? 'No project';
@@ -507,8 +527,8 @@ export function ShellSidebar({
         select={select}
         closeThreadMenus={() => setMenuId(null)}
       />
-      {filterName && <div className="sidebar-filter-note"><span>Only {filterName}</span><button type="button" onClick={() => setProjectFilter(undefined)}>Show all</button></div>}
-      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef} onScroll={() => setCard(null)} data-drop={dropTarget === '' || undefined} {...dropOn(null)}>
+      {filterName && <div className="sidebar-filter-note"><span>Only {filterName}</span><button type="button" onClick={event => { event.currentTarget.closest('aside')?.querySelector<HTMLElement>('.navigation-actions [aria-haspopup=menu]')?.focus(); setProjectFilter(undefined); }}>Show all</button></div>}
+      <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef} onFocus={event => rememberFocus(event.target)} onBlur={event => { if (!event.relatedTarget?.closest('dialog')) focused.current = null; }} onScroll={() => setCard(null)} data-drop={dropTarget === '' || undefined} {...dropOn(null)}>
         {pinned.length > 0 && shelf('pinned', 'Pinned', size(pinned), pinnedOpen, () => entries(pinned, 'pinned'))}
         {entries(active)}
         {settled.length > 0 && shelf('settled', 'Settled', size(settled), settledOpen, () => <>

@@ -1,19 +1,24 @@
 /* The colours of a plan step, shared by the Plan panel and the status card. */
-[data-step] { --step-fg:var(--muted); --step-bg:var(--subtle); --step-line:var(--border); }
-:is([data-step=completed],[data-step=accepted]) { --step-fg:var(--success-fg); --step-bg:var(--success-bg); --step-line:var(--success-fg); }
-[data-step=running] { --step-fg:var(--accent-fg); --step-bg:var(--accent-bg); --step-line:var(--accent-fg); }
-:is([data-step=blocked],[data-step=review_required]) { --step-fg:var(--warning-fg); --step-bg:var(--warning-bg); --step-line:var(--warning-fg); }
-[data-step=failed] { --step-fg:var(--danger-fg); --step-bg:var(--danger-bg); --step-line:var(--danger-fg); }
+[data-step] { --step-ink:var(--fill-ink); --step-line:var(--border); }
+:is([data-step=completed],[data-step=accepted]) { --step-fill:var(--success-fill); --step-line:light-dark(var(--success-fill),var(--success-fg)); }
+[data-step=running] { --step-fill:var(--accent-fill); --step-line:light-dark(var(--accent-fill),var(--accent-fg)); }
+:is([data-step=blocked],[data-step=review_required]) { --step-fill:var(--warning-fill); --step-ink:var(--warning-ink); --step-line:var(--warning-fill); }
+[data-step=failed] { --step-fill:var(--danger-fill); --step-line:light-dark(var(--danger-fill),var(--danger-fg)); }
 
 .plan-meter { display:flex; gap:3px; width:100%; height:5px; }
 .plan-meter>i { position:relative; flex:1 1 0; min-width:3px; overflow:hidden; border-radius:3px; background:var(--step-line); transition:background-color var(--ui-motion-success) var(--ui-ease-move); }
-.plan-meter>i[data-step=running] { background:var(--step-bg); }
+.plan-meter>i[data-step=running] { background:var(--accent-bg); }
 .plan-meter>i[data-step=running]::after { content:''; position:absolute; inset:0; border-radius:3px; background:var(--step-line); animation:plan-meter-run 1.8s var(--ui-ease-move) infinite; }
 @keyframes plan-meter-run { from { transform:translateX(-100%); } to { transform:translateX(100%); } }
 
-.step-mark { position:relative; display:grid; flex:none; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--step-bg); color:var(--step-fg); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1; }
-.step-mark:is([data-step=completed],[data-step=accepted]) { background:var(--success-fg); color:var(--canvas); }
-.step-mark[data-step=running]::after { content:''; position:absolute; inset:-2px; border:2px solid transparent; border-top-color:var(--step-fg); border-right-color:var(--step-fg); border-radius:50%; animation:step-mark-run 1.1s linear infinite; }
+.step-words { color:var(--muted); font-size:11px; font-weight:500; line-height:18px; white-space:nowrap; }
+[data-step=running] .step-words,.step-words[data-step=running] { color:var(--accent-fg); }
+/* A solid badge asks you to look. */
+:is([data-step=blocked],[data-step=review_required],[data-step=failed]) .step-words,.step-words:is([data-step=blocked],[data-step=review_required],[data-step=failed]) { padding:0 6px; border-radius:6px; background:var(--step-fill); color:var(--step-ink); }
+
+.step-mark { position:relative; display:grid; flex:none; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--step-fill,transparent); color:var(--step-ink); font-size:11px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1; }
+.step-mark:is([data-step=proposed],[data-step=cancelled],[data-step=interrupted]) { box-shadow:inset 0 0 0 1.5px var(--control-border); color:var(--muted); }
+.step-mark[data-step=running]::after { content:''; position:absolute; inset:-2px; border:2px solid transparent; border-top-color:var(--step-line); border-right-color:var(--step-line); border-radius:50%; animation:step-mark-run 1.1s linear infinite; }
 @keyframes step-mark-run { to { transform:rotate(1turn); } }
 @media (prefers-reduced-motion:reduce) { .plan-meter>i[data-step=running]::after,.step-mark[data-step=running]::after { animation:none; } .plan-meter>i[data-step=running]::after { transform:translateX(-50%); } }
 :root:is([data-motion="reduced"],[data-motion="off"]) :is(.plan-meter>i,.step-mark)::after { animation:none; }

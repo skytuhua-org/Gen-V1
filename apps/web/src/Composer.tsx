@@ -15,7 +15,7 @@ import {contextSegments} from './ContextMeter';
 import {ComposerToolbar, ComposerModelNotice} from './ComposerToolbar';
 import {ComposerView} from './ComposerView';
 import {ComposerAttachments, ComposerAttachNotice, useArtifactAttachNotice} from './ComposerAttachments';
-import {pastedImageFiles} from './pasted-images';
+import {pastedFiles} from './pasted-images';
 import {toast} from '../../../packages/ui-shell/Toast';
 import {Spinner} from '../../../packages/ui-shell/Feedback';
 import {reducedMotion} from './task-motion';
@@ -26,9 +26,11 @@ import type {ModelPickerHandle} from './ModelPicker';
 import {useComposerSkills, skillDraftKey, clearAcceptedSkills} from './composer-skill-drafts';
 import {migrateComposerDraftKeys} from './composer-draft-migration';
 import {delegatedThread, threadParent} from './thread-helpers';
+import {runFailed} from './sidebar-rows';
 import type {ChatCommand} from './composer-commands';
 import {changeTerminalExcerpts, clearAcceptedExcerpts, editTerminalExcerpt, excerptDraftKey, readTerminalExcerpts, type TerminalExcerpt} from './terminal-excerpts';
-import {changePastedTexts, clearAcceptedPastes, insertDraftText, pasteDraftKey, readPastedTexts, serializeComposerPrompt, shouldCollapse, normalizePaste, countLines, lineLabel, PASTED_TEXT_MAX_COUNT, PASTED_TEXT_MAX_BYTES, type PastedText} from './pasted-text';
+import {changePastedTexts, clearAcceptedPastes, insertDraftText, pasteDraftKey, readPastedTexts, serializeComposerPrompt, shouldCollapse, normalizePaste, countLines, lineLabel, PASTED_TEXT_MAX_COUNT,  type PastedText} from './pasted-text';
+import { MESSAGE_MAX_BYTES } from './draft-limits';
 import {messageOf} from '../../../packages/ui-shell/format-utils';
 
 export type PrepareThread = (id: string) => Promise<unknown>;
@@ -44,7 +46,7 @@ function takeComposerFocusRestore(key:string){
  return restore;
 }
 const acceptedSendUpdateError = "The message was sent, but the conversation could not finish updating.";
-export type ProjectSelection = {threadId?:string;opener:HTMLElement|null;prepare?:PrepareThread;initialActiveProjectId?:string};
+export type ProjectSelection = {threadId?:string;opener:HTMLElement|null;initialActiveProjectId?:string};
 /** Model resolution context handed to composers for provenance and notices (issue #1481). */
 export interface ComposerModelResolution {
  source?: ModelSource; reasoningDropped?: boolean; thinkingLevel?: string; droppedLevel?: string;
@@ -84,10 +86,17 @@ export interface ComposerProps {
  modelPickerRequest?: number;
  onModelPickerOpened?: (request: number) => void;
  sharedComposers?: SharedAgentComposers;
- selectProject?: (id: string | undefined, opener?: HTMLElement | null, prepare?: PrepareThread) => void;
+ selectProject?: (id: string | undefined, opener?: HTMLElement | null) => void;
  overlayOpen?: boolean;
  thread: Thread | undefined;
  models: ModelInfo[];
+ /** False until the models are read once: nothing can be said about a missing model before. */
+ modelsKnown?: boolean;
+ /** Why the models could not be read. */
+ modelError?: string;
+ onRetryModels?: () => void;
+ /** Project a new chat starts in. */
+ draftProjectName?: string;
  modelId: string;
  setModelId: (id: string) => void;
  snapshot: Snapshot;
@@ -107,7 +116,7 @@ export interface ComposerProps {
  onCompactionInspectorOpenChange?: (threadId: string, open: boolean) => void;
 }
 
-export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, thread, models, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, reportError, overlayOpen = false, selectProject, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError, compactionOutcome, onCompactionInspectorOpenChange, askSide }: ComposerProps) {
+export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, thread, models, modelsKnown = true, modelError = '', onRetryModels, draftProjectName, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, reportError, overlayOpen = false, selectProject, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError, compactionOutcome, onCompactionInspectorOpenChange, askSide }: ComposerProps) {
   const key = thread?.id ?? 'new';
   const sendReasonId = useId();
   const draftTarget = useRef(key);
@@ -117,7 +126,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const sharedTarget = useMemo<ConversationComposerTarget | undefined>(() => thread ? {kind: 'conversation', projectId:thread.projectId, workspaceId:thread.workspaceId, threadId: thread.id, modelId, working} : undefined, [thread?.id, thread?.projectId, thread?.workspaceId, modelId, working]);
   const sharedState = useSyncExternalStore(useCallback(listener => sharedComposers && sharedTarget ? sharedComposers.subscribe(sharedTarget, listener) : () => {}, [sharedComposers, sharedTarget]), useCallback(() => sharedComposers && sharedTarget ? sharedComposers.getSnapshot(sharedTarget) : emptyComposerState, [sharedComposers, sharedTarget]));
   const shared = Boolean(sharedComposers && sharedTarget), draft = shared ? sharedState.draft : localDraft;
-  const busy = externalBusy || shared && (sharedState.busy || sharedState.stopping);
+  const sending = externalBusy || shared && sharedState.busy, busy = sending || shared && sharedState.stopping;
   useEffect(() => {if (sharedComposers && sharedTarget) void sharedComposers.prepare(sharedTarget);}, [sharedComposers, sharedTarget]);
   const draftLatest=useRef(draft);draftLatest.current=draft;
   const [thinkingLevel,setThinkingLevel]=useState(thread?.thinkingLevel??'');const thinkingEdited=useRef(false),thinkingLatest=useRef(thinkingLevel);thinkingLatest.current=thinkingLevel;
@@ -165,10 +174,11 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   useEffect(()=>{if(modelPickerRequest===undefined||openedModelRequest.current===modelPickerRequest||!models.length||working||busy)return;openedModelRequest.current=modelPickerRequest;modelPicker.current?.open();onModelPickerOpened?.(modelPickerRequest);},[modelPickerRequest,models,working,busy,onModelPickerOpened]);
   const file = useRef<HTMLInputElement>(null);
   const resources = snapshot.resources.filter(item => item.threadId === thread?.id);
+  const modelsFailed = Boolean(modelError) && models.length === 0;
   const catalogEmpty = models.length === 0, selectionMissing = !catalogEmpty && Boolean(modelId) && !models.some(model => model.id === modelId);
   const unavailable = !models.some(model => model.id === modelId);
   const project=resources.find(resource=>resource.kind==='project');
-  const projectLabel=thread?.projectName??project?.label;
+  const projectLabel=thread?thread.projectName??project?.label:draftProjectName;
   const historyTitles = useMemo(() => new Map(snapshot.threads.map(item => [item.id, item.title])), [snapshot.threads]);
   useEffect(()=>{const model=models.find(model=>model.id===modelId);if(model&&thinkingLevel&&!model.thinkingLevels?.includes(thinkingLevel))chooseThinking('');},[models,modelId,thinkingLevel]);
   useEffect(() => { if (shared) return; let current = true; void journalRead<string>(`draft:${key}`).then(value => { if (current) { setDraft(value ?? ''); setReady(true); } }).catch(() => { if (current) { setReady(true); setError('Draft recovery is unavailable. Keep this tab open until your message is sent.'); } }); return () => { current = false; }; }, [key, shared]);
@@ -209,7 +219,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     };
     resize(); const observer = new ResizeObserver(resize); observer.observe(textarea.parentElement!);
     return () => observer.disconnect();
-  }, [draft, preferences.fontSize, preferences.promptFont]);
+  }, [draft, promptHistory.browsing, promptHistory.shown, preferences.fontSize, preferences.promptFont]);
   const updateDraft = (value: string) => { if (hookBlocked) dismissError(); justCollapsed.current=undefined; setPasteCaption(''); draftLatest.current = value; setDraft(value); if (sharedComposers && sharedTarget) {void sharedComposers.edit(sharedTarget, value); return;} void journalWrite(`draft:${draftTarget.current}`, value).catch(() => setError('Draft could not be stored locally. Keep this tab open.')); };
   useLayoutEffect(() => {
     if (!starterInput) return;
@@ -242,7 +252,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const effectiveDraft = promptHistory.browsing ? promptHistory.shown : draft;
   const hasContent = Boolean(effectiveDraft.trim() || excerpts.length || pastes.length || retry);
   const send = async () => {
-    if (busy || !skillsReady || !shared&&(!excerptsReady||!pastesReady) || !hasContent) return;
+    if (sending || !skillsReady || !shared&&(!excerptsReady||!pastesReady) || !hasContent) return;
     if (promptHistory.browsing) promptHistory.onDraftChange();
     if (unavailable) return;
     const composerForm=input.current?.closest('form'),restoreFocus=Boolean(composerForm&&composerForm.contains(document.activeElement)),restoreCaret=input.current?.selectionStart??0,restoreOrigin=document.activeElement;
@@ -302,13 +312,16 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     await runAction(async () => {
       setError('');
       try {
-        for (const item of selectedFiles) if (item.size > 20 * 1024 * 1024) throw new Error(`${item.name} is larger than the 20 MB attachment limit.`);
+        const refused = selectedFiles.flatMap(item => item.size === 0 ? [`${item.name} is empty.`] : item.size > 20 * 1024 * 1024 ? [`${item.name} is larger than the 20 MB attachment limit.`] : []);
+        const accepted = selectedFiles.filter(item => item.size > 0 && item.size <= 20 * 1024 * 1024);
+        if (!accepted.length) throw new Error(refused.join(' '));
         const id = await ensureThread(id => migrateDraft(id, draft, true));
-        for (const item of selectedFiles) {
+        for (const item of accepted) {
           const base64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = () => reject(reader.error); reader.readAsDataURL(item); });
           await command('resource.upload', { name: item.name, mimeType: item.type || 'application/octet-stream', base64 }, id);
         }
         await refresh();
+        if (refused.length) throw new Error(refused.join(' '));
       } catch (error) { fail(error); if (key === 'new') reportError(messageOf(error)); }
     });
   };
@@ -334,7 +347,7 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
     try{
       if(!selectProject){await addResource();return;}
       const opener=document.activeElement as HTMLElement|null;
-      selectProject(thread?.id,opener,thread?undefined:id=>migrateDraft(id,draftLatest.current,true));
+      selectProject(thread?.id,opener);
     }catch(cause){fail(cause);}
   };
 
@@ -356,11 +369,11 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
   const planMode = (thread?.mode ?? draftMode) === 'plan' && !thread?.sideParentId;
 
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
-    {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
+    {thread && !working && !resumeRequired && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span className={runFailed(thread) ? 'error-text' : undefined}>{runFailed(thread) && thread.error ? thread.error : thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
     {localSkills.error&&!shared&&<p role="alert" className="composer-error">{localSkills.error}</p>}
     {error && <div className={hookBlocked ? 'composer-error composer-error-hook' : 'composer-error'} role="alert">{hookBlocked && <Ban size={13} aria-hidden="true"/>}<span>{error}</span><span className="composer-error-actions">{resumeRequired&&thread&&<button className="quiet" disabled={!modelId} onClick={resume}>Resume thread</button>}<button className="icon-button" aria-label="Dismiss composer error" onClick={dismissError}><X size={14} /></button></span></div>}
     <ComposerAttachNotice notice={attachNotice.notice} undoing={attachNotice.undoing} removeBlocked={removeBlocked} onUndo={resource => void attachNotice.removeResource(resource)} onPause={attachNotice.pause} onResume={attachNotice.resume}/>
-    <ComposerView className={dragging ? 'dragging' : ''} onSubmit={event => { event.preventDefault(); void send(); }} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void upload(event.dataTransfer.files); }}>
+    <ComposerView className={dragging ? 'dragging' : ''} onSubmit={event => { event.preventDefault(); void send(); }} onDragOver={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void upload(event.dataTransfer.files); }}>
       <ComposerAttachments resources={resources} excerpts={excerpts} pastes={pastes} disabled={busy||!ready||retry} onEditExcerpt={(id,text)=>updateExcerpt(id,text)} onRemoveExcerpt={id=>updateExcerpt(id)} onEditPaste={(id,text)=>updatePaste(id,text)} onRemovePaste={id=>updatePaste(id)} onInsertPaste={(id,text)=>{insertPasteText(text);void updatePaste(id);}} onRemoveResource={attachNotice.removeResource} onArtifactAttached={attachNotice.showAttached} externalAnnouncement={attachNotice.announcement} announceRemovalExternally removeBlocked={removeBlocked} timeFormat={getPreferences(snapshot.settings).timeFormat}/>
       <ComposerSkillBindings bindings={skills} retry={retry} onRemove={id=>{void (sharedComposers&&sharedTarget?sharedComposers.removeSkill(sharedTarget,id):localSkills.remove(id)).catch(cause=>fail(cause));}}/>
       <ComposerCommands ref={commands} input={input} draft={draft} threadId={thread?.id} projectId={thread?.projectId} disabled={!ready||!skillsReady||busy||overlayOpen} mode={thread?.mode??draftMode} onDraft={updateDraft} onModel={()=>modelPicker.current?.open()} onMode={thread?.sideParentId?undefined:chooseMode} chat={chatCommands} onChat={runChatCommand} skills={skills} onSkill={(_entry,binding)=>sharedComposers&&sharedTarget?sharedComposers.addSkill(sharedTarget,binding):localSkills.add(binding)}/>
@@ -369,13 +382,13 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
       <div className="composer-entry-row">
         <div className="composer-input">
           <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} spellCheck={preferences.composerSpellcheck} placeholder={dragging ? 'Drop files to attach' : 'Ask anything. / for commands'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onBlur={() => { justCollapsed.current = undefined; }} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={event => {
-            const images = pastedImageFiles(event.clipboardData, new Date());
-            if (images.length) { event.preventDefault(); if (busy || retry) return; void upload(images); return; }
+            const files = pastedFiles(event.clipboardData, new Date());
+            if (files.length) { event.preventDefault(); if (busy || retry) return; void upload(files); return; }
             if (inlineOverride.current !== undefined && performance.now() - inlineOverride.current < 500) { inlineOverride.current = undefined; return; }
             const raw = event.clipboardData?.getData('text/plain');
             if (!raw?.trim()) return;
             const text = normalizePaste(raw), bytes = new TextEncoder().encode(text).length;
-            if (bytes > PASTED_TEXT_MAX_BYTES) { event.preventDefault(); setError(`This paste is ${Math.ceil(bytes / 1024)} KB. Gen sends at most 64 KB per message. Attach it as a file instead.`); return; }
+            if (bytes > MESSAGE_MAX_BYTES) { event.preventDefault(); setError(`This paste is ${Math.ceil(bytes / 1024)} KB. Gen sends at most 64 KB per message. Attach it as a file instead.`); return; }
             if (busy || retry || !shouldCollapse(text, preferences.pasteCollapse) || pastes.length >= PASTED_TEXT_MAX_COUNT) { return; }
             event.preventDefault();
             const area = event.currentTarget;
@@ -417,12 +430,13 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         </div>
       </div>
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{pasteAnnouncement || (promptHistory.browsing ? `Prompt ${promptHistory.position} of ${promptHistory.total} from history${promptHistory.sourceTitle ? `, from ${promptHistory.sourceTitle}` : ''}` : '')}</span>
-      <ComposerModelNotice source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} unavailableModelId={modelResolution?.unavailableModelId&&(modelResolution.source!=='bound'||selectionMissing)?modelResolution.unavailableModelId:undefined} selectionUnavailable={selectionMissing||(Boolean(modelResolution?.unavailableModelId)&&unavailable&&!catalogEmpty)} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
+      <ComposerModelNotice failed={modelsFailed} onRetry={onRetryModels} source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} unavailableModelId={modelResolution?.unavailableModelId&&(modelResolution.source!=='bound'||selectionMissing)?modelResolution.unavailableModelId:undefined} selectionUnavailable={selectionMissing||(Boolean(modelResolution?.unavailableModelId)&&unavailable&&!catalogEmpty)} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
       <input type="file" multiple ref={file} hidden onChange={event=>{if(event.target.files)void upload(event.target.files);event.target.value='';}}/>
       <ComposerToolbar
         modelPickerRef={modelPicker}
         models={models}
         modelId={modelId}
+        modelsLoading={!modelsKnown&&!modelsFailed}
         accounts={snapshot.accounts}
         onModelChange={id=>{chooseThinking('');setModelId(id);}}
         modelSource={modelResolution?.source}
@@ -446,8 +460,8 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         </span>}
         trailing={<>
           {working && <SendStopButton working busy={busy} label="Stop agent" disabled={Boolean(shared && sharedState.stopping)} onClick={() => { void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop', {}, thread!.id)).then(() => refresh()).catch(error => fail(error)); }}/>}
-          {(!working || hasContent) && <SendStopButton working={false} busy={busy} label={retry ? 'Retry send' : 'Send message'} title={unavailable ? 'Connect an available model in Settings to send.' : `Send message (${preferences.sendShortcut === 'enter' ? 'Enter' : shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={preferences.sendShortcut === 'enter' ? 'Enter' : ariaShortcut('Ctrl+Enter')} ariaDescribedBy={unavailable ? sendReasonId : undefined} disabled={Boolean(busy || !skillsReady || unavailable || !hasContent || !ready || !shared && (!excerptsReady || !pastesReady))} onClick={() => void send()}/>}
-          {unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}
+          {(!working || hasContent) && <SendStopButton working={false} busy={sending} label={retry ? 'Retry send' : 'Send message'} title={modelsFailed ? 'Models could not be loaded' : !modelsKnown ? 'Your models are loading' : unavailable ? 'Connect an available model in Settings to send.' : !hasContent && resources.some(item => item.kind === 'attachment' && !item.consumedByInputId) ? 'Write a message to send with your files' : `Send message (${preferences.sendShortcut === 'enter' ? 'Enter' : shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={preferences.sendShortcut === 'enter' ? 'Enter' : ariaShortcut('Ctrl+Enter')} ariaDescribedBy={unavailable ? sendReasonId : undefined} disabled={Boolean(sending || !skillsReady || unavailable || !hasContent || !ready || !shared && (!excerptsReady || !pastesReady))} onClick={() => void send()}/>}
+          {unavailable?<span id={sendReasonId} className="sr-only">{modelsFailed ? 'Models could not be loaded.' : modelsKnown ? 'Connect an available model in Settings to send.' : 'Your models are loading.'}</span>:null}
         </>}
       />
     </ComposerView>
@@ -457,6 +471,6 @@ export function Composer({ starterInput, modelPickerRequest, onModelPickerOpened
         <span>{projectLabel ?? 'Select project'}</span>
       </button>
     </div>}
-    <div className="composer-caption">{pasteCaption ? <span className="muted">{pasteCaption}</span> : unavailable && !working ? selectionMissing ? modelResolution?.unavailableModelId ? null : 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
+    <div className="composer-caption">{pasteCaption ? <span className="muted">{pasteCaption}</span> : unavailable && !working && modelsKnown && !modelsFailed ? !catalogEmpty ? modelResolution?.unavailableModelId || modelResolution?.source === 'project-unavailable' ? null : selectionMissing ? 'The selected model is unavailable. Choose another model.' : 'Choose a model to send.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
   </div>;
 }

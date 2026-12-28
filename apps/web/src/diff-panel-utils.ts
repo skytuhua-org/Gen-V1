@@ -97,8 +97,8 @@ export function porcelainStatus(index: string, worktree: string): string {
 
 export function extractFileDiff(unified: string, path: string, oldPath?: string): string {
   if (!unified?.trim()) return '';
-  const chunks = unified.split(/(?=^diff --git )/m).filter(chunk => chunk.trim().length > 0);
-  if (!chunks.some(chunk => chunk.startsWith('diff --git '))) return unified;
+  const chunks = unified.split(/(?=^diff --(?:git|cc|combined) )/m).filter(chunk => chunk.trim().length > 0);
+  if (!chunks.some(chunk => chunk.startsWith('diff --'))) return unified;
   const candidates = [path, oldPath].filter((value): value is string => Boolean(value));
   const matches = (chunk: string) => {
     const lines = chunk.split(/\r?\n/);
@@ -129,6 +129,9 @@ export function extractFileDiff(unified: string, path: string, oldPath?: string)
   };
   return chunks.filter(matches).join('');
 }
+
+/** Git holds two versions of the file until someone resolves them. */
+export const isUnmerged = (file: GitFile) => porcelainStatus(file.index, file.worktree) === 'Unmerged';
 
 export const isUnstaged = (file: GitFile) => Boolean(file.untracked || file.worktree !== ' ');
 

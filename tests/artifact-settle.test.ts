@@ -366,7 +366,7 @@ describe('artifact settle and deliberate collapse', () => {
     await page.getByRole('button', { name: 'Recovered details', exact: true }).click();
     await settleBranch(page, true);
     const opened = await geometry(page);
-    await pw(page.locator('.save-state')).toContainText('Draft retained', { timeout: 10_000 });
+    await pw(page.locator('.save-state')).toContainText('Not saved. Try again', { timeout: 10_000 });
     await page.reload();
     await page.getByRole('button', { name: 'Restore artifact', exact: true }).click();
     await pw(page.getByRole('button', { name: 'Recovered details', exact: true })).toHaveAttribute('aria-expanded', 'true');

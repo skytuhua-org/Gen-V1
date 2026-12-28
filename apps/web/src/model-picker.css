@@ -33,7 +33,7 @@
 .model-picker-row:hover{background:var(--hover)}
 .model-picker-row:has([data-active=true]){outline:2px solid var(--ui-focus-ring,#808080);outline-offset:-2px}
 .model-picker-option{display:flex;flex:1;align-items:center;flex-wrap:wrap;gap:0 9px;min-width:0;min-height:34px;padding:4px 8px;box-sizing:border-box;cursor:pointer}
-.model-picker-name{min-width:0;overflow:hidden;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.model-picker-name{max-width:calc(100% - 50px);min-width:0;overflow:hidden;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
 .model-picker-option small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 .model-picker-check{flex:none;animation:ui-check-in var(--ui-motion-popup-exit) var(--ui-ease-enter)}
 .model-picker-row kbd{flex:none;margin-right:6px;padding:2px 6px;border-radius:5px;background:var(--subtle);color:var(--muted);font:500 11px var(--font-sans,inherit)}

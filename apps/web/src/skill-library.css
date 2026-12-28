@@ -1,3 +1,6 @@
 .skill-description { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 .skill-delete { color:var(--danger); }
 @media(max-width:700px) { .skill-description { white-space:normal; } }
+.skill-change { margin-top:4px;font-size:12px;color:var(--muted); }
+.skill-change summary { cursor:pointer;width:fit-content; }
+.skill-change pre { max-height:200px;overflow:auto;margin:6px 0 0;padding:8px;background:var(--subtle);border-radius:6px;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text); }

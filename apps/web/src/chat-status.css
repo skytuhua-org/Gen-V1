@@ -9,16 +9,14 @@
 :is(button.chat-status-row,.chat-status-plan):hover { background:var(--hover); }
 :is(button.chat-status-row,.chat-status-plan):active { transform:none; }
 :is(button.chat-status-row,.chat-status-plan):focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:-2px; }
-.chat-status-icon { display:grid; flex:none; place-items:center; width:21px; height:21px; border-radius:6px; background:var(--subtle); color:var(--muted); }
-.chat-status-icon[data-tone=accent] { background:var(--accent-bg); color:var(--accent-fg); }
-.chat-status-icon[data-tone=category] { background:var(--category-bg); color:var(--category-fg); }
-.chat-status-icon[data-tone=warning] { background:var(--warning-bg); color:var(--warning-fg); }
-.chat-status-icon[data-tone=success] { background:var(--success-bg); color:var(--success-fg); }
-.chat-status-icon[data-tone=danger] { background:var(--danger-bg); color:var(--danger-fg); }
+.chat-status-icon { display:grid; flex:none; place-items:center; width:21px; height:21px; color:var(--muted); }
 .chat-status-row>span:not(.chat-status-icon,.thread-item-status) { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-status-row>small { flex:none; max-width:50%; overflow:hidden; color:var(--muted); font-size:11.5px; font-weight:400; font-variant-numeric:tabular-nums; text-overflow:ellipsis; white-space:nowrap; }
-.chat-status-now .chat-status-icon { background:var(--accent-bg); }
 .chat-status-quiet { color:var(--muted); font-weight:400; }
+/* As on GitHub: an open, merged or closed pull request. */
+.chat-status-icon[data-pull=OPEN] { color:var(--success-fg); }
+.chat-status-icon[data-pull=MERGED] { color:var(--category-fg); }
+.chat-status-icon:is([data-pull=CLOSED],[data-failed=true]) { color:var(--danger-fg); }
 .chat-status-changes b { color:var(--success-fg); font-weight:500; }
 .chat-status-changes i { color:var(--danger-fg); font-style:normal; }
 .chat-status-place { display:flex; align-items:center; }
@@ -28,10 +26,11 @@
 .chat-status-plan { display:flex; flex-direction:column; align-items:stretch; gap:5px; width:100%; padding:5px 7px 6px; border-radius:7px; text-align:left; }
 .chat-status-plan-head { display:flex; align-items:baseline; justify-content:space-between; font-size:12.5px; }
 .chat-status-plan-head strong { font-weight:550; }
-.chat-status-plan small { color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; }
+.chat-status-plan small:not(.step-words) { color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; }
 .chat-status-step { display:flex; align-items:center; gap:8px; min-width:0; color:var(--text); font-size:12px; line-height:18px; }
 .chat-status-step[data-done] { color:var(--muted); }
-.chat-status-step>span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-status-step>.step-words { flex:none; margin-left:auto; }
+.chat-status-step>span:nth-child(2) { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-status-step .step-mark { width:16px; height:16px; margin:0 2px 0 3px; font-size:10px; }
 .chat-status-step .step-mark svg { width:10px; height:10px; }
 .chat-status-more.chat-status-more { padding-left:29px; }

@@ -97,6 +97,6 @@ test("invalid lines report errors; reset defaults restores shipped rules", async
 
 test("malformed policy evidence fails closed instead of populating the editor", async ({ page }) => {
 	await fixture(page, { malformedOnce: true });
-	await expect(editor(page)).toHaveValue("");
-	await expect(page.locator(".afp-status")).toContainText("The agent file policy response is invalid.");
+	await expect(editor(page)).toHaveCount(0);
+	await expect(page.locator(".afp .error-text")).toContainText("The agent file policy response is invalid.");
 });

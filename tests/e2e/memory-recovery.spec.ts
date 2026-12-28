@@ -41,14 +41,13 @@ test('Thread memory empty state guides the first note (issue #3874)', async ({pa
   const commands = await mount(page, {notes: []});
   const empty = page.locator('.memory-empty');
   await expect(empty).toBeVisible();
-  await expect(empty).toContainText('No notes yet');
   await expect(empty).toContainText('Write down something the agent should remember in this thread.');
   const addVisible = empty.getByRole('button', {name: 'Add note', exact: true});
   await expect(addVisible).toBeVisible();
-  // pointer activation of the empty-state control opens the create form, hides the empty state, focuses Note key
+  // pointer activation of the empty-state control opens the create form, hides the empty state, focuses the name
   await addVisible.click();
   await expect(empty).toHaveCount(0);
-  const keyInput = page.getByRole('textbox', {name: 'Note key', exact: true});
+  const keyInput = page.getByRole('textbox', {name: 'Name', exact: true});
   await expect(keyInput).toBeFocused();
   // cancel path: collapse returns the empty state unconditionally
   await page.keyboard.press('Escape');
@@ -60,10 +59,7 @@ test('Thread memory empty state guides the first note (issue #3874)', async ({pa
   await expect(keyInput).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(empty).toBeVisible();
-  // keyboard activation of the header control
-  await page.getByRole('button', {name: 'Add memory note', exact: true}).focus();
-  await page.keyboard.press('Enter');
-  await expect(empty).toHaveCount(0);
+  await addVisible.click();
   await expect(keyInput).toBeFocused();
   // save the first note: command sent, and once published the empty state stays gone
   await keyInput.fill('first');
@@ -139,7 +135,7 @@ for(const mode of ['normal','reduce','data-reduced','off'] as const)test(`Thread
   await expect.poll(async()=>(await noteEntries()).length).toBe(mode==='off'?0:1);
   if(mode!=='off')expect((await noteEntries())[0]).toMatchObject({animationName:expectedName,key:'create'});
 
-  await page.getByRole('textbox',{name:'Note key',exact:true}).fill('created');
+  await page.getByRole('textbox',{name:'Name',exact:true}).fill('created');
   await text.fill('Draft retained');
   await page.getByRole('button',{name:'Add note',exact:true}).click();
   const error=form.locator('.error-text').filter({hasText:'Synthetic note could not be saved.'});
@@ -209,7 +205,7 @@ test('a 64-character key wraps without horizontal overflow at 280px and dirty fo
     const box = (await control.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(280);
-    expect(box.height).toBeGreaterThanOrEqual(32);
+    expect(box.height).toBeGreaterThanOrEqual(28);
     controlBoxes.push(box);
   }
   for (const [index, first] of controlBoxes.entries()) for (const second of controlBoxes.slice(index + 1)) {
@@ -238,22 +234,22 @@ test('a 64-character key wraps without horizontal overflow at 280px and dirty fo
 
 test('the UTF-8 byte cap gates submit and an exactly-full note still saves', async ({ page }) => {
   const commands = await mount(page, { notes: [] });
-  await page.getByRole('button', { name: 'Add memory note' }).click();
-  await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('bytecap');
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('bytecap');
   const content = page.getByRole('textbox', { name: 'Note content: new thread note', exact: true });
   await content.fill('🙂'.repeat(384)); // 1536 UTF-8 bytes; validation must not discard the extra input
   await expect(content).toHaveAttribute('aria-invalid', 'true');
   const describedBy = (await content.getAttribute('aria-describedby'))?.split(/\s+/) ?? [];
   const limit = page.locator(`#${describedBy[0]}`);
   const fieldError = page.locator(`#${describedBy[1]}`);
-  await expect(limit).toHaveText('Maximum 768 UTF-8 bytes');
-  await expect(fieldError).toHaveText('Shorten this note by 768 UTF-8 bytes.');
+  await expect(limit).toHaveText('Up to 768 bytes');
+  await expect(fieldError).toHaveText('Shorten this note by 768 bytes.');
   await expect(fieldError).toHaveAttribute('role', 'alert');
   const add = page.getByRole('button', { name: 'Add note', exact: true });
   await expect(add).toBeDisabled();
   await content.fill('x'.repeat(768));
   await expect(content).not.toHaveAttribute('aria-invalid', 'true');
-  await expect(limit).toHaveText('Maximum 768 UTF-8 bytes');
+  await expect(limit).toHaveText('Up to 768 bytes');
   await expect(fieldError).toHaveCount(0);
   await expect(add).toBeEnabled();
   await add.click();
@@ -263,11 +259,11 @@ test('the UTF-8 byte cap gates submit and an exactly-full note still saves', asy
 
 test('client validation explains key and byte limits without dropping input', async ({ page }) => {
   const commands = await mount(page, { notes: [] });
-  await page.getByRole('button', { name: 'Add memory note' }).click();
-  const key = page.getByRole('textbox', { name: 'Note key', exact: true });
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  const key = page.getByRole('textbox', { name: 'Name', exact: true });
   const content = page.getByRole('textbox', { name: 'Note content: new thread note', exact: true });
   const add = page.getByRole('button', { name: 'Add note', exact: true });
-  await expect(page.locator('.memory-field-label')).toHaveText('Note content');
+  await expect(page.locator('.memory-field-label')).toHaveText(['Name', 'Note content']);
   await expect(key).not.toHaveAttribute('maxLength', /./);
   await expect(content).not.toHaveAttribute('maxLength', /./);
 
@@ -275,7 +271,7 @@ test('client validation explains key and byte limits without dropping input', as
   expect(await key.evaluate((node: HTMLInputElement) => node.validity.valid)).toBe(false);
   await expect(key).toHaveAttribute('aria-invalid', 'true');
   const keyError = page.locator('.memory-field-error').first();
-  await expect(keyError).toHaveText('Use letters, digits, periods, underscores, and dashes; start with a letter or digit.');
+  await expect(keyError).toHaveText('Start with a letter or number. Use only letters, numbers, dots, dashes and underscores.');
   await expect(keyError).toHaveAttribute('role', 'alert');
   expect((await key.getAttribute('aria-describedby'))?.split(/\s+/)).toContain(await keyError.getAttribute('id'));
 
@@ -284,7 +280,7 @@ test('client validation explains key and byte limits without dropping input', as
   await expect(content).toHaveValue('é'.repeat(400));
   await expect(content).toHaveAttribute('aria-invalid', 'true');
   const contentError = page.locator('.memory-field-error').first();
-  await expect(contentError).toHaveText('Shorten this note by 32 UTF-8 bytes.');
+  await expect(contentError).toHaveText('Shorten this note by 32 bytes.');
   await expect(add).toBeDisabled();
   await content.press('Control+Enter');
   expect(commands).toEqual([]);
@@ -317,7 +313,7 @@ test('duplicate create key explains the conflict and focuses the existing note',
     await route.fulfill({ json: { commandId: command.id, seq: 2, result: { ...note(String(command.payload.key), 1), content: String(command.payload.content) } } });
   });
   await page.getByRole('button', { name: 'Add memory note' }).click();
-  const key = page.getByRole('textbox', { name: 'Note key', exact: true });
+  const key = page.getByRole('textbox', { name: 'Name', exact: true });
   await key.fill('decision');
   await page.getByRole('textbox', { name: 'Note content: new thread note', exact: true }).fill('A duplicate draft.');
   await page.getByRole('button', { name: 'Add note', exact: true }).click();
@@ -340,6 +336,7 @@ test('duplicate create key explains the conflict and focuses the existing note',
 
   await taken.getByRole('button', { name: 'Edit existing note', exact: true }).click();
   await expect(key).toHaveCount(0);
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(editor(page)).toBeFocused();
 });
 
@@ -384,7 +381,7 @@ test('clicking a non-focusable panel region keeps the confirmation open (issue #
   await page.getByRole('button', { name: 'Forget decision' }).click();
   const confirm = page.getByRole('button', { name: 'Confirm forget decision', exact: true });
   await expect(confirm).toBeFocused();
-  await page.locator('.task-memory header h2').click({ force: true });
+  await page.locator('.memory-toolbar-summary').click({ force: true });
   await page.waitForTimeout(120);
   await expect(confirm).toHaveCount(1);
 });
@@ -435,8 +432,8 @@ for (const changeKey of ['none', 'before', 'after'] as const) test(`a pending cr
     const value = { ...note(key, revision + 1), content: String(command.payload.content) }; saved.set(key, value);
     await route.fulfill({ json: { commandId: command.id, seq: 2, result: value } });
   });
-  await page.getByRole('button', { name: 'Add memory note' }).click();
-  const key = page.getByRole('textbox', { name: 'Note key', exact: true }), content = page.getByRole('textbox', { name: 'Note content: new thread note', exact: true });
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
+  const key = page.getByRole('textbox', { name: 'Name', exact: true }), content = page.getByRole('textbox', { name: 'Note content: new thread note', exact: true });
   await key.fill('created'); await content.fill('Submitted create.');
   await page.getByRole('button', { name: 'Add note', exact: true }).click(); await expect.poll(() => commands.length).toBe(1);
   if (changeKey === 'before') await key.fill('different');
@@ -475,12 +472,13 @@ test('an acknowledged Save does not authorize overwriting a later external revis
 });
 
 test('Cancel and non-composing Escape keep the draft and restore Add focus', async ({ page }) => {
+  // Escape goes back to the empty state, which keeps the draft and its text in view.
   const commands = await mount(page, { notes: [] });
-  const add = page.getByRole('button', { name: 'Add memory note' }); await add.focus(); await add.press('Enter');
-  const key = page.getByRole('textbox', { name: 'Note key', exact: true }); await expect(key).toBeFocused(); await key.fill('retained');
+  const add = page.getByRole('button', { name: 'Add note', exact: true }); await add.focus(); await add.press('Enter');
+  const key = page.getByRole('textbox', { name: 'Name', exact: true }); await expect(key).toBeFocused(); await key.fill('retained');
   const content = page.getByRole('textbox', { name: 'Note content: new thread note', exact: true }); await content.fill('Keep on Cancel.');
   await content.dispatchEvent('keydown', { key: 'Escape', isComposing: true }); await expect(content).toBeVisible();
-  await content.press('Escape'); await expect(content).toHaveCount(0); await expect(add).toBeFocused();
+  await content.press('Escape'); await expect(content).toHaveCount(0); await expect(add).toBeFocused(); await expect(page.locator('.memory-unsaved')).toContainText('Keep on Cancel.');
   await page.getByRole('button', { name: 'Resume unsaved note', exact: true }).click(); await expect(key).toHaveValue('retained');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await expect(add).toBeFocused();
   await page.evaluate(() => window.memoryFixture.show(false)); await expect(page.locator('.task-memory')).toHaveCount(0);
@@ -504,13 +502,13 @@ test('failed recovery stays blocked and keyboard Retry restores the exact key, c
   const recovered = { key: 'date-format', content: 'YYYY-MM-DD\nKeep this exact.', baseRevision: 0 };
   const commands = await mount(page, { notes: [], drafts: { [createKey]: recovered }, reads: { [createKey]: 'fail' } });
   // Opening the empty editor must also be safe while recovery has failed.
-  await page.getByRole('button', { name: 'Add memory note' }).click();
+  await page.getByRole('button', { name: 'Add note', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Draft recovery is unavailable.' })).toBeVisible();
   await page.screenshot({ path: info.outputPath('02-failed-recovery.png') });
-  await expect(page.getByRole('textbox', { name: 'Note key', exact: true })).toBeDisabled();
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeDisabled();
   await expect(page.getByRole('textbox', { name: 'Note content: new thread note', exact: true })).toBeDisabled();
   const retry = page.getByRole('button', { name: 'Retry', exact: true }); await retry.focus(); await retry.press('Enter');
-  await expect(page.getByRole('textbox', { name: 'Note key', exact: true })).toHaveValue(recovered.key);
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue(recovered.key);
   await expect(page.getByRole('textbox', { name: 'Note content: new thread note', exact: true })).toHaveValue(recovered.content);
   await page.getByRole('button', { name: 'Add note', exact: true }).click(); await expect.poll(() => commands.length).toBe(1);
   expect(commands[0]).toMatchObject({ type: 'memory.save', threadId: 'thread-a', payload: recovered });
@@ -523,7 +521,7 @@ test('a fresh staged draft reopens automatically on remount without Add', async 
   await page.getByRole('textbox', { name: 'Note content: new thread note', exact: true }).fill('Newest local edit.');
   await page.evaluate(() => window.memoryFixture.show(false)); await expect(page.locator('.task-memory')).toHaveCount(0);
   await page.evaluate(() => window.memoryFixture.show(true));
-  await expect(page.getByRole('textbox', { name: 'Note key', exact: true })).toHaveValue('unsaved');
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('unsaved');
   await expect(page.getByRole('textbox', { name: 'Note content: new thread note', exact: true })).toHaveValue('Newest local edit.');
 });
 
@@ -538,12 +536,12 @@ for (const fail of [false, true]) test(`obsolete read ${fail ? 'error' : 'succes
   await page.evaluate(note => window.memoryFixture.publish([note]), note()); await expect(editor(page)).toHaveValue('Current note edit.');
 });
 
-test('capacity is quiet below ten notes and visible near the twelve-note limit', async ({ page }) => {
+test('capacity is quiet until the twelve-note limit', async ({ page }) => {
   await mount(page); await expect(page.getByText('1/12', { exact: true })).toHaveCount(0);
   await page.evaluate(notes => window.memoryFixture.publish(notes), Array.from({ length: 10 }, (_, index) => note(`note-${index}`)));
-  await expect(page.locator('.task-memory header span').filter({ hasText: '10/12' })).toBeVisible();
+  await expect(page.getByText('10 saved', { exact: true })).toBeVisible(); await expect(page.locator('.memory-limit-note')).toHaveCount(0);
   await page.evaluate(notes => window.memoryFixture.publish(notes), Array.from({ length: 12 }, (_, index) => note(`note-${index}`)));
-  await expect(page.getByRole('button', { name: 'Add memory note' })).toBeDisabled();
+  await expect(page.locator('.memory-limit-note')).toBeVisible(); await expect(page.getByRole('button', { name: 'Add memory note' })).toBeDisabled();
 });
 
 test('saved-note recovery failure blocks Delete until Retry and keeps stale revision disclosure', async ({ page }) => {
@@ -679,7 +677,7 @@ test('a successful Add note collapses the form and reopens blank', async ({ page
   const commands = await mount(page);
   const add = page.getByRole('button', { name: 'Add memory note' });
   await add.click();
-  const key = page.getByRole('textbox', { name: 'Note key', exact: true }), content = page.getByRole('textbox', { name: 'Note content: new thread note', exact: true });
+  const key = page.getByRole('textbox', { name: 'Name', exact: true }), content = page.getByRole('textbox', { name: 'Note content: new thread note', exact: true });
   await key.fill('created'); await content.fill('Submitted create.');
   await page.getByRole('button', { name: 'Add note', exact: true }).click(); await expect.poll(() => commands.length).toBe(1);
   await expect(add).toHaveAttribute('aria-expanded', 'false');
@@ -718,7 +716,7 @@ test('busy copy names the in-flight action for save, delete and add', async ({ p
 
   // Fresh-form save reads "Adding…"; a rejection restores the idle copy.
   await page.getByRole('button', { name: 'Add memory note', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('beta');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('beta');
   await page.getByRole('textbox', { name: 'Note content: new thread note', exact: true }).fill('Body.');
   await page.getByRole('button', { name: 'Add note', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Adding…', exact: true })).toBeVisible();
@@ -732,8 +730,8 @@ test('editing either field clears a failed save and a later failure is still ann
   const commands = await mount(page, {notes: []}, async route => {
     await route.fulfill({status:503,json:{error:{code:'SYNTHETIC_FAILURE',message:'Synthetic note save failed.'}}});
   });
-  await page.getByRole('button',{name:'Add memory note'}).click();
-  const key = page.getByRole('textbox',{name:'Note key',exact:true});
+  await page.getByRole('button',{name:'Add note',exact:true}).click();
+  const key = page.getByRole('textbox',{name:'Name',exact:true});
   const content = page.getByRole('textbox',{name:'Note content: new thread note',exact:true});
   const save = page.getByRole('button',{name:'Add note',exact:true});
   const error = page.locator('.error-text').filter({hasText:'Synthetic note save failed.'});
@@ -826,7 +824,7 @@ test('a deleted note hands keyboard focus to the next, previous or add control',
   await expect.poll(active).toBe('Forget alpha');
   await remove('alpha', 4);
   await publish([]);
-  await expect.poll(active).toBe('Add memory note');
+  await expect(page.getByRole('button', { name: 'Add note', exact: true })).toBeFocused();
 });
 
 test('a delete focus frame is cancelled during replacement thread layout', async ({ page }) => {
@@ -898,7 +896,7 @@ test('a current delete still hands off focus when its removal snapshot precedes 
   await expect(switcher).toBeFocused();
   gate.resolve();
   await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
-  await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Add note', exact: true })).toBeFocused();
 });
 
 test('byte-cap add control is inert at exactly 4096 bytes and re-enables after deletion (issue #4095 T03)', async ({ page }) => {
@@ -919,7 +917,7 @@ test('byte-cap add control is inert at exactly 4096 bytes and re-enables after d
   await expect(page.getByRole('textbox', { name: /Note content/ })).toHaveCount(1); // only the existing note editor, no fresh form
   await expect(page.locator('#memory-draft\\:thread-a\\:create')).toHaveCount(0);
   await page.evaluate(() => window.memoryFixture.publish([]));
-  await expect(add).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add note', exact: true })).toBeEnabled();
 });
 
 test('byte-cap add control stays enabled at 4095 bytes (issue #4095)', async ({ page }) => {

@@ -1,11 +1,4 @@
-/* The agent's steps. One colour per kind of work, shared by the step list and the status card. */
-[data-kind] { --step-fg:var(--muted); --step-bg:var(--subtle); }
-:is([data-kind=read],[data-kind=list],[data-kind=data],[data-kind=chat]) { --step-fg:var(--accent-fg); --step-bg:var(--accent-bg); }
-:is([data-kind=search],[data-kind=view],[data-kind=skill],[data-kind=agents]) { --step-fg:var(--category-fg); --step-bg:var(--category-bg); }
-:is([data-kind=edit],[data-kind=git],[data-kind=ask],[data-kind=note]) { --step-fg:var(--warning-fg); --step-bg:var(--warning-bg); }
-:is([data-kind=test],[data-kind=run],[data-kind=plan]) { --step-fg:var(--success-fg); --step-bg:var(--success-bg); }
-[data-kind][data-state=failed] { --step-fg:var(--danger-fg); --step-bg:var(--danger-bg); }
-
+/* The agent's steps. The icon tells the kind of work; only a step that runs or failed has a colour. */
 .activity { color:var(--muted); font-size:13px; }
 .activity summary { display:inline-flex; align-items:center; gap:5px; max-width:100%; margin-left:-3px; border-radius:6px; list-style:none; font-variant-numeric:tabular-nums; }
 .activity summary:hover { color:var(--text); }
@@ -21,17 +14,19 @@
 /* The line between two icons. */
 .activity li+li::before { content:''; position:absolute; top:-5px; left:10px; width:1px; height:9px; background:var(--border); }
 .app-shell .activity .markdown { min-width:0; font-size:13px; }
-.step-icon { position:relative; display:grid; flex:none; place-items:center; width:21px; height:21px; border-radius:7px; background:var(--step-bg,var(--subtle)); color:var(--step-fg,var(--muted)); }
+.step-icon { position:relative; display:grid; flex:none; place-items:center; width:21px; height:21px; color:var(--muted); }
+.step[data-state=running] .step-icon { color:var(--accent-fg); }
+.step[data-state=failed] .step-icon { color:var(--danger-fg); }
+.step-plain.step-plain { align-items:flex-start; }
 .step-text { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .step-target { color:var(--text); font-weight:500; }
 .step-note { flex:none; color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; }
 .step[data-state=failed] .step-note { color:var(--danger-fg); }
-.step[data-state=stopped] .step-icon { --step-bg:var(--subtle); --step-fg:var(--muted); }
 
 /* Live: rows slide in, a ring runs around the icon, and light passes over the words. */
 .activity[data-live] li { animation:step-in var(--ui-motion-success) var(--ui-ease-enter) both; }
 @keyframes step-in { from { opacity:0; transform:translateY(6px); } }
-.step[data-state=running] .step-icon::after { content:''; position:absolute; inset:-2px; padding:1.5px; border-radius:9px; background:conic-gradient(from var(--step-turn,0deg),transparent 35%,var(--step-fg)); mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0); animation:step-turn 1.4s linear infinite; }
+.step[data-state=running] .step-icon::after { content:''; position:absolute; inset:-2px; padding:1.5px; border-radius:9px; background:conic-gradient(from var(--step-turn,0deg),transparent 35%,var(--accent-fg)); mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0); animation:step-turn 1.4s linear infinite; }
 @property --step-turn { syntax:'<angle>'; inherits:false; initial-value:0deg; }
 @keyframes step-turn { to { --step-turn:360deg; } }
 .live-text,.step[data-state=running] .step-label { background:linear-gradient(100deg,var(--muted) 40%,var(--text) 50%,var(--muted) 60%) 100% 0/250% 100%; -webkit-background-clip:text; background-clip:text; color:transparent; animation:live-text 2.2s linear infinite; }

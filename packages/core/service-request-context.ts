@@ -53,6 +53,8 @@ export interface ServiceRequestContextHost {
 	isClosing(): boolean;
 	thread(threadId: string): Thread;
 	assertRun(ctx: RunContext): Thread;
+	/** Throws unless a new message may start a stopped or interrupted thread again. */
+	assertCanRestart(thread: Thread): void;
 	binding(thread: Thread, providerId: string, accountId?: string | null): { accountId: string | null };
 	planningInspect(threadId: string): unknown;
 	source(): RequestContextSource | undefined;
@@ -77,9 +79,11 @@ export class ServiceRequestContext {
 
 	enabled(): boolean { return this.options.requestContextEnabled ?? capabilityEnabled('context.compilerV1'); }
 
-	private authorityBasis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined, chosenAccount?: string | null): Omit<RequestContextBasis, 'sourceCutDigest' | 'admissionDigest'> {
+	private authorityBasis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined, chosenAccount?: string | null, restart = false): Omit<RequestContextBasis, 'sourceCutDigest' | 'admissionDigest'> {
 		if (this.host.isClosing()) throw new HarnessError('CANCELLED_RUN', 'The request owner has closed.');
-		if (this.host.store.get('archivedThread', thread.id) || ['stopped', 'interrupted'].includes(thread.status)) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The request owner no longer admits this draft.');
+		const halted = ['stopped', 'interrupted'].includes(thread.status);
+		if (this.host.store.get('archivedThread', thread.id) || halted && !restart) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The request owner no longer admits this draft.');
+		if (halted) this.host.assertCanRestart(thread);
 		const physical = (path: string, expected?: { dev: string; ino: string }) => {
 			const info = lstatSync(path, { bigint: true }), actual = realpathSync(path), normalize = (value: string) => process.platform === 'win32' ? resolve(value).toLowerCase() : resolve(value);
 			if (info.isSymbolicLink() || !info.isDirectory() && !info.isFile() || normalize(actual) !== normalize(path) || expected && (String(info.dev) !== expected.dev || String(info.ino) !== expected.ino)) throw new HarnessError('STALE_REQUEST_CONTEXT', 'A prepared context resource changed its physical identity.');
@@ -104,8 +108,8 @@ export class ServiceRequestContext {
 		};
 	}
 
-	basis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined, chosenAccount?: string | null): RequestContextBasis {
-		const authority = this.authorityBasis(thread, modelId, thinkingLevel, chosenAccount);
+	basis(thread: Thread, modelId: string, thinkingLevel: string | null | undefined, chosenAccount?: string | null, restart = false): RequestContextBasis {
+		const authority = this.authorityBasis(thread, modelId, thinkingLevel, chosenAccount, restart);
 		const notes = storedExecutionTaskMemories(this.host.store, thread.id);
 		if (notes.length > 12) throw new HarnessError('INVALID_REQUEST_CONTEXT', 'The host source cut exceeds its supported bounds.');
 		const catalog = this.host.source() ? null : skillIndex(this.host.store), plan = this.host.planningInspect(thread.id), side = thread.sideParentId ? this.host.store.get('sideContext', thread.id) : null;
@@ -147,7 +151,7 @@ export class ServiceRequestContext {
 	}
 
 	/** A preview does not increment run epochs, start a runtime, or edit native history. */
-	async prepare(threadId: string, prompt: string, options: RequestPreparationOptions = {}): Promise<RequestPreparationV1> {
+	async prepare(threadId: string, prompt: string, options: RequestPreparationOptions = {}, restart = false): Promise<RequestPreparationV1> {
 		if (!this.enabled()) throw new HarnessError('REQUEST_CONTEXT_DISABLED', 'Request context custody is not enabled by this host.');
 		if (options.skills !== undefined) throw new HarnessError('SKILL_ADMISSION_UNAVAILABLE', 'Selected skills are unavailable for this runtime. Your draft is retained.', { sendAccepted: false });
 		text({ prompt }, 'prompt', 64 * 1024);
@@ -158,7 +162,7 @@ export class ServiceRequestContext {
 			if (!thread.runId && !thread.sideParentId && thread.kind !== 'delegate' && this.options.prepareWorkspace) { const before = thread; await this.options.prepareWorkspace(thread); thread = this.host.thread(threadId); if (thread.epoch !== before.epoch || thread.runId !== before.runId || thread.modelId !== before.modelId || thread.accountId !== before.accountId || thread.status !== before.status) throw new HarnessError('STALE_REQUEST_CONTEXT', 'The owner changed while preparing its workspace.'); }
 			const modelId = options.modelId ?? thread.modelId; if (typeof modelId !== 'string' || !modelId || modelId.length > 300) throw new HarnessError('MODEL_UNAVAILABLE', 'Choose an authenticated model before preparing a request.');
 			const thinkingLevel = options.thinkingLevel === null ? null : options.thinkingLevel ?? (thread.modelId === modelId ? thread.thinkingLevel : undefined);
-			const basis = this.basis(thread, modelId, thinkingLevel, options.accountId), current = () => this.basis(this.host.thread(threadId), modelId, thinkingLevel, options.accountId);
+			const basis = this.basis(thread, modelId, thinkingLevel, options.accountId, restart), current = () => this.basis(this.host.thread(threadId), modelId, thinkingLevel, options.accountId, restart);
 			const model = (await this.host.runtime.models({ accountId: basis.accountId })).find(item => item.id === modelId);
 			if (!model) throw new HarnessError('MODEL_UNAVAILABLE', 'Connect this account and choose an available model.');
 			if (thinkingLevel !== undefined && thinkingLevel !== null && (typeof thinkingLevel !== 'string' || !model.thinkingLevels?.includes(thinkingLevel))) throw new HarnessError('INVALID_INPUT', 'Choose a reasoning level supported by this model.');

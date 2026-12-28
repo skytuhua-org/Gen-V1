@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import type { Message } from '../../../packages/contracts';
 import { getToolEffectObservation, type ToolEffectObservation } from './api';
+import { hasSettingsDrafts } from './settings-drafts';
 import { useSettingsModule, SettingsModuleFallback } from './settings-module-loader';
 import { Markdown, ReplyMarkdown, type ReplyHeading } from './Markdown';
 import { ReplyContents } from './ReplyContents';
@@ -17,6 +18,8 @@ export function Dialog({ title, children, close, initialFocusRef, closeDisabled 
 }
 
 export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
+  const [leave, setLeave] = useState<{ go: () => void } | null>(null);
+  const ask = (go: () => void) => { if (hasSettingsDrafts()) setLeave({ go }); else go(); };
   const opener = useRef(document.activeElement as HTMLElement | null), heading = useRef<HTMLHeadingElement | null>(null);
   const [pageLabel, setPageLabel] = useState('');
   const {Module: Settings, error, reloading, retry} = useSettingsModule(importSettings, settingsCache);
@@ -26,9 +29,13 @@ export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
     (document.querySelector<HTMLElement>('button[aria-label="Settings"]') ?? document.querySelector<HTMLElement>('input[aria-label="Search threads"]'))?.focus({ preventScroll: true });
   }, []);
   useEffect(() => { if (error) heading.current?.focus({ preventScroll: true }); }, [error]);
-  return <Modal open title="Settings" headerExtra={pageLabel ? <span className="settings-header-crumb" aria-hidden="true"><span>/</span><strong>{pageLabel}</strong></span> : undefined} onClose={props.close} className="settings-dialog" titleRef={heading}>
-    {Settings ? <Settings {...props} onSectionChange={setPageLabel} /> : <SettingsModuleFallback error={error} reloading={reloading} retry={retry}/>}
-  </Modal>;
+  return <><Modal open title="Settings" headerExtra={pageLabel ? <span className="settings-header-crumb" aria-hidden="true"><span>/</span><strong>{pageLabel}</strong></span> : undefined} onClose={() => ask(props.close)} className="settings-dialog" titleRef={heading}>
+    {Settings ? <Settings {...props} addResource={() => ask(props.addResource)} onSectionChange={setPageLabel} /> : <SettingsModuleFallback error={error} reloading={reloading} retry={retry}/>}
+  </Modal>
+  <Modal open={leave !== null} title="Discard unsaved changes?" onClose={() => setLeave(null)} className="dialog">
+    <p>What you typed in Settings is not saved yet.</p>
+    <footer className="dialog-actions"><button type="button" className="quiet" onClick={() => setLeave(null)}>Keep editing</button><button type="button" className="danger" onClick={() => leave?.go()}>Discard</button></footer>
+  </Modal></>;
 }
 
 export const AssistantProse = memo(function AssistantProse({message,arrivals,active,onJump}:{message:Message;arrivals:Set<string>;active:boolean;onJump?:(top:number)=>void}){

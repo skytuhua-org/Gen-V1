@@ -42,7 +42,7 @@ describe('artifact source disclosure behavior', () => {
     await pw(menuTrigger).toBeVisible();
     await menuTrigger.click();
     await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
-    const region = page.getByRole('region', { name: 'Immutable source for Focused source, revision 1', exact: true });
+    const region = page.getByRole('region', { name: 'Source of Focused source, version 1', exact: true });
     await pw(region).toBeVisible();
 
     const pre = page.getByLabel('Artifact source text', { exact: true });

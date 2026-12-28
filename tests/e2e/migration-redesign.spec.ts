@@ -23,7 +23,7 @@ test('migration leads with its outcome, visible value changes and inspectable SQ
   const table = page.getByRole('tabpanel').filter({ visible: true }).locator('.task-table');
   await expect(table.locator('.task-table-summary')).toContainText('2 updated');
   const changed = table.locator('tr[data-row-id="1"] td[data-column-key="workspace"]');
-  await expect(changed.locator('.task-table-before')).toHaveText('NULL');
+  await expect(changed.locator('.task-table-before')).toHaveText('—');
   await expect(changed.locator('.task-table-value')).toHaveText('1');
   await expect(changed.locator('.task-table-change-arrow')).toBeVisible();
   await expect(page.getByText('CREATE TABLE workspaces (id INTEGER, name TEXT);', { exact: true })).not.toBeVisible();

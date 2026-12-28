@@ -35,11 +35,13 @@ import { ConversationDayDivider, dayBreaks, MessageTime, useLocalNow } from './m
 import { MessageAttachments } from './MessageAttachments';
 import { formatMessageTime, messageRoleLabel } from './message-meta';
 import { RunStrip, threadWorking } from './run-progress';
+import { runFailed } from './sidebar-rows';
 import { SurfaceBoundary } from './SurfaceBoundary';
+import { delegatedThread } from './thread-helpers';
 import { TurnDuration } from './TurnDuration';
 import { UserPromptDisclosure } from './UserPromptDisclosure';
 import { ConversationSkeleton } from './ViewSkeletons';
-import { groupWorkActivity, WorkActivity } from './WorkActivity';
+import { groupWorkActivity, readSteps, WorkActivity } from './WorkActivity';
 import './chat-scroll-indicator.css';
 
 export interface TranscriptProps {
@@ -234,6 +236,16 @@ export function Transcript({
     previousUpdate.current = update;
   }, [thread?.id, snapshot, loaded, historyCounts, olderPageTick, historyAnchor]);
 
+  // A view that moves to the side panel can leave a chat that fits: then there is nothing to jump to.
+  useEffect(() => {
+    const element = conversation.current;
+    if (!latestAvailable || !element) return;
+    const observer = new ResizeObserver(() => { if (element.scrollHeight <= element.clientHeight + 1) setLatestAvailable(false); });
+    observer.observe(element);
+    for (const child of element.children) observer.observe(child);
+    return () => observer.disconnect();
+  }, [latestAvailable, thread?.id]);
+
   const captureHistoryAnchor = (owner: string) => {
     const element = conversation.current;
     if (element?.getClientRects().length) historyAnchor.capture(owner, previousConversation.current, element);
@@ -377,6 +389,15 @@ export function Transcript({
             const panelOperations = snapshot.operations.filter(item => item.threadId === panelThread?.id);
             const finishedOperations = panelOperations.filter(item => ['succeeded', 'failed', 'cancelled'].includes(item.status));
             const failedOperations = finishedOperations.filter(item => item.status === 'failed').length;
+            const answeredRequests = panelRequests.filter(request => request.status === 'accepted');
+            const renderRequest = (request: Snapshot['requests'][number]) => (
+              <InputDecision
+                key={request.presentation ? `${request.threadId}:${request.id}:planning` : `${request.id}:${request.revision}`}
+                request={request}
+                snapshot={snapshot}
+                refresh={refresh}
+              />
+            );
             const renderOperation = (operation: Snapshot['operations'][number]) => (
               <OperationDecision key={`${operation.id}:${operation.revision}`} operation={operation} refresh={refresh} owner={panelThread} />
             );
@@ -397,7 +418,8 @@ export function Transcript({
             );
             // Group before paging to keep each run's full history and stable first-message key.
             const messageRows = groupWorkActivity(allMessages, artifactMessageIds).filter(
-              ({ message, updates }) => artifactMessageIds.has(message.id) || (updates ?? [message]).some(update => visibleMessageIds.has(update.id)),
+              // Old rows that say nothing leave no gap.
+              ({ message, updates }) => artifactMessageIds.has(message.id) || (!updates || readSteps(updates).length > 0) && (updates ?? [message]).some(update => visibleMessageIds.has(update.id)),
             );
             const rowBreaks = new Map(dayBreaks(messageRows, row => row.message.createdAt).map(item => [item.beforeIndex, item.dayKey]));
             const turnTimings = snapshot.turnTimings ?? [];
@@ -550,13 +572,13 @@ export function Transcript({
                               <Markdown text={message.content} />
                             )}
                             {!updates && message.ciFailure && <CiMessageChip failure={message.ciFailure} />}
-                            {!updates && <CopyButton text={message.content} label="Copy message" />}
                           </div>
                           {snapshot.waitingMessages?.includes(message.id) ? (
                             <div className="message-meta" role="status">Waiting for the agent to read this</div>
-                          ) : hasTime && (
+                          ) : (hasTime || !updates && message.content.trim()) && (
                             <div className="message-meta">
-                              <MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat} />
+                              {hasTime && <MessageTime createdAt={message.createdAt} timeFormat={preferences.timeFormat} />}
+                              {!updates && message.content.trim() && <CopyButton text={message.content} label="Copy message" />}
                             </div>
                           )}
                           {conversationArtifacts.filter(artifact => artifact.messageId === message.id).map(renderConversationArtifact)}
@@ -579,18 +601,17 @@ export function Transcript({
                       {finishedOperations.map(renderOperation)}
                     </details>
                   ) : finishedOperations.map(renderOperation)}
-                  {panelRequests.map(request => (
-                    <InputDecision
-                      key={request.presentation ? `${request.threadId}:${request.id}:planning` : `${request.id}:${request.revision}`}
-                      request={request}
-                      snapshot={snapshot}
-                      refresh={refresh}
-                    />
-                  ))}
+                  {answeredRequests.length > 3 && (
+                    <details className="finished-operations">
+                      <summary>{answeredRequests.length} answered questions</summary>
+                      {answeredRequests.map(renderRequest)}
+                    </details>
+                  )}
+                  {panelRequests.filter(request => answeredRequests.length <= 3 || request.status !== 'accepted').map(renderRequest)}
                   {panelOperations.filter(operation => !finishedOperations.includes(operation)).map(renderOperation)}
                   {isActivePanel && panelThread && <ControlConsentPanel threadId={panelThread.id} />}
                   {panelThread && threadWorking(panelThread) && <RunStrip thread={panelThread} snapshot={snapshot} />}
-                  {panelThread?.error && <p className="notice" role="status">{panelThread.error}</p>}
+                  {panelThread?.error && (delegatedThread(panelThread) || !runFailed(panelThread)) && <p className="notice" role="status">{panelThread.error}</p>}
                 </div>
               </div>
             );
@@ -598,7 +619,7 @@ export function Transcript({
         </div>
         {latestAvailable && (
           <button
-            className="jump-latest secondary"
+            className="jump-latest"
             onClick={() => {
               const position = conversationMotion.current?.jump();
               if (position) readingPositions.current.set(thread?.id ?? 'new', position);

@@ -104,3 +104,68 @@ test('per-hook switch and confirmed remove round-trip through the API', async ({
   await expect(page.getByText('No hooks yet.')).toBeVisible();
   expect(doc.hooks).toHaveLength(0);
 });
+
+test('Cancel removes a hook that was never saved, and the timeout takes a retyped number', async ({ page }) => {
+  await setup(page, hookDoc());
+  await page.getByRole('button', { name: 'Add hook' }).click();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('.hook-card')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add hook' }).click();
+  const timeout = page.getByLabel('Timeout (seconds)');
+  await timeout.press('End');
+  await timeout.press('Backspace');
+  await timeout.press('Backspace');
+  await timeout.press('5');
+  await timeout.blur();
+  await expect(timeout).toHaveValue('5');
+  await timeout.fill('500');
+  await timeout.blur();
+  await expect(timeout).toHaveValue('120');
+});
+
+test('the master switch keeps unsaved hooks and edits', async ({ page }) => {
+  const { doc } = await setup(page, hookDoc({ hooks: [{ ...existingHook }] }));
+  await page.getByRole('button', { name: /Edit formatter/ }).click();
+  await page.locator('textarea').fill('edited, not saved');
+  await page.getByRole('button', { name: 'Add hook' }).click();
+  await page.locator('textarea').last().fill('new, not saved');
+  await page.getByRole('switch', { name: 'Hooks', exact: true }).click();
+  await expect.poll(() => doc.enabled).toBe(false);
+  await expect(page.getByText('Hooks are off.')).toBeVisible();
+  await expect(page.locator('textarea').first()).toHaveValue('edited, not saved');
+  await expect(page.locator('textarea').last()).toHaveValue('new, not saved');
+});
+
+test('a hook switch that could not be saved shows the saved state again', async ({ page }) => {
+  await setup(page, hookDoc({ hooks: [{ ...existingHook }] }));
+  await page.route('**/api/hooks', route => route.request().method() === 'PUT' ? route.fulfill({ status: 500, json: { error: { code: 'FAILED', message: 'Disk is full.' } } }) : route.fallback());
+  const toggle = page.getByRole('switch', { name: 'Enable formatter', exact: true });
+  await toggle.click();
+  await expect(page.getByText('Disk is full.', { exact: true })).toHaveCount(1);
+  await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('button', { name: /Edit formatter/ }).click();
+  await page.locator('textarea').fill('other');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.hook-card').getByText('Disk is full.', { exact: true })).toHaveCount(1);
+  await expect(page.getByText('Disk is full.', { exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByText('Disk is full.', { exact: true })).toHaveCount(0);
+});
+
+test('a hook changed in another window keeps the draft and says what Save would replace', async ({ page }) => {
+  const { doc } = await setup(page, hookDoc({ hooks: [{ ...existingHook }] }));
+  await page.route('**/api/hooks', route => {
+    if (route.request().method() !== 'PUT' || (route.request().postDataJSON() as { baseRevision: number }).baseRevision === doc.revision) return route.fallback();
+    return route.fulfill({ status: 400, json: { error: { code: 'HOOKS_CHANGED', message: 'Hooks changed.' } } });
+  });
+  await page.getByRole('button', { name: /Edit formatter/ }).click();
+  await page.locator('textarea').fill('my edit');
+  doc.hooks = [{ ...existingHook, command: 'their edit' }];
+  doc.revision += 1;
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('This hook changed elsewhere. Save replaces that change.', { exact: true })).toBeVisible();
+  await expect(page.locator('textarea')).toHaveValue('my edit');
+  expect(doc.hooks[0]!.command).toBe('their edit');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(() => doc.hooks[0]!.command).toBe('my edit');
+});

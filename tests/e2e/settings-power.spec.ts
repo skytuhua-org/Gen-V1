@@ -49,3 +49,49 @@ test('desktop keep-awake switch reflects active power state directly on General'
   await page.evaluate(() => (window as unknown as { setPower: (power: DesktopPowerState) => void }).setPower({ state: 'unavailable' }));
   await expect(tasks.getByRole('status')).toContainText('Power status is unavailable.');
 });
+
+test('the volume follows a drag and quiet hours take a typed time', async ({ page }) => {
+  await installPowerFixture(page);
+  const { dialog, commands } = await openSettings(page);
+  const saved = () => commands.filter(command => command.type === 'settings.update').map(command => command.payload.preferences as Record<string, unknown>);
+  const volume = dialog.getByRole('slider', { name: 'Sound volume', exact: true }), box = (await volume.boundingBox())!;
+  await page.mouse.move(box.x + box.width * .35, box.y + box.height / 2);
+  await page.mouse.down();
+  for (let step = 1; step <= 20; step++) await page.mouse.move(box.x + box.width * (.35 + .03 * step), box.y + box.height / 2);
+  await page.mouse.up();
+  await expect.poll(() => Number(saved().at(-1)?.notificationVolume)).toBeGreaterThanOrEqual(.9);
+  expect(saved()).toHaveLength(1);
+  await dialog.getByRole('switch', { name: 'Quiet hours', exact: true }).click();
+  const start = dialog.getByLabel('Quiet hours start', { exact: true });
+  await start.click({ position: { x: 14, y: 14 } });
+  await page.keyboard.type('1130PM', { delay: 40 });
+  await expect(start).toHaveValue('23:30');
+  await dialog.getByLabel('Quiet hours end', { exact: true }).focus();
+  await expect.poll(() => (saved().at(-1)?.notificationQuietHours as { start?: string } | undefined)?.start).toBe('23:30');
+});
+
+for (const way of ['Escape', 'Close dialog', 'another page'] as const) test(`a typed quiet-hours time is saved when Settings is left by ${way}`, async ({ page }) => {
+  await installPowerFixture(page);
+  const { dialog, nav, commands } = await openSettings(page);
+  await dialog.getByRole('switch', { name: 'Quiet hours', exact: true }).click();
+  const start = dialog.getByLabel('Quiet hours start', { exact: true });
+  await start.click({ position: { x: 14, y: 14 } });
+  await page.keyboard.type('1130PM', { delay: 40 });
+  if (way === 'Escape') { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); }
+  else if (way === 'Close dialog') await dialog.getByRole('button', { name: way, exact: true }).click();
+  else await nav.getByRole('tab', { name: 'Chat', exact: true }).click();
+  if (way !== 'another page') await expect(dialog).toHaveCount(0);
+  const times = () => commands.flatMap(command => (command.payload.preferences as { notificationQuietHours?: { start: string } } | undefined)?.notificationQuietHours?.start ?? []);
+  await expect.poll(() => times().at(-1)).toBe('23:30');
+  expect(times().filter(time => time === '23:30')).toHaveLength(1);
+});
+
+test('a volume changed by keyboard is saved when Settings closes before the key is let go', async ({ page }) => {
+  await installPowerFixture(page);
+  const { dialog, commands } = await openSettings(page);
+  await dialog.getByRole('slider', { name: 'Sound volume', exact: true }).focus();
+  await page.keyboard.down('ArrowRight');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => commands.map(command => (command.payload.preferences as { notificationVolume?: number } | undefined)?.notificationVolume)).toContain(.4);
+});

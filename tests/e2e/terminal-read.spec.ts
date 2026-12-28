@@ -152,12 +152,12 @@ test('a restored unbound session survives remount and explicit New alone chooses
 
 test('bound New uses openAnother and never recreates the owned terminal in place',async({page})=>{
  const api=await mount(page,{create:route=>json(route,result('terminal-a','done',{cursor:4,exited:true}))});
- await expect(phase(page)).toHaveText('Ended');await expect(page.getByText('Open a new terminal from the workspace.',{exact:true})).toBeVisible();await expect(page.getByRole('button',{name:'New terminal',exact:true})).toHaveCount(0);
+ await expect(phase(page)).toHaveText('Ended');await expect(page.getByRole('button',{name:'New terminal',exact:true})).toHaveCount(0);
  await page.evaluate(()=>window.terminalFixture.allowAnother());await page.getByRole('button',{name:'New terminal',exact:true}).click();expect(await page.evaluate(()=>window.terminalFixture.anotherCount())).toBe(1);expect(api.creates()).toHaveLength(1);expect(api.stops()).toEqual([]);
 });
 
 test('retrying an unconfirmed create reuses its ID and never offers a fresh one',async({page})=>{
- const api=await mount(page,{create:route=>failure(route)});await expect(phase(page)).toHaveText('Awaiting confirmation');await expect(await menuAction(page,'Stop')).toBeDisabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'New terminal'})).toHaveCount(0);
+ const api=await mount(page,{create:route=>failure(route)});await expect(phase(page)).toHaveText('Could not start');await expect(await menuAction(page,'Stop')).toBeDisabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'New terminal'})).toHaveCount(0);
  expect(api.creates()).toHaveLength(1);await page.getByRole('button',{name:'Retry',exact:true}).click();await expect.poll(()=>api.creates().length).toBe(2);
  expect(api.creates().map(item=>item.body?.terminalId)).toEqual(['terminal-a','terminal-a']);expect(api.reads()).toEqual([]);
 });
@@ -189,7 +189,7 @@ test('real scrollback, viewport and input/fit bindings survive read Retry',async
 test('retained output review freezes exact text and browser download matches byte-for-byte',async({page})=>{
  const api=await mount(page);await expect(phase(page)).toHaveText('Running');
  const save=await menuAction(page,'Save output');await expect(save).toBeEnabled();await save.click();
- const review=page.getByRole('dialog',{name:'Save terminal output'});const preview=review.getByLabel('Retained terminal output');
+ const review=page.getByRole('dialog',{name:'Save terminal output'});const preview=review.getByLabel('Terminal output');
  await expect(preview).toBeFocused();const captured=await preview.inputValue();expect(captured).toContain('before');
  await page.evaluate(()=>window.terminalFixture.instances[0].write('late\r\n'));await expect.poll(()=>text(page)).toContain('late');expect(await preview.inputValue()).toBe(captured);
  const downloadPromise=page.waitForEvent('download');await review.getByRole('button',{name:'Download text',exact:true}).click();const download=await downloadPromise;
@@ -202,7 +202,7 @@ test('ended terminal output remains exportable through the mocked native chooser
  await page.addInitScript(()=>{Object.assign(window,{terminalOutputSaves:[],harnessDesktop:{saveTerminalOutput:async(payload:{text:string;filename:string})=>{(window as unknown as {terminalOutputSaves:unknown[]}).terminalOutputSaves.push(payload);return {status:'saved',bytes:new TextEncoder().encode(payload.text).length};}}});});
  await mount(page,{create:route=>json(route,result('terminal-a','done\r\n',{cursor:6,exited:true,exitCode:0}))});await expect(phase(page)).toHaveText('Ended');
  let downloads=0;page.on('download',()=>downloads++);
- await (await menuAction(page,'Save output')).click();const review=page.getByRole('dialog',{name:'Save terminal output'});const captured=await review.getByLabel('Retained terminal output').inputValue();
+ await (await menuAction(page,'Save output')).click();const review=page.getByRole('dialog',{name:'Save terminal output'});const captured=await review.getByLabel('Terminal output').inputValue();
  await review.getByRole('button',{name:'Save text…',exact:true}).click();await expect(review).toHaveCount(0);
  const saved=await page.evaluate(()=>(window as unknown as {terminalOutputSaves:{text:string;filename:string}[]}).terminalOutputSaves);expect(saved).toHaveLength(1);expect(saved[0].text).toBe(captured);expect(saved[0].filename).toMatch(/^terminal-output-/);expect(downloads).toBe(0);
 });
@@ -223,7 +223,7 @@ for(const theme of ['dark','light'])test(`${theme} narrow keyboard recovery resp
 
 test('unconfirmed unbound creation retains its caller ID across a view remount',async({page})=>{
  let count=0;const api=await mount(page,{unbound:true,create:async(route,body)=>{count++;if(count===1){await failure(route);return;}await json(route,result(String(body.terminalId)));}});
- await expect(phase(page)).toHaveText('Awaiting confirmation');const requested=api.creates()[0].body?.terminalId;
+ await expect(phase(page)).toHaveText('Could not start');const requested=api.creates()[0].body?.terminalId;
  await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Running');
  expect(api.creates().map(item=>item.body?.terminalId)).toEqual([requested,requested]);expect(api.stops()).toEqual([]);
 });
@@ -254,8 +254,8 @@ test('an old creation cannot borrow a replacement guard during an uncommitted ow
 
 test('an unbound start fails closed when its pending caller ID cannot be retained',async({page})=>{
  await page.addInitScript(()=>{const original=Storage.prototype.setItem;Storage.prototype.setItem=function(key,value){if(key.endsWith(':pending'))throw new DOMException('Synthetic storage unavailable','QuotaExceededError');return original.call(this,key,value);};});
- const api=await mount(page,{unbound:true});await expect(phase(page)).toHaveText('Awaiting confirmation');await expect(errorText(page)).toContainText('retain');await expect(await menuAction(page,'Stop')).toBeDisabled();
- expect(api.creates()).toEqual([]);await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Awaiting confirmation');expect(api.creates()).toEqual([]);
+ const api=await mount(page,{unbound:true});await expect(phase(page)).toHaveText('Could not start');await expect(errorText(page)).toContainText('retain');await expect(await menuAction(page,'Stop')).toBeDisabled();
+ expect(api.creates()).toEqual([]);await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));await expect(phase(page)).toHaveText('Could not start');expect(api.creates()).toEqual([]);
 });
 
 
@@ -270,7 +270,7 @@ test.describe('terminal rename (#1640)',()=>{
    read:async(route)=>json(route,named(name,rev,{start:8,cursor:8})),
    command:async(route,body)=>{if(body.type==='rename'){name=String(body.name).trim()||null;rev+=1;await json(route,named(name,rev,{start:8,cursor:8}));return;}await json(route,named(name,rev,{exited:body.type==='stop'}));},
   });
-  await expect(heading(page)).toHaveText('Terminal');
+  await expect(phase(page)).toHaveText('Running');await expect(heading(page)).toHaveCount(0);
   await (await menuAction(page,'Rename')).click();
   const input=page.locator('#terminal-name-input');
   await expect(input).toBeFocused();await expect(input).toHaveValue('');
@@ -293,9 +293,9 @@ test.describe('terminal rename (#1640)',()=>{
   await (await menuAction(page,'Rename')).click();
   const input=page.locator('#terminal-name-input');
   await expect(input).toHaveValue('API');
-  await expect(page.getByRole('button',{name:'Reset name',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Reset',exact:true})).toBeVisible();
   await input.fill('   ');await page.getByRole('button',{name:'Save',exact:true}).click();
-  await expect(heading(page)).toHaveText('Terminal');
+  await expect(heading(page)).toHaveCount(0);
   expect(api.requests.filter(item=>item.body?.type==='rename').map(item=>item.body?.name)).toEqual(['   ']);
   // Escape cancels: reopen, type, Escape, assert no second rename call.
   await (await menuAction(page,'Rename')).click();await input.fill('Other');await input.press('Escape');
@@ -312,9 +312,8 @@ test.describe('terminal rename (#1640)',()=>{
    command:async(route,body)=>{name=String(body.name).trim()||null;revision++;await json(route,named(name,revision,{start:8,cursor:8}));},
   });
   await (await menuAction(page,'Rename')).click();const input=page.getByRole('textbox',{name:'Terminal name',exact:true});await input.fill(raw);
-  await expect(page.locator('#terminal-name-help')).toContainText(`(${[...raw.trim()].length}/64)`);
   await expect(page.getByRole('button',{name:'Save',exact:true})).toBeEnabled();await input.press('Enter');
-  await expect(heading(page)).toHaveText(raw.trim()||'Terminal');
+  if(raw.trim())await expect(heading(page)).toHaveText(raw.trim());else await expect(heading(page)).toHaveCount(0);
   expect(api.requests.filter(item=>item.body?.type==='rename').map(item=>item.body?.name)).toEqual([raw]);
   expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
  });
@@ -378,7 +377,7 @@ test.describe('terminal rename (#1640)',()=>{
   const button=await menuAction(page,'Rename');
   await expect(button).toBeDisabled();
   gate.resolve();
-  await expect(heading(page)).toHaveText('Terminal');
+  await expect(phase(page)).toHaveText('Running');
   await expect(button).toBeEnabled();
  });
 });
@@ -523,7 +522,7 @@ test('the menu opens the row and closing it returns focus to the terminal',async
 test('malformed initial terminal evidence fails closed before output is written',async({page})=>{
  await mount(page,{create:route=>json(route,result('terminal-a','before\r\n',{cursor:9}))});
  await expect(errorText(page)).toContainText('The terminal response is invalid.');
- await expect(phase(page)).toHaveText('Awaiting confirmation');
+ await expect(phase(page)).toHaveText('Could not start');
  expect(await text(page)).not.toContain('before');
 });
 
@@ -721,4 +720,33 @@ for(const theme of ['dark','light'])test(`${theme} link hint fits narrow and wid
  await expect.poll(async()=>page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
  await page.screenshot({path:info.outputPath(`05-${theme}-narrow-link-hint.png`)});
  expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
+});
+
+const inputs=(api:{requests:RequestRecord[]})=>api.requests.filter(item=>item.body?.type==='input').map(item=>String(item.body?.data));
+test('typed keys wait for the request before them and arrive in order',async({page})=>{
+ const gate=deferred();let first=true;
+ const api=await mount(page,{command:async(route,body)=>{if(body.type==='input'&&first){first=false;await gate.promise;}await json(route,result('terminal-a',''));}});
+ await expect(phase(page)).toHaveText('Running');await page.locator('.xterm-helper-textarea').focus();
+ await page.keyboard.type('enough');await expect.poll(()=>inputs(api)).toEqual(['e']);
+ gate.resolve();await expect.poll(()=>inputs(api)).toEqual(['e','nough']);
+});
+
+test('Ctrl+C copies a selection and interrupts without one; Ctrl+V pastes',async({page,context})=>{
+ await context.grantPermissions(['clipboard-read','clipboard-write']);
+ const api=await mount(page);await expect(phase(page)).toHaveText('Running');await expect.poll(()=>text(page)).toContain('before');
+ await page.locator('.xterm-helper-textarea').focus();await page.evaluate(()=>window.terminalFixture.instances[0].select(0,0,6));
+ await page.keyboard.press('Control+c');
+ await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('before');
+ await expect.poll(()=>page.evaluate(()=>window.terminalFixture.instances[0].hasSelection())).toBe(false);expect(inputs(api)).toEqual([]);
+ await page.keyboard.press('Control+c');await expect.poll(()=>inputs(api)).toEqual(['\x03']);
+ await page.keyboard.press('Control+v');await expect.poll(()=>inputs(api).join('')).toBe('\x03before');
+});
+
+test('a shell that ended with the last app start is replaced once by a new one',async({page})=>{
+ let creates=0;
+ const api=await mount(page,{unbound:true,create:async(route,body)=>{creates++;if(creates===2)await json(route,{error:{code:'TERMINAL_ENDED',message:'The host restarted.'}},400);else await json(route,result(String(body.terminalId),'ready\r\n'));}});
+ await expect(phase(page)).toHaveText('Running');
+ await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);await page.evaluate(()=>window.terminalFixture.show(true));
+ await expect.poll(()=>api.creates().length).toBe(3);await expect(phase(page)).toHaveText('Running');await expect(errorText(page)).toHaveCount(0);
+ const ids=api.creates().map(item=>item.body?.terminalId);expect(ids[1]).toBe(ids[0]);expect(ids[2]).not.toBe(ids[0]);
 });

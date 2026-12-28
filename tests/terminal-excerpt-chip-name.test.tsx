@@ -20,10 +20,10 @@ describe('terminal excerpt chip naming (#1301 UI-004)',()=>{
   expect(text).toContain('Build server');
   expect(text).not.toContain('a1b2c3d4-0000-4000-8000-000000000000');
  });
- it('falls back to the terminal id only for legacy captures without a name',async()=>{
+ it('shows no id for a terminal without a name',async()=>{
   const page=await fixturePage.open();
   await expect.poll(()=>page.locator('.terminal-excerpt-chip').count()).toBe(2);
   const text=await page.locator('.terminal-excerpt-chip').nth(1).textContent();
-  expect(text).toContain('a1b2c3d4-0000-4000-8000-000000000000');
+  expect(text).toBe('Terminal selection');
  });
 });

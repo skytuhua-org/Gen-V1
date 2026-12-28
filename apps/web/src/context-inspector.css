@@ -1,4 +1,4 @@
-.context-inspector,.context-meter { --context-system:#ab8ce3; --context-tools:#35b996; --context-skills:#df9c69; --context-messages:#85abe1; --context-reserved:var(--muted); --context-free:var(--hover); }
+.context-inspector,.context-meter { --context-system:#9340ff; --context-tools:#0a9c44; --context-skills:#e86a00; --context-messages:#1f6dff; --context-reserved:var(--muted); --context-free:var(--hover); }
 .context-inspector.ui-popover { display:flex; flex-direction:column; box-sizing:border-box; padding:12px; gap:12px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); box-shadow:var(--elevation); overflow:hidden; font-size:13px; animation:context-shell-enter var(--ui-motion-popup-enter) var(--ui-ease-enter); }
 .context-inspector>header { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:6px 10px; flex:none; }
 .context-inspector>header>strong { font-size:15px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums; }
@@ -33,8 +33,8 @@
 .context-meter-unknown { height:10px; border:1px dashed var(--border); border-radius:3px; }
 .context-compaction-shimmer { position:absolute; inset:0; pointer-events:none; background:linear-gradient(100deg,transparent 20%,#ffffff80 46%,#ffffff1a 58%,transparent 78%); background-size:180% 100%; animation:context-busy-sweep 1000ms linear infinite; }
 .context-inspector>footer { display:flex; justify-content:space-between; align-items:center; flex:none; flex-wrap:nowrap; gap:8px; border-top:1px solid var(--border); padding-top:8px; color:var(--muted); font-size:12px; }
-.context-inspector>footer>span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.context-inspector>footer>button { min-height:32px; padding:6px 8px; font:inherit; }
+.context-inspector>footer>span { flex:1; min-width:0; overflow-wrap:anywhere; }
+.context-inspector>footer>button { flex:none; min-height:32px; padding:6px 8px; font:inherit; }
 .context-inspector-error { margin:0; font-size:12px; line-height:1.5; color:var(--danger); overflow-wrap:anywhere; }
 .context-receipt-pulse { animation:context-accepted-pulse var(--ui-motion-success) var(--ui-ease-enter); }
 .context-compaction-outcome-pulse { animation-name:context-compaction-outcome-pulse; animation-duration:var(--ui-motion-receipt); }

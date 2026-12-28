@@ -9,7 +9,6 @@ import { KeyboardReference } from '../KeyboardReference';
 import { StartupSettings } from '../StartupSettings';
 import type { SettingsData } from '../settings-data';
 import { EDITABLE_BINDINGS } from '../settings-inventory';
-import { settingsOperation } from '../settings-operations';
 import {
   PREFERENCE_ROWS,
   PreferenceControl,
@@ -19,6 +18,7 @@ import {
   ShortcutInput,
   SpellcheckLanguageControl,
   rowTitle,
+  useHeldValue,
 } from '../settings-controls';
 
 interface PreferenceHelpers {
@@ -33,20 +33,17 @@ export function GeneralPage({
   newTaskModels,
   newTaskModelError,
   refreshModels,
-  guardedRefresh,
-  setBusy,
-  setError,
+  save,
   preferences,
   update,
+  persist,
   busy,
 }: PreferenceHelpers & {
   data: SettingsData;
   newTaskModels: ModelInfo[];
   newTaskModelError: string;
   refreshModels: (force?: boolean) => Promise<void>;
-  guardedRefresh: () => Promise<void>;
-  setBusy: (value: boolean) => void;
-  setError: (message: string) => void;
+  save: (write: () => Promise<unknown>) => Promise<boolean>;
 }) {
   const desktop = useDesktop();
   const powerState = desktop?.state.power;
@@ -56,6 +53,19 @@ export function GeneralPage({
       ? 'Power status is unavailable.'
       : 'Prevent sleep while a task runs. The screen can still turn off.';
   const hours = preferences.notificationQuietHours;
+  const volume = useHeldValue(preferences.notificationVolume, busy, value => persist({ preferences: { notificationVolume: value } }));
+  const start = useHeldValue(hours.start, busy, value => persist({ preferences: { notificationQuietHours: { ...hours, start: value } } }));
+  const end = useHeldValue(hours.end, busy, value => persist({ preferences: { notificationQuietHours: { ...hours, end: value } } }));
+  const quietTime = (label: string, time: typeof start) => (
+    <input
+      type="time"
+      aria-label={label}
+      value={time.value}
+      onChange={event => { if (event.target.value) time.change(event.target.value); }}
+      onBlur={time.release}
+      onKeyDown={event => { if (event.key === 'Enter' || event.key === 'Escape') time.release(); }}
+    />
+  );
 
   const prefRow = (id: string, description = PREFERENCE_ROWS[id]!.description) => (
     <SettingsRow
@@ -76,7 +86,7 @@ export function GeneralPage({
       tone.type = 'sine';
       tone.frequency.value = 660;
       gain.gain.setValueAtTime(0, context.currentTime);
-      gain.gain.linearRampToValueAtTime(preferences.notificationVolume * 0.12, context.currentTime + 0.025);
+      gain.gain.linearRampToValueAtTime(volume.value * 0.12, context.currentTime + 0.025);
       gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + 0.25);
       tone.connect(gain).connect(context.destination);
       tone.start();
@@ -99,7 +109,7 @@ export function GeneralPage({
             description="Volume for notification chimes."
             control={
               <div className="settings-inline-controls">
-                <output htmlFor="notification-volume">{`${Math.round(preferences.notificationVolume * 100)}%`}</output>
+                <output htmlFor="notification-volume">{`${Math.round(volume.value * 100)}%`}</output>
                 <label className="settings-range">
                   <input
                     id="notification-volume"
@@ -108,9 +118,11 @@ export function GeneralPage({
                     min="0"
                     max="1"
                     step=".05"
-                    disabled={busy}
-                    value={preferences.notificationVolume}
-                    onChange={event => void update({ notificationVolume: Number(event.target.value) })}
+                    value={volume.value}
+                    onChange={event => volume.change(Number(event.target.value))}
+                    onPointerUp={volume.release}
+                    onKeyUp={volume.release}
+                    onBlur={volume.release}
                   />
                 </label>
                 <button type="button" className="quiet" aria-label="Test sound" disabled={busy} onClick={() => void previewSound()}>
@@ -137,27 +149,11 @@ export function GeneralPage({
             <div className="settings-row quiet-hours-times">
               <label>
                 <span>From</span>
-                <input
-                  type="time"
-                  aria-label="Quiet hours start"
-                  disabled={busy}
-                  value={hours.start}
-                  onChange={event => {
-                    if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } });
-                  }}
-                />
+                {quietTime('Quiet hours start', start)}
               </label>
               <label>
                 <span>Until</span>
-                <input
-                  type="time"
-                  aria-label="Quiet hours end"
-                  disabled={busy}
-                  value={hours.end}
-                  onChange={event => {
-                    if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } });
-                  }}
-                />
+                {quietTime('Quiet hours end', end)}
               </label>
             </div>
           )}
@@ -205,12 +201,7 @@ export function GeneralPage({
                       : model.name,
                   })),
                 ]}
-                onValueChange={key => {
-                  setBusy(true);
-                  void settingsOperation(() => saveDefaultModel(key, data.settings).then(guardedRefresh))
-                    .catch(cause => setError(String(cause)))
-                    .finally(() => setBusy(false));
-                }}
+                onValueChange={key => void save(() => saveDefaultModel(key, data.settings))}
               />
             </div>
           }
@@ -296,7 +287,7 @@ export function ChatPage({
               return (
                 <div key={key} className="settings-record-line">
                   <div>
-                    <strong title={name ? undefined : key}>{name ?? <span className="muted" title={key}>{key}</span>}</strong>
+                    <strong title={name ? undefined : key}>{name ?? <span className="muted">Removed project</span>}</strong>
                     <span>{entry.modelId} · {entry.thinkingLevel ?? 'Model default'}</span>
                   </div>
                   <button
@@ -347,7 +338,7 @@ export function ShortcutsPage({
                 value={keybindingsForPlatform[action]}
                 bindings={keybindingsForPlatform}
                 busy={busy}
-                save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}
+                save={changes => persist({ preferences: { keybindings: changes } })}
               />
             }
           />

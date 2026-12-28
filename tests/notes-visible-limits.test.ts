@@ -9,24 +9,25 @@ const blank:Note={id:'',threadId:'t1',key:'',content:'',revision:0,author:'user'
 const panel=(memory:Note[],threadId='t1')=>renderToStaticMarkup(createElement(TaskMemory,{snapshot:{memory} as Snapshot,threadId}));
 
 describe('Notes field counters',()=>{
- it('shows a live 0/64 counter and hidden maximum hint on the create key field',()=>{
+ it('shows the name counter only near its limit, with a hidden maximum hint',()=>{
   const html=renderToStaticMarkup(createElement(MemoryNote,{note:blank,threadId:'t1',fresh:true}));
-  expect(html).toContain('0/64');
-  expect(html).toContain('Maximum 64 characters');
+  expect(html).not.toContain('/64<');
+  expect(renderToStaticMarkup(createElement(MemoryNote,{note:{...blank,key:'a'.repeat(52)},threadId:'t1',fresh:true}))).toContain('52/64');
+  expect(html).toContain('Up to 64 characters');
   const keyField=html.match(/<input[^>]*aria-describedby="([^"]+)"[^>]*>/)!;
   expect(html).toContain(`id="${keyField[1]}"`);
  });
- it('shows a UTF-8 byte content counter and hidden maximum hint in the saved-note form',()=>{
+ it('keeps the byte counter away until it matters, with a hidden maximum hint in the saved-note form',()=>{
   const html=renderToStaticMarkup(createElement(MemoryNote,{note,threadId:'t1'}));
-  expect(html).toContain(`${note.content.length}/768 bytes`);
-  expect(html).toContain('Maximum 768 UTF-8 bytes');
+  expect(html).not.toContain('/768 bytes<');
+  expect(html).toContain('Up to 768 bytes');
   const field=html.match(/<textarea[^>]*aria-describedby="([^"]+)"[^>]*>/)!;
   expect(html).toContain(`id="${field[1]}"`);
  });
  it('counts multilingual text as bytes so the counter cannot overstate remaining space',()=>{
-  const html=renderToStaticMarkup(createElement(MemoryNote,{note:{...note,content:'é'.repeat(257)},threadId:'t1'}));
-  expect(html).toContain('514/768 bytes');
-  expect(html).not.toContain('257/768');
+  const html=renderToStaticMarkup(createElement(MemoryNote,{note:{...note,content:'é'.repeat(310)},threadId:'t1'}));
+  expect(html).toContain('620/768 bytes');
+  expect(html).not.toContain('310/768');
  });
  it('keeps the counter aria-hidden and neutral exactly at the cap',()=>{
   const html=renderToStaticMarkup(createElement(MemoryNote,{note:{...note,content:'x'.repeat(768)},threadId:'t1'}));
@@ -38,7 +39,7 @@ describe('Notes field counters',()=>{
   const field=html.match(/<textarea[^>]*>/)![0];
   expect(field).toContain('aria-invalid="true"');
   expect(html).toContain('1600/768 bytes');
-  expect(html).toContain('Shorten this note by 832 UTF-8 bytes.');
+  expect(html).toContain('Shorten this note by 832 bytes.');
   expect(html).toContain('role="alert"');
   const save=html.match(/<button[^>]*>Add note<\/button>/)![0];
   expect(save).toContain('disabled');
@@ -50,7 +51,7 @@ describe('Notes field counters',()=>{
   expect(field).not.toContain('maxLength');
   expect(field).toContain('pattern="[a-zA-Z0-9][a-zA-Z0-9_.\\-]{0,63}"');
   expect(field).toContain('aria-invalid="true"');
-  expect(html).toContain('Use letters, digits, periods, underscores, and dashes; start with a letter or digit.');
+  expect(html).toContain('Start with a letter or number. Use only letters, numbers, dots, dashes and underscores.');
   expect(html).toContain('role="alert"');
  });
  it('keeps exact key and byte caps neutral and shows danger only over the limits',()=>{
@@ -59,7 +60,7 @@ describe('Notes field counters',()=>{
   expect(exact).not.toContain('aria-invalid="true"');
   const over=renderToStaticMarkup(createElement(MemoryNote,{note:{...blank,key:'a'.repeat(65),content:'x'.repeat(769)},threadId:'t1',fresh:true}));
   expect(over).toContain('Use 64 characters or fewer.');
-  expect(over).toContain('Shorten this note by 1 UTF-8 bytes.');
+  expect(over).toContain('Shorten this note by 1 bytes.');
   expect(over.match(/memory-count is-over/g)?.length).toBe(2);
  });
  it('renders a persistent visible textarea label without repeating the tab heading',()=>{

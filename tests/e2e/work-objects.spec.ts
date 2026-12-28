@@ -218,7 +218,7 @@ test('filtered-out trace selection hides detail, disables the action, and restor
  await expect(page.locator('.trace-detail')).toHaveCount(0);
  await expect(page.getByRole('status').filter({hasText:'The selected step is hidden by the current filters. Clear the filters to inspect it.'})).toBeVisible();
  await expect(action).toBeDisabled();
- await expect(page.locator('.trace-waterfall .work-object-footer')).toContainText('Selected step hidden by filters.');
+ await expect(page.locator('.trace-waterfall')).not.toContainText('Selected step hidden by filters.');
  await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('');
  await expect(page.locator('.trace-detail')).toBeVisible();
  await expect(action).toBeEnabled();

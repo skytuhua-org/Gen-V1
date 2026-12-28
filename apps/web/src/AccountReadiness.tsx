@@ -17,6 +17,7 @@ export const AUTH_LABELS: Record<string, string> = {
   rejected: 'Needs attention',
   blocked: 'Needs attention',
   unavailable: 'Needs attention',
+  'not-running': 'Not running',
   checking: 'Checking…',
   'signing-in': 'Signing in…',
   cancelling: 'Stopping sign-in…',
@@ -63,6 +64,7 @@ export function AccountReadiness({
     const version = ++generation.current;
     setChecking(true);
     setError('');
+    setSignoutError('');
     read.current?.abort();
     const controller = new AbortController();
     read.current = controller;
@@ -90,6 +92,8 @@ export function AccountReadiness({
     };
   }, [check, flow?.state, flow?.id]);
 
+  // A sign-out that failed says nothing about whether the account still works.
+  const [signoutError, setSignoutError] = useState('');
   const signout = async () => {
     if (pending.current) return;
     pending.current = true;
@@ -97,6 +101,7 @@ export function AccountReadiness({
     read.current?.abort();
     setChecking(true);
     setError('');
+    setSignoutError('');
     try {
       const next = await signOutAccount(target);
       if (version === generation.current) setAuth(next);
@@ -104,7 +109,7 @@ export function AccountReadiness({
       toast('Signed out', { tone: 'success' });
     } catch (cause) {
       if (version === generation.current) {
-        setError(errorMessage(cause, 'Sign-out failed. Stop any running tasks, then try again.'));
+        setSignoutError(errorMessage(cause, 'Sign-out failed. Stop any running tasks, then try again.'));
       }
     } finally {
       pending.current = false;
@@ -114,6 +119,8 @@ export function AccountReadiness({
 
   const blocked = auth?.state === 'blocked' || auth?.state === 'signing-in';
   const signedIn = auth?.state === 'authenticated' || auth?.state === 'configured';
+  // Nobody signs in to a server on this computer; it is on or it is off.
+  const notRunning = target.providerId === 'local-openai' && auth?.state === 'unavailable';
   const failedFlow = Boolean(flow && ['failed', 'cancelled'].includes(flow.state));
   const connectionState = error
     ? 'error'
@@ -125,7 +132,7 @@ export function AccountReadiness({
           ? 'cancelling'
           : active || auth?.state === 'signing-in'
             ? 'signing-in'
-            : auth?.state ?? 'unknown';
+            : notRunning ? 'not-running' : auth?.state ?? 'unknown';
 
   useEffect(() => {
     onStateChange?.(target.providerId, connectionState);
@@ -141,9 +148,9 @@ export function AccountReadiness({
 
   const statusLine = error || flow
     ? null
-    : auth && ['blocked', 'rejected', 'unavailable'].includes(auth.state)
-      ? auth.message
-      : identity || (!checking && auth?.state === 'configured'
+    : auth && ['blocked', 'rejected', 'unavailable', 'signing-in'].includes(auth.state)
+      ? auth.message || 'Signing in…'
+      : identity ? signedIn && !auth?.localSignout ? `${identity}. Sign out in its own app or CLI.` : identity : (!checking && auth?.state === 'configured'
           ? 'Saved on this computer. The provider has not confirmed it.'
           : !checking && auth?.state === 'authenticated'
             ? auth.localSignout
@@ -176,7 +183,7 @@ export function AccountReadiness({
               {flow.message}
             </p>
           ) : null}
-          {error ? <p className="error-text" role="status">{error}</p> : null}
+          {error || signoutError ? <p className="error-text" role="status">{error || signoutError}</p> : null}
         </div>
         <div className="settings-row-control connection-account-actions">
           {active && flow ? (
@@ -191,14 +198,14 @@ export function AccountReadiness({
             </button>
           ) : desktop ? (
             <>
-              <button
+              {!notRunning && <button
                 type="button"
                 className="secondary connection-account-primary"
                 disabled={busy || checking || blocked}
                 onClick={login}
               >
                 {failedFlow ? 'Retry sign-in' : 'Sign in'}
-              </button>
+              </button>}
               {(failedFlow || error || auth?.state === 'unknown' || auth?.state === 'blocked' || auth?.state === 'rejected' || auth?.state === 'unavailable' || (signedIn && !auth?.localSignout)) ? (
                 <button type="button" className="quiet" disabled={checking} onClick={() => void check()}>
                   Check connection

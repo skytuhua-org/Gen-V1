@@ -112,7 +112,7 @@ test('finds inline surface rows by default and messages-only excludes them',asyn
  await open(page);await phrase(page).fill('merge');await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
  expect(await page.evaluate(()=>CSS.highlights.get('conversation-find-all')?.size)).toBe(1);
  await page.getByRole('combobox',{name:'Find scope'}).click();await page.getByRole('option',{name:'Messages only',exact:true}).click();await expect(page.locator('.conversation-find-count')).toHaveText('No matches');
- await page.getByRole('combobox',{name:'Find scope'}).click();await page.getByRole('option',{name:'Messages + surfaces',exact:true}).click();await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
+ await page.getByRole('combobox',{name:'Find scope'}).click();await page.getByRole('option',{name:'Everything',exact:true}).click();await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
 });
 
 test('artifact jumps open nested disclosures, cancel prompt movement, and follow motion policy',async({page})=>{
@@ -179,7 +179,7 @@ test('ignores composing keyboard events',async({page})=>{
  await setup(page);await open(page);await phrase(page).fill('workspace');await phrase(page).dispatchEvent('keydown',{key:'Enter',isComposing:true});await expect(page.getByRole('status').filter({hasText:'1 of 3'})).toBeVisible();await phrase(page).dispatchEvent('keydown',{key:'Escape',isComposing:true});await expect(phrase(page)).toBeVisible();
 });
 test('extends loaded history beyond 100; keeps the selected range when older messages mount',async({page})=>{
- await setup(page,125);await open(page);await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 100'})).toBeVisible();await page.getByRole('button',{name:'Load older messages',exact:true}).click();await expect(page.locator('.message')).toHaveCount(125);await expect(page.getByRole('status').filter({hasText:'26 of 125'})).toBeVisible();await expect(page.getByRole('combobox',{name:'Find scope'})).toContainText('Messages + surfaces');
+ await setup(page,125);await open(page);await phrase(page).fill('workspace');await expect(page.getByRole('status').filter({hasText:'1 of 100'})).toBeVisible();await page.getByRole('button',{name:'Load older messages',exact:true}).click();await expect(page.locator('.message')).toHaveCount(125);await expect(page.getByRole('status').filter({hasText:'26 of 125'})).toBeVisible();await expect(page.getByRole('combobox',{name:'Find scope'})).toContainText('Everything');
 });
 test('keyboard and reduced/off motion find paths are immediate at desktop and smoke widths',async({page},info)=>{
  await setup(page);await page.emulateMedia({reducedMotion:'reduce'});await open(page);await phrase(page).fill('workspace');await page.keyboard.press('Enter');

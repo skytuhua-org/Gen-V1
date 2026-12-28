@@ -1,13 +1,18 @@
 export type TableColumn = { key: string; label: string; type?: 'text' | 'number' };
 export type TableSort = { key: string; direction: 'ascending' | 'descending' } | null;
 export const tableObject = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
-export const tableText = (value: unknown): string => value == null ? value === null ? 'NULL' : '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+export const tableText = (value: unknown): string => value == null ? '—' : typeof value === 'boolean' ? value ? 'Yes' : 'No' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 // Reuse locale state across thousands of cells and comparisons in a large table.
 const numberFormatter = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 });
+/** Every digit the value has, without rounding noise such as 0.30000000000000004. */
+export function numberText(value: number): string {
+  const clean = Number(value.toPrecision(15));
+  return numberFormatter.format(String(value).length - String(clean).length > 4 ? clean : value);
+}
 const naturalOrder = new Intl.Collator(undefined, { numeric: true });
 
-// Declared numeric columns keep all significant digits; String() would switch to exponent notation.
-export const tableCellText = (value: unknown, column: Pick<TableColumn, 'type'>): string => column.type === 'number' && typeof value === 'number' ? numberFormatter.format(value) : tableText(value);
+// String() would switch to exponent notation.
+export const tableCellText = (value: unknown, column: Pick<TableColumn, 'type'>): string => column.type === 'number' && typeof value === 'number' ? numberText(value) : tableText(value);
 export function cycleSort(sort: TableSort, key: string): TableSort {
   return sort?.key !== key ? { key, direction: 'ascending' } : sort.direction === 'ascending' ? { key, direction: 'descending' } : null;
 }

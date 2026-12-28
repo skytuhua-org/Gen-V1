@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ApiError,getNetworkProxy,removeNetworkProxy,saveNetworkProxy} from './api';
 import {settingsOperation} from './settings-operations';
+import {useSettingsDraft} from './settings-drafts';
 import type {NetworkProxyPublicState} from '../../../packages/contracts/network-proxy';
 
 /** #1531 T05 — profile-wide Network proxy card: load/save/remove via the authenticated routes. */
@@ -11,8 +12,11 @@ export function NetworkProxySettings(){
  const urlField=useRef<HTMLInputElement>(null),mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  const load=async()=>{const result=await getNetworkProxy();if(mounted.current)setState(result);return result;};
- useEffect(()=>{setLoading(true);load().catch(()=>{if(mounted.current)setProblem('The proxy settings could not be loaded. Check the connection and retry.');}).finally(()=>{if(mounted.current)setLoading(false);});},[]);
- const enter=()=>{setEditing(true);setUrl('');setCredentials('');setClearSavedCredentials(false);setBypass((state?.bypass??[]).join(', '));setProblem('');setNotice('');requestAnimationFrame(()=>urlField.current?.focus());};
+ const start=()=>{setLoading(true);setProblem('');load().catch(()=>{if(mounted.current)setProblem('The proxy settings could not be loaded.');}).finally(()=>{if(mounted.current)setLoading(false);});};
+ useEffect(start,[]);
+ const dirty=editing&&(url!==(state?.url??'')||bypass!==(state?.bypass??[]).join(', ')||!!credentials||clearSavedCredentials);
+ useSettingsDraft(dirty);
+ const enter=()=>{setEditing(true);setUrl(state?.url??'');setCredentials('');setClearSavedCredentials(false);setBypass((state?.bypass??[]).join(', '));setProblem('');setNotice('');requestAnimationFrame(()=>urlField.current?.focus());};
  const cancel=()=>{setEditing(false);setUrl('');setCredentials('');setClearSavedCredentials(false);setBypass('');setProblem('');setConfirming(false);};
  const validation=()=>{
   if(!url.trim()&&!bypass.trim()&&!credentials)return 'Enter a proxy URL or cancel.';
@@ -43,15 +47,15 @@ export function NetworkProxySettings(){
   finally{if(mounted.current)setBusy(false);}
  };
  return <section className="network-proxy-card" aria-labelledby="network-proxy-heading">
-  <div className="settings-row"><div className="settings-row-copy"><h3 id="network-proxy-heading">HTTP/HTTPS proxy</h3><p>For the browser, sign-in, and model traffic.</p></div><div className="settings-row-control settings-inline-controls"><span className="settings-state" role="status">{notice||(loading?'Loading…':state?(state.url?'On':'Off'):'')}</span>{state&&!loading&&!editing&&<button type="button" className="secondary" disabled={busy} onClick={enter}>{state.url?'Change':'Set up'}</button>}</div></div>
+  <div className="settings-row"><div className="settings-row-copy"><h3 id="network-proxy-heading">HTTP/HTTPS proxy</h3><p>For the browser, sign-in, and model traffic.</p></div><div className="settings-row-control settings-inline-controls"><span className="settings-state" role="status">{notice||(loading?'Loading…':state?(state.url?'On':'Off'):'')}</span>{state&&!loading&&!editing&&<button type="button" className="secondary" disabled={busy} onClick={enter}>{state.url?'Change':'Set up'}</button>}{!state&&!loading&&<button type="button" className="secondary" onClick={start}>Try again</button>}</div></div>
   {problem&&<p className="error-text" role="alert">{problem}</p>}
   {state&&!loading&&<>
    {editing?<form autoComplete="off" onSubmit={event=>{event.preventDefault();void save();}}>
-    <label className="field">Proxy URL<input ref={urlField} data-setting-id="network-proxy-url" required type="password" autoComplete="off" spellCheck={false} maxLength={4096} value={url} disabled={busy} placeholder="https://proxy.example:8443" onChange={event=>setUrl(event.target.value)}/><small>Credentials are stored separately; keep them out of the URL.</small></label>
+    <label className="field">Proxy URL<input ref={urlField} data-setting-id="network-proxy-url" required type="text" inputMode="url" autoComplete="off" spellCheck={false} maxLength={4096} value={url} disabled={busy} placeholder="https://proxy.example:8443" onChange={event=>setUrl(event.target.value)}/><small>Credentials are stored separately; keep them out of the URL.</small></label>
     <label className="field">Bypass list<input data-setting-id="network-proxy-bypass-list" spellCheck={false} maxLength={4096} value={bypass} disabled={busy} placeholder=".example.org, build.example.net:443" onChange={event=>setBypass(event.target.value)}/><small>These addresses connect directly.</small></label>
     <label className="field">Credentials<input data-setting-id="network-proxy-credentials" aria-label="Proxy credentials" type="password" autoComplete="new-password" spellCheck={false} maxLength={512} value={credentials} disabled={busy||clearSavedCredentials} placeholder="user:password (optional)" onChange={event=>{setCredentials(event.target.value);if(event.target.value)setClearSavedCredentials(false);}}/><small>{state.secretStorageAvailable?'Stored in protected storage; sent only to the proxy hop.':'Protected storage is unavailable. Credentials cannot be saved on this host.'}</small></label>
     {state.hasCredentials&&<label className="check-field"><input data-setting-id="network-proxy-remove-credentials" type="checkbox" checked={clearSavedCredentials} disabled={busy} onChange={event=>{setClearSavedCredentials(event.target.checked);if(event.target.checked)setCredentials('');}}/>Remove saved credentials</label>}
-    {validation()&&<p className="error-text" role="status">{validation()}</p>}
+    {dirty&&validation()&&<p className="error-text" role="status">{validation()}</p>}
     <div className="settings-inline-controls"><button className="primary" disabled={busy||!!validation()}>{busy?'Saving…':'Save proxy'}</button><button type="button" className="secondary" disabled={busy} onClick={cancel}>Cancel</button></div>
    </form>:<>
     {state.url&&<div className="settings-card-row"><div><strong>{state.url}</strong><p>{[state.hasCredentials&&'Credentials saved',state.bypass.length>0&&`${state.bypass.length} direct ${state.bypass.length===1?'address':'addresses'}`,'Local connections stay direct'].filter(Boolean).join(' · ')}</p></div>{confirming?<div className="settings-inline-controls"><button className="secondary" disabled={busy} onClick={()=>void remove()}>Confirm removal</button><button type="button" className="secondary" disabled={busy} onClick={()=>setConfirming(false)}>Keep proxy</button></div>:<button type="button" className="secondary" disabled={busy} onClick={()=>setConfirming(true)}>Remove proxy</button>}</div>}

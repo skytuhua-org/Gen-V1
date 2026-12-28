@@ -8,7 +8,7 @@ import { Archive, CircleDot, Code2, LoaderCircle, MoreHorizontal, PanelRightOpen
 import { validateSchema } from './schema-validator';
 import type { ArtifactRecord, Snapshot, UserStateRecord } from '../../../packages/contracts';
 import { ApiError, command } from './api';
-import { useArtifactState } from './artifact-state';
+import { NOT_SAVED, useArtifactState } from './artifact-state';
 import { createArtifactInputResolver } from './artifact-inputs';
 import { ArtifactActions, ArtifactTitle } from './registry';
 import { Widget, type WidgetHandle } from './Widget';
@@ -162,7 +162,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   const submit = async (actionId: string, payload: unknown = {}, clientId: string = state.clientId) => {
     const definition = artifact.actions[actionId];
     if (!definition) throw new Error('This action is no longer available.');
-    if (definition.schema && !validateSchema(definition.schema, payload)) throw new Error('The action values do not match its schema.');
+    if (definition.schema && !validateSchema(definition.schema, payload)) throw new Error('Some values are missing or wrong. Check them and try again.');
     if (artifact.kind === 'widget' && widgetDirty) throw new Error('Checkpoint your widget edits before submitting this action.');
     const send = (baseStateRevision: number, submittedState: unknown) => command('action.submit', { artifactId: artifact.id, revision: artifact.revision, actionId, payload, clientId, baseStateRevision, submittedState, dataRevisions: Object.fromEntries(Object.values(artifact.bindings).map(binding => [binding.mode === 'snapshot' ? binding.ref.id : binding.id, binding.mode === 'snapshot' ? binding.ref.revision : snapshot.data.filter(row => row.id === binding.id).reduce((value, row) => Math.max(value, row.revision), 0)])) }, artifact.threadId);
     const receipt = artifact.kind === 'structured' ? await state.submit(send) as Awaited<ReturnType<typeof send>> : await send(effectiveRecord?.revision ?? 0, effectiveRecord?.values ?? {});
@@ -228,22 +228,22 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
   };
   // Mount the inert tree immediately so disclosure reservations precede journal I/O.
   // Unsaved edits save themselves; only an active save, a failure or a recovered draft needs the header.
-  const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || state.status.startsWith('Recovered draft') ? 'pending' : 'attention';
+  const saveState = state.status === 'Saved' ? 'saved' : state.status.startsWith('Saving') ? 'saving' : state.status === 'Unsaved changes' || state.status.startsWith('Recovered draft') ? 'pending' : state.status === NOT_SAVED ? 'failed' : 'attention';
   const showSaveState = artifact.kind === 'structured' ? !['Saved', 'Unsaved changes'].includes(state.status) : widgetDirty;
   const menuItems: ActionMenuItem[] = [
     { id: 'source', label: sourceOpen ? 'Hide source' : 'View source', icon: <Code2 size={14} aria-hidden="true" />, onSelect: toggleSource },
     { id: 'pin', label: incoming.pinned ? 'Unpin' : 'Pin', icon: <Pin size={13} aria-hidden="true" />, checked: incoming.pinned, onSelect: () => void act('artifact.pin', { pinned: !incoming.pinned }) },
-    { id: 'archive', label: 'Archive', icon: <Archive size={13} aria-hidden="true" />, onSelect: () => void act('artifact.archive', {}) },
+    { id: 'archive', label: 'Archive', icon: <Archive size={13} aria-hidden="true" />, disabled: incoming.pinned, description: incoming.pinned ? 'Unpin first' : undefined, onSelect: () => void act('artifact.archive', {}) },
   ];
   return <ArtifactInline value={inline}><section ref={section} className={`artifact artifact-width-${artifact.presentation?.width ?? 'standard'} artifact-frame-${artifact.presentation?.frame ?? 'card'} ${inWorkspace ? 'artifact-in-workspace' : ''} ${embedded ? 'artifact-embedded' : ''} ${incoming.lifecycle === 'archived' ? 'artifact-archived' : ''}`} aria-label={artifact.title} data-artifact-id={artifact.id} data-artifact-inline={inline} data-artifact-measuring={!restored || undefined} data-artifact-pending={!ready || undefined}>
     <header ref={chromeHeader} className="artifact-header">{!inWorkspace && !embedded && <span className="artifact-title"><strong>{artifact.title}</strong></span>}<div className="artifact-tools">
       {showSaveState && (artifact.kind === 'structured'
-        ? <button disabled={editorHeld || !ready} className="save-state" data-save-state={saveState} title={state.status} onClick={() => void state.flush().catch(error => setError(error.message))}>{saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true" /> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true" /> : <TriangleAlert size={12} aria-hidden="true" />}<span>{state.status}</span></button>
-        : <span className="artifact-state is-dirty">Uncheckpointed edits</span>)}
+        ? <button disabled={editorHeld || !ready} className="save-state" data-save-state={saveState} title={saveState === 'failed' ? state.saveError : state.status} onClick={() => void state.flush().catch(error => setError(error.message))}>{saveState === 'saving' ? <LoaderCircle size={12} aria-hidden="true" /> : saveState === 'pending' ? <CircleDot size={12} aria-hidden="true" /> : <TriangleAlert size={12} aria-hidden="true" />}<span>{state.status}</span></button>
+        : <span className="artifact-state is-dirty">Not saved yet</span>)}
       {!embedded && <button disabled={editorHeld || !ready} className="icon-button" aria-label={inWorkspace ? 'Return artifact to conversation' : 'Open in side panel'} title={inWorkspace ? 'Return to conversation' : 'Open in side panel'} onClick={() => inWorkspace ? workspace.closeArtifact() : workspace.requestOpenArtifact(artifact.id)}>{inWorkspace ? <X size={14} /> : <PanelRightOpen size={14} />}</button>}
       <ActionMenu label="Artifact actions" icon={<MoreHorizontal size={14} aria-hidden="true" />} iconOnly open={menuOpen} onOpenChange={setMenuOpen} disabled={editorHeld || !ready} triggerClassName="icon-button artifact-menu-trigger" title="Artifact actions" menuWidth={180} items={menuItems} />
     </div></header>
-    {(sourceOpen || sourceClosing) && <div id={`artifact-source-${artifact.id}`} className="artifact-source" role="region" tabIndex={-1} aria-label={`Immutable source for ${artifact.title}, revision ${artifact.revision}`} data-closing={sourceClosing || undefined} data-escape-scope onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.stopPropagation(); closeSource(); } }}><div>Immutable source · revision {artifact.revision}<button ref={sourceClose} className="icon-button" aria-label="Close source" title="Close source" onClick={closeSource}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre tabIndex={0} aria-label="Artifact source text">{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
+    {(sourceOpen || sourceClosing) && <div id={`artifact-source-${artifact.id}`} className="artifact-source" role="region" tabIndex={-1} aria-label={`Source of ${artifact.title}, version ${artifact.revision}`} data-closing={sourceClosing || undefined} data-escape-scope onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) { event.stopPropagation(); closeSource(); } }}><div>Source · version {artifact.revision}<button ref={sourceClose} className="icon-button" aria-label="Close source" title="Close source" onClick={closeSource}><X size={14} /></button></div>{artifact.purpose && <p>{artifact.purpose}</p>}<pre tabIndex={0} aria-label="Artifact source text">{artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2)}</pre></div>}
     {error && <div role="alert" className="notice">{error}<button className="icon-button" aria-label="Dismiss artifact error" onClick={() => setError('')}><X size={14} /></button></div>}
     {archiveGuard && <div className="notice" role="alert"><div>Checkpoint your widget edits before archiving, or explicitly discard them.<div className="decision-actions"><button className="secondary" onClick={() => { setArchiveGuard(false); section.current?.querySelector<HTMLElement>('.widget-container button, .widget-container iframe')?.focus(); }}>Open the thread</button><button className="quiet" disabled={archiving} onClick={() => void discardAndArchive()}>Discard edits and archive</button></div></div></div>}
     {blockedRevision !== null && noticeRevision === blockedRevision && <p className="notice">A newer version is ready. Save your edits to see it.</p>}

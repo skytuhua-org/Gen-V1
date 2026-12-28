@@ -60,6 +60,7 @@ export function PullRequestsBody({
   query,
   active,
   threadId,
+  chatTitle,
   journalKey,
   reviewRequest,
   onReviewHandled,
@@ -72,6 +73,8 @@ export function PullRequestsBody({
   query: URLSearchParams;
   active: boolean;
   threadId?: string;
+  /** The chat a request goes to, when it is not the chat on screen. */
+  chatTitle?: string;
   journalKey: string;
   reviewRequest?: ReviewRequest;
   onReviewHandled?: (id: number) => void;
@@ -104,6 +107,7 @@ export function PullRequestsBody({
   const [linkConfirmed, setLinkConfirmed] = useState<number | null>(null);
   const [reviewMenuOpen, setReviewMenuOpen] = useState(false);
   const [reviewEvent, setReviewEvent] = useState<'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' | null>(null);
+  const [reviewError, setReviewError] = useState('');
   const [showDraftForm, setShowDraftForm] = useState(false);
   const [requested, setRequested] = useState<number | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -410,6 +414,7 @@ export function PullRequestsBody({
       </PanelEmptyState>
     );
   }
+  if (errorCode === 'GITHUB_REMOTE_REQUIRED') return <PanelEmptyState icon={<GitPullRequest size={22} />} message={error} />;
   if (errorCode === 'GITHUB_AUTH_REQUIRED' || git.errorCode === 'GITHUB_AUTH_REQUIRED') {
     return (
       <PanelEmptyState icon={<GitPullRequest size={22} />} message="Sign in to GitHub to see this project’s pull requests.">
@@ -432,16 +437,19 @@ export function PullRequestsBody({
         ? 'Enter a pull request number to link.'
         : undefined;
   const reviewDisabled = busy || !ready || !canWrite || !currentDetails?.canReview || !reviewMatches || Boolean(saved.pending);
+  const openReview = (event: NonNullable<typeof reviewEvent>) => { setReviewError(''); setReviewEvent(event); };
   const reviewMenuItems: ActionMenuItem[] = [
-    { id: 'comment', label: 'Comment', disabled: reviewDisabled, onSelect: () => setReviewEvent('COMMENT') },
-    { id: 'approve', label: 'Approve', disabled: reviewDisabled, onSelect: () => setReviewEvent('APPROVE') },
-    { id: 'request-changes', label: 'Request changes', disabled: reviewDisabled, onSelect: () => setReviewEvent('REQUEST_CHANGES') },
+    { id: 'comment', label: 'Comment', disabled: reviewDisabled, onSelect: () => openReview('COMMENT') },
+    { id: 'approve', label: 'Approve', disabled: reviewDisabled, onSelect: () => openReview('APPROVE') },
+    { id: 'request-changes', label: 'Request changes', disabled: reviewDisabled, onSelect: () => openReview('REQUEST_CHANGES') },
     ...(canWrite ? [{ id: 'new-draft', label: 'New draft PR', disabled: busy || !ready || Boolean(saved.pending), onSelect: () => { setLinkOpen(false); setShowDraftForm(true); } }] : []),
     { id: 'link-pr', label: 'Link existing PR', disabled: busy || !ready || Boolean(saved.pending), onSelect: () => { setShowDraftForm(false); setLinkOpen(true); } },
   ];
   const closeSubView = () => {
     setShowDraftForm(false);
     setLinkOpen(false);
+    setLinkError('');
+    setError('');
     if (saved.draft) update({ draft: false });
   };
 
@@ -550,7 +558,7 @@ export function PullRequestsBody({
           linkConfirmed={linkConfirmed}
           onUpdateLink={value => update({ link: value })}
           onSetLinkError={setLinkError}
-          onCancel={() => setLinkOpen(false)}
+          onCancel={closeSubView}
           onSubmit={() => {
             if (!hydrated.current || !latest.current.link) return;
             const n = validateLinkNumber(latest.current.link);
@@ -609,6 +617,8 @@ export function PullRequestsBody({
           ciFix={ciFix}
           ciFailures={ciFailures}
           threadId={threadId}
+          chatTitle={chatTitle}
+          timeFormat={timeFormat}
           onMoveReviewToLatest={() => {
             if (!currentDetails || !review) return;
             update({ comments: { ...saved.comments, [currentDetails.item.number]: { ...review, head: currentDetails.item.headRefOid, revision: currentDetails.revision } } });
@@ -624,6 +634,7 @@ export function PullRequestsBody({
         canWrite={canWrite}
         reviewMatches={reviewMatches}
         hasPending={Boolean(saved.pending)}
+        error={reviewError}
         onClose={() => { if (!busy) setReviewEvent(null); }}
         onChangeBody={body => {
           if (!currentDetails || !review) return;
@@ -634,8 +645,14 @@ export function PullRequestsBody({
           const comment = { ...review };
           const ev = reviewEvent;
           void perform(async () => {
-            await verify(comment);
-            await action('review-pr', { number: currentDetails.item.number, event: ev, body: comment.body, head: comment.head, revision: comment.revision });
+            setReviewError('');
+            try {
+              await verify(comment);
+              await action('review-pr', { number: currentDetails.item.number, event: ev, body: comment.body, head: comment.head, revision: comment.revision });
+            } catch (reason) {
+              if (mounted.current) setReviewError(prMessage(reason));
+              throw reason;
+            }
             setReviewEvent(null);
             await refresh();
           });
@@ -651,11 +668,12 @@ export function PullRequestsBody({
           action="push"
           initialScan={secretScanRefusal.scan}
           preflightInput={{ head: String(secretScanRefusal.payload.head ?? '') }}
-          onRetry={async secretApprovalId => {
-            await action('create-pr', { ...secretScanRefusal.payload, ...(secretApprovalId ? { secretApprovalId } : {}) });
+          onRetry={async (secretApprovalId, checked) => {
+            await action('create-pr', { ...secretScanRefusal.payload, ...checked, ...(secretApprovalId ? { secretApprovalId } : {}) });
             await refresh();
           }}
           onAskAgent={composerInsert && threadId ? text => composerInsert.insert(text) : undefined}
+          chatTitle={chatTitle}
         />
       )}
     </div>

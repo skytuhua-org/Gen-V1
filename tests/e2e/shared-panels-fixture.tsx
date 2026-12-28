@@ -22,6 +22,7 @@ snapshot.artifacts=[];
 if(new URLSearchParams(location.search).has('project'))snapshot.threads.find(thread=>thread.id==='task-thread')!.projectId='project-one';
 if(new URLSearchParams(location.search).has('run-active')){const thread=snapshot.threads.find(thread=>thread.id==='task-thread')!;thread.status='working';thread.runId='run-1';}
 if(new URLSearchParams(location.search).has('unstarted'))snapshot.threads.find(thread=>thread.id==='task-thread')!.sessionPath=null;
+if(new URLSearchParams(location.search).has('side'))snapshot.threads.find(thread=>thread.id==='task-thread')!.sideParentId='parent-thread';
 const w=window as unknown as {__saved?:string[];__refuseSave?:boolean;__reject?:boolean;__opened?:string[]};
 function WebEditor({name}:{name:string}){
  const [draft,setDraft]=useState('');

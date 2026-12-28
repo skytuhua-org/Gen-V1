@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { prerender } from 'react-dom/static';
 import { describe, expect, it } from 'vitest';
 import { ArtifactPresentation } from '../apps/web/src/ArtifactPresentation';
+import { axisTicks, chartNumber, chartValue } from '../apps/web/src/chart-scale';
 import { DocumentEvidenceProvider } from '../apps/web/src/document-evidence';
 import { ArtifactTitle } from '../apps/web/src/task-context';
 import type { ElementSpec, SurfaceSpec } from '../packages/contracts';
@@ -92,6 +93,39 @@ describe('generated views', () => {
     const long = Array.from({ length: 9 }, () => (view.full as unknown[])[0]);
     expect(await render(surface('Table', { ...view, props: { ...view.props, stateKey: 's' } }), { d: long })).toContain('aria-label="Filter rows"');
     expect(interactive).not.toMatch(/Resize|Move Name column/);
+  });
+});
+
+describe('charts and diffs', () => {
+  it.each<[number[], number[]]>([
+    [[1200, 4500], [0, 2000, 4000, 6000]],
+    [[-67.5, 81], [-100, -50, 0, 50, 100]],
+    [[0], [0, 0.5, 1]],
+    [[0.1, 0.3], [0, 0.1, 0.2, 0.3]],
+    [[-Number.MAX_VALUE, Number.MAX_VALUE], [-Number.MAX_VALUE, 0, Number.MAX_VALUE]],
+  ])('gives %j a round axis with zero', (values, ticks) => {
+    expect(axisTicks(values)).toEqual(ticks);
+  });
+  it('keeps every axis at three to five values that cover the data', () => {
+    for (let i = 1; i < 4000; i++) {
+      const values = [Math.sin(i) * 10 ** (i % 13 - 6), Math.cos(i * 7) * 10 ** (i % 7 - 3)], ticks = axisTicks(values);
+      expect(ticks.length).toBeGreaterThanOrEqual(3); expect(ticks.length).toBeLessThanOrEqual(5); expect(ticks).toContain(0);
+      expect(ticks[0]).toBeLessThanOrEqual(Math.min(...values)); expect(ticks.at(-1)).toBeGreaterThanOrEqual(Math.max(...values));
+    }
+  });
+  it('tells a missing value from zero and writes numbers for people', () => {
+    expect([12, '15', 0, null, undefined, '', 'twelve', Infinity].map(chartValue)).toEqual([12, 15, 0, null, null, null, null, null]);
+    expect(chartNumber(3703703.6730000004)).toBe('3,703,703.67');
+  });
+  it('breaks the line at a missing value', async () => {
+    const view = views.Chart!, rows = [1, 2, null, 4, 5].map((count, index) => ({ label: `d${index}`, count }));
+    const html = await render(surface('Chart', { ...view, props: { ...view.props, kind: 'line' } }), { d: rows });
+    expect(html.match(/<polyline/g)).toHaveLength(2);
+    expect(html.match(/<circle/g)).toHaveLength(4);
+  });
+  it('marks only the lines that differ between before and after', async () => {
+    const html = await render(surface('Diff', { props: { before: 'a\nb\nc\n', after: 'a\nB\nc\n' }, shows: '' }));
+    expect(html).toContain('<span class="">  a</span><span class="removed">- b</span><span class="added">+ B</span><span class="">  c</span></pre>');
   });
 });
 

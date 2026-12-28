@@ -61,10 +61,12 @@ export function createConversationScroll(element:HTMLElement,options?:ReadingScr
  const fits=()=>maximum()<1;
  const write=(value:number)=>{element.scrollTop=Math.min(maximum(),Math.max(0,value));ownedTop=element.scrollTop;};
  let spring=createSpringValue(element.scrollTop,write);
+ // A long prompt opened at the tail returns there when it is closed again without scrolling.
+ let prompt:'none'|'open'|'closing'='none';
  let navFrame=0,navSettle:(()=>void)|null=null;
  const cancelNavigation=()=>{if(navFrame)cancelAnimationFrame(navFrame);navFrame=0;navSettle=null;};
  const cancelPendingReading=()=>{if(pendingReadingFrame)cancelAnimationFrame(pendingReadingFrame);pendingReadingFrame=0;};
- const interrupt=(internal?:boolean)=>{if(!internal)readingGeneration++;cancelPendingReading();cancelNavigation();spring.dispose();spring=createSpringValue(element.scrollTop,write);ownedTop=undefined;following=false;};
+ const interrupt=(internal?:boolean)=>{if(!internal)readingGeneration++;cancelPendingReading();cancelNavigation();spring.dispose();spring=createSpringValue(element.scrollTop,write);ownedTop=undefined;following=false;prompt='none';};
  const rowsOf=(root:HTMLElement):HTMLElement[]=>[...root.querySelectorAll<HTMLElement>('[data-message-id]')];
  const metricsOf=(rows:readonly HTMLElement[],base:number):ReadingMetric[]=>rows.map(row=>{const rect=row.getBoundingClientRect();return {id:row.dataset.messageId??'',top:rect.top-base,bottom:rect.bottom-base};});
  /** Bounded visibility check: the reading root up to the scrollport, never the document. */
@@ -145,7 +147,7 @@ export function createConversationScroll(element:HTMLElement,options?:ReadingScr
   captureReading();
  };
  const follow=()=>{if(!disposed&&!dragging&&following)spring.to(maximum(),readMotionPolicy()!=='full'||document.visibilityState==='hidden'||!element.getClientRects().length);};
- const resized=()=>{follow();scheduleReadingInvalidation();};
+ const resized=()=>{if(prompt==='closing'&&nearTail()){prompt='none';following=true;}follow();scheduleReadingInvalidation();};
  const observed=new Set<Element>();
  const observer=new ResizeObserver(resized);
  observer.observe(element);
@@ -168,6 +170,9 @@ export function createConversationScroll(element:HTMLElement,options?:ReadingScr
   if(!(event.target instanceof Element))return;
   const summary=event.target.closest('summary[data-preserve-reading-position]');
   if(summary?.parentElement instanceof HTMLDetailsElement && !summary.parentElement.open)interrupt();
+  const toggle=event.target.closest('.up-disclosure-toggle');
+  if(toggle?.getAttribute('aria-expanded')==='false'){const tail=following;interrupt();if(tail)prompt='open';}
+  else if(toggle&&prompt==='open')prompt='closing';
  };
  const pointerEnd=(event:PointerEvent)=>{if(dragging&&nativePointer!==undefined&&event.pointerId===nativePointer){nativePointer=undefined;dragging=false;following=nearTail();}};
  const key=(event:KeyboardEvent)=>{

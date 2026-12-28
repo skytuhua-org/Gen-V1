@@ -8,7 +8,7 @@ export function splitDiffLines(text: string): {text: string; kind: DiffLineKind}
   let newFileHeaderAt = -1;
 
   const classify = (line: string, index: number): DiffLineKind => {
-    if (line.startsWith('diff --git ')) {
+    if (/^diff --(?:git|cc|combined) /.test(line)) {
       oldLines = 0;
       newLines = 0;
       fileMetadata = true;

@@ -386,7 +386,18 @@ test('preferences and supported environment actions remain usable after search r
   await expect(dialog.getByLabel('Value', { exact: true })).toHaveValue('synthetic-value');
   await dialog.getByRole('button', { name: 'Save variable', exact: true }).click();
   await expect(dialog.getByText('EXAMPLE_VALUE', { exact: true })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
+  await dialog.getByLabel('Variable name', { exact: true }).fill('TYPED_NEXT');
+  const remove = dialog.getByRole('button', { name: 'Remove EXAMPLE_VALUE', exact: true });
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Keep', exact: true }).click();
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('button', { name: 'Keep', exact: true }).press('Escape');
+  await expect(remove).toBeFocused();
+  expect(mutations).toHaveLength(1);
+  await dialog.getByRole('button', { name: 'Remove EXAMPLE_VALUE', exact: true }).click();
+  await dialog.getByRole('group', { name: 'Remove EXAMPLE_VALUE?', exact: true }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(dialog.getByLabel('Variable name', { exact: true })).toHaveValue('TYPED_NEXT');
   await expect(dialog.getByText('No variables configured.', { exact: true })).toBeVisible();
   expect(mutations).toEqual([
     { method: 'PUT', payload: { scope: 'device', name: 'EXAMPLE_VALUE', value: 'synthetic-value', secret: false, baseRevision: 0 } },
@@ -633,4 +644,92 @@ test.describe('touch Settings targets',()=>{
     await host.nav.getByRole('tab',{name:'Environment variables',exact:true}).tap();
     await expect(host.dialog.getByText('No variables configured.',{exact:true})).toBeVisible();
   });
+});
+
+test('typed text survives other pages, and closing asks before it is dropped', async ({ page }) => {
+  const { dialog, nav } = await openSettings(page);
+  await nav.getByRole('tab', { name: 'Environment variables', exact: true }).click();
+  const name = dialog.getByLabel('Variable name', { exact: true });
+  await name.fill('TYPED_NAME');
+  await nav.getByRole('tab', { name: 'Chat', exact: true }).click();
+  await expect(name).toBeHidden();
+  await nav.getByRole('tab', { name: 'Environment variables', exact: true }).click();
+  await expect(name).toHaveValue('TYPED_NAME');
+  const question = page.getByRole('dialog', { name: 'Discard unsaved changes?', exact: true });
+  await name.press('Escape');
+  await question.getByRole('button', { name: 'Keep editing', exact: true }).click();
+  await expect(name).toHaveValue('TYPED_NAME');
+  await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
+  await question.getByRole('button', { name: 'Discard', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: /^Settings/ }).first().click();
+  await nav.getByRole('tab', { name: 'Environment variables', exact: true }).click();
+  await expect(name).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+});
+
+test('taking a used shortcut swaps the two, and Reset never leaves one shortcut on two actions', async ({ page }) => {
+  const { dialog, nav } = await openSettings(page);
+  await nav.getByRole('tab', { name: 'Keyboard shortcuts', exact: true }).click();
+  const search = dialog.getByRole('textbox', { name: 'Search threads shortcut', exact: true }), created = dialog.getByRole('textbox', { name: 'New thread shortcut', exact: true });
+  await expect(dialog.getByRole('textbox', { name: 'Open settings shortcut', exact: true })).toHaveValue('Ctrl+,');
+  await search.focus();
+  await page.keyboard.press('Control+Shift+O');
+  await dialog.getByRole('button', { name: 'Use anyway', exact: true }).click();
+  await expect(dialog.getByText('Swapped with New thread.', { exact: true })).toBeVisible();
+  await expect(search).toHaveValue('Ctrl+Shift+O');
+  await expect(created).toHaveValue('Ctrl+K');
+  await dialog.getByRole('button', { name: 'Reset New thread to Ctrl+Shift+O', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Use anyway', exact: true }).click();
+  await expect(created).toHaveValue('Ctrl+Shift+O');
+  await expect(search).toHaveValue('Ctrl+K');
+  await dialog.getByRole('textbox', { name: 'Stop active run shortcut', exact: true }).focus();
+  await page.keyboard.press('Control+Shift+O');
+  await expect(dialog.getByRole('alert')).toHaveText('Already used by New thread. Change that shortcut first.');
+});
+
+test('a swap that could not be saved does not say it happened', async ({ page }) => {
+  const { dialog, nav } = await openSettings(page);
+  await nav.getByRole('tab', { name: 'Keyboard shortcuts', exact: true }).click();
+  await page.route('**/api/commands', route => route.fulfill({ status: 500, json: { error: { code: 'FAILED', message: 'Disk is full.' } } }));
+  await dialog.getByRole('textbox', { name: 'Search threads shortcut', exact: true }).focus();
+  await page.keyboard.press('Control+Shift+O');
+  await dialog.getByRole('button', { name: 'Use anyway', exact: true }).click();
+  await expect(dialog.getByText('Disk is full.', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Swapped with New thread.', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole('textbox', { name: 'Search threads shortcut', exact: true })).toHaveValue('Ctrl+K');
+});
+
+test('Tools reads the integrations again when it comes back from another page', async ({ page }) => {
+  const { dialog, nav } = await openSettings(page);
+  let configured = false;
+  await page.route('**/api/integrations', route => route.fulfill({ json: { integrations: [{ id: 'context7', name: 'Context7', version: '1.0.0', state: 'ready', installed: true, enabled: true, configured, capabilities: { mcp: true, skills: [], commands: [], hooks: [] } }] } }));
+  await nav.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await expect(dialog.getByText(/add CONTEXT7_API_KEY/)).toBeVisible();
+  await nav.getByRole('tab', { name: 'Environment variables', exact: true }).click();
+  configured = true;
+  await nav.getByRole('tab', { name: 'Tools', exact: true }).click();
+  await expect(dialog.getByRole('switch', { name: 'Context7', exact: true })).toBeVisible();
+  await expect(dialog.getByText(/add CONTEXT7_API_KEY/)).toHaveCount(0);
+});
+
+test('a failed save stays in view while scrolled and leaves with the page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const { dialog, nav } = await openSettings(page);
+  await nav.getByRole('tab', { name: 'Appearance', exact: true }).click();
+  await page.route('**/api/commands', route => route.fulfill({ status: 500, json: { error: { code: 'FAILED', message: 'Disk is full.' } } }));
+  await dialog.getByRole('switch', { name: 'Code line wrap', exact: true }).click();
+  await expect(dialog.getByText('Disk is full.', { exact: true })).toBeInViewport();
+  await nav.getByRole('tab', { name: 'Chat', exact: true }).click();
+  await expect(dialog.getByText('Disk is full.', { exact: true })).toHaveCount(0);
+});
+
+test('Escape in Add account closes only that form', async ({ page }) => {
+  const { dialog, nav } = await openSettings(page);
+  await nav.getByRole('tab', { name: 'Providers', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Add account', exact: true }).click();
+  await dialog.getByRole('textbox', { name: 'Account label', exact: true }).press('Escape');
+  await expect(dialog.getByRole('textbox', { name: 'Account label', exact: true })).toHaveCount(0);
+  await expect(dialog).toBeVisible();
 });

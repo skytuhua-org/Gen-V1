@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Service } from "../packages/core/service.ts";
 import { recordingRuntime } from "./fixtures/synthetic-runtime.ts";
 import { Store } from "../packages/storage/store.ts";
-import type { RuntimeAdapter, RuntimeCallbacks, RunContext, StartRun, ArtifactRecord, Thread } from "../packages/contracts/index.ts";
+import type { RuntimeAdapter, RuntimeCallbacks, RunContext, StartRun, ArtifactRecord, Message, Thread } from "../packages/contracts/index.ts";
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup()});
 async function setup() {
@@ -53,6 +53,9 @@ describe("thread and UI integrity",()=>{
   await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
   const beforeRename=explicit.updatedAt;
   expect(renamed.title).toBe('Review notes');
+  // The field counts characters, so the server does too.
+  expect(((await x.send('thread.rename',{title:'清理磁盘空间'.repeat(23)},explicit.id)).result as Thread).title).toHaveLength(138);
+  await expect(x.send('thread.rename',{title:'a'.repeat(141)},explicit.id)).rejects.toThrow(/140 characters/);
   expect(renamed.updatedAt).toBe(beforeRename);
   expect(x.store.get<Thread>('thread',explicit.id)?.updatedAt).toBe(beforeRename);
  });
@@ -271,6 +274,39 @@ describe("thread and UI integrity",()=>{
   const shown=await x.service.tool({name:"ui_present",args:{commandId:"button",spec:{root:"b",elements:{b:{type:"Button",props:{label:"Continue",actionId:"continue"}}}},actions:{continue:{kind:"operation",operationId:op.id}}}},x.ctx()) as {artifactId:string;revision:number};
   const receipt=await x.send("action.submit",{artifactId:shown.artifactId,revision:shown.revision,actionId:"continue",payload:{}},x.threadId);
   expect(receipt.result).toMatchObject({approvalRequired:true});expect(x.store.get<{approved:boolean}>("operation",op.id)?.approved).toBe(false);expect(readFileSync(filename,"utf8")).toBe("before");
+ });
+ it("starts a new run for a message sent after Stop, with the waiting ones first and the read one left in the session",async()=>{
+  const x=await setup(),say=(content:string)=>x.send("message.send",{content,modelId:"test/model"},x.threadId),run=()=>x.store.get<Thread>("thread",x.threadId)!;
+  await say("First");const first=x.run();
+  x.events().onEvent({...first,type:"session",sessionPath:"/session.json"});x.events().onEvent({...first,type:"input.processing",inputIds:[first.inputId]});
+  await say("Second");await say("Third");await x.send("run.stop",{},x.threadId);
+  await say("Fourth");await vi.waitFor(()=>expect(x.run().runId).not.toBe(first.runId));
+  const texts=x.run().inputIds!.map(id=>x.store.get<{content:string}>("outbox",id)!.content);
+  expect(texts).toEqual(["Second","Third","Fourth"]);expect(x.run()).toMatchObject({sessionPath:"/session.json"});
+  expect(x.store.get<{status:string}>("outbox",first.inputId)?.status).toBe("handled");expect(run()).toMatchObject({status:"working",runId:x.run().runId});
+ });
+ it("sends a message again that was stopped before the agent read it",async()=>{
+  const x=await setup();await x.send("message.send",{content:"First",modelId:"test/model"},x.threadId);const first=x.run();
+  await x.send("run.stop",{},x.threadId);await x.send("message.send",{content:"Second",modelId:"test/model"},x.threadId);
+  await vi.waitFor(()=>expect(x.run().runId).not.toBe(first.runId));expect(x.run().inputIds).toHaveLength(2);expect(x.run().inputIds![0]).toBe(first.inputId);
+ });
+ it.each(["message.send","run.resume"])("still answers another chat once when its question was read before Stop and %s followed",async type=>{
+  const x=await setup(),asker=((await x.send("thread.create",{title:"Asker"})).result as Thread).id,id=crypto.randomUUID(),replies=()=>x.store.all<Message>("message",asker).filter(item=>item.from?.reply);
+  x.store.internal("fixture.reply",x.threadId,()=>x.store.put("threadReply",id,x.threadId,{threadId:asker}));
+  await x.send("message.send",{content:"Which port?",modelId:"test/model"},x.threadId,id);const first=x.run();
+  x.events().onEvent({...first,type:"session",sessionPath:"/session.json"});x.events().onEvent({...first,type:"input.processing",inputIds:[id]});
+  await x.send("run.stop",{},x.threadId);await x.send(type,type==="message.send"?{content:"Go on",modelId:"test/model"}:{},x.threadId);
+  await vi.waitFor(()=>expect(x.run().runId).not.toBe(first.runId));const next=x.run();
+  expect(next.inputIds![0]).toBe(id);if(type==="message.send")expect(next.prompt).toContain("Continue the unfinished handling of previously delivered input "+id);
+  x.events().onEvent({...next,type:"input.processing",inputIds:next.inputIds});x.events().onEvent({...next,type:"assistant.message",messageId:crypto.randomUUID(),content:"Port 3000",inputIds:next.inputIds});x.events().onEvent({...next,type:"settled",aborted:false});
+  expect(replies().map(item=>item.content)).toEqual(["Port 3000"]);expect(x.store.get("threadReply",id)).toBeNull();
+ });
+ it("starts a new run for a message sent after the model reached its limit",async()=>{
+  const x=await setup();await x.send("message.send",{content:"First",modelId:"test/model"},x.threadId);const first=x.run();
+  x.events().onEvent({...first,type:"session",sessionPath:"/session.json"});x.events().onEvent({...first,type:"input.processing",inputIds:[first.inputId]});
+  x.events().onEvent({...first,type:"error",message:"usage limit reached"});expect(x.store.get<Thread>("thread",x.threadId)?.status).toBe("interrupted");
+  await vi.waitFor(()=>x.send("message.send",{content:"Second",modelId:"test/model"},x.threadId));
+  await vi.waitFor(()=>expect(x.run().runId).not.toBe(first.runId));expect(x.run().inputIds).toHaveLength(1);expect(x.store.get<Thread>("thread",x.threadId)).toMatchObject({status:"working",error:null});
  });
  it("accepts a decision atomically once and parks the response after Stop",async()=>{
   const x=await setup();await x.send("message.send",{content:"Ask",modelId:"test/model"},x.threadId);

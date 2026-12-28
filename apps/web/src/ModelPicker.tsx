@@ -18,6 +18,8 @@ export interface ModelPickerProps {
  ref?:Ref<ModelPickerHandle>;
  /** Entries are keyed by model and account (see model-key.ts). */
  models:ModelInfo[];modelId:string;onChange:(id:string)=>void;disabled?:boolean;
+ /** The models are still read, so a missing one is no problem yet. */
+ loading?:boolean;
  accounts?:readonly Pick<ConnectionAccount,'id'|'label'>[];
  thinkingLevel?:string;onThinkingChange?:(level:string)=>void;
  /** Resolved model provenance (issue #1481): `project` shows the color dot, `project-unavailable` asks for a pick. */
@@ -42,12 +44,12 @@ function readFavorites():string[]{
  const value=readJson<unknown>(storageKeys.modelFavoritesV1,[]);return Array.isArray(value)?value.filter((id):id is string=>typeof id==='string'):[];
 }
 
-export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=false,thinkingLevel='',onThinkingChange,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
+export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=false,loading=false,thinkingLevel='',onThinkingChange,source,projectColor,projectName,heldReason,onOpenSettings}:ModelPickerProps){
  const desktop=useDesktop();
  const id=useId(),trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),search=useRef<HTMLInputElement>(null),efforts=useRef<HTMLDivElement>(null);
  const [open,setOpen]=useState(false),[present,setPresent]=useState(false),[query,setQuery]=useState(''),[activeId,setActiveId]=useState(modelId),[section,setSection]=useState(''),[expanded,setExpanded]=useState(false);
  const [keyboard,setKeyboard]=useState(false),[favorites,setFavorites]=useState(readFavorites);
- const selected=models.find(model=>model.id===modelId),chosen=splitModelKey(modelId),locked=disabled||(!models.length&&!modelId),combined=Boolean(onThinkingChange),unavailable=Boolean(modelId)&&!selected;
+ const selected=models.find(model=>model.id===modelId),chosen=splitModelKey(modelId),locked=disabled||(!models.length&&!modelId),combined=Boolean(onThinkingChange),unavailable=!loading&&Boolean(modelId)&&!selected;
  const levels=[...new Set(selected?.thinkingLevels?.filter(level=>typeof level==='string'&&level.length>0)??[])];
  const selectedEffort=levels.includes(thinkingLevel)?thinkingLevel:'';
  const accountName=(accountId:string|null|undefined)=>accountId?accounts.find(account=>account.id===accountId)?.label??'Other account':'Main';
@@ -67,11 +69,11 @@ export function ModelPicker({ref,models,modelId,accounts=[],onChange,disabled=fa
  const visible=collapsed?matching.slice(0,FIRST_MODELS):matching,active=visible.find(model=>model.id===activeId)??visible[0];
  const optionId=(model:ModelInfo)=>id+'-option-'+models.indexOf(model);
  const account=chosen.accountId?accountName(chosen.accountId):'',provider=chosen.modelId.split('/')[0]!;
- const label=source==='project-unavailable'?'Choose a model':selected?shortName(selected):chosen.modelId.split('/').at(-1)||(models.length?'Select model':'No model'),caption=combined&&selectedEffort?effortLabel(selectedEffort):'';
+ const label=source==='project-unavailable'?'Choose a model':selected?shortName(selected):chosen.modelId.split('/').at(-1)||(loading?'Loading models':models.length?'Select model':'No model'),caption=combined&&selectedEffort?effortLabel(selectedEffort):'';
  function close(restoreFocus=false){setOpen(false);if(restoreFocus)trigger.current?.focus();}
  function show(){if(locked)return;setQuery('');setActiveId(modelId);setSection(selected?sectionOf(selected):'');setExpanded(false);setKeyboard(false);setPresent(true);setOpen(true);}
  useImperativeHandle(ref,()=>({open:show}));
- const missingSelection=!models.length&&!modelId;
+ const missingSelection=!loading&&!models.length&&!modelId;
  const triggerTitle=missingSelection?'No model yet. Sign in under Settings, Accounts':heldReason&&disabled?`Model selection is locked: thread is ${heldReason}`:disabled?'Wait for the active run to finish to change models':source==='project'?'Project default for '+(projectName??'project'):[selected?.name??label,account,caption].filter(Boolean).join(' · ');
  const triggerLabel=unavailable?'Model, '+chosen.modelId+', unavailable':missingSelection||heldReason&&disabled?triggerTitle:'Model';
  function choose(model:ModelInfo){if(locked)return;onChange(model.id);if(!combined)close(true);}

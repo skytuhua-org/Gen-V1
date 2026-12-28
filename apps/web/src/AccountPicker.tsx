@@ -9,6 +9,7 @@ import { Check, MoreHorizontal, Plus } from 'lucide-react';
 import type { ConnectionAccount } from '../../../packages/contracts/accounts';
 import type { SubscriptionConnection } from '../../../packages/contracts/connections';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
+import { useSettingsDraft } from './settings-drafts';
 
 export const LEGACY_ACCOUNT = 'legacy-connection';
 export type AccountAction = (type: string, payload: Record<string, unknown>) => Promise<boolean>;
@@ -35,6 +36,8 @@ export function AccountPicker({
   const [label, setLabel] = useState('');
   const [savingDefault, setSavingDefault] = useState(false);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
+
+  useSettingsDraft(Boolean(editing) && label !== (providerAccounts.find(account => account.id === editing?.id)?.label ?? ''));
 
   const selected = providerAccounts.find(account => account.id === selectedAccountId);
   const defaultMethodId = selected?.enabled ? selected.id : LEGACY_ACCOUNT;
@@ -190,6 +193,13 @@ export function AccountPicker({
           onSubmit={event => {
             event.preventDefault();
             void save();
+          }}
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setEditing(null);
+            setLabel('');
           }}
         >
           <label>

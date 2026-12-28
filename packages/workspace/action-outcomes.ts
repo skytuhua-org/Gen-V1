@@ -397,7 +397,11 @@ export class WorkspaceActionOutcomes {
       // ran for the ordinary commit path. Without this the generic 'started'
       // branch below returns uncertain and the finding sheet can never surface.
       const secretRefused = error instanceof HarnessError && (error.code === 'SECRET_DETECTED' || error.code === 'SECRET_APPROVAL_INVALID' || error.code === 'SECRET_SCAN_FAILED');
-      const preWrite = refused || secretRefused;
+      // Only commit and discard raise CONFLICTED_PATH, both from the status read before their first write.
+      const conflict = error instanceof HarnessError && error.code === 'CONFLICTED_PATH' && (command.type === 'project.commit' || command.type === 'project.discard')
+        ? { code: error.code, message: error.message }
+        : undefined;
+      const preWrite = refused || secretRefused || conflict !== undefined;
       if (started && !preWrite) {
         // The outcome is genuinely uncertain, but the refusal class that fired
         // before dying is evidence the user can act on. Only the class is safe
@@ -411,7 +415,7 @@ export class WorkspaceActionOutcomes {
         this.store.internal('project.action.not-applied', input.threadId ?? null, () => {
           const current = this.read(command);
           if (!current || current.ownerFence !== fence.hash || (preWrite ? current.status !== 'prepared' && current.status !== 'started' : current.status !== 'prepared')) throw denied();
-          this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'not-applied', ...(stashRefusal ? { reason: stashRefusal } : {}) });
+          this.store.put(kind, input.id, input.threadId ?? null, { ...current, status: 'not-applied', ...(stashRefusal ?? conflict ? { reason: stashRefusal ?? conflict } : {}) });
           return this.summary(command, this.current(fence) ? 'not-applied' : 'revoked');
         });
       } catch {
@@ -427,7 +431,8 @@ export class WorkspaceActionOutcomes {
       // A revoked caller no longer has workspace access: surface the state
       // without the scan details, which belong to the workspace they left.
       if (secretReason && state === 'not-applied') return { state, reason: secretReason };
-      return stashRefusal && state === 'not-applied' ? { state, reason: stashRefusal } : { state };
+      const reason = stashRefusal ?? conflict;
+      return reason && state === 'not-applied' ? { state, reason } : { state };
     }
   }
 }

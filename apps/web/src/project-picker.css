@@ -72,24 +72,37 @@ html[data-native-titlebar="true"] .ui-modal.project-picker {
   text-align: start;
   font: inherit;
 }
-.project-picker-option > svg,
-.project-picker-dot {
+.project-picker-option > svg {
   flex-shrink: 0;
-}
-.project-picker-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success, #2dd4a0);
+  margin-inline: 2px;
 }
 .project-picker-label {
+  display: flex;
   flex: 1;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
-  overflow-wrap: anywhere;
 }
-.project-picker-label > span,
+.project-picker-label > span {
+  min-width: 4ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The end of a path tells projects apart, so its start gives way. */
 .project-picker-label > small {
-  display: block;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  white-space: pre;
+}
+.project-picker-label > small > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project-picker-label > small > span:last-child {
+  flex: none;
+  max-width: 100%;
 }
 .project-picker-label > small,
 .project-picker-recent {
@@ -97,7 +110,7 @@ html[data-native-titlebar="true"] .ui-modal.project-picker {
   color: var(--muted);
 }
 .project-picker-option[aria-selected="true"] {
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: var(--selection-bg);
 }
 .project-picker-option:hover:not(:disabled) {
   background: var(--hover, #262626);
@@ -150,8 +163,5 @@ html[data-native-titlebar="true"] .ui-modal.project-picker {
 @media (forced-colors: active) {
   .project-picker .project-picker-option[aria-selected="true"] {
     outline: 1px solid Highlight;
-  }
-  .project-picker .project-picker-dot {
-    outline: 1px solid CanvasText;
   }
 }

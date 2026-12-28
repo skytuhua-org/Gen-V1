@@ -425,3 +425,31 @@ test("light theme screenshots for the §8.3 table", async ({ page }) => {
 		document.documentElement.removeAttribute("data-theme");
 	});
 });
+
+for (const [lineSeparator, end] of [["crlf", "\r\n"], ["lf", "\n"]] as const)
+	test(`one changed letter keeps every other byte of a ${lineSeparator} file`, async ({ page }) => {
+		const lines = ["alpha", "beta", "gamma", ""], text = lines.join(end);
+		const go = await fixture(page);
+		const { saves, setDisk } = await project(page, {
+			file: editableFile({ text, edit: { editable: true, bom: false, lineSeparator } }),
+		});
+		await go();
+		await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
+		await editButton(page).click();
+		await expect(page.locator(".cm-line")).toHaveCount(4);
+		await page.locator(".cm-content").focus();
+		await page.keyboard.press("Control+Home");
+		await page.keyboard.type("X");
+		await page.keyboard.press("Control+s");
+		await expect.poll(() => saves.length).toBe(1);
+		const saved = (saves[0]!.request().postDataJSON() as { text: string }).text;
+		expect(saved).toBe("X" + text);
+		// Opened again, the saved file is no unsaved draft.
+		setDisk(editableFile({ text: saved, sha256: sha("b"), edit: { editable: true, bom: false, lineSeparator } }));
+		await expect(page.locator(".files-edit-saved")).toBeVisible();
+		await page.locator(".cm-content").focus();
+		await page.keyboard.press("Escape");
+		await editButton(page).click();
+		await expect(page.locator(".cm-line")).toHaveCount(4);
+		await expect(page.locator(".files-edit-bar")).toHaveCount(0);
+	});

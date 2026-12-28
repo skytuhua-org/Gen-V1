@@ -539,6 +539,14 @@ test('a stale cancelled start response cannot replace or clear a newer sign-in',
 test('a disconnected project can still sign in through the profile route',async({page})=>{
  const host=await profileAuthFixture(page);await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Project folder unavailable'}}}));await page.goto('/shared-panels-check?project=1');await openSurface(page,host.panel,'Pull request');await expect(host.panel.locator('.connect-folder-notice[role="note"]')).toHaveText("This thread can't connect a folder once it has started.");await expect(host.panel.locator('.error-text[role="status"]')).toHaveCount(0);await host.panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();await expect(host.panel.getByText('ABCD-EFGH',{exact:true})).toBeVisible();expect(host.actions.find(item=>item.action==='start')?.payload).toEqual({});
 });
+test('every project view of a side chat uses the working copy of its parent',async({page})=>{
+ const panel=page.getByRole('complementary',{name:'Workspace panel'}),owners={project:new Set<string|null>(),terminal:new Set<string>()};
+ await page.route('**/api/projects/project-one/**',route=>{const request=route.request();if(request.method()==='GET')owners.project.add(new URL(request.url()).searchParams.get('threadId'));return route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Synthetic.'}}});});
+ await page.route('**/api/terminals**',route=>{owners.terminal.add(route.request().postDataJSON().threadId);return route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Synthetic.'}}});});
+ await page.goto('/shared-panels-check?project=1&side=1');
+ for(const label of ['Terminal','Files','Diff','Pull request']){await openSurface(page,panel,label);await expect(panel.locator('.connect-folder-notice').first()).toBeVisible();}
+ expect([...owners.project]).toEqual(['parent-thread']);expect([...owners.terminal]).toEqual(['parent-thread']);
+});
 test('a started thread shows an inert connect-folder note instead of the dead-end CTA on gated surfaces',async({page})=>{
  const host=await profileAuthFixture(page);
  await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'}}}));
@@ -548,7 +556,7 @@ test('a started thread shows an inert connect-folder note instead of the dead-en
  for(const label of ['Terminal','Files','Diff','Pull request']){
   await openSurface(page,host.panel,label);
   await expect(host.panel.locator('.connect-folder-notice[role="note"]')).toHaveText("This thread can't connect a folder once it has started.");
-  await expect(host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true})).toHaveCount(0);
+  await expect(host.panel.getByRole('button',{name:'Choose a project folder',exact:true})).toHaveCount(0);
   await expect(host.panel.locator('.error-text')).toHaveCount(0);
  }
  await openSurface(page,host.panel,'Files');await expect(host.panel.getByRole('combobox',{name:'Granted resource'})).toBeVisible();
@@ -568,7 +576,7 @@ test('an unstarted thread keeps the working connect-folder action',async({page})
  await page.route('**/api/projects/project-one/**',route=>route.fulfill({status:400,json:{error:{code:'PROJECT_NOT_CONNECTED',message:'Connect this project to a local folder.'}}}));
  await page.goto('/shared-panels-check?project=1&unstarted=1');
  await openSurface(page,host.panel,'Diff');
- const notice=host.panel.getByRole('button',{name:'Connect this project to a local folder',exact:true});
+ const notice=host.panel.getByRole('button',{name:'Choose a project folder',exact:true});
  await expect(notice).toBeVisible();
  await notice.focus();await page.keyboard.press('Enter');await expect(page.getByRole('status',{name:'Connect requests'})).toContainText('1');
  await notice.click();await expect(page.getByRole('status',{name:'Connect requests'})).toContainText('2');

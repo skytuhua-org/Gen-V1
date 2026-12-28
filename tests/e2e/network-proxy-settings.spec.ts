@@ -84,7 +84,7 @@ test('remove saved credentials keeps the endpoint and sends explicit clear evide
   expect(calls).toHaveLength(1);
   expect(calls[0].body).toMatchObject({ baseRevision: 1, url: 'https://proxy.example:8443', clearCredentials: true });
   await expect(card.getByText('Credentials saved')).toHaveCount(0);
-  await expect(card.getByText(/^Endpoint/)).toBeVisible();
+  await expect(card.getByText('https://proxy.example:8443', { exact: true })).toBeVisible();
 });
 
 test('a stale revision conflict refreshes the card and keeps the saved endpoint', async ({ page }) => {

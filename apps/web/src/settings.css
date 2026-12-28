@@ -41,6 +41,9 @@
   border-bottom: 1px solid var(--settings-divider);
   background: var(--settings-pane-bg);
 }
+.settings-dialog > .ui-error {
+  padding: 16px 24px;
+}
 .settings-dialog > .ui-modal-header h2 {
   font-size: 13px;
   font-weight: 500;
@@ -253,6 +256,13 @@
 .settings-page-inner > .notice {
   margin: 0;
 }
+/* Stays in view, because the control that failed can be far down the page. */
+.settings-page-inner > .notice {
+  position: sticky;
+  top: -24px;
+  z-index: 2;
+  border: 1px solid var(--border);
+}
 
 .settings-section {
   display: flex;
@@ -336,6 +346,8 @@
   font-weight: 550;
   color: var(--text);
 }
+.settings-row-copy strong { overflow-wrap: anywhere; }
+.settings-row-copy p.error-text { color: var(--danger); }
 .settings-row-copy p {
   font-size: 12px;
   line-height: 1.45;
@@ -413,7 +425,7 @@
   width: 100%;
   padding: 11px 14px;
   text-align: left;
-  border-bottom: 1px solid var(--control-border);
+  border-bottom: 1px solid var(--settings-divider);
   border-radius: 0;
 }
 .settings-result:last-child { border-bottom: 0; }
@@ -640,6 +652,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.grant-row .grant-owner {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .grant-row .grant-path {
   overflow: hidden;
   white-space: nowrap;
@@ -816,7 +835,6 @@
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
 }
-.settings-transfer-same summary { color: var(--muted); font-size: 13px; }
 .settings-transfer-ignored { margin: 0; padding-left: 0; list-style: none; }
 .settings-transfer-ignored li {
   display: flex;
@@ -904,7 +922,6 @@
   border-radius: 50%;
   background: var(--muted);
 }
-.settings-power-idle .settings-power-dot,
 .settings-power-holding .settings-power-dot { background: var(--accent); }
 .settings-power-unavailable { color: var(--danger, #c0392b); }
 .settings-power-unavailable .settings-power-dot { background: var(--danger, #c0392b); }
@@ -917,6 +934,9 @@
 .settings-box .hook-settings,
 .settings-box > .hook-list > .hook-card {
   padding-inline: 16px;
+}
+.settings-box .hook-settings > .settings-row {
+  padding-inline: 0;
 }
 .settings-box > .hook-list {
   margin: 0;
@@ -954,6 +974,7 @@
   .settings-section-select .ui-select,
   .settings-section-select .ui-select-trigger { width: 100%; min-height: 36px; }
   .settings-content { flex: 1; padding: 16px 12px 24px; }
+  .settings-page-inner > .notice { top: -16px; }
   .settings-row {
     display: flex;
     flex-direction: column;

@@ -1,53 +1,6 @@
-import type { MessageStep, StepKind } from '../contracts/index.ts';
+import type { MessageStep } from '../contracts/index.ts';
+import { TOOL_WORDS } from '../contracts/tool-words.ts';
 
-type Words = [kind: StepKind, running: string, done: string, target?: string];
-
-/** What each tool does, in the user's words. Prepared changes still need approval, so they are not called finished. */
-const TOOL_WORDS: Record<string, Words> = {
-  repository_read: ['read', 'Reading', 'Read', 'path'],
-  repository_files: ['list', 'Looking through the files', 'Looked through the files', 'path'],
-  repository_map: ['list', 'Mapping the project', 'Mapped the project'],
-  repository_search: ['search', 'Searching for', 'Searched for', 'query'],
-  repository_status: ['git', 'Checking what changed', 'Checked what changed'],
-  repository_diff: ['git', 'Comparing the changes', 'Compared the changes', 'path'],
-  repository_log: ['git', 'Reading the history', 'Read the history'],
-  file_replace_prepare: ['edit', 'Preparing an edit to', 'Prepared an edit to', 'path'],
-  file_patch_prepare: ['edit', 'Preparing an edit to', 'Prepared an edit to', 'path'],
-  image_save_prepare: ['edit', 'Preparing to save', 'Prepared to save', 'path'],
-  repository_test_prepare: ['test', 'Preparing the test', 'Prepared the test', 'testFile'],
-  operation_execute: ['run', 'Running the approved action', 'Ran the approved action'],
-  text_import: ['read', 'Reading', 'Read', 'path'],
-  knowledge_publish: ['note', 'Writing down', 'Wrote down', 'title'],
-  database_inspect: ['data', 'Looking into the database', 'Looked into the database', 'table'],
-  database_prepare: ['data', 'Preparing a database change', 'Prepared a database change'],
-  pdf_inspect: ['read', 'Reading', 'Read', 'path'],
-  pdf_prepare: ['edit', 'Preparing the PDF', 'Prepared the PDF', 'outputPath'],
-  ui_discover: ['view', 'Choosing how to show it', 'Chose how to show it'],
-  ui_inspect: ['view', 'Checking the view', 'Checked the view'],
-  ui_present: ['view', 'Building a view', 'Built a view', 'title'],
-  ui_create_widget: ['view', 'Building an app', 'Built an app', 'title'],
-  ui_arrange: ['view', 'Arranging the view', 'Arranged the view'],
-  ui_close: ['view', 'Closing the view', 'Closed the view'],
-  ui_request_input: ['ask', 'Asking you', 'Asked you', 'title'],
-  plan_update: ['plan', 'Updating the plan', 'Updated the plan'],
-  agent_progress: ['plan', 'Reporting progress', 'Reported progress'],
-  task_finish: ['plan', 'Finishing up', 'Finished up'],
-  task_delegate: ['agents', 'Subagents are working', 'Subagents finished', 'tasks'],
-  task_memory: ['note', 'Updating its notes', 'Updated its notes', 'key'],
-  skills_list: ['skill', 'Looking for a skill', 'Looked for a skill', 'query'],
-  skill_view: ['skill', 'Reading the skill', 'Read the skill', 'name'],
-  skill_manage: ['skill', 'Updating its skills', 'Updated its skills'],
-  session_search: ['search', 'Searching earlier chats for', 'Searched earlier chats for', 'query'],
-  harness_session_search: ['search', 'Searching earlier chats for', 'Searched earlier chats for', 'query'],
-  thread_list: ['chat', 'Looking through your chats', 'Looked through your chats', 'query'],
-  thread_read: ['chat', 'Reading another chat', 'Read another chat'],
-  thread_send: ['chat', 'Writing to another chat', 'Wrote to another chat'],
-  context_result_read: ['read', 'Reading an earlier result', 'Read an earlier result'],
-  tool_search: ['tool', 'Finding the right tool', 'Found the right tool'],
-  tool_describe: ['tool', 'Finding the right tool', 'Found the right tool'],
-  context_discover_tools: ['tool', 'Finding the right tool', 'Found the right tool'],
-  context_describe_tool: ['tool', 'Finding the right tool', 'Found the right tool'],
-};
 /** Enough for the host, which keeps one short line of it. */
 const TARGET_LIMIT = 400;
 /** Errors are short; a long result is what the agent asked for. */
@@ -95,6 +48,7 @@ export const endedStep = (step: MessageStep, failed: boolean): MessageStep =>
 /** Tool results are JSON text; a refused or broken call carries an error. */
 export function toolFailed(result: unknown): boolean {
   if (typeof result === 'string' && result.length > ERROR_LIMIT) return false;
-  const value = object(parsed(result));
+  // The engine may add a hint after the JSON of a call that keeps failing.
+  const value = object(typeof result === 'string' ? parsed(result) ?? parsed(result.slice(0, result.lastIndexOf('}') + 1)) : result);
   return value.isError === true || Boolean(value.error) && (typeof value.error === 'string' || typeof object(value.error).message === 'string');
 }

@@ -60,8 +60,8 @@ describe('web panel surfaces (#1360)', () => {
       const section = target.locator('section');
       await expect.poll(() => section.count()).toBe(1);
       await expect.poll(() => section.textContent()).toContain('Unavailable');
-      expect(await section.textContent()).toContain('Fresh verification browser: unavailable (No driver)');
-      expect(await section.textContent()).toContain('Selected desktop application: unavailable (Not supported)');
+      expect(await section.textContent()).toContain('A new, empty browser: not available (No driver)');
+      expect(await section.textContent()).toContain('One app on your desktop: not available (Not supported)');
       expect(await section.getByRole('button', {name: 'Stop'}).isDisabled()).toBe(true);
     } finally { await target.close(); }
   });
@@ -72,11 +72,12 @@ describe('web panel surfaces (#1360)', () => {
       await target.evaluate(respond(model({state: 'consent', pendingConsent: pending})));
       await target.evaluate('window.__mountConsent()');
       const section = target.locator('section');
-      await expect.poll(() => section.textContent()).toContain('Needs permission');
+      await expect.poll(() => section.textContent()).toContain('Needs you');
       const text = await section.textContent();
-      expect(text).toContain('Fresh verification browser');
-      expect(text).toContain('Observe: requested · Interact: CLICK · Expires 10 minutes after approval.');
-      expect(text).toContain('Origins: https://example.com');
+      expect(text).toContain('Let the agent use a new, empty browser?');
+      expect(text).toContain('It may: see the screen, click');
+      expect(text).toContain('Where: https://example.com');
+      expect(text).toContain('How long: 10 minutes after you allow it');
       // Consent state has no active control, so there is nothing to stop: the
       // surface offers Approve (disabled until an explicit target is chosen,
       // S02) and Decline instead of a Stop button.
@@ -93,8 +94,8 @@ describe('web panel surfaces (#1360)', () => {
       await target.evaluate(`window.__stopped = false; window.__respond = (url) => url === '/api/commands' ? (window.__stopped = true, new Response(${JSON.stringify(receipt)}, {status: 200, headers: {'Content-Type': 'application/json'}})) : new Response(window.__stopped ? ${JSON.stringify(after)} : ${JSON.stringify(active)}, {status: 200, headers: {'Content-Type': 'application/json'}})`);
       await target.evaluate('window.__mountConsent()');
       const section = target.locator('section');
-      await expect.poll(() => section.textContent()).toContain('Controlled tab');
-      expect(await section.textContent()).toContain('Consented existing tab · Observe allowed · Interact CLICK');
+      await expect.poll(() => section.textContent()).toContain('The agent can use a tab you have open');
+      for (const fact of ['It may: see the screen, click', 'Where: https://example.com', 'How long: 2 minutes left']) expect(await section.textContent()).toContain(fact);
       const stop = section.getByRole('button', {name: 'Stop'});
       await expect.poll(() => stop.isEnabled()).toBe(true);
       await stop.click();

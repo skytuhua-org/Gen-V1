@@ -159,7 +159,10 @@ export class GitHubTools{
   }catch(error){if(failed)throw failure;if(entered)throw new HarnessError('GITHUB_INPUT_UNCONFIRMED',`The GitHub request input could not be confirmed. Inspect ${target.url||'https://github.com/'+target.repo} at commit ${target.head.slice(0,10)} before retrying.`,target);throw error;}
   finally{try{if(identity)await removeOwnedFile(path,identity,signal);await removeOwnedFile(directory,directoryIdentity,signal,false,true);}catch{process.stderr.write('Gen V1 retained a private GitHub request input because cleanup could not be confirmed.\n');}}
  }
- async repo(projectId:string,threadId?:string){const{path}=await this.projects.binding(projectId,threadId),url=(await this.projects.git(path,['remote','get-url','origin'])).trim(),match=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(url);if(!match)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an origin remote hosted on github.com.');return{path,repo:repository.parse(match[1])};}
+ async repo(projectId:string,threadId?:string){const{path}=await this.projects.binding(projectId,threadId),url=(await this.projects.git(path,['remote','get-url','origin']).catch(error=>{
+  // Git ends with 2 when there is no such remote.
+  if(error instanceof HarnessError&&(error.details as {exitCode?:number}|undefined)?.exitCode===2)return'';throw error;
+ })).trim(),match=/^(?:https:\/\/github\.com\/|git@github\.com:)([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)(?:\.git)?$/.exec(url);if(!match)throw new HarnessError('GITHUB_REMOTE_REQUIRED','This project has no GitHub repository, so it has no pull requests.');return{path,repo:repository.parse(match[1])};}
  async list(projectId:string,threadId?:string){const{path,repo}=await this.repo(projectId,threadId),items=checkedGithubOutput(pullRequestListSchema,this.parseOutput(await this.run(path,['pr','list','--repo',repo,'--state','all','--limit','50','--json','number,title,url,state,headRefOid,headRefName,isDraft'])));for(const item of items)pullIdentity(item,repo);return{repo,items};}
  /** The pull requests opened from the branch this chat works on. */
  async forBranch(projectId:string,threadId?:string){
