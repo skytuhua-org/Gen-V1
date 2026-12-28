@@ -3,6 +3,8 @@ import { ChevronRight } from 'lucide-react';
 import { mcpServersViewSchema, type McpServer, type McpServersView } from '../../../packages/contracts/mcp-servers.ts';
 import { errorMessage } from '../../../packages/ui-shell/format-utils';
 import { getJson, mutateJson, postJson } from './api.ts';
+import { RemoveConfirm } from './settings-controls';
+import { useSettingsDraft } from './settings-drafts';
 import './hook-settings.css';
 
 const path = '/api/mcp-servers';
@@ -18,12 +20,15 @@ function parseVariables(text: string): McpServer['variables'] {
 }
 interface Editor { previousName?: string; server: McpServer; variables: string }
 
-export function McpServerSettings() {
-  const [view, setView] = useState<McpServersView | null>(null), [editor, setEditor] = useState<Editor | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState('');
+export function McpServerSettings({ visible = true }: { visible?: boolean }) {
+  const [view, setView] = useState<McpServersView | null>(null), [editor, setEditor] = useState<Editor | null>(null), [busy, setBusy] = useState(''), [error, setError] = useState(''), [removing, setRemoving] = useState(false);
   const nameField = useRef<HTMLInputElement>(null), opened = editor?.previousName ?? (editor ? '+' : '');
   const load = () => { setError(''); void getJson<unknown>(path).then(value => setView(mcpServersViewSchema.parse(value))).catch(cause => setError(errorMessage(cause, 'MCP servers could not load.'))); };
-  useEffect(load, []);
-  useEffect(() => { if (opened) nameField.current?.focus(); }, [opened]);
+  // The page stays mounted, so it reads again when it comes back; an open form keeps the version it started from.
+  useEffect(() => { if (visible && !editor) load(); }, [visible]);
+  useEffect(() => { setRemoving(false); if (opened) nameField.current?.focus(); }, [opened]);
+  const before = editor?.previousName ? view?.servers.find(server => server.name === editor.previousName) : blank;
+  useSettingsDraft(Boolean(editor && before && (['name', 'target', 'ask'] as const).some(key => editor.server[key] !== before[key]) || editor && before && editor.variables !== linesOf(before.variables)));
 
   const run = async (label: string, work: () => Promise<unknown>) => {
     if (busy) return false;
@@ -44,9 +49,10 @@ export function McpServerSettings() {
     <div className="hook-card-actions">
       <label className="mcp-ask"><input type="checkbox" checked={editor.server.ask} onChange={event => change({ ask: event.target.checked })}/> Ask me before it changes anything</label>
       <span className="hook-card-spacer"/>
-      {editor.previousName && <button type="button" className="quiet hook-remove" disabled={Boolean(busy)} onClick={() => { const name = editor.previousName!; void run('remove', () => mutateJson('DELETE', path, { name, baseRevision: view!.revision })).then(done => { if (done) setEditor(null); }); }}>Remove</button>}
+      {editor.previousName && !removing && <button type="button" className="quiet hook-remove" data-remove disabled={Boolean(busy)} onClick={() => setRemoving(true)}>Remove</button>}
       <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => { setEditor(null); setError(''); }}>Cancel</button>
       <button type="button" className="primary" disabled={Boolean(busy) || !editor.server.name || !editor.server.target.trim()} onClick={save}>{busy === 'save' ? 'Connecting…' : 'Save'}</button>
+      {editor.previousName && removing && <RemoveConfirm name={editor.previousName} busy={Boolean(busy)} onKeep={() => setRemoving(false)} onRemove={() => { const name = editor.previousName!; void run('remove', () => mutateJson('DELETE', path, { name, baseRevision: view!.revision })).then(done => { if (done) setEditor(null); }); }}/>}
     </div>
   </div>;
 
@@ -66,7 +72,7 @@ export function McpServerSettings() {
             <span className="hook-card-name" title={server.target}>{server.name}</span>
             {problem && server.enabled ? <button type="button" className="hook-edit" disabled={Boolean(busy)} onClick={() => void run(server.name, () => postJson(path + '/check', { name: server.name }))}>{busy === server.name ? 'Connecting…' : 'Retry'}</button> : <span className="settings-state">{busy === server.name ? 'Connecting…' : !server.enabled ? 'Off' : `${tools.length} ${tools.length === 1 ? 'tool' : 'tools'}`}</span>}
             <button type="button" className="hook-edit" aria-expanded={open} aria-label={open ? `Close ${server.name}` : `Edit ${server.name}`} disabled={Boolean(busy)} onClick={() => setEditor(open ? null : { previousName: server.name, server, variables: linesOf(server.variables) })}>{open ? 'Close' : 'Edit'}<ChevronRight size={13} className="hook-chevron" aria-hidden="true"/></button>
-            <button type="button" role="switch" className="settings-switch" aria-label={`Enable ${server.name}`} aria-checked={server.enabled} disabled={Boolean(busy) || open} onClick={() => void run(server.name, () => put({ ...server, enabled: !server.enabled }))}><span/></button>
+            <button type="button" role="switch" className="settings-switch" aria-label={`Enable ${server.name}`} aria-checked={server.enabled} disabled={Boolean(busy) || open} onClick={() => void run(server.name, () => put({ ...server, enabled: !server.enabled }, server.name))}><span/></button>
           </header>
           {problem && server.enabled && <p className="error-text">{problem}</p>}
           {open && form}

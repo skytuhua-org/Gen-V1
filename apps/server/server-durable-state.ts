@@ -85,12 +85,12 @@ export async function messageContentIncludes(store: Store, threadId: string, low
 
 const resourceGrantSchema = z.strictObject({
   id: z.string().min(1), threadId: z.string().min(1), kind: z.enum(['project', 'file', 'database', 'export', 'attachment']),
-  path: z.string(), label: z.string(), writable: z.boolean(), createdAt: z.string(),
+  path: z.string(), label: z.string(), writable: z.boolean(), createdAt: z.string(), consumedByInputId: z.string().min(1).optional(),
   identity: z.strictObject({ dev: z.string(), ino: z.string() }).optional(),
-  provenance: z.strictObject({
+  provenance: z.union([z.strictObject({
     kind: z.literal('generated-image'), model: z.string(), promptSha256: z.string(), generationId: z.string(),
     index: z.number().int().min(0), size: z.string(), quality: z.string(), background: z.string(), referenceIds: z.array(z.string()),
-  }).optional(),
+  }), z.strictObject({ kind: z.literal('artifact'), artifactId: z.string(), artifactTitle: z.string() })]).optional(),
 });
 export function readResourceGrantAuthority(store: Store, resourceId: string): ResourceGrant | null {
   const stored = row(store, 'resource', resourceId);

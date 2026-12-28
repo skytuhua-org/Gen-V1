@@ -7,6 +7,7 @@ import {
 } from "react";
 import { authenticated, read } from "../api";
 import { Markdown, type MarkdownPolicy } from "../Markdown";
+import { toast } from "../../../../packages/ui-shell/Toast";
 import {
 	classifyFilesImage,
 	classifyFilesReference,
@@ -126,8 +127,7 @@ export function FilesMarkdownPreview({
 	onNavigate,
 }: FilesMarkdownPreviewProps) {
 	const article = useRef<HTMLDivElement>(null),
-		prefix = useId().replace(/[^a-zA-Z0-9_-]/g, "") || "doc",
-		[status, setStatus] = useState<string | null>(null);
+		prefix = useId().replace(/[^a-zA-Z0-9_-]/g, "") || "doc";
 	const baseDir = useMemo(() => {
 		const slash = path.lastIndexOf("/");
 		return slash === -1 ? "" : path.slice(0, slash);
@@ -184,7 +184,7 @@ export function FilesMarkdownPreview({
 						)
 					: undefined;
 			if (!heading) {
-				setStatus(`Heading “${fragment}” is not in this document.`);
+				toast(`Heading “${fragment}” is not in this document.`, { dedupeKey: "files-missing-heading" });
 				return false;
 			}
 			heading.focus();
@@ -209,10 +209,7 @@ export function FilesMarkdownPreview({
 						<button
 							type="button"
 							className="files-md-reference"
-							onClick={() => {
-								setStatus(null);
-								onNavigate(reference.path, reference.fragment);
-							}}
+							onClick={() => onNavigate(reference.path, reference.fragment)}
 						>
 							{label}
 						</button>
@@ -254,11 +251,6 @@ export function FilesMarkdownPreview({
 	}, [pendingFragment, render, onFragmentHandled]);
 	return (
 		<div className="files-preview-article" ref={article}>
-			{status && (
-				<p className="files-message" role="status">
-					{status}
-				</p>
-			)}
 			{render.body}
 		</div>
 	);

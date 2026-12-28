@@ -72,7 +72,7 @@ export class McpServers {
     const { server, previousName, baseRevision } = mcpSaveSchema.parse(raw), before = previousName ?? server.name;
     if (!webAddress(server.target) && !commandWords(server.target).length) throw new HarnessError('INVALID_INPUT', 'Enter a command or a web address.');
     this.write(({ servers }) => {
-      if (server.name !== before && servers.some(item => item.name === server.name)) throw new HarnessError('INVALID_INPUT', 'Another MCP server already has this name.');
+      if (server.name !== previousName && servers.some(item => item.name === server.name)) throw new HarnessError('INVALID_INPUT', 'Another MCP server already has this name.');
       const next = { ...server, tools: servers.find(item => item.name === before)?.tools ?? [] }, at = servers.findIndex(item => item.name === before);
       return at < 0 ? [...servers, next] : servers.map((item, index) => index === at ? next : item);
     }, baseRevision);
@@ -185,8 +185,11 @@ export class McpServers {
     try { await client.connect(transport as Parameters<Client['connect']>[0], { timeout: START_MS }); }
     catch (error) {
       await close();
-      const reason = stderr.trim().split(/\r?\n/).slice(-2).join(' ') || (error instanceof Error ? error.message : String(error));
-      throw new HarnessError('MCP_START_FAILED', `${server.name} could not start: ${redactor.redact(reason).text.slice(0, 500)}`);
+      // Secrets go first: once a folder is cut out of one, it is no longer recognised.
+      const lines = redactor.redact(stderr.trim() || (error instanceof Error ? error.message : String(error))).text.split(/\r?\n/), named = lines.find(line => /^\s*(?:\w*Error|error)\b.*:/.test(line));
+      // The line that names the error says more than the last ones, and folders of this computer add nothing.
+      const reason = (named?.trim() ?? lines.slice(-2).join(' ')).replace(/[A-Za-z]:\\(?:[^\\'"\r\n]+\\)+|(?<![\w:/])\/(?:[^/\s'"]+\/)+/g, '');
+      throw new HarnessError('MCP_START_FAILED', `${server.name} could not start: ${reason.slice(0, 500)}`);
     }
     return { client, redactor, close };
   }

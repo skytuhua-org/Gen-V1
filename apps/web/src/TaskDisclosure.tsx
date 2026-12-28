@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStateStore, type ComponentRenderProps } from '@json-render/react';
-import { ChevronDown, RotateCcw } from 'lucide-react';
+import { ChevronDown, LoaderCircle, RotateCcw } from 'lucide-react';
 import { disclosureData } from '../../../packages/ui-catalog/workflow';
 import { inputPath, mapActionPayload, statePath, useTaskAction } from './task-context';
 import { animateTask, IncomingAnswer, MotionRegion, TASK_MOTION } from './task-motion';
@@ -63,18 +63,29 @@ export function Disclosure({ element: { props }, children, bindings }: Component
   const value = store.get(field);
   const open = props.stateKey ? (value ?? props.defaultOpen) === true : local;
   const bound = typeof props.dataBinding === 'string';
-  const source = bound ? disclosureData.safeParse(store.get(inputPath(String(props.dataBinding)))) : undefined;
+  const raw = bound ? store.get(inputPath(String(props.dataBinding))) : undefined;
+  const source = bound ? disclosureData.safeParse(raw) : undefined;
   const data = source?.success ? source.data : undefined;
   const text = data?.answer ?? (typeof props.text === 'string' ? props.text : typeof props.content === 'string' ? props.content : '');
   const requested = useRef(false);
   const id = useId();
-  const error = action.error || (data?.status === 'error' ? data.error || 'The answer could not be prepared. Try again.' : '') || (source && !source.success ? 'The connected answer is unavailable.' : '');
+  // The old error stays in the data until the agent answers; a second click would start another turn.
+  // shortcut: the view cannot see a turn end without a new answer, so asking again opens after a minute.
+  const [retried, setRetried] = useState<{ raw: unknown } | null>(null);
+  useEffect(() => {
+    if (!retried) return;
+    const timer = setTimeout(() => setRetried(null), 60_000);
+    return () => clearTimeout(timer);
+  }, [retried]);
+  const waiting = retried !== null && retried.raw === raw;
+  const error = action.error || waiting ? action.error : (data?.status === 'error' ? data.error || 'The answer could not be prepared. Try again.' : '') || (source && !source.success ? 'The connected answer is unavailable.' : '');
   const ready = data?.status === 'ready' || (!bound && Boolean(text));
-  const pending = !ready && (action.busy || data?.status === 'pending' || (requested.current && !error));
+  const pending = !ready && (action.busy || waiting || data?.status === 'pending' || (requested.current && !error));
   const request = () => {
     if (!active || !props.onOpenActionId || pending || ready) return;
     requested.current = true;
-    void action.run(String(props.onOpenActionId), mapActionPayload(props, store.getSnapshot().values));
+    if (bound) setRetried({ raw });
+    void action.run(String(props.onOpenActionId), mapActionPayload(props, store.getSnapshot().values)).then(sent => { if (!sent) setRetried(null); });
   };
   const toggle = () => {
     if (props.stateKey) store.set(field, !open); else setLocal(!open);
@@ -87,7 +98,7 @@ export function Disclosure({ element: { props }, children, bindings }: Component
       <MotionRegion open={open} id={`${id}-answer`}>
         <div className="disclosure-body">
           <IncomingAnswer text={text} pending={pending} />
-          {pending && <span className={`disclosure-pending${text ? ' has-answer' : ''}`} role="status">{!text && <span className="disclosure-loading-mark" aria-hidden="true" />}<span className="sr-only">{text ? 'Updating answer…' : 'Preparing an answer…'}</span></span>}
+          {pending && <span className={`disclosure-pending${text ? ' has-answer' : ''}`} role="status">{text ? <span className="sr-only">Updating answer…</span> : <><LoaderCircle size={13} className="spinning" aria-hidden="true" />Preparing an answer…</>}</span>}
           {error && <div className="disclosure-error" role="status"><span>{error}</span>{Boolean(props.onOpenActionId) && <button type="button" className="quiet" disabled={pending} onClick={request}><RotateCcw size={12} />Try again</button>}</div>}
         </div>
       </MotionRegion>

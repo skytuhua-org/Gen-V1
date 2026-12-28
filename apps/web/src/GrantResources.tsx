@@ -42,7 +42,7 @@ export function GrantResources({
     setBusy(true);
     setError('');
     void settingsOperation(action)
-      .catch(cause => setError(cause instanceof Error ? cause.message : 'The grant change could not be saved. Retry your change.'))
+      .catch(cause => setError(cause instanceof Error ? cause.message : 'The change could not be saved. Try again.'))
       .finally(() => setBusy(false));
   };
 
@@ -93,6 +93,7 @@ export function GrantResources({
           >
             <div className="grant-main">
               <strong>{group.label}{count > 1 ? <span className="grant-count">×{count}</span> : null}</strong>
+              <span className="grant-owner" title={ownerLabel}>{ownerLabel}</span>
               <span className="grant-path" title={`${group.path} · ${ownerLabel}`}>{group.path}</span>
             </div>
             <span className="settings-state">{group.writable ? 'Edits with approval' : 'Read only'}</span>
@@ -123,7 +124,7 @@ export function GrantResources({
                   }
                 }}
               >
-                <span>{count > 1 ? `Remove all ${count} grants for ${group.label}?` : `Remove ${group.label}?`}</span>
+                <span>{count > 1 ? `Remove ${group.label} from ${ownerLabel}?` : `Remove ${group.label}?`}</span>
                 <button type="button" className="danger ghost" autoFocus disabled={busy} onClick={() => revoke(group)}>Remove</button>
                 <button type="button" className="ghost" disabled={busy} onClick={() => collapseConfirm(group.key)}>Keep</button>
               </div>

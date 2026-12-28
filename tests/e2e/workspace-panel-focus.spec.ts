@@ -41,12 +41,11 @@ test('chord delivers focus into the panel landmark and returns it to the toggle'
   await expect(toggle(page)).toBeFocused();
 });
 
-test('pointer opening does not steal focus but pointer close still rescues it', async ({page}) => {
+test('pointer opening enters the panel, where the single keys work, and closing rescues focus', async ({page}) => {
   await fixture(page);
   await toggle(page).click();
   await expect(panel(page)).toBeVisible();
-  // Pointer path: focus stays on the toggle, no jump into the panel.
-  await expect(toggle(page)).toBeFocused();
+  await expect(panel(page)).toBeFocused();
   // Tabbing into the panel then closing with the chord still rescues focus.
   await panel(page).getByRole('button', {name: 'Files', exact: true}).focus();
   await page.keyboard.press('Control+Shift+B');

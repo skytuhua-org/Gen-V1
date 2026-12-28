@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { DEFAULT_PREFERENCES, type UiPreferences } from '../../../packages/contracts/preferences';
 import { Select } from '../../../packages/ui-shell/Select';
 import { useDesktop } from './desktop-context';
@@ -11,6 +11,7 @@ import {
   findChordConflict,
   isReservedChord,
   resolveKeybindingsForPlatform,
+  shortcutKeys,
 } from './keyboard-bindings';
 
 export interface PreferenceRowDefinition {
@@ -204,6 +205,53 @@ export function PreferenceControl({
   );
 }
 
+/** The question a row asks before it removes something for good. */
+export function RemoveConfirm({ name, busy, onRemove, onKeep }: { name: string; busy: boolean; onRemove: () => void; onKeep: () => void }) {
+  const question = useRef<HTMLDivElement>(null);
+  const keep = () => {
+    const row = question.current?.closest('.hook-card, .settings-row');
+    onKeep();
+    // The row's own button is back a frame later; without this the focus lands on Close.
+    requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>('[data-remove]')?.focus());
+  };
+  return (
+    <div
+      ref={question}
+      className="grant-confirm"
+      role="group"
+      aria-label={`Remove ${name}?`}
+      onKeyDown={event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        keep();
+      }}
+    >
+      <span>Remove {name}?</span>
+      <button type="button" className="danger ghost" autoFocus disabled={busy} onClick={onRemove}>Remove</button>
+      <button type="button" className="ghost" disabled={busy} onClick={keep}>Keep</button>
+    </div>
+  );
+}
+
+/** Dragging and typing stay local; letting go, or leaving the page, saves the last value once the write before it is done. */
+export function useHeldValue<T>(saved: T, busy: boolean, save: (value: T) => Promise<boolean>) {
+  const [held, setHeld] = useState<T | null>(null);
+  const [released, setReleased] = useState(false);
+  const sent = useRef<T | null>(null);
+  const leave = useRef(() => {});
+  leave.current = () => { if (held !== null && held !== saved && held !== sent.current) void save(held); };
+  useEffect(() => () => leave.current(), []);
+  useEffect(() => {
+    if (!released || busy) return;
+    setReleased(false);
+    if (held === null || held === saved) { setHeld(null); return; }
+    sent.current = held;
+    void save(held).then(() => { sent.current = null; setHeld(current => current === held ? null : current); });
+  }, [released, busy]);
+  return { value: held ?? saved, change: setHeld, release: () => setReleased(true) };
+}
+
 export function ShortcutInput({
   action,
   label,
@@ -216,27 +264,37 @@ export function ShortcutInput({
   label: string;
   value: string;
   bindings: UiPreferences['keybindings'];
-  save: (key: string, value: string) => void;
+  save: (changes: Partial<UiPreferences['keybindings']>) => Promise<boolean>;
   busy: boolean;
 }) {
   const desktop = useDesktop();
   const [error, setError] = useState('');
-  const [conflict, setConflict] = useState<{ chord: string; label: string } | null>(null);
+  const [conflict, setConflict] = useState<{ chord: string; label: string; other: keyof UiPreferences['keybindings'] } | null>(null);
+  const [swapped, setSwapped] = useState('');
   useEffect(() => {
-    if (!error) return;
-    const timer = setTimeout(() => setError(''), 4000);
+    if (!error && !swapped) return;
+    const timer = setTimeout(() => { setError(''); setSwapped(''); }, 4000);
     return () => clearTimeout(timer);
-  }, [error]);
+  }, [error, swapped]);
   const defaultValue = resolveKeybindingsForPlatform(DEFAULT_PREFERENCES.keybindings, Boolean(desktop))[action];
-  const commit = (chord: string) => {
+  const usedElsewhere = (chord: string) => {
     const clash = PREFERENCE_BINDINGS.find(binding => binding.preference !== action && bindings[binding.preference] === chord);
-    if (clash) { setConflict({ chord, label: clash.label }); setError(''); return; }
+    if (!clash) return false;
+    // Only Stop can use a bare Escape, and thread shortcuts need a modifier, so those cannot take this one in return.
+    const refused = value === 'Escape' || (MODIFIER_REQUIRED_BINDINGS.has(clash.preference) && chordNeedsModifier(value));
+    setSwapped('');
+    setConflict(refused ? null : { chord, label: clash.label, other: clash.preference });
+    setError(refused ? `Already used by ${clash.label}. Change that shortcut first.` : '');
+    return true;
+  };
+  const commit = (chord: string) => {
     if (MODIFIER_REQUIRED_BINDINGS.has(action) && chordNeedsModifier(chord)) { setConflict(null); setError('Add Ctrl, Alt or Meta.'); return; }
+    if (usedElsewhere(chord)) return;
     const overlap = findChordConflict(chord, action, bindings);
     if (overlap) { setConflict(null); setError(`Conflicts with “${overlap}”.`); return; }
     setConflict(null);
     setError('');
-    save(action, chord);
+    void save({ [action]: chord });
   };
   const capture = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || (event.key === 'Tab' && !(event.ctrlKey || event.metaKey || event.altKey))) return;
@@ -270,9 +328,9 @@ export function ShortcutInput({
           <button
             type="button"
             className="settings-shortcut-reset"
-            aria-label={`Reset ${label} to ${defaultValue}`}
+            aria-label={`Reset ${label} to ${shortcutKeys(defaultValue)}`}
             disabled={busy}
-            onClick={() => { setConflict(null); setError(''); save(action, defaultValue); }}
+            onClick={() => { if (usedElsewhere(defaultValue)) return; setConflict(null); setError(''); void save({ [action]: defaultValue }); }}
           >
             Reset
           </button>
@@ -281,16 +339,17 @@ export function ShortcutInput({
           aria-label={`${label} shortcut`}
           title={desktop ? 'Focus and press a shortcut' : "Focus and press a shortcut. Browser-reserved keys can't be used."}
           readOnly
-          value={value}
+          value={shortcutKeys(value)}
           disabled={busy}
           onKeyDown={capture}
         />
       </span>
       {error && <span className="settings-shortcut-error" role="alert">{error}</span>}
+      {swapped && <span className="settings-state" role="status">{swapped}</span>}
       {conflict && (
         <span className="settings-shortcut-confirm" role="alert">
           Already used by {conflict.label}.{' '}
-          <button type="button" disabled={busy} onClick={() => { save(action, conflict.chord); setConflict(null); }}>Use anyway</button>
+          <button type="button" disabled={busy} onClick={() => { void save({ [action]: conflict.chord, [conflict.other]: value }).then(ok => { if (ok) setSwapped(`Swapped with ${conflict.label}.`); }); setConflict(null); }}>Use anyway</button>
           <button type="button" disabled={busy} onClick={() => setConflict(null)}>Cancel</button>
         </span>
       )}

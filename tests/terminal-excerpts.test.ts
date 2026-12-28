@@ -29,7 +29,9 @@ describe('terminal excerpts v1 frozen schema',()=>{
 
 it('caps count and the final transport payload without silently dropping reviewed text',()=>{
  const e=captureTerminalExcerpt({...owner,selection:'bounded'});expect(()=>readTerminalExcerpts(Array.from({length:5},()=>({...e,id:crypto.randomUUID()})))).toThrow();
- expect(()=>serializeTerminalExcerpts('a'.repeat(65536),[e])).toThrow(/message limit/);
+ expect(()=>serializeTerminalExcerpts('a'.repeat(65536),[e])).toThrow(/remove a selection/);
+ // The host counts bytes: a Chinese character is three.
+ expect(serializeTerminalExcerpts('字'.repeat(21_000),[])).toHaveLength(21_000);expect(()=>serializeTerminalExcerpts('字'.repeat(22_000),[])).toThrow('This message is longer than 64 KB. Shorten it or attach it as a file.');
 });
 
 

@@ -45,7 +45,7 @@ export function diffTokens(text:string,segmenter?:Segmenter|null):DiffToken[]|nu
 
 // Bounded LCS over item indexes with earliest-match ties: returns matched
 // index pairs in order, or null when the DP table would exceed `cells`.
-function lcs<T>(a:T[],b:T[],eq:(x:T,y:T)=>boolean,cells:number):[number,number][]|null{
+export function lcs<T>(a:T[],b:T[],eq:(x:T,y:T)=>boolean,cells:number):[number,number][]|null{
   const m=a.length,n=b.length;
   if(m===0||n===0)return [];
   if((m+1)*(n+1)>cells)return null;

@@ -3,7 +3,7 @@ import { globSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { WIDGET_BASE_CSS } from '../packages/widgets/theme.ts';
 import { WCAG, contrast, evaluateColor, requireTokens, resolveTokens, themeTokens, type Tokens } from '../scripts/theme-contrast.ts';
-import { PROJECT_ACCENT_INK, PROJECT_PALETTE, accentInk, type ProjectAccent } from '../packages/contracts/preferences.ts';
+import { PROJECT_ACCENT_INK, PROJECT_PALETTE, accentInk, fillInk, type ProjectAccent } from '../packages/contracts/preferences.ts';
 
 // Every ratio below is derived from the stylesheets, so editing a token moves the audit.
 const source = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
@@ -78,12 +78,13 @@ const styles = source('apps/web/src/styles.css'), shell = source('apps/web/src/s
 
 const REQUIRED = [
   '--canvas', '--sidebar', '--surface', '--subtle', '--hover', '--text', '--muted', '--placeholder', '--control-border', '--composer-focus-border',
-  '--selection-bg', '--selection-ink', '--accent', '--accent-solid', '--accent-fg', '--accent-bg', '--accent-text',
+  '--selection-bg', '--selection-ink', '--accent', '--accent-solid', '--accent-fg', '--accent-bg',
   '--danger', '--danger-soft', '--danger-fg', '--danger-bg', '--pending', '--success', '--success-fg', '--success-bg',
   '--warning-fg', '--warning-bg', '--category-fg', '--category-bg',
+  '--accent-fill', '--category-fill', '--success-fill', '--danger-fill', '--neutral-fill', '--fill-ink', '--warning-fill', '--warning-ink',
 ] as const;
 
-// Declarations stay unresolved until a context is known, so formulas such as --accent-text
+// Declarations stay unresolved until a context is known, so formulas such as --success-fg
 // are evaluated against the theme they are painted in.
 const RAW = {
   root: themeTokens(styles, ':root'),
@@ -142,11 +143,6 @@ const PAIRS: readonly Pair[] = [
   text('--accent-fg', '--hover', 'a link inside a hovered row'),
   text('--accent-fg', '--selection-bg', 'a link inside a selected row'),
   text('--accent-fg', '--accent-bg', 'the working status chip'),
-  text('--accent-text', '--canvas', 'the accent-tinted thread status text'),
-  text('--accent-text', '--surface', 'accent-tinted status text on a card'),
-  text('--accent-text', '--subtle', 'accent-tinted status text on a status pill'),
-  text('--accent-text', '--hover', 'accent-tinted status text on a hovered row'),
-  text('--accent-text', '--selection-bg', 'accent-tinted status text on a selected row'),
   text('--accent-ink', '--accent-solid', 'the primary button and send labels on their accent fill'),
   text('--danger', '--canvas', 'failed operation outcomes and error status'),
   text('--danger', '--surface', 'modal errors and the close mark'),
@@ -161,6 +157,8 @@ const PAIRS: readonly Pair[] = [
   text('--success-fg', '--success-bg', 'added diff lines and success chips'),
   text('--success', '--canvas', 'success ticks and tones'),
   text('--category-fg', '--category-bg', 'category chips'),
+  ...['--accent-fill', '--category-fill', '--success-fill', '--danger-fill', '--neutral-fill'].map(fill => text('--fill-ink', fill, 'icons and words on a solid tile')),
+  text('--warning-ink', '--warning-fill', 'icons and words on an amber tile'),
   nonText('--muted', '--canvas', 'the focus ring on the canvas'),
   nonText('--muted', '--surface', 'the focus ring on a card or dialog'),
   nonText('--muted', '--hover', 'the switch thumb and focus ring on a hovered row'),
@@ -181,7 +179,6 @@ function failures(tokens: Tokens): string[] {
 }
 
 const contexts = (Object.keys(shells) as (keyof typeof shells)[]).flatMap(name => accents.map(accent => ({ name: `${name} with the ${accent} accent`, tokens: themed(name, accent) })));
-const SURFACES = ['--canvas', '--surface', '--subtle', '--hover', '--selection-bg'] as const;
 
 describe('appearance theme contrast audit', () => {
   it('rejects divider tokens on controls recursively, including search/filter/composer frames', () => {
@@ -266,7 +263,7 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/file-checkpoints.css': ['.file-checkpoints button'],
       'apps/web/src/image-compare.css': ['.image-compare-message button'],
       'apps/web/src/github-sign-in.css': ['.github-sign-in button'],
-      'apps/web/src/settings.css': ['.settings-result', '.settings-switch'],
+      'apps/web/src/settings.css': ['.settings-switch'],
       'apps/web/src/software-development.css': ['.software-list button', '.software-blocking-checks button'],
       'apps/web/src/task-table.css': ['.task-table .task-table-follow', '.task-table-filter-field'],
       'apps/web/src/work-objects.css': ['.trace-filter'],
@@ -340,7 +337,7 @@ describe('appearance theme contrast audit', () => {
   });
 
   it('fails the pairs it would catch if a token regressed', () => {
-    const broken = { ...contexts[0]!.tokens, '--muted': '#9a9a9a', '--danger': '#e0a0a8', '--accent-text': '#8a8a8a', '--control-border': '#e5e5e5' };
+    const broken = { ...contexts[0]!.tokens, '--muted': '#9a9a9a', '--danger': '#e0a0a8', '--accent-fg': '#8a8a8a', '--control-border': '#e5e5e5' };
     expect(failures(broken)).toEqual(expect.arrayContaining([
       expect.stringContaining('--control-border on --canvas'),
       expect.stringContaining('--control-border on --surface'),
@@ -348,31 +345,23 @@ describe('appearance theme contrast audit', () => {
       expect.stringContaining('--muted on --hover'),
       expect.stringContaining('--muted on --canvas'),
       expect.stringContaining('--danger on --subtle'),
-      expect.stringContaining('--accent-text on --hover'),
+      expect.stringContaining('--accent-fg on --hover'),
     ]));
   });
 
   it('reports a token it cannot evaluate instead of failing to load', () => {
-    expect(failures({ ...contexts[0]!.tokens, '--accent-text': 'oklch(0.6 0.1 250)' }).some(entry => entry.startsWith('--accent-text on --canvas could not be measured'))).toBe(true);
+    expect(failures({ ...contexts[0]!.tokens, '--accent-fg': 'oklch(0.6 0.1 250)' }).some(entry => entry.startsWith('--accent-fg on --canvas could not be measured'))).toBe(true);
   });
 
-  // The shell owns the tinted-accent formula; the audit owns the proof that any accent the
-  // settings accept stays readable, custom colours included.
-  it('keeps every custom accent the settings accept readable as text and as a fill', () => {
+  // Any accent the settings accept stays readable as a fill, custom colours included.
+  it('keeps a label readable on every custom accent the settings accept', () => {
     const failures: string[] = [];
     for (let red = 0; red < 256; red += 8) for (let green = 0; green < 256; green += 8) for (let blue = 0; blue < 256; blue += 8) {
       const accent = '#' + [red, green, blue].map(channel => channel.toString(16).padStart(2, '0')).join('');
       // AppearanceSettings rejects the colours below 3:1 on either shell surface.
       if (Math.min(contrast(accent, '#0F0F0F'), contrast(accent, '#FFFFFF')) < WCAG.nonText) continue;
-      for (const shell of ['light', 'dark'] as const) {
-        const tokens = themed(shell, accent);
-        for (const surface of SURFACES) {
-          const value = evaluateColor(tokens['--accent-text']!, tokens), background = evaluateColor(tokens[surface]!, tokens);
-          if (!value || !background) failures.push(`${accent}: ${value ?? tokens['--accent-text']} could not be measured`);
-          else if (contrast(value, background) < WCAG.text) failures.push(`${accent} tinted on ${surface} is ${contrast(value, background).toFixed(2)}:1`);
-        }
-        if (contrast(accentInk(accent), accent) < WCAG.text) failures.push(`${accentInk(accent)} on ${accent} as a primary fill`);
-      }
+      if (contrast(accentInk(accent), accent) < WCAG.text) failures.push(`${accentInk(accent)} on ${accent} as a primary fill`);
+      if (contrast(fillInk(accent), accent) < WCAG.nonText) failures.push(`${fillInk(accent)} on ${accent} as a project icon`);
     }
     expect(failures.slice(0, 8)).toEqual([]);
   });

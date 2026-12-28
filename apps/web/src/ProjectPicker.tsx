@@ -1,9 +1,11 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Folder, FolderPlus, Search } from 'lucide-react';
+import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ProjectSummary, WorkspaceAuthority } from '../../../packages/contracts/workspace';
 import { Modal } from '../../../packages/ui-shell/Modal';
 import { isComposing } from '../../../packages/ui-shell/list-navigation';
 import { projectColorKey } from './project-colors';
+import { ProjectIcon } from './SidebarThreadRow';
 import { ErrorState } from '../../../packages/ui-shell/Feedback';
 import './project-picker.css';
 
@@ -12,6 +14,7 @@ export interface ProjectPickerProps {
   title?: string;
   authority: WorkspaceAuthority;
   projects: readonly ProjectSummary[];
+  preferences: UiPreferences;
   selectedProjectId?: string;
   initialActiveProjectId?: string;
   recentProjectIds?: readonly string[];
@@ -26,9 +29,16 @@ export function ProjectPicker(props: ProjectPickerProps) {
   return props.open ? <ProjectPickerDialog {...props} /> : null;
 }
 
+/** One line that keeps the last two folders in view. */
+function ProjectPath({ path }: { path: string }) {
+  const cut = Math.max(0, path.search(/[\\/][^\\/]+[\\/][^\\/]+[\\/]?$/));
+  return <small title={path}><span>{path.slice(0, cut)}</span><span>{path.slice(cut)}</span></small>;
+}
+
 function ProjectPickerDialog({
   authority,
   projects,
+  preferences,
   selectedProjectId,
   initialActiveProjectId = selectedProjectId,
   recentProjectIds = [],
@@ -187,10 +197,10 @@ function ProjectPickerDialog({
                 void run(() => onSelect(project));
               }}
             >
-              {project ? <span className="project-picker-dot" role="img" aria-label="connected" /> : <Folder size={14} aria-hidden="true" />}
+              {project ? <ProjectIcon project={{ projectId: project.id, projectName: project.name }} preferences={preferences} /> : <Folder size={14} aria-hidden="true" />}
               <span className="project-picker-label">
                 <span>{project?.name ?? 'No project'}</span>
-                {project && <small>{project.rootPath ?? project.repository}</small>}
+                {project && <ProjectPath path={project.rootPath ?? project.repository ?? ''} />}
               </span>
               {selected ? <small className="project-picker-recent">Current</small> : project && recentProjectIds.includes(project.id) && <small className="project-picker-recent">Recent</small>}
             </button>

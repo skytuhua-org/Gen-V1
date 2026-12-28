@@ -72,7 +72,8 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
       return previous !== keyFor(live) ? '' : previous;
     });
   }, [tokenKey, input, threadId, projectId]);
-  useLayoutEffect(() => {
+  // Not a layout effect: the text box comes later in the tree, so its ref is still empty then.
+  useEffect(() => {
     const element = input.current; if (!element) return;
     // Invalidation must run in the native listener, not only in a keyed effect:
     // when caret leaps out and back within one render batch (Home then End in
@@ -101,10 +102,12 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
       const key = keyFor(commandToken(element.value, element.selectionStart, element.selectionEnd));
       setDismissed(previous => key && key !== previous ? '' : previous); setClosedAt(''); track();
     };
-    for (const name of ['select', 'click', 'keyup', 'input']) element.addEventListener(name, update);
+    for (const name of ['select', 'click', 'keyup']) element.addEventListener(name, update);
+    // The new caret waits for the new draft: against the old text it would close the menu for a moment.
+    element.addEventListener('input', invalidate);
     element.addEventListener('focus', focus);
     element.addEventListener('compositionstart', start); element.addEventListener('compositionend', finish); update();
-    return () => {for (const name of ['select', 'click', 'keyup', 'input']) element.removeEventListener(name, update); element.removeEventListener('focus', focus); element.removeEventListener('compositionstart', start); element.removeEventListener('compositionend', finish);};
+    return () => {for (const name of ['select', 'click', 'keyup']) element.removeEventListener(name, update); element.removeEventListener('input', invalidate); element.removeEventListener('focus', focus); element.removeEventListener('compositionstart', start); element.removeEventListener('compositionend', finish);};
   }, [input, threadId, projectId]);
   useLayoutEffect(() => {const element = input.current; if (element) setPosition(previous => ({...previous, caret: element.selectionStart, end: element.selectionEnd, focused: element.ownerDocument.activeElement === element}));}, [draft, input]);
   useEffect(() => {
@@ -200,7 +203,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
 export function ComposerSkillBindings({bindings, onRemove, disabled = false, retry = false}: {bindings: readonly SkillBinding[]; onRemove(id: string): void; disabled?: boolean; retry?: boolean}) {
   if (!bindings.length && !retry) return null;
   return <>
-    {retry && <p role="status" className="composer-command-status">Retry sends the original message and skills again.</p>}
+    {retry && <p role="status" className="composer-command-status">Retry sends your earlier message. What you changed since then stays in the box.</p>}
     {Boolean(bindings.length) && <div role="group" aria-label="Selected skills" className="composer-skill-bindings">{bindings.map(binding => <span className="composer-skill-chip" key={binding.id}><Bot size={13} aria-hidden="true"/><span title={binding.source}>{binding.name}</span><button type="button" aria-label={`Remove skill ${binding.name}`} disabled={disabled} onClick={() => onRemove(binding.id)}><X size={12}/></button></span>)}</div>}
   </>;
 }

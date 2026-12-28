@@ -105,8 +105,8 @@ test('actual terminal selection reaches the same unsent composer and is serializ
  const h=await host(page);await panel(page,'Terminal');await expect(page.locator('.xterm-screen')).toBeVisible();
  await page.locator('.xterm-helper-textarea').focus();await page.keyboard.press('Control+Shift+a');
  await page.getByRole('button',{name:'Add selection to prompt'}).click();
- const chip=page.getByRole('button',{name:/^Terminal selection ·/});await expect(chip).toBeVisible();expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
- await chip.click();await page.getByLabel('Excerpt text').fill('Reviewed failure output');await page.getByRole('button',{name:'Save excerpt'}).click();
+ const chip=page.getByRole('button',{name:/^Terminal selection/});await expect(chip).toBeVisible();expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
+ await chip.click();await page.getByLabel('Text',{exact:true}).fill('Reviewed failure output');await page.getByRole('button',{name:'Save',exact:true}).click();
  await page.getByRole('button',{name:'Send message',exact:true}).click();await expect.poll(()=>h.commands.filter(c=>c.type==='message.send').length).toBe(1);
  const sent=h.commands.find(c=>c.type==='message.send')!;expect(sent.threadId).toBe('one');expect(sent.payload.content?.match(/Reviewed failure output/g)).toHaveLength(1);await expect(chip).toHaveCount(0);expect(h.unexpected).toEqual([]);
 });

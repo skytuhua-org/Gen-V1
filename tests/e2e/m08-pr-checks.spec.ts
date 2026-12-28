@@ -21,7 +21,7 @@ for(const [label,checks] of Object.entries(rollups))test(`pull-request panel ren
  await page.route('**/api/projects/project-one/pull-requests/*?*',route=>route.fulfill({json:{item:{number:12,title:'PR 12',headRefOid:'b'.repeat(40),state:'OPEN',files:[],statusCheckRollup:checks},head:'a'.repeat(40),revision:'c'.repeat(64),canReview:true}}));
  await page.goto('/shared-panels-check?project=1&pr-panels=pull-request');
  const panel=page.getByRole('region',{name:'first PR panel'});
- await expect(panel.locator('.pr-review')).toContainText('#12 PR 12');
+ await expect(panel.locator('.pr-toolbar-number')).toHaveText('#12');await expect(panel.locator('.pr-summary-title')).toHaveText('PR 12');
  const prChecks=panel.locator('.pr-checks');
  await expect(prChecks).toBeVisible();
  await expect(prChecks.locator('.pr-checks-stale')).toContainText(label==='empty'?'Your local copy is on a different version of this pull request.':'These checks ran on the pull request’s latest version.');

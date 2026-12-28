@@ -11,6 +11,7 @@
 .file-checkpoints button:disabled { color:var(--muted); cursor:not-allowed; }
 .file-checkpoints :is(button,input,[tabindex="0"],summary):focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:2px; }
 .file-checkpoints-history { flex:1; min-height:0; display:flex; flex-direction:column; padding:0; overflow-wrap:anywhere; background:var(--canvas); }
+.file-checkpoints-review,.file-checkpoints-result { flex:1; min-height:0; overflow:auto; padding:12px 16px 16px; }
 .file-checkpoints-heading { display:flex; align-items:center; gap:8px; }
 .file-checkpoints-heading h3 { flex:1; min-width:0; }
 .file-checkpoints-heading>.file-checkpoints-back.file-checkpoints-back { margin-bottom:0; }
@@ -62,7 +63,7 @@
 .file-checkpoints-footer { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:16px; }
 .file-checkpoints-confirm-paths { display:flex; flex-wrap:wrap; gap:4px 6px; margin:0; padding:0; list-style:none; }
 .file-checkpoints-confirm-paths code { padding:1px 6px; border:1px solid var(--border); border-radius:4px; background:var(--surface); color:var(--text); font-size:12px; }
-.file-checkpoints-confirm { display:grid; gap:8px; margin-top:16px; padding:12px; border:1px solid var(--accent); border-radius:8px; background:var(--accent-bg); }
+.file-checkpoints-confirm { display:grid; gap:8px; margin-top:16px; padding:12px; border:1px solid var(--border); border-radius:8px; background:var(--subtle); }
 .file-checkpoints-confirm>strong { font-size:13px; font-weight:600; }
 .file-checkpoints-confirm .file-checkpoints-caption { margin:0; color:var(--text); }
 .file-checkpoints-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:4px; }

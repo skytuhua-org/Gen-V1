@@ -61,6 +61,15 @@ const assets = fileURLToPath(new URL("../..", import.meta.url));
 const TRUSTED_RUNTIME_ASSET_MAX_BYTES = 8 * 1024 * 1024;
 const STATIC_WEB_ASSET_MAX_BYTES = 32 * 1024 * 1024;
 
+const INPUT_FIELDS: Readonly<Record<string, string>> = { name: 'name', value: 'value', target: 'command or web address', variables: 'variables', command: 'command', matcher: 'tool matcher', url: 'address', bypass: 'bypass list', path: 'path', label: 'name', title: 'title', content: 'text', text: 'text' };
+/** The first problem in plain words. Only sentences our schemas wrote are passed on; anything else names a known field and never repeats what was sent. */
+export function plainInputError(error: z.ZodError): string {
+  const issue = error.issues[0];
+  if (issue && !/^(?:Invalid|Too (?:big|small)|Unrecognized)\b/.test(issue.message)) return issue.message;
+  const field = issue?.path.findLast(part => typeof part === 'string' && Object.hasOwn(INPUT_FIELDS, part));
+  return field === undefined ? 'Something in this request is not valid. Check what you entered.' : `The ${INPUT_FIELDS[String(field)]} is not valid. Check what you entered.`;
+}
+
 export async function buildServer(service: Service, options: ServerOptions) {
   if (options.launchToken !== undefined && !LAUNCH_TOKEN_PATTERN.test(options.launchToken)) {
     throw new HarnessError('INVALID_INPUT', 'HARNESS_DESKTOP_LAUNCH_TOKEN must be 32 to 128 hexadecimal characters.');
@@ -96,7 +105,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     const native = typeof (error as { statusCode?: unknown }).statusCode === "number" ? (error as { statusCode: number }).statusCode : undefined;
     const code = native === 429 ? "RATE_LIMITED" : known ? error.code : malformed ? "INVALID_INPUT" : native === 413 ? "RESOURCE_LIMIT" : "HOST_ERROR";
     const status = code === "NOT_FOUND" ? 404 : code === "EXPORT_TOO_LARGE" ? 413 : ["CAPABILITY_DENIED", "AUTH_REQUIRED"].includes(code) ? 403 : known || malformed ? 400 : native !== undefined && native >= 400 && native < 500 ? native : 500;
-    const message = native === 429 ? "Too many requests. Wait before retrying." : known ? error.message : error instanceof z.ZodError ? "Command envelope is invalid" : error instanceof URIError ? "The request path is invalid" : code === "RESOURCE_LIMIT" ? "The request exceeds its byte limit" : "The host could not complete this request";
+    const message = native === 429 ? "Too many requests. Wait before retrying." : known ? error.message : error instanceof z.ZodError ? plainInputError(error) : error instanceof URIError ? "The request path is invalid" : code === "RESOURCE_LIMIT" ? "The request exceeds its byte limit" : "The host could not complete this request";
     reply.code(status).send({ error: { code, message, ...(known && error.details ? { details: error.details } : {}) } });
   });
   // Precise workload budgets below remain authoritative; this is a coarse per-socket ceiling.

@@ -7,6 +7,8 @@ import {Store} from '../packages/storage/store.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 import {ProjectTools,discardUnboundWorktree} from '../packages/workspace/tools.ts';
 import {moveToRecycleBin} from '../packages/workspace/recycle-bin.ts';
+import {scanDiff} from '../packages/workspace/secret-scan.ts';
+import {fileDiffText} from '../apps/web/src/diff-panel-utils.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
@@ -237,4 +239,30 @@ it('discards an unbound working copy together with the branch it created',async(
  const listed=execFileSync('git',['--git-dir='+bare,'worktree','list','--porcelain'],{windowsHide:true,encoding:'utf8'});
  expect(listed).not.toContain(worktree);
  await rm(root,{recursive:true,force:true,maxRetries:5});
+},60000);
+it('shows the diff and the counts of files with an accent, a space or Chinese in their name',async()=>{
+ const{tools,projectId,thread,binding,gitm}=await managed(),names=['café menu.ts','with space.ts','你好.ts'];
+ for(const name of names)await writeFile(join(binding.path,name),'old\n');gitm('add','.');gitm('commit','-qm','names');
+ for(const name of names)await writeFile(join(binding.path,name),'token = "ghp_'+'aB3dE5gH7j'.repeat(4).slice(0,36)+'"\n');
+ for(const staged of [false,true]){
+  if(staged)gitm('add','.');
+  const status=await tools.gitStatus(projectId,thread.id);
+  for(const name of names){
+   const file=status.files.find(item=>item.path===name)!,text=fileDiffText(status,file);
+   expect(file).toMatchObject({staged,added:1,removed:1});
+   expect(text.match(/^diff --git /gm)).toHaveLength(1);expect(text).toContain('+token = ');
+  }
+  // The secret check reads the same text and still names each file.
+  if(staged)expect(scanDiff(status.stagedDiff,{scope:'commit',fingerprintKey:Buffer.alloc(32,1)}).findings.map(finding=>finding.path).sort()).toEqual([...names].sort());
+ }
+},60000);
+it('says which file is gone, which is too big and which folder has no Git',async()=>{
+ const{tools,projectId,thread,binding,root}=await managed();
+ await writeFile(join(binding.path,'big.log'),'x'.repeat(1024*1024+1));
+ await expect(tools.file(projectId,thread.id,'gone.ts')).rejects.toMatchObject({code:'NOT_FOUND',message:'gone.ts is no longer in the project.'});
+ await expect(tools.fileImage(projectId,thread.id,'gone.png')).rejects.toMatchObject({code:'NOT_FOUND',message:'gone.png is no longer in the project.'});
+ await expect(tools.file(projectId,thread.id,'big.log')).rejects.toMatchObject({code:'RESOURCE_LIMIT',message:'This file is too big to show here.'});
+ const plain=join(root,'plain');await mkdir(plain);
+ const receipt=await tools.connect({id:'plain',type:'workspace.project.connect',payload:{name:'Plain',path:plain}});
+ await expect(tools.gitStatus((receipt.result as {connectedProjectId:string}).connectedProjectId)).rejects.toMatchObject({code:'NO_GIT'});
 },60000);

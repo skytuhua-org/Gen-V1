@@ -26,7 +26,8 @@ export function restoreSettingsFocus(root: HTMLElement, token: SettingsFocusToke
   const current = root.ownerDocument.activeElement;
   if (settingsElement(current) && current.closest('.ui-popover')) return true;
   if (token.active.isConnected && root.contains(token.active)) {
-    if (usableSettingsControl(token.active)) {
+    // A shortcut row takes the focus itself after Escape; going back into its field would trap Escape there.
+    if (usableSettingsControl(token.active) || token.active.matches('[data-setting-id^="harness-keybinding-"]')) {
       token.active.focus({ preventScroll: true });
       return true;
     }

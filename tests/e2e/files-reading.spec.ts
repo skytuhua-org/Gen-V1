@@ -310,7 +310,7 @@ test("folder filter is local, breadcrumb navigates, and empty folders are explic
 		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
 	const initialRequests = requests.length;
-	await page.getByRole("searchbox", { name: "Search files" }).fill("OK");
+	await page.getByRole("searchbox", { name: "Filter this folder" }).fill("OK");
 	await expect(
 		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
@@ -319,12 +319,12 @@ test("folder filter is local, breadcrumb navigates, and empty folders are explic
 	).toHaveCount(0);
 	expect(requests).toHaveLength(initialRequests);
 	await page
-		.getByRole("searchbox", { name: "Search files" })
+		.getByRole("searchbox", { name: "Filter this folder" })
 		.fill("no match");
 	await expect(
-		page.getByText("No matching files."),
+		page.getByText("Nothing in this folder matches."),
 	).toBeVisible();
-	await page.getByRole("searchbox", { name: "Search files" }).fill("");
+	await page.getByRole("searchbox", { name: "Filter this folder" }).fill("");
 	await page.getByRole("button", { name: /^next(?:\s|$)/ }).click();
 	await expect(page.getByText("This folder is empty.")).toBeVisible();
 	await page.getByRole("button", { name: "Parent directory", exact: true }).click();
@@ -1163,10 +1163,10 @@ for (const source of ["project", "granted"])
 				),
 			).toBeVisible();
 			await page
-				.getByRole("searchbox", { name: "Search files" })
+				.getByRole("searchbox", { name: "Filter this folder" })
 				.fill("not-returned");
 			await expect(
-				page.getByText("No matching files."),
+				page.getByText("Nothing in this folder matches."),
 			).toBeVisible();
 		},
 	);

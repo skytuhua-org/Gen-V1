@@ -25,21 +25,23 @@ export function ToolsPage({
   update,
   guardedRefresh,
   busy,
+  visible,
 }: {
   data: SettingsData;
   preferences: UiPreferences;
   update: (value: Partial<UiPreferences>) => Promise<void>;
   guardedRefresh: () => Promise<void>;
   busy: boolean;
+  visible: boolean;
 }) {
   const unsupported = data.learning?.supported === false;
   return (
     <>
       <div data-setting-id="mcp-servers">
-        <McpServerSettings />
+        <McpServerSettings visible={visible} />
       </div>
       <div data-setting-id="harness-integrations">
-        <IntegrationSettings />
+        <IntegrationSettings visible={visible} />
       </div>
       <div data-setting-id="harness-skills">
         <SkillLibrary snapshot={data} refresh={guardedRefresh} busy={busy} />
@@ -106,7 +108,7 @@ export function ProjectsPage({
       <SettingsRow
         id="project-overview"
         title="Connected folders and files"
-        description={data.resources.length ? `${data.resources.length} ${data.resources.length === 1 ? 'grant' : 'grants'} active.` : 'No folders or files connected yet.'}
+        description={data.resources.length ? `${data.resources.length} ${data.resources.length === 1 ? 'folder or file' : 'folders and files'}.` : 'No folders or files connected yet.'}
         control={
           <button type="button" className="secondary" onClick={addResource}>
             Add

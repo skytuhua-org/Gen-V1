@@ -34,14 +34,16 @@ export interface ActionMenuProps {
   /** Optional tab index on the trigger button for roving-tabindex lists. */
   triggerTabIndex?: number;
   menuWidth?: number;
+  /** Which side of the trigger the menu lines up with; the end by default. */
+  align?: 'start' | 'end';
   menuHeight?: number;
-  /** External anchor for context menus; use with hideTrigger when there is no visible menu button. */
+  /** Shares the visible trigger with other popovers; with hideTrigger it is the anchor of a context menu. */
   anchorRef?: RefObject<HTMLElement | null>;
   hideTrigger?: boolean;
   getAnchorRect?: () => { left: number; right: number; top: number; bottom: number };
 }
 
-export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, triggerClassName, title, triggerTabIndex, menuWidth = 280, menuHeight, anchorRef, hideTrigger = false, getAnchorRect }: ActionMenuProps) {
+export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled, items, menuClassName, triggerClassName, title, triggerTabIndex, menuWidth = 280, align, menuHeight, anchorRef, hideTrigger = false, getAnchorRect }: ActionMenuProps) {
   const ownAnchor = useRef<HTMLButtonElement>(null), anchor = anchorRef ?? ownAnchor, content = useRef<HTMLDivElement>(null);
   const id = useId(), start = useRef(false);
   const [fieldsetDisabled, setFieldsetDisabled] = useState(false);
@@ -75,8 +77,10 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
     close(); items[index]?.onSelect();
   };
   const navigation = useListNavigation(items, choose, close, {focusDisabled: true});
+  // Tall touch rows seldom fit above or below the button, so a long menu stands beside it.
+  const touch = typeof document !== 'undefined' && document.documentElement.dataset.density === 'touch', row = touch ? 48 : 36;
   return <>
-    {!hideTrigger&&<button ref={ownAnchor} type="button" className={`ui-action-trigger${triggerClassName ? ' ' + triggerClassName : ''}`} disabled={disabled} tabIndex={triggerTabIndex} aria-label={iconOnly ? label : undefined} title={title}
+    {!hideTrigger&&<button ref={anchor as RefObject<HTMLButtonElement | null>} type="button" className={`ui-action-trigger${triggerClassName ? ' ' + triggerClassName : ''}`} disabled={disabled} tabIndex={triggerTabIndex} aria-label={iconOnly ? label : undefined} title={title}
       aria-haspopup="menu" aria-expanded={open && !effectivelyDisabled} aria-controls={open && !effectivelyDisabled ? id : undefined}
       onClick={() => { start.current = false; navigation.reset(); onOpenChange(!open); }}
       onKeyDown={event => {
@@ -86,7 +90,7 @@ export function ActionMenu({ label, icon, iconOnly, open, onOpenChange, disabled
           if (open) navigation.focus(navigation.edge(start.current)); else onOpenChange(true);
         }
       }}>{icon}{!iconOnly && <>{label}<ChevronDown size={12} aria-hidden="true" /></>}</button>}
-    <Popover anchor={anchor} getAnchorRect={getAnchorRect} contentRef={content} open={open && !effectivelyDisabled} width={menuWidth} height={menuHeight ?? Math.min(560, items.reduce((height, item) => height + (item.disabled && item.title ? 72 : 36), 26))} contentSized preferredSide="below"
+    <Popover anchor={anchor} getAnchorRect={getAnchorRect} contentRef={content} open={open && !effectivelyDisabled} width={menuWidth} height={menuHeight ?? Math.min(560, items.reduce((height, item) => height + (item.disabled && item.title ? 72 : row), 26))} contentSized preferredSide={touch && items.length > 6 ? 'right' : 'below'} align={align}
       id={id} role="menu" aria-label={label} tabIndex={-1} className={`ui-control-popup${menuClassName ? ' ' + menuClassName : ''}`} data-popover-motion
       onDismiss={() => onOpenChange(false)} onKeyDown={navigation.onKeyDown}
       onReady={() => { content.current?.focus(); navigation.focus(navigation.edge(start.current)); }}>

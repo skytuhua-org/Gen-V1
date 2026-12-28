@@ -27,7 +27,7 @@ import { useComposerInsert } from './composer-insert.ts';
 import { ConnectFolderNotice } from './ConnectFolderNotice';
 import { DiffFileList } from './DiffFileList';
 import { DiffDiscardModal, DiffSyncBar, DiffUndoModal } from './DiffModals';
-import { isUnstaged, projectGet, projectMessage, projectPost, useProjectRequest } from './diff-panel-utils';
+import { isUnmerged, isUnstaged, projectGet, projectMessage, projectPost, useProjectRequest } from './diff-panel-utils';
 import { checkpointOwnerKey, createHttpCheckpointAdapter, disabledCheckpointAdapter, type CheckpointOwner } from './file-checkpoint-api';
 import { CheckpointHistory, CheckpointHistoryUnavailable } from './FileCheckpoints';
 import { GitHistory } from './GitHistory';
@@ -50,6 +50,8 @@ interface DiffBodyProps {
   onOpenHistory: () => void;
   onOpenCheckpoints: () => void;
   onOpenTool?: (kind: WorkspacePanelKind) => void | Promise<void>;
+  /** The chat a request goes to, when it is not the chat on screen. */
+  chatTitle?: string;
 }
 
 function DiffBody({
@@ -64,6 +66,7 @@ function DiffBody({
   onOpenHistory,
   onOpenCheckpoints,
   onOpenTool,
+  chatTitle,
 }: DiffBodyProps) {
   const { value, error, errorCode, load, setError } = useProjectRequest<GitStatus>(base + '/git?' + query, active);
   const showLoading = useDelayedLoading(!value && !error);
@@ -139,9 +142,10 @@ function DiffBody({
   const selectedFile = files.find(file => file.path === selectedPath) ?? null;
   const hasUnstaged = selectedFile !== null && isUnstaged(selectedFile);
   const canWrite = value?.gitWrite === true;
-  const stagedCount = files.filter(file => file.staged).length;
-  const unstagedPaths = files.filter(isUnstaged).map(file => file.path);
-  const stagedPaths = files.filter(file => file.staged).map(file => file.path);
+  const conflicts = files.filter(isUnmerged).length;
+  const stagedCount = files.filter(file => file.staged && !isUnmerged(file)).length;
+  const unstagedPaths = files.filter(file => isUnstaged(file) && !isUnmerged(file)).map(file => file.path);
+  const stagedPaths = files.filter(file => file.staged && !isUnmerged(file)).map(file => file.path);
   const totals = useMemo(() => {
     let added = 0;
     let removed = 0;
@@ -153,6 +157,11 @@ function DiffBody({
     return hasCounts ? { added, removed } : null;
   }, [files]);
   const canStash = canWrite && runActive !== true && !pending && files.length > 0;
+  const revealFile = (path: string) => {
+    setSelectedPath(path);
+    setExpandedPaths(current => ({ ...current, [path]: true }));
+    requestAnimationFrame(() => rowRefs.current.get(path)?.scrollIntoView({ block: 'nearest' }));
+  };
   const refreshAll = () => {
     void load();
     setSyncTick(tick => tick + 1);
@@ -281,6 +290,8 @@ function DiffBody({
       );
       const restored = receipt?.result?.undo?.message ?? receipt?.result?.message;
       setUndoOpen(false);
+      setJustCommitted(false);
+      setCommitError('');
       if (typeof restored === 'string' && restored) setCommitMessage(restored);
       toast('Commit undone. Changes are staged.');
       await load();
@@ -446,10 +457,10 @@ function DiffBody({
       )}
       {!value && error && (
         <PanelEmptyState
-          role="alert"
-          icon={<AlertCircle size={22} />}
+          role={errorCode === 'NO_GIT' ? 'status' : 'alert'}
+          icon={errorCode === 'NO_GIT' ? <FileDiff size={22} /> : <AlertCircle size={22} />}
           message={errorCode === 'CAPABILITY_DENIED' ? "This folder can't be opened here. Connect a different folder and try again." : error}
-          action={<button type="button" className="secondary" onClick={refreshAll}>Retry</button>}
+          action={errorCode === 'NO_GIT' ? undefined : <button type="button" className="secondary" onClick={refreshAll}>Retry</button>}
         />
       )}
       {value && (
@@ -477,7 +488,7 @@ function DiffBody({
                 onDiscard={file => { setDiscarding(file); setDiscardError(''); }}
               />
             )}
-            <StashPanel base={base} query={query} active={active} status={value} runActive={runActive === true} reload={load} refreshSignal={stashRefresh} trigger={moreTrigger} open={stashOpen} setOpen={setStashOpen} />
+            <StashPanel base={base} query={query} active={active} status={value} runActive={runActive === true} reload={load} refreshSignal={stashRefresh} trigger={moreTrigger} open={stashOpen} setOpen={setStashOpen} onShowFile={revealFile} />
           </div>
           {canWrite && files.length > 0 && (
             <div className="changes-bottom-bar">
@@ -485,13 +496,13 @@ function DiffBody({
                 <label className="sr-only" htmlFor="changes-commit-message">Commit message</label>
                 <textarea id="changes-commit-message" rows={2} maxLength={4000} disabled={commitPending} value={commitMessage} onChange={event => { setCommitMessage(event.target.value); if (commitError) setCommitError(''); }} placeholder="Commit message" />
                 <div className="changes-commit-actions">
-                  <span className="changes-commit-status">{stagedCount} of {files.length} staged</span>
+                  <span className="changes-commit-status" data-conflict={conflicts > 0 || undefined}>{conflicts > 0 ? `Resolve ${conflicts} conflict${conflicts === 1 ? '' : 's'} first` : `${stagedCount} of ${files.length} staged`}</span>
                   {unstagedPaths.length > 0 ? (
                     <button type="button" className="quiet" disabled={pending} onClick={() => void applyPaths('stage', unstagedPaths)}>Stage all</button>
                   ) : stagedPaths.length > 0 ? (
                     <button type="button" className="quiet" disabled={pending} onClick={() => void applyPaths('unstage', stagedPaths)}>Unstage all</button>
                   ) : null}
-                  <button type="submit" className="primary" aria-busy={commitPending || undefined} disabled={commitPending || !commitMessage.trim() || stagedCount === 0}>
+                  <button type="submit" className="primary" aria-busy={commitPending || undefined} disabled={commitPending || !commitMessage.trim() || stagedCount === 0 || conflicts > 0}>
                     {commitPending ? 'Committing…' : 'Commit'}
                   </button>
                 </div>
@@ -533,14 +544,11 @@ function DiffBody({
           action="commit"
           initialScan={secretScanRefusal.scan}
           preflightInput={{ revision: value.revision }}
-          onRetry={secretApprovalId => submitCommit({ ...secretScanRefusal.payload, ...(secretApprovalId ? { secretApprovalId } : {}) })}
+          onRetry={(secretApprovalId, checked) => submitCommit({ ...secretScanRefusal.payload, ...(checked ? { revision: checked.revision } : {}), ...(secretApprovalId ? { secretApprovalId } : {}) })}
           onAskAgent={composerInsert && threadId ? text => composerInsert.insert(text) : undefined}
+          chatTitle={chatTitle}
           onShowChanges={location => {
-            if (location) {
-              setSelectedPath(location.path);
-              setExpandedPaths(current => ({ ...current, [location.path]: true }));
-              requestAnimationFrame(() => rowRefs.current.get(location.path)?.scrollIntoView({ block: 'nearest' }));
-            }
+            if (location) revealFile(location.path);
             setSecretScanRefusal(null);
           }}
         />
@@ -559,6 +567,7 @@ export function ChangesBody({
   connectable = true,
   runActive,
   onOpenTool,
+  chatTitle,
 }: {
   base: string;
   projectId: string;
@@ -569,6 +578,7 @@ export function ChangesBody({
   connectable?: boolean;
   runActive?: boolean;
   onOpenTool?: (kind: WorkspacePanelKind) => void | Promise<void>;
+  chatTitle?: string;
 }) {
   const threadId = query.get('threadId') ?? undefined;
   const [view, setView] = useState<'changes' | 'history' | 'checkpoints'>('changes');
@@ -606,6 +616,7 @@ export function ChangesBody({
           onOpenHistory={() => setView('history')}
           onOpenCheckpoints={() => setView('checkpoints')}
           onOpenTool={onOpenTool}
+          chatTitle={chatTitle}
         />
       </div>
       {view === 'history' && (

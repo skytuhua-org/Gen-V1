@@ -11,6 +11,10 @@ describe('conversation and tool width contract', () => {
   it('switches to a full-width stack below the combined minimums', () => {
     expect(workspacePanelBounds(705,520)).toEqual({stacked:true,minimum:705,maximum:705,width:705});
   });
+  it('leaves room for every chat that stands side by side', () => {
+    expect(workspacePanelBounds(1024,598,2)).toMatchObject({stacked:false,width:338});
+    expect(workspacePanelBounds(1024,598,3).stacked).toBe(true);
+  });
   it('bounds both pointer extremes and invalid saved widths', () => {
     expect(workspacePanelBounds(1000,-1).width).toBe(280);
     expect(workspacePanelBounds(1000,960).width).toBe(574);

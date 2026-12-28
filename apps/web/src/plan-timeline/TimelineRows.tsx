@@ -6,7 +6,7 @@ import type { PlanAgentLane, PlanTimelineStep } from "../../../../packages/core/
 import { MotionRegion } from "../task-motion";
 import { Markdown } from "../Markdown";
 import { useThreadMessages } from "../thread-messages";
-import { StepMark, stepDone } from "./PlanMeter";
+import { StepMark, STEP_WORDS, stepNeedsWords } from "./PlanMeter";
 
 const costFormat = new Intl.NumberFormat(undefined, {
   style: "currency",
@@ -14,17 +14,6 @@ const costFormat = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 4,
 });
 
-const states: Record<PlanTimelineStep["status"], string> = {
-  proposed: "Proposed",
-  running: "Running",
-  blocked: "Blocked",
-  review_required: "Review required",
-  completed: "Completed",
-  accepted: "Accepted",
-  failed: "Failed",
-  cancelled: "Cancelled",
-  interrupted: "Interrupted",
-};
 const jobs: Record<AgentJob["status"], string> = {
   queued: "Queued",
   working: "Working",
@@ -41,13 +30,13 @@ const checks = {
   verified_passed: "Verified passed",
   verified_failed: "Verified failed",
 };
-/** A check as an icon; its words stay for screen readers, and show when the host confirmed them. */
+/** A check as an icon. Reported and verified look the same, so every result has its words. */
 function CheckState({ status }: { status: keyof typeof checks }) {
   const Icon = status === "pending" ? Circle : status.endsWith("passed") ? CircleCheck : CircleX;
   return (
     <>
       <Icon size={14} aria-hidden="true" />
-      <small className={status.startsWith("verified") ? undefined : "sr-only"}>{checks[status]}</small>
+      <small className={status === "pending" ? "sr-only" : undefined}>{checks[status]}</small>
     </>
   );
 }
@@ -104,6 +93,20 @@ export function AgentLane({ lane, ...props }: RowProps & { lane: PlanAgentLane }
           </button>
         )}
       </div>
+      {transcript && (
+        <div className="plan-agent-transcript" role="log" aria-label={`${job.name} transcript`}>
+          {messages.length ? (
+            messages.map((message) => (
+              <div key={message.id}>
+                <strong>{message.role}</strong>
+                <Markdown text={message.content} />
+              </div>
+            ))
+          ) : (
+            <p>No transcript messages loaded.</p>
+          )}
+        </div>
+      )}
       <MotionRegion id={id} open={expanded} className="plan-agent-details" animate={false}>
         <p className="plan-agent-task">{job.task}</p>
         {job.summary && (
@@ -168,20 +171,6 @@ export function AgentLane({ lane, ...props }: RowProps & { lane: PlanAgentLane }
           </ul>
         )}
       </MotionRegion>
-      {transcript && (
-        <div className="plan-agent-transcript" role="log" aria-label={`${job.name} transcript`}>
-          {messages.length ? (
-            messages.map((message) => (
-              <div key={message.id}>
-                <strong>{message.role}</strong>
-                <Markdown text={message.content} />
-              </div>
-            ))
-          ) : (
-            <p>No transcript messages loaded.</p>
-          )}
-        </div>
-      )}
     </li>
   );
 }
@@ -219,7 +208,7 @@ export function TimelineStep({
       <span className="plan-step-copy">
         <strong>{step.title}</strong>
         <span className="sr-only">Step {index + 1}</span>{" "}
-        <span className={`plan-step-badge${stepDone(step.status) || step.status === "proposed" ? " sr-only" : ""}`}>{states[step.status]}</span>
+        <span className={`plan-step-badge ${stepNeedsWords(step.status) ? "step-words" : "sr-only"}`}>{STEP_WORDS[step.status]}</span>
       </span>
       {hasDetails && <ChevronRight size={14} aria-hidden="true" />}
     </>
@@ -254,7 +243,7 @@ export function TimelineStep({
       {hasDetails && (
       <MotionRegion id={id} open={expanded} className="plan-step-details" animate={false}>
         {step.reportedStatus !== step.status && (
-          <p className="plan-muted">Reported step state: {states[step.reportedStatus]}</p>
+          <p className="plan-muted">Reported step state: {STEP_WORDS[step.reportedStatus]}</p>
         )}
         {step.objective && (
           <p className="plan-step-description plan-step-objective">{step.objective}</p>

@@ -108,16 +108,16 @@ describe("web guard panels", () => {
 		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: consentModel.pendingConsent } }, controlModel: null, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
 		await browserExpect(panel).toContainText("Unavailable");
-		await browserExpect(panel).toContainText("Fresh verification browser: unavailable (No driver)");
+		await browserExpect(panel).toContainText("A new, empty browser: not available (No driver)");
 		await browserExpect(panel.getByRole("button", { name: "Stop" })).toBeDisabled();
 	});
 	it("consent: pending consent names mode, observe/interact and origins; nothing to stop yet", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: consentModel }, controlModel: null, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
-		await browserExpect(panel).toContainText("Needs permission");
-		await browserExpect(panel).toContainText("Consented existing tab");
-		await browserExpect(panel).toContainText("Observe: requested · Interact: CLICK, TYPE");
-		await browserExpect(panel).toContainText("Origins: https://example.test");
+		await browserExpect(panel).toContainText("Needs you");
+		await browserExpect(panel).toContainText("a tab you have open");
+		await browserExpect(panel).toContainText("It may: see the screen, click, type");
+		await browserExpect(panel).toContainText("Where: https://example.test");
 		// Consent state has no active control, so there is nothing to stop: the
 		// surface offers Approve (disabled until an explicit target is chosen,
 		// S02) and Decline instead of a Stop button.
@@ -125,11 +125,19 @@ describe("web guard panels", () => {
 		await browserExpect(panel.getByRole("button", { name: "Approve" })).toBeDisabled();
 		await browserExpect(panel.getByRole("button", { name: "Decline" })).toBeEnabled();
 	});
+	it.each([
+		["a request without a list of sites", { ...consentModel, pendingConsent: { ...pendingConsent, allowedOrigins: [] } }, "Where: any website"],
+		["a grant without a list of sites", { ...activeModel, activeGrant: { ...activeGrant, allowedOrigins: [] } }, "Where: any website"],
+		["a request for a desktop app", { ...consentModel, pendingConsent: { ...pendingConsent, mode: "SELECTED_DESKTOP_APPLICATION", allowedOrigins: [] } }, "Where: only what you choose here"],
+	])("consent: %s never claims a limit that is not there", async (_name, control, where) => {
+		const page = await render({ controlResponse: { seq: 1, control }, controlModel: null, trustView: trustView("required", false) });
+		await browserExpect(page.locator(".control-consent-panel")).toContainText(where);
+	});
 	it("consent: an active grant shows the controlled target and Stop sends control.stop", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: activeModel }, controlModel: activeModel, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
-		await browserExpect(panel).toContainText("Controlled tab");
-		await browserExpect(panel).toContainText("Observe allowed · Interact CLICK");
+		await browserExpect(panel).toContainText("The agent can use a new, empty browser");
+		await browserExpect(panel).toContainText("It may: see the screen, click");
 		await panel.getByRole("button", { name: "Stop" }).click();
 		await expect.poll(() => page.evaluate(() => (window as any).commands)).toEqual([{ type: "control.stop", payload: {}, threadId: "t1" }]);
 	});
@@ -142,11 +150,11 @@ describe("web guard panels", () => {
 	it("project trust: a required review shows the label and enables approval only after the host checkbox", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required") });
 		const panel = page.locator(".project-trust-summary");
-		await browserExpect(panel).toContainText("Project trust required");
-		await browserExpect(page.getByRole("button", { name: "Revoke project trust" })).toHaveCount(0);
-		await panel.getByRole("button", { name: "Review project trust" }).click();
+		await browserExpect(panel).toContainText("Your trust is needed");
+		await browserExpect(page.getByRole("button", { name: "Take trust back" })).toHaveCount(0);
+		await panel.getByRole("button", { name: "Check files" }).click();
 		const dialog = page.locator(".project-trust-dialog");
-		const trust = dialog.getByRole("button", { name: "Trust these bytes" });
+		const trust = dialog.getByRole("button", { name: "Trust these files" });
 		await browserExpect(trust).toBeDisabled();
 		await dialog.getByRole("checkbox").check();
 		await browserExpect(trust).toBeEnabled();
@@ -159,9 +167,9 @@ describe("web guard panels", () => {
 	it("project trust: a trusted decision offers revoke with the recorded trust identity", async () => {
 		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("trusted") });
 		const panel = page.locator(".project-trust-summary");
-		await browserExpect(panel).toContainText("Trusted reviewed bytes");
+		await browserExpect(panel).toContainText("You trust these files");
 		await expect.poll(() => page.evaluate(() => (window as any).readiness)).toEqual({ key: "k1", allowed: true });
-		await panel.getByRole("button", { name: "Revoke project trust" }).click();
+		await panel.getByRole("button", { name: "Take trust back" }).click();
 		await expect.poll(() => page.evaluate(() => (window as any).revocations)).toEqual([{
 			threadId: "t1", operationId: "op-1", operationRevision: 3,
 			trustId: "trust-1", expectedTrustRevision: 5,

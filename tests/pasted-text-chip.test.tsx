@@ -72,6 +72,18 @@ describe('pasted text chip', () => {
     expect(await page.evaluate(() => (window as unknown as Record<string, unknown>).__removes)).toEqual(['p1']);
     await page.close();
   });
+  it('counts bytes, says why a text is too long, and forgets the reason after a good save', async () => {
+    const page = await open();
+    await page.locator('.pasted-text-chip .pasted-text-open').first().click();
+    const dialog = page.locator('dialog[open]'), save = dialog.getByRole('button', {name: 'Save'});
+    await dialog.locator('textarea').fill('x'.repeat(100_001)); await save.click();
+    await expect(dialog).toContainText('This text is longer than 100 KB. Shorten it or attach it as a file.');
+    await dialog.locator('textarea').fill('字'.repeat(25_000)); await save.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.pasted-text-chip[data-over-limit]')).toHaveCount(1);
+    await expect(page.locator('.pasted-text-error')).toHaveCount(0);
+    await page.close();
+  });
   it('Insert as text calls onInsertPaste with the edited text', async () => {
     const page = await open();
     await page.locator('.pasted-text-chip .pasted-text-open').first().click();

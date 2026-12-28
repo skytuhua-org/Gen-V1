@@ -131,9 +131,6 @@ test("raster file shows image preview with natural-size meta and zoom toggle", a
 		"actual",
 	);
 	await expect(img).toHaveCSS("width", "2px");
-	await expect(page.locator(".files-checksum")).toContainText(
-		"SHA-256 " + sha,
-	);
 });
 
 test("svg previews as image and Source shows the xml text", async ({

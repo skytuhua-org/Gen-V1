@@ -55,6 +55,17 @@ test('planning option explanations request Pi once and retain selection through 
   await request.getByRole('button',{name:'Continue',exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='request.respond').length).toBe(1);expect(host.commands.find(command=>command.type==='request.respond')?.payload.response).toBe('focused');
 });
 
+test('an explanation the agent never wrote can be asked for again',async({page})=>{
+  const snapshot=fixture();question(snapshot);const host=await serveTaskFixture(page,snapshot);let asked=0;
+  await page.route('**/api/commands',async route=>{const command=route.request().postDataJSON() as HostCommand;if(command.type!=='request.detail')return route.fallback();asked++;snapshot.requests[0].detailRequests=[{id:command.id,kind:'explain',optionId:'focused',status:'pending'}];return route.fulfill({json:{commandId:command.id,eventSeq:snapshot.seq,result:{inputId:command.id,pending:true}}});});
+  await page.goto('/');const request=page.getByRole('region',{name:'Which repair should we explore?',exact:true}),explain=request.getByRole('button',{name:'Explain Focused repair',exact:true});
+  await explain.click();await expect(explain).toBeDisabled();
+  snapshot.requests[0].detailRequests![0]={...snapshot.requests[0].detailRequests![0],status:'failed',error:'The agent finished without updating this option. Try again.'};await host.publish();
+  await expect(request.getByText('The agent finished without updating this option. Try again.')).toBeVisible();
+  await expect(request.locator('.planning-question-pending')).toHaveCount(0);await expect(explain).toBeEnabled();await expect(request.getByRole('button',{name:'Suggest more',exact:true})).toBeEnabled();
+  expect(asked).toBe(1);await explain.click();await expect.poll(()=>asked).toBe(2);await expect(explain).toBeDisabled();
+});
+
 test('existing explanations and examples open locally while More options is a durable request',async({page})=>{
   const snapshot=fixture();question(snapshot);const host=await serveTaskFixture(page,snapshot);await page.goto('/');const request=page.getByRole('region',{name:'Which repair should we explore?',exact:true});
   await request.getByRole('button',{name:'Explain Broader cleanup',exact:true}).click();await expect(request.getByText('This includes the validation path and its shared tests.',{exact:true})).toBeVisible();

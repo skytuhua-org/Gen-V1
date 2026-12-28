@@ -34,13 +34,12 @@ import {
 	searchKeymap,
 	searchPanelOpen,
 } from "@codemirror/search";
-import { editLineSeparator } from "./manual-edit-state";
 import { codeEditorTheme, codeHighlightStyle } from "./code-editor-theme";
 
 /** Imperative surface the edit host uses: the doc the server will receive. */
 export interface CodeEditorHandle {
 	view: EditorView;
-	/** Current document text (joined with the configured separator). */
+	/** Current document text, lines joined with LF; the host puts the file's own separator back. */
 	document(): string;
 	/** Replace the whole document (disk reload, draft restore), keeping the cursor line when possible. */
 	replaceAll(text: string): void;
@@ -52,7 +51,6 @@ export interface CodeEditorHandle {
 interface CodeEditorProps {
 	path: string;
 	initialText: string;
-	lineSeparator: "lf" | "crlf" | "mixed";
 	/** Shell word-wrap preference (`data-word-wrap` on `.app-shell`). */
 	wordWrap: boolean;
 	readOnly?: boolean;
@@ -67,7 +65,6 @@ interface CodeEditorProps {
 export default function CodeEditor({
 	path,
 	initialText,
-	lineSeparator,
 	wordWrap,
 	readOnly = false,
 	baselineText,
@@ -81,7 +78,6 @@ export default function CodeEditor({
 	const initialProps = useRef({
 		path,
 		initialText,
-		lineSeparator,
 		wordWrap,
 		readOnly,
 		baselineText,
@@ -97,7 +93,6 @@ export default function CodeEditor({
 		const {
 			path: editorPath,
 			initialText: editorInitialText,
-			lineSeparator: editorLineSeparator,
 			wordWrap: editorWordWrap,
 			readOnly: editorReadOnly,
 			baselineText: editorBaselineText,
@@ -123,7 +118,6 @@ export default function CodeEditor({
 					bracketMatching(),
 					highlightSelectionMatches(),
 					search({ top: true }),
-					EditorState.lineSeparator.of(editLineSeparator(editorLineSeparator)),
 					language.of([]),
 					wrap.of(editorWordWrap ? EditorView.lineWrapping : []),
 					EditorView.updateListener.of((update) => {

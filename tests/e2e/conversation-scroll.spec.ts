@@ -239,3 +239,15 @@ test('endNavigation records the detached landing and stale tokens are rejected l
  expect(result.stale).toBeNull();
  expect(result.anchor).toBe('one');
 });
+test('a long prompt opened at the tail stays in place, and closing it follows the chat again',async({page})=>{
+ await mount(page);
+ const result=await page.evaluate(async()=>{
+  const f=window.conversationFixture,wait=()=>new Promise(resolve=>setTimeout(resolve,900)),height=(value:string)=>{f.content.style.height=value;};
+  await wait();const toggle=document.createElement('button');toggle.className='up-disclosure-toggle';toggle.setAttribute('aria-expanded','false');f.content.append(toggle);
+  const before=f.element.scrollTop,closed=f.content.style.height||getComputedStyle(f.content).height;
+  toggle.click();height('3000px');toggle.setAttribute('aria-expanded','true');await wait();const opened=f.element.scrollTop;
+  toggle.click();height(closed);toggle.setAttribute('aria-expanded','false');await wait();const again=f.element.scrollTop;
+  height('3200px');await wait();return{before,opened,again,gap:f.element.scrollHeight-f.element.clientHeight-f.element.scrollTop};
+ });
+ expect(result.opened).toBe(result.before);expect(result.again).toBe(result.before);expect(result.gap).toBeLessThan(2);
+});

@@ -52,6 +52,8 @@ export function useSidebarCollapse(sidebar: RefObject<HTMLElement | null>, colla
     if (collapsed && element?.contains(document.activeElement)) {
       element.closest('.app-shell')?.querySelector<HTMLElement>('.sidebar-recovery')?.focus();
     }
+    // The button that opened the sidebar is gone, and its focus with it.
+    if (!collapsed && !mobile && document.activeElement === document.body) element?.querySelector<HTMLElement>('.sidebar-close')?.focus();
     if (!animate || !allowed()) {settle(); return;}
     if (!visual.current) snapshot();
     const current = visual.current;

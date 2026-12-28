@@ -84,7 +84,8 @@ export function SettingsView({
   const [saved, setSaved] = useState(false);
   const [pendingTarget, setPendingTarget] = useState<string | null>(null);
   const [connectionProvider, setConnectionProvider] = useState<string | null>(null);
-  const [connectionsOpened, setConnectionsOpened] = useState(initialTarget === 'providers');
+  // Pages with typed text stay mounted once opened, so another page never drops a draft.
+  const [opened, setOpened] = useState<ReadonlySet<SettingsSectionId>>(() => new Set([initialTarget]));
 
   const fromSave = useRef(false);
   const guardedRefresh = useCallback(async () => {
@@ -92,7 +93,7 @@ export function SettingsView({
     return refresh();
   }, [refresh]);
 
-  useEffect(() => { setSaved(false); }, [section, query]);
+  useEffect(() => { setSaved(false); setError(''); }, [section, query]);
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 4000);
@@ -202,12 +203,12 @@ export function SettingsView({
     return () => cancelAnimationFrame(frame);
   }, [pendingTarget, section, query]);
 
-  const persist = useCallback(async (payload: Record<string, unknown>) => {
+  const save = useCallback(async (write: () => Promise<unknown>) => {
     if (busy) return false;
     setBusy(true); setSaved(false); setError('');
     try {
       fromSave.current = true;
-      await persistSettingsChange(() => command('settings.update', payload), guardedRefresh);
+      await persistSettingsChange(write, guardedRefresh);
       setSaved(true);
       return true;
     } catch (cause) {
@@ -223,6 +224,7 @@ export function SettingsView({
       setBusy(false);
     }
   }, [busy, guardedRefresh]);
+  const persist = useCallback((payload: Record<string, unknown>) => save(() => command('settings.update', payload)), [save]);
 
   const cancelShortcutCapture = useCallback((target: EventTarget | null) => {
     if (!(target instanceof HTMLInputElement) || !target.readOnly) return false;
@@ -257,7 +259,7 @@ export function SettingsView({
 
   const chooseSection = (id: string) => {
     const resolved = resolveSettingsSection(id);
-    if (resolved === 'providers') setConnectionsOpened(true);
+    setOpened(current => current.has(resolved) ? current : new Set([...current, resolved]));
     setQuery('');
     setSection(resolved);
   };
@@ -267,6 +269,10 @@ export function SettingsView({
     if (item.id.startsWith('provider-')) setConnectionProvider(item.id.slice('provider-'.length));
     setPendingTarget(item.id);
   };
+
+  const kept = (id: SettingsSectionId, page: ReactNode) => opened.has(id)
+    ? <div style={{ display: !searching && section === id ? 'contents' : 'none' }}>{page}</div>
+    : null;
 
   return (
     <div
@@ -326,43 +332,44 @@ export function SettingsView({
           ) : null}
 
           <div style={{ display: searching ? 'none' : 'contents' }}>
-            {section === 'general' ? <GeneralPage data={data} newTaskModels={newTaskModels} newTaskModelError={newTaskModelError} refreshModels={refreshModels} guardedRefresh={guardedRefresh} setBusy={setBusy} setError={setError} preferences={preferences} update={update} persist={persist} busy={busy} /> : null}
+            {section === 'general' ? <GeneralPage data={data} newTaskModels={newTaskModels} newTaskModelError={newTaskModelError} refreshModels={refreshModels} save={save} preferences={preferences} update={update} persist={persist} busy={busy} /> : null}
             {section === 'appearance' ? <AppearanceSettings preferences={preferences} theme={data.settings.theme} busy={busy} save={(patch, theme) => persist({ preferences: patch, ...(theme ? { theme } : {}) })} /> : null}
             {section === 'chat' ? <ChatPage data={data} preferences={preferences} update={update} persist={persist} busy={busy} /> : null}
             {section === 'keyboard-shortcuts' ? <ShortcutsPage keybindingsForPlatform={keybindingsForPlatform} persist={persist} busy={busy} /> : null}
-            {section === 'tools' ? <ToolsPage data={data} preferences={preferences} update={update} guardedRefresh={guardedRefresh} busy={busy} /> : null}
-            {section === 'instructions' ? <InstructionsPage preferences={preferences} update={update} /> : null}
             {section === 'projects' ? <ProjectsPage data={data} busy={busy} setBusy={setBusy} setError={setError} guardedRefresh={guardedRefresh} addResource={addResource} /> : null}
-            {section === 'protected-files' ? (
-              <SettingsSection title="Protected files" description="Files the agent cannot read or edit directly.">
-                <div className="settings-padded" data-setting-id="agent-file-protection">
-                  <AgentFileProtection projects={data.projects.map(project => ({ id: `project:${project.id}`, label: project.name }))} busy={busy} />
-                </div>
-              </SettingsSection>
-            ) : null}
-            {section === 'environment' ? (
-              <SettingsSection title="Environment variables" description="Shared variables and protected secrets for terminals and MCP servers.">
-                <div className="settings-padded" data-setting-id="harness-runtime">
-                  {environmentSettings ?? <p className="settings-card-intro">Unavailable here.</p>}
-                </div>
-              </SettingsSection>
-            ) : null}
             {section === 'about' ? <AboutPage data={data} preferences={preferences} persist={persist} /> : null}
           </div>
 
-          {connectionsOpened ? (
+          {kept('tools', <ToolsPage data={data} preferences={preferences} update={update} guardedRefresh={guardedRefresh} busy={busy} visible={section === 'tools'} />)}
+          {kept('instructions', <InstructionsPage preferences={preferences} update={update} />)}
+          {kept('protected-files', (
+            <SettingsSection title="Protected files" description="Files the agent cannot read or edit directly.">
+              <div className="settings-padded" data-setting-id="agent-file-protection">
+                <AgentFileProtection projects={data.projects.map(project => ({ id: `project:${project.id}`, label: project.name }))} busy={busy} />
+              </div>
+            </SettingsSection>
+          ))}
+          {kept('environment', (
+            <SettingsSection title="Environment variables" description="Shared variables and protected secrets for terminals and MCP servers.">
+              <div className="settings-padded" data-setting-id="harness-runtime">
+                {environmentSettings ?? <p className="settings-card-intro">Unavailable here.</p>}
+              </div>
+            </SettingsSection>
+          ))}
+
+          {opened.has('providers') ? (
             <div data-setting-id="harness-accounts" hidden={searching || section !== 'providers'}>
               <Connections snapshot={data} refresh={guardedRefresh} loadModels={refreshModels} onAuthChanged={notifyAccountAuthChanged} expanded={connectionProvider} onExpandedChange={setConnectionProvider} />
             </div>
           ) : null}
 
-          {!searching && section === 'providers' ? (
+          {kept('providers', (
             <SettingsSection title="Network proxy">
               <div data-setting-id="network-proxy">
                 <NetworkProxySettings />
               </div>
             </SettingsSection>
-          ) : null}
+          ))}
         </div>
       </div>
     </div>

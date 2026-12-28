@@ -32,7 +32,7 @@ describe('manual edit editor theme (§8.3)',()=>{
  });
  it('keeps ≥ 4.5:1 on the dark editor surface #0F0F0F',()=>{
   for(const name of GROUPS){
-   const value=evaluateColor(DARK[`--gen-syn-${name}`]!, {...SYNTAX_LIGHT, ...SYNTAX_DARK, '--danger':'#ff6b7e' });
+   const value=evaluateColor(DARK[`--gen-syn-${name}`]!, {...SYNTAX_LIGHT, ...SYNTAX_DARK, '--danger':'#ff5c6c' });
    expect(value,`--gen-syn-${name}`).toBeTruthy();
    const ratio=contrast(value!,'#0f0f0f');
    expect(ratio,`--gen-syn-${name} ${value} on #0f0f0f = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
@@ -40,7 +40,7 @@ describe('manual edit editor theme (§8.3)',()=>{
  });
  it('keeps ≥ 4.5:1 on the light editor surface #FFFFFF',()=>{
   for(const name of GROUPS){
-   const value=evaluateColor(LIGHT[`--gen-syn-${name}`]!, {...SYNTAX_LIGHT, '--danger':'#c92a3e' });
+   const value=evaluateColor(LIGHT[`--gen-syn-${name}`]!, {...SYNTAX_LIGHT, '--danger':'#c0001f' });
    expect(value,`--gen-syn-${name}`).toBeTruthy();
    const ratio=contrast(value!,'#ffffff');
    expect(ratio,`--gen-syn-${name} ${value} on #ffffff = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);

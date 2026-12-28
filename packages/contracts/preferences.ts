@@ -14,6 +14,10 @@ const ACCENT_INK_LUMINANCE = .179;
 export function accentInk(color: string): string {
   return relativeLuminance(color) > ACCENT_INK_LUMINANCE ? '#000000' : '#FFFFFF';
 }
+/** The colour of an icon on a solid fill: white, unless the fill is too light to show it at 3:1. */
+export function fillInk(color: string): string {
+  return relativeLuminance(color) > .3 ? '#1A1000' : '#FFFFFF';
+}
 export type ProjectAccent = keyof typeof PROJECT_PALETTE;
 export const projectColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Choose a six-digit hex color, such as #4F6EFF.');
 /** Exact project identity shared by per-project preference maps; independent of editable names. */

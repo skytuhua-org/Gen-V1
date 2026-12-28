@@ -222,7 +222,7 @@ it('highlights folded multi-token title matches and clears them with the query',
  const page=await browser.newPage();try{
   await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
-  await page.addStyleTag({content:':root{--warning-bg:#fff2d2}'+css});
+  await page.addStyleTag({content:':root{--neutral-fill:#62626c}'+css});
   const row=page.locator('[data-thread-id="cafe-thread"]'),marks=row.locator('mark.thread-search-hit');
   await expect.poll(()=>marks.allTextContents()).toEqual(['quiet','café']);
   expect(await marks.first().evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
@@ -267,3 +267,30 @@ it('completes the roving thread-list keyboard contract on the selected row',asyn
   await page.keyboard.press('Escape');
  }finally{await page.close();}
 });
+
+it('keeps the focus in the list when a chat changes its group, and starts a search at its first match',async()=>{
+ const fixture=await bundle(sidebarFixtureSource(`
+  const base={projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:new Date().toISOString()},group={id:'g',name:'Work'};
+  const initial=[{...base,id:'in',title:'In the group',group},{...base,id:'move',title:'Move me'},...Array.from({length:40},(_,i)=>({...base,id:'x'+i,title:'Other '+i}))];
+ `,`
+  const [items,setItems]=useState(initial),[search,setSearch]=useState('');
+  const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:[],activeArtifactId:null,folded:{}};
+  const put=(item,group)=>setItems(rows=>rows.map(row=>row.id===item.id?{...row,group:group??undefined}:row));
+  const groups={pick:item=>put(item,group),set:put,rename:()=>{},dissolve:()=>setItems(rows=>rows.map(row=>({...row,group:undefined}))),create:()=>{}};
+ `,`layout={layout} groups={groups} preferences={{...DEFAULT_PREFERENCES,panelAnimations:false}} matching={items.filter(item=>item.title.toLowerCase().includes(search))} selectedId="" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} settle={()=>{}} remove={()=>{}}`));
+ const page=await browser.newPage();try{
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
+  await page.goto(`${origin}/`);await page.addStyleTag({content:'#threads-nav{height:200px;overflow:auto}'});
+  const choose=async(button:string,action:string)=>{await page.getByRole('button',{name:button}).focus();await page.keyboard.press('Enter');await page.getByRole('menuitem',{name:action,exact:true}).press('Enter');};
+  const focused=()=>page.evaluate(()=>document.activeElement?.closest('[data-thread-id]')?.getAttribute('data-thread-id')??null);
+  await choose('Options for Move me','Add to group…');
+  await expect.poll(()=>page.locator('[data-group=g] [data-thread-id=move]').count()).toBe(1);expect(await focused()).toBe('move');
+  await choose('Options for Move me','Remove from Work');
+  await expect.poll(()=>page.locator('[data-group=g] [data-thread-id=move]').count()).toBe(0);expect(await focused()).toBe('move');
+  await choose('Options for group Work','Ungroup chats');
+  await expect.poll(()=>page.locator('[data-group=g]').count()).toBe(0);expect(await focused()).not.toBeNull();
+  await page.locator('#threads-nav').evaluate(element=>{element.scrollTop=600;});
+  await page.locator('input[aria-label="Search threads"]').fill('other');
+  await expect.poll(()=>page.locator('#threads-nav').evaluate(element=>element.scrollTop)).toBe(0);
+ }finally{await page.close();}
+},60000);

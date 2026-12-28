@@ -193,6 +193,10 @@
 	width: max-content;
 	min-width: 100%;
 }
+/* Room for the language label over the code. */
+.files-surface .files-preview-content .markdown-code[data-language] > pre {
+	padding-top: 34px;
+}
 .files-preview-content img {
 	display: block;
 	max-width: 100%;
@@ -217,21 +221,9 @@
 	border: 1px solid var(--control-border);
 	color: var(--text);
 }
-.files-limit,
-.files-checksum {
+.files-limit {
 	color: var(--muted);
 	font-size: 12px;
-}
-.files-checksum {
-	display: block;
-	margin-top: 12px;
-	padding: 8px var(--files-inset);
-	border-top: 1px solid var(--border);
-	font: 11px/1.4 var(--font-mono, monospace);
-	color: var(--muted);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
 }
 .files-skeleton {
 	display: grid;
@@ -592,12 +584,12 @@
 	background: var(--selection-bg);
 }
 .files-edit-bar-conflict .files-edit-bar-inner {
-	background: color-mix(in srgb, var(--warning-fg) 12%, transparent);
-	color: var(--warning-fg);
+	background: var(--warning-fill);
+	color: var(--warning-ink);
 }
 .files-edit-bar-error .files-edit-bar-inner {
-	background: color-mix(in srgb, var(--danger) 12%, transparent);
-	color: var(--danger);
+	background: var(--danger-fill);
+	color: var(--fill-ink);
 }
 .files-edit-bar-actions {
 	display: inline-flex;
@@ -641,6 +633,7 @@
 @container files (max-width: 560px) {
 	.files-edit-done { display: none; }
 	.files-edit-more { display: inline-flex; }
+	.files-surface .files-edit-more .ui-action-trigger { width: auto; padding: 0 8px; }
 	.files-edit-dirty > i + * , .files-edit-dirty { font-size: 0; }
 	.files-edit-dirty > i { margin-right: 4px; }
 }
@@ -859,8 +852,8 @@
 }
 .files-list .files-entry-action:hover,
 .files-list .files-entry-action:focus-visible {
-	color: var(--accent-fg);
-	background: var(--accent-bg);
+	color: var(--text);
+	background: var(--hover);
 }
 .files-list .files-entry-action[disabled] {
 	opacity: 0.5;

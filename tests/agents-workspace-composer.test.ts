@@ -77,7 +77,21 @@ it('marks a RESUME_REQUIRED rejection for the banner action and clears it with t
  owner.clearError(target);
  expect(owner.getSnapshot(target)).toMatchObject({error: '', resumeRequired: false, retry: true});
  send.mockImplementation(async () => {throw Error('Connection lost');}); await owner.submit(target);
- expect(owner.getSnapshot(target)).toMatchObject({error: 'Connection lost', resumeRequired: false}); owner.dispose();
+ expect(owner.getSnapshot(target)).toMatchObject({error: 'Connection lost', resumeRequired: false});
+ send.mockImplementation(async () => {throw new TypeError('Failed to fetch');}); await owner.submit(target);
+ expect(owner.getSnapshot(target)).toMatchObject({error: 'Gen V1 could not be reached. Your message is kept.', retry: true}); owner.dispose();
+});
+it('holds a message sent while the agent stops, and sends it once the stop is done', async () => {
+ const target = {kind: 'conversation' as const, threadId: 'stopping', modelId: 'model', working: true};
+ let stopped!: () => void, failed!: (cause: Error) => void;
+ const send = vi.fn(async () => {}), owner = createSharedAgentComposers({sendParent: send, stopParent: () => new Promise<void>((resolve, reject) => {stopped = resolve; failed = reject;})});
+ await owner.prepare(target); await owner.edit(target, 'Do this instead');
+ const first = owner.stop(target), sending = owner.submit(target); void owner.submit(target);
+ expect(owner.getSnapshot(target)).toMatchObject({stopping: true, busy: true}); expect(send).not.toHaveBeenCalled();
+ stopped(); await Promise.all([first, sending]);
+ expect(send).toHaveBeenCalledOnce(); expect(owner.getSnapshot(target)).toMatchObject({draft: '', busy: false, stopping: false, error: ''});
+ await owner.edit(target, 'And this'); const second = owner.stop(target), kept = owner.submit(target); failed(Error('Stop is unavailable')); await Promise.all([second, kept]);
+ expect(send).toHaveBeenCalledOnce(); expect(owner.getSnapshot(target)).toMatchObject({draft: 'And this', busy: false, error: 'Stop is unavailable'}); owner.dispose();
 });
 it('keeps an unrelated Stop failure reported while recovery is retried', async () => {
  const target = {kind: 'conversation' as const, threadId: 'owner', modelId: 'model', working: true};

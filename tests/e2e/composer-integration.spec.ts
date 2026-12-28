@@ -17,7 +17,7 @@ test('a RESUME_REQUIRED send failure offers Resume in the error banner and recov
  await page.getByRole('textbox',{name:'Message',exact:true}).fill('Continue the repair');
  await page.getByRole('button',{name:'Send message',exact:true}).click();
  const banner=page.locator('.composer-error',{hasText:'Resume this thread before sending more work'});
- await expect(banner).toBeVisible();
+ await expect(banner).toBeVisible();await expect(page.getByRole('button',{name:'Resume',exact:true})).toHaveCount(0);
  await banner.getByRole('button',{name:'Resume thread',exact:true}).click();
  await expect.poll(()=>host.commands.some(command=>command.type==='run.resume')).toBe(true);
  await expect(banner).toHaveCount(0);
@@ -286,4 +286,22 @@ test('redesigned composer shows four controls without overflow or deleted action
  await expect(page.getByRole('button',{name:'More composer actions',exact:true})).toHaveCount(0);
  await expect(page.locator('.composer-footer-main button')).toHaveCount(4);
  await expect(page.locator('.composer-project-row .composer-project')).toBeVisible();
+});
+test('the command menu follows the caret and stays closed while Chinese text is composed',async({page})=>{
+ await serveTaskFixture(page,taskFixture(spec));await page.route('**/api/skill-catalog*',route=>route.fulfill({json:{skills:[],sources:[],nextCursor:null}}));await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true}),menu=page.getByRole('listbox',{name:'Commands and skills',exact:true});
+ await draft.click();await page.keyboard.type('hi /mo');await expect(menu).toBeVisible();
+ for(let step=0;step<4;step++)await page.keyboard.press('ArrowLeft');await expect(menu).toHaveCount(0);
+ for(let step=0;step<4;step++)await page.keyboard.press('ArrowRight');await expect(menu).toBeVisible();
+ await draft.fill('');await expect(menu).toHaveCount(0);
+ const input=await page.context().newCDPSession(page);await input.send('Input.imeSetComposition',{text:'/m',selectionStart:2,selectionEnd:2});
+ await expect(draft).toHaveValue('/m');await page.waitForTimeout(300);await expect(menu).toHaveCount(0);
+ await input.send('Input.insertText',{text:'/m'});await expect(menu).toBeVisible();
+});
+test('dragged text is left to the text box while files are caught',async({page})=>{
+ const snapshot=taskFixture(spec);await serveTaskFixture(page,snapshot);await page.goto('/');
+ const draft=page.getByRole('textbox',{name:'Message',exact:true});await expect(draft).toBeVisible();
+ const drag=(kind:'text'|'file')=>draft.evaluate((node,kind)=>{const data=new DataTransfer();if(kind==='text')data.setData('text/plain','moved');else data.items.add(new File(['x'],'a.txt'));return node.dispatchEvent(new DragEvent('dragover',{dataTransfer:data,bubbles:true,cancelable:true}));},kind);
+ expect(await drag('text')).toBe(true);await expect(draft).not.toHaveAttribute('placeholder','Drop files to attach');
+ expect(await drag('file')).toBe(false);await expect(draft).toHaveAttribute('placeholder','Drop files to attach');
 });

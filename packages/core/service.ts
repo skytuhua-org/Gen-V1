@@ -107,6 +107,13 @@ const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string
   if (typeof p[key] !== "string" || !(p[key] as string).trim() || Buffer.byteLength(p[key] as string) > max) throw new HarnessError("INVALID_INPUT", key + " must be a nonempty string within its size limit");
   return p[key] as string;
 };
+/** Counts characters like the field in the app, so a name in any script fits. */
+const threadTitle = (value: unknown): string => {
+  const title = typeof value === 'string' ? normalizeThreadTitle(value) : '';
+  if (!title || title.length > 140) throw new HarnessError('INVALID_INPUT', title ? 'Use at most 140 characters for the name.' : 'Type a name for this thread.');
+  return title;
+};
+const unfinishedInput = (id: string) => "Continue the unfinished handling of previously delivered input " + id + ". Do not repeat completed operations; inspect their receipts first.";
 const compactionNotNeeded = (error: unknown) => error instanceof HarnessError && error.code === 'COMPACTION_NOT_NEEDED';
 const threadGroup = (value: unknown): ThreadGroup | undefined => {
   if (value === null) return undefined;
@@ -275,7 +282,7 @@ export class Service {
     this.hostOperationExecutors=new Map([['thread.message',operation=>this.sendThreadMessage(operation)],...hostExecutors]);
     this.requestContext=new ServiceRequestContext({
       store,runtime,requestRegistryDigest:()=>this.requestRegistryDigest,isClosing:()=>this.closed||this.updateClosing,
-      thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId,accountId)=>this.binding(thread,providerId,accountId),
+      thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),assertCanRestart:thread=>this.assertCanRestart(thread),binding:(thread,providerId,accountId)=>this.binding(thread,providerId,accountId),
       planningInspect:id=>this.planning.inspect(id),source:()=>this.source,
     },options.requestContextHooks??{},options);
     this.requestCustody=this.requestContext.custody;
@@ -570,11 +577,11 @@ export class Service {
       });
     }catch{/* Advisory shadow evidence never blocks or mutates the foreground request. */}
   }
-  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined,accountId?:string|null):RequestContextBasis { return this.requestContext.basis(thread,modelId,thinkingLevel,accountId); }
+  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined,accountId?:string|null,restart=false):RequestContextBasis { return this.requestContext.basis(thread,modelId,thinkingLevel,accountId,restart); }
   private captureInferenceOwner(input:StartRun,continuing:boolean):void { this.requestContext.captureOwner(input,continuing); }
   private beforeInference(request:InferenceAdmissionV1):void { this.requestContext.beforeInference(request); }
-  async prepareRequestContext(threadId:string,prompt:string,options:RequestPreparationOptions={}):Promise<RequestPreparationV1> {
-    return this.requestContext.prepare(threadId,prompt,options);
+  async prepareRequestContext(threadId:string,prompt:string,options:RequestPreparationOptions={},restart=false):Promise<RequestPreparationV1> {
+    return this.requestContext.prepare(threadId,prompt,options,restart);
   }
   getRequestPreparation(threadId:string,requestId:string):RequestPreparationV1 {
     return this.requestContext.getPreparation(threadId,requestId);
@@ -991,7 +998,7 @@ export class Service {
         if(!['plan','build'].includes(String(p.mode)))throw new HarnessError('INVALID_INPUT','Unknown task mode');
         const next={...thread,mode:p.mode as 'plan'|'build'};this.store.put('thread',thread.id,thread.id,next);return next;
       }
-      case "thread.rename": { const next = { ...thread, title: normalizeThreadTitle(text(p, "title", 140)) }; this.store.put("thread", thread.id, thread.id, next); return next; }
+      case "thread.rename": { const next = { ...thread, title: threadTitle(p.title) }; this.store.put("thread", thread.id, thread.id, next); return next; }
       case 'thread.presentation': {
         if (Object.keys(p).some(key => !['pinned', 'unread', 'settled', 'order', 'completionAlertsMuted'].includes(key)) || Object.entries(p).some(([key, value]) => key === 'order' ? typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1_000_000 : typeof value !== 'boolean')) throw new HarnessError('INVALID_INPUT', 'Invalid thread presentation');
         // Fence pending completions on every effective mute change, before the flag is stored.
@@ -1183,7 +1190,10 @@ export class Service {
     const ciFailure = command.payload.ciFailure === undefined ? null : CiFailureSendV1.parse(command.payload.ciFailure);
     if (ciFailure && !capabilityEnabled('workspace.ciFixV1')) throw new HarnessError('CAPABILITY_DENIED', 'CI failure evidence is disabled.');
     this.assertNoOtherRun(thread.id);
-    if (["stopped", "interrupted"].includes(thread.status)) throw new HarnessError("RESUME_REQUIRED", "Resume this thread before sending more work");
+    const halted = ["stopped", "interrupted"].includes(thread.status);
+    // Another chat never restarts what the person stopped.
+    if (halted && from) throw new HarnessError("RESUME_REQUIRED", "Resume this thread before sending more work");
+    if (halted) this.assertCanRestart(thread);
     const parseAttachmentIds = (raw: unknown): string[] | undefined => {
       if (raw === undefined) return undefined;
       if (!Array.isArray(raw) || raw.length > 100) throw new HarnessError('INVALID_INPUT', 'Provide a valid list of attachments.');
@@ -1219,7 +1229,7 @@ export class Service {
     this.assertCanSwitch(current,modelId,binding.accountId);
     let requestContextId:string|undefined;
     if(command.payload.requestContextId!==undefined){requestContextId=text(command.payload,'requestContextId',200);if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');this.getRequestPreparation(thread.id,requestContextId);}
-    else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,agentText,{modelId,thinkingLevel,accountId:binding.accountId})).requestId;
+    else if(this.requestContextEnabled())requestContextId=(await this.prepareRequestContext(thread.id,agentText,{modelId,thinkingLevel,accountId:binding.accountId},halted)).requestId;
     if(requestContextId){this.assertNoOtherRun(thread.id);current=this.thread(thread.id);this.assertBinding(current,providerId,binding);}
     // M18: resolve the cached report for this thread's owner; only ready jobs
     // may be quoted, in report order, as a stored reference on the message.
@@ -1236,7 +1246,7 @@ export class Service {
     const receipt = this.store.command(command, () => {
       this.assertBinding(this.thread(thread.id),providerId,binding);
       this.assertCanSwitch(this.thread(thread.id),modelId,binding.accountId);
-      const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel,binding.accountId):null;
+      const before=requestContextId?this.requestBasis(this.thread(thread.id),modelId,thinkingLevel,binding.accountId,halted):null;
       if(requestContextId)rollbackClaim=this.requestCustody.claim(requestContextId,command.id,agentText,before!);
       const acceptedAttachments: ResourceGrant[] = [];
       if (attachmentIds !== undefined) {
@@ -1248,13 +1258,15 @@ export class Service {
           acceptedAttachments.push(grant);
         }
       }
+      const latest = this.thread(thread.id), restart = halted && latest.status === thread.status && latest.epoch === thread.epoch;
+      if (restart) { this.assertCanRestart(latest); this.withdrawApprovals(latest); this.reopenInputs(latest); }
       const messageAttachments: MessageAttachment[] = acceptedAttachments.map(grant => ({ id: grant.id, label: grant.label, writable: grant.writable }));
       const sourceFields = ciStored ? {ciFailure: ciStored} : {};
       const message: Message = { id: randomUUID(), threadId: thread.id, role: "user", content, createdAt: now(), runId: current.runId, ...(from ? { from } : {}), ...(messageAttachments.length ? { attachments: messageAttachments } : {}), ...(skills ? { skills: skills.names } : {}), ...sourceFields };
       const input: Outbox = { id: command.id, threadId: thread.id, content: agentText, status: "persisted", runId: null,messageId:message.id,...(attachmentIds !== undefined ? { attachmentIds } : {}),...(requestContextId?{requestContextId}:{}), ...sourceFields };
       for (const grant of acceptedAttachments) this.store.put('resource', grant.id, thread.id, { ...grant, consumedByInputId: command.id });
       this.store.put("message", message.id, thread.id, message); this.enqueueInput(input);
-      this.store.put("thread", thread.id, thread.id, { ...current, ...(current.presentation?.settled ? { presentation: { ...current.presentation, settled: undefined } } : {}), accountId:binding.accountId,modelId, thinkingLevel, error: null, ...(["completed", "failed"].includes(current.status) ? { status: "ready" } : {}), updatedAt: now(), ...(["New thread", "Side question"].includes(current.title) ? { title: normalizeThreadTitle(content).slice(0, 65).trimEnd() || "New thread" } : {}) });
+      this.store.put("thread", thread.id, thread.id, { ...current, ...(current.presentation?.settled ? { presentation: { ...current.presentation, settled: undefined } } : {}), accountId:binding.accountId,modelId, thinkingLevel, error: null, ...(restart ? { status: this.hasGate(thread.id) ? "awaiting_input" : "ready" } : ["completed", "failed"].includes(current.status) ? { status: "ready" } : {}), updatedAt: now(), ...(["New thread", "Side question"].includes(current.title) ? { title: normalizeThreadTitle(content).slice(0, 65).trimEnd() || "New thread" } : {}) });
       if(before)rollbackAdmission=this.requestCustody.advanceAdmission(before,this.requestBasis(this.thread(thread.id),modelId,thinkingLevel));
       return { messageId: message.id, inputId: input.id };
     });
@@ -1266,6 +1278,28 @@ export class Service {
       const accepted = this.store.receipt(command); if (accepted) return accepted;
       if ((rollbackAdmission || rollbackClaim) && !this.store.get('outbox', command.id)) {rollbackAdmission?.(); rollbackClaim?.();}
       throw error;
+    }
+  }
+  /** A new message must not run past an action nobody has checked, nor past approved work that only Resume starts again. */
+  private assertCanRestart(thread: Thread): void {
+    const operations = this.store.all<Operation>("operation", thread.id);
+    if (operations.some(o => o.status === "unknown" || o.status === "running")) throw new HarnessError("RECONCILIATION_REQUIRED", "An action may have run before the agent stopped. Check it in this chat, then send again.");
+    if (thread.status === "interrupted" && operations.some(o => o.approved && o.status === "prepared")) throw new HarnessError("RESUME_REQUIRED", "Approved work is waiting in this chat. Resume it before sending more work");
+  }
+  /** The person stopped this work, so what was approved but never ran needs a new decision. */
+  private withdrawApprovals(thread: Thread): void {
+    for (const op of this.store.all<Operation>("operation", thread.id).filter(o => o.approved && o.status === "prepared")) {
+      const review = { ...op, approved: false };
+      this.store.put("operation", op.id, thread.id, review); this.operationData(review);
+    }
+  }
+  /** What the stopped run already read is in its session; what it did not read is sent first, in its old order. */
+  private reopenInputs(thread: Thread): void {
+    for (const input of this.store.all<Outbox>("outbox", thread.id).filter(i => i.status !== "handled")) {
+      if (input.requestContextId) this.requestCustody.release(input.requestContextId, 'cancelled');
+      // Another chat may still wait for the answer to what was read.
+      const read = Boolean(input.enteredRuntime && thread.sessionPath), owed = read && this.store.get("threadReply", input.id) !== null;
+      this.store.put("outbox", input.id, thread.id, { ...input, requestContextId: undefined, ...(read && !owed ? { status: "handled" } : { status: "persisted", runId: null }), ...(owed ? { content: unfinishedInput(input.id) } : {}) });
     }
   }
   private async resume(command: HostCommand, thread: Thread) {
@@ -1292,7 +1326,7 @@ export class Service {
       const current = this.thread(thread.id);
       this.assertBinding(current,providerId,binding);
       if (current.epoch !== thread.epoch || current.runId !== thread.runId || current.status !== thread.status) throw new HarnessError("CANCELLED_RUN", "Thread authority changed while preparing resume");
-      for (const input of this.store.all<Outbox>("outbox", thread.id).filter(i => i.status !== "handled")) {if(input.requestContextId)this.requestCustody.release(input.requestContextId,'cancelled');this.store.put("outbox", input.id, thread.id, { ...input, requestContextId:undefined, status: "persisted", content: history.includes(input.id) ? "Continue the unfinished handling of previously delivered input " + input.id + ". Do not repeat completed operations; inspect their receipts first." : input.content });}
+      for (const input of this.store.all<Outbox>("outbox", thread.id).filter(i => i.status !== "handled")) {if(input.requestContextId)this.requestCustody.release(input.requestContextId,'cancelled');this.store.put("outbox", input.id, thread.id, { ...input, requestContextId:undefined, status: "persisted", content: history.includes(input.id) ? unfinishedInput(input.id) : input.content });}
       if (!this.store.all<Outbox>("outbox", thread.id).some(i => i.status === "persisted")) this.store.put("outbox", command.id, thread.id, { id: command.id, threadId: thread.id, content: "Resume this task from saved state and evidence.", status: "persisted", runId: null });
       this.store.put("thread", thread.id, thread.id, { ...thread,accountId:binding.accountId, modelId,thinkingLevel,status: this.hasGate(thread.id) ? "awaiting_input" : "ready", updatedAt: now(), error: null }); return { resumed: true };
     }); this.background(this.deliverOutbox(thread.id)); if (recovered) this.dispatchApprovedPrepared(thread.id); return receipt;
@@ -1972,7 +2006,9 @@ export class Service {
   // instead of letting a failed admission mark them 'failed'.
   private dispatchApprovedPrepared(threadId: string): void {
     const thread = this.store.get<Thread>("thread", threadId);
-    if (!thread || thread.mode === "plan" || ["stopped", "interrupted"].includes(thread.status) || this.store.get("archivedThread", threadId) || this.hasGate(threadId) || this.effects.admissionsDisabled()) return;
+    // Shortening a stopped chat shows it as working for a while; it is still stopped.
+    const before = thread?.runId ? this.store.get<{ previousStatus?: string }>("runtimeIntent", thread.runId)?.previousStatus : undefined;
+    if (!thread || thread.mode === "plan" || [thread.status, before].some(status => status === "stopped" || status === "interrupted") || this.store.get("archivedThread", threadId) || this.hasGate(threadId) || this.effects.admissionsDisabled()) return;
     for (const op of this.store.all<Operation>("operation", threadId).filter(o => o.approved && o.status === "prepared" && o.kind!=='workspace.managed-child.allocate' && o.kind!=='verification.run')) this.background(this.dispatchOperation(op.id));
   }
   async dispatchOperation(id: string): Promise<unknown> {

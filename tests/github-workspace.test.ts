@@ -54,6 +54,13 @@ it('keeps device authorization tokens private and requires a Gen V1 credential b
  const flow=await auth.start();expect(JSON.stringify(flow)).not.toContain('private-device-code');expect(await auth.poll(flow.id)).toEqual({status:'pending'});expect(request).toHaveBeenCalledTimes(1);
  now+=5001;const result=await auth.poll(flow.id);expect(result).toEqual({status:'authenticated',login:'fixture-user'});expect(JSON.stringify(result)).not.toContain('private-profile-token');expect(await readFile(join(root,'github','credentials.json'),'utf8')).not.toContain('private-profile-token');expect(await new GitHubAuth(root,fetch,codec).token()).toBe('private-profile-token');
 });
+it('says that a project without a GitHub repository has none, and keeps other Git failures',async()=>{
+ const git=vi.fn(async()=>{throw new HarnessError('GIT_ERROR','Git operation did not complete.',{exitCode:2,timedOut:false});});
+ const github=new GitHubTools({store:{dataDir:tmpdir()},binding:async()=>({path:'x'}),git} as unknown as ConstructorParameters<typeof GitHubTools>[0],{} as ConstructorParameters<typeof GitHubTools>[1]);
+ await expect(github.repo('project')).rejects.toMatchObject({code:'GITHUB_REMOTE_REQUIRED',message:expect.stringContaining('no GitHub repository')});
+ git.mockRejectedValueOnce(new HarnessError('GIT_ERROR','Git operation did not complete.',{exitCode:null,timedOut:true}));
+ await expect(github.repo('project')).rejects.toMatchObject({code:'GIT_ERROR'});
+});
 it('refuses to create a PR when the GitHub branch differs from the reviewed local commit',async()=>{
  const{github,run,status}=await createdPullRequest(async()=>JSON.stringify({headRefOid:'a'.repeat(40)}));run.mockResolvedValueOnce(JSON.stringify({object:{sha:'b'.repeat(40)}}));
  await expect(github.create('project',undefined,{title:'Review',head:status.head,revision:status.revision,push:false})).rejects.toThrow(/GitHub branch/);expect(run.mock.calls[0]).toBeDefined();expect(run).toHaveBeenCalledTimes(1);

@@ -164,3 +164,22 @@ test('ordinary file approvals do not request process execution advice', async ({
   await expect(operation.getByRole('region', { name: 'Execution review', exact: true })).toHaveCount(0);
   expect(value.reads()).toBe(0);
 });
+
+test('an action whose result nobody can see is closed only by the choice of the person', async ({ page }) => {
+  const value = await fixture(page, 'database.transaction'); value.operation.status = 'unknown';
+  const sent: unknown[] = [];
+  await page.route('**/api/commands', route => {
+    const command = route.request().postDataJSON();
+    if (command.type !== 'operation.reconcile') return route.fallback();
+    sent.push(command.payload);
+    return route.fulfill({ json: { commandId: command.id, eventSeq: value.snapshot.seq, result: { status: command.payload.resolution ?? 'unknown', message: 'Nothing was recorded.' } } });
+  });
+  await page.goto('/'); const card = page.locator('[data-operation-id="advice-operation"]');
+  await expect(card.getByRole('button', { name: 'Inspect outcome' })).toBeEnabled();
+  await expect(card.getByRole('button', { name: 'Mark outcome failed' })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Inspect outcome' }).click();
+  await expect(card.getByRole('button', { name: 'Mark outcome cancelled' })).toBeVisible();
+  expect(sent).toEqual([{ operationId: 'advice-operation', revision: 3 }]);
+  await card.getByRole('button', { name: 'Mark outcome failed' }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ operationId: 'advice-operation', revision: 3, resolution: 'failed' });
+});

@@ -10,8 +10,8 @@ const luminance=(hex:string)=>{
 };
 const contrast=(a:string,b:string)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
 const themes={
-  light:{accent:['#3b5bdb','#e9edff'],success:['#06724f','#e2f5ed'],danger:['#c92a3e','#fff0f1'],warning:['#815400','#fff2d2'],category:['#6d3ea2','#f2eaff']},
-  dark:{accent:['#91a7ff','#1b2440'],success:['#2dd4a0','#123329'],danger:['#ff6b7e','#3b2028'],warning:['#ffc247','#3c2c0c'],category:['#d0adff','#302340']},
+  light:{accent:['#0f4fe0','#cfdfff'],success:['#00682a','#b5f5ca'],danger:['#c0001f','#ffd0d5'],warning:['#7a4300','#ffdf8f'],category:['#6a1fd6','#e4d2ff']},
+  dark:{accent:['#4d94ff','#04245f'],success:['#17d964','#003d1a'],danger:['#ff5c6c','#4a0610'],warning:['#ffb000','#452b00'],category:['#b375ff','#2d0a5e']},
 };
 describe('WO-8 fixed semantic colors',()=>{
   for(const [theme,pairs] of Object.entries(themes))it(`${theme} preserves the specified pairs and passes AA for text and meaningful marks`,()=>{
@@ -61,7 +61,7 @@ describe('T14 running semantics stay fixed under a custom accent',()=>{
   // semantic pair must be unaffected.
   tokens['--accent']='#ff0000';
   const resolve=(key:string):string=>tokens[key].startsWith('var(')?resolve(tokens[key].slice(4,-1)):tokens[key];
-  expect(resolve('--accent-fg')).toBe('#3b5bdb');
+  expect(resolve('--accent-fg')).toBe('#0f4fe0');
   expect(resolve('--accent-fg')).not.toBe('#ff0000');
  });
 });
@@ -102,7 +102,7 @@ it('renders catalog Timeline status aliases with fixed theme semantics under cus
     const probe=document.createElement('i');probe.style.color=`var(${statuses[index][1]})`;document.body.append(probe);const expected=getComputedStyle(probe).color;probe.remove();
     return {label:row.querySelector('small')?.textContent,title:row.querySelector('strong')?.textContent,color:getComputedStyle(row.querySelector('.timeline-dot')!).backgroundColor,expected};
    }),statuses);
-   expect(result.map(row=>[row.label,row.title])).toEqual(statuses.map(([status])=>[status[0].toUpperCase()+status.slice(1).replaceAll('_',' '),'Supplied '+status]));
+   expect(result.map(row=>[row.label,row.title])).toEqual(statuses.map(([status])=>[status[0].toUpperCase()+status.slice(1).replace(/[-_]/g,' '),'Supplied '+status]));
    expect(result.map(row=>row.color),`${theme} accent=${accent}`).toEqual(result.map(row=>row.expected));
   }
  }finally{await browser.close();}

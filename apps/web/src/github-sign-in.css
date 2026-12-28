@@ -1,5 +1,6 @@
 .github-sign-in{display:grid;gap:10px;min-width:0;padding:0;line-height:1.5;font-size:13px;overflow-wrap:anywhere}
 .github-sign-in p{margin:0;max-width:65ch}
+.github-sign-in p.error-text,.panel-empty .github-sign-in p.error-text{color:var(--danger)}
 .github-sign-in-actions,.github-device-code{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
 .github-sign-in button{min-height:32px;padding:5px 12px;border:1px solid var(--control-border);border-radius:7px;background:var(--subtle);color:var(--text);font-size:12px;font-weight:500}
 .github-sign-in button:hover:enabled{background:var(--hover)}

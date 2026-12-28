@@ -47,7 +47,7 @@ describe("trust settings UI guards (#3782 T05)", () => {
 		}],
 	});
 
-	it("keeps the unsaved-changes modal open and shows validation errors when modal Save rules has invalid patterns", async () => {
+	it("closes the unsaved-changes modal and shows validation errors in the same scope when modal Save rules has invalid patterns", async () => {
 		const page: Page = await afpBrowser.open();
 		const editor = page.locator('[data-setting-id="agent-file-deny-rules"]');
 		await browserExpect(editor).toHaveValue(".env");
@@ -59,8 +59,9 @@ describe("trust settings UI guards (#3782 T05)", () => {
 		await browserExpect(page.getByRole("dialog", { name: "Unsaved rule changes" })).toBeVisible();
 
 		await page.getByRole("dialog").getByRole("button", { name: "Save rules" }).click();
-		await browserExpect(page.getByRole("dialog", { name: "Unsaved rule changes" })).toBeVisible();
+		await browserExpect(page.getByRole("dialog", { name: "Unsaved rule changes" })).toHaveCount(0);
 		await browserExpect(page.locator("#afp-errors")).toBeVisible();
+		await browserExpect(editor).toHaveValue("!not-allowed");
 		expect(await page.evaluate(() => (window as unknown as { puts: unknown[] }).puts)).toEqual([]);
 	});
 
@@ -78,6 +79,6 @@ describe("trust settings UI guards (#3782 T05)", () => {
 
 		await page.getByRole("dialog").getByRole("button", { name: "Save rules" }).click();
 		await expect.poll(() => page.evaluate(() => (window as unknown as { puts: unknown[] }).puts.length)).toBe(1);
-		await browserExpect(page.locator(".afp-status")).toHaveText("Project policy unavailable.");
+		await browserExpect(page.locator(".afp .error-text")).toHaveText("Project policy unavailable.");
 	});
 });

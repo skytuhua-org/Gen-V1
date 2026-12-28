@@ -24,9 +24,7 @@ export const formatTime=(value:string,preferences:UiPreferences)=>new Date(value
 const summary=(checkpoint:FileCheckpoint,preferences:UiPreferences)=>[checkpoint.capturedCount===1?'':plural(checkpoint.capturedCount,'file'),checkpoint.excludedCount?`${checkpoint.excludedCount} not saved`:'',checkpoint.retention==='AVAILABLE'?'':checkpoint.retention==='EXPIRED'?'Expired':'Missing content',formatTime(checkpoint.createdAt,preferences)].filter(Boolean).join(' · ');
 const statusNote=(status:string)=>status==='missing'?'Not in your files now':status==='binary'?'Binary file, no preview':status==='too_large'?'Too large to preview':status==='unreadable'?'Could not be read':'No preview available';
 export function CheckpointDiff({diff,annotate=false}:{diff:string;annotate?:boolean}){
-  const all=splitDiffLines(diff),firstHunk=all.findIndex(line=>line.text.startsWith('@@'));
-  const headerEnd=firstHunk===-1?Math.min(2,all.length):firstHunk;
-  const lines=all.filter(({text},index)=>index>=headerEnd||!(text.startsWith('--- ')||text.startsWith('+++ ')));
+  const lines=splitDiffLines(diff).filter(line=>line.kind!=='header');
   if(!lines.some(line=>line.text.trim()))return <pre className="unified-diff"><span data-kind="context">No differences.</span></pre>;
   const annotation=annotate?annotateUnified(lines.map(line=>line.text).join('\n'),{hideWhitespace:false}):null;
   return <pre className="unified-diff">{lines.map((line,index)=>{

@@ -6,7 +6,7 @@ const flushFrames = (page: Page) => page.evaluate(() => new Promise<void>(resolv
 test('accepted cell values reveal with the change highlight and sweep follows declared rows without replay', async ({ page }) => {
   const initial = taskFixture(migrationTableSpec, { rows: [{ id: 'one', name: 'Ada', workspace_id: null }, { id: 'two', name: 'Lin', workspace_id: null }], projects: [], changes: { rows: [] } });
   const fixture = await serveTaskFixture(page, initial); await page.goto('/');
-  await expect(page.locator('tr[data-row-id=one] td[data-column-key=workspace_id]')).toHaveText('NULL');
+  await expect(page.locator('tr[data-row-id=one] td[data-column-key=workspace_id]')).toHaveText('—');
   fixture.setInput('rows', [{ id: 'one', name: 'Ada', workspace_id: 'studio' }, { id: 'two', name: 'Lin', workspace_id: null }]);
   fixture.setInput('changes', { revision: 1, activeRowId: 'one', rows: [{ id: 'one', cells: [{ key: 'workspace_id', status: 'updated', before: null }] }] }); await fixture.publish();
   const cell = page.locator('tr[data-row-id=one] td[data-column-key=workspace_id]'); await expect(cell).toContainText('studio');

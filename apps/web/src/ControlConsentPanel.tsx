@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { MousePointerClick } from 'lucide-react';
 import { z } from 'zod';
 import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
 import { command, getJson, postJson } from './api';
@@ -13,10 +14,29 @@ import { nextRequest } from './request-sequence';
  * data — capture never implies secrets are hidden (S05). */
 
 const MODE_LABEL: Record<string, string> = {
-  FRESH_VERIFICATION_BROWSER: 'Fresh verification browser',
-  CONSENTED_EXISTING_TAB: 'Consented existing tab',
-  SELECTED_DESKTOP_APPLICATION: 'Selected desktop application',
+  FRESH_VERIFICATION_BROWSER: 'a new, empty browser',
+  CONSENTED_EXISTING_TAB: 'a tab you have open',
+  SELECTED_DESKTOP_APPLICATION: 'one app on your desktop',
 };
+const ACTION_LABEL: Record<string, string> = { CLICK: 'click', TYPE: 'type', KEYPRESS: 'press keys', UPLOAD: 'upload files', DOWNLOAD: 'download files', NAVIGATE: 'open other pages' };
+const placeOf = (mode: string) => MODE_LABEL[mode] ?? mode;
+/** An empty list of sites is no limit for a browser. */
+const sitesOf = (mode: string, origins: readonly string[]) => origins.length ? origins.join(', ') : mode === 'SELECTED_DESKTOP_APPLICATION' ? undefined : 'any website';
+const allowed = (observe: boolean, operations: readonly string[]) => [...(observe ? ['see the screen'] : []), ...operations.map(item => ACTION_LABEL[item] ?? item)].join(', ') || 'nothing yet';
+const timeLeft = (milliseconds: number) => { const seconds = Math.max(0, Math.ceil(milliseconds / 1000)); return seconds > 90 ? `${Math.ceil(seconds / 60)} minutes` : `${seconds} seconds`; };
+
+/** The same row as every other decision: what it is, what it may do, and the answer. */
+function ControlRow({ title, state, lines, children, more, note, live }: { title: string; state: string; lines: string[]; children?: ReactNode; more?: ReactNode; note?: { text: string; alert: boolean } | null; live?: boolean }) {
+  return <section className="decision is-open control-consent-panel" aria-label="Browser and desktop control" role={live ? 'status' : undefined}>
+    <div className="decision-row">
+      <span className="decision-icon" aria-hidden="true"><MousePointerClick/></span>
+      <div className="decision-title"><strong>{title}</strong> <span className="muted">{state}</span>{lines.map(line => <p key={line}>{line}</p>)}</div>
+      <div className="decision-actions">{children}</div>
+    </div>
+    {more}
+    {note && <p className={note.alert ? 'error-text' : 'muted'} role={note.alert ? 'alert' : 'status'}>{note.text}</p>}
+  </section>;
+}
 
 const checked = <S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> => {
   const parsed = schema.safeParse(value);
@@ -60,21 +80,17 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
     setTargetState(null);
     setSelected(null);
   }, [consentId]);
+  // A message belongs to the state it was about.
+  const state = model?.state;
+  useEffect(() => { setNote(null); }, [state, consentId]);
   // The indicator exists only while control is live or consent is pending;
   // an untouched capability stays silent rather than claiming activity.
   if (!model || (model.state === 'unavailable' && !model.pendingConsent)) return null;
   if (model.state === 'unavailable') {
-    return (
-      <section className="control-consent-panel" aria-label="Browser and desktop control">
-        <header><span className="control-consent-title">Browser and desktop control</span><span className="control-consent-state">Unavailable</span></header>
-        <p>No live control is active{model.reason ? `: ${model.reason}` : ''}.</p>
-        <ul className="control-consent-modes">
-          {model.modes.map(mode => <li key={mode.mode}>{MODE_LABEL[mode.mode] ?? mode.mode}: unavailable{mode.reason ? ` (${mode.reason})` : ''}</li>)}
-        </ul>
-        <p>Observe lets the agent see your screen. Interact lets it click and type. Neither is on yet. Screenshots can include private data and are not automatically redacted.</p>
-        <button type="button" disabled>Stop</button>
-      </section>
-    );
+    return <ControlRow title="Browser and desktop control" state="Unavailable" lines={[
+      `Nothing is being controlled${model.reason ? `: ${model.reason}` : ''}.`,
+      ...model.modes.map(mode => `${placeOf(mode.mode).replace(/^./, first => first.toUpperCase())}: not available${mode.reason ? ` (${mode.reason})` : ''}`),
+    ]}><button type="button" className="secondary" disabled>Stop</button></ControlRow>;
   }
   const refresh = () => void load(lifecycle);
   if (model.state === 'consent' && model.pendingConsent) {
@@ -111,35 +127,23 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
         .catch(cause => { if (owns(mutationSeq, request)) { setNote(failureMessage(cause, 'The consent could not be declined.')); refresh(); } })
         .finally(() => { if (!lifecycle.disposed) setBusy(false); });
     };
-    return (
-      <section className="control-consent-panel" aria-label="Browser and desktop control">
-        <header><span className="control-consent-title">Browser and desktop control</span><span className="control-consent-state">Needs permission</span></header>
-        <p>{MODE_LABEL[pending.mode] ?? pending.mode}</p>
-        <p>Observe: {pending.requestedObserve ? 'requested' : 'not requested'} · Interact: {pending.requestedOperations.length ? pending.requestedOperations.join(', ') : 'not requested'} · Expires 10 minutes after approval.</p>
-        {pending.allowedOrigins.length > 0 && <p>Origins: {pending.allowedOrigins.join(', ')}</p>}
-        <p><button type="button" onClick={loadTargets} disabled={busy}>{visibleTargets !== null ? 'Refresh targets' : pending.mode === 'SELECTED_DESKTOP_APPLICATION' ? 'Choose a window…' : 'List targets'}</button></p>
-        {visibleTargets !== null && (
-          <ul className="control-consent-targets">
-            {visibleTargets.map((candidate, index) => (
-              <li key={candidate.target.creationIdentity}>
-                <label>
-                  <input type="radio" name="control-target" checked={selected === index} onChange={() => setSelected(index)} />
-                  {candidate.title ?? candidate.target.creationIdentity}
-                </label>
-              </li>
-            ))}
-          </ul>
-        )}
-        {note && <p role={note.alert ? 'alert' : 'status'}>{note.text}</p>}
-        <p>Screenshots can include private data and are not automatically redacted.</p>
-        <p>
-          <button type="button" onClick={approve} disabled={busy || selected === null}>Approve</button>
-          <button type="button" onClick={decline} disabled={busy}>Decline</button>
-        </p>
-      </section>
-    );
+    return <ControlRow title={`Let the agent use ${placeOf(pending.mode)}?`} state="Needs you" note={note} lines={[
+      `It may: ${allowed(pending.requestedObserve, pending.requestedOperations)}`,
+      `Where: ${sitesOf(pending.mode, pending.allowedOrigins) ?? 'only what you choose here'}`,
+      'How long: 10 minutes after you allow it',
+      'Pictures of the screen can show private things. Nothing is hidden automatically.',
+    ]} more={visibleTargets !== null && visibleTargets.length > 0 && <div className="control-consent-targets" role="radiogroup" aria-label="What the agent may use">
+      {visibleTargets.map((candidate, index) => <label key={candidate.target.creationIdentity} className="check-field">
+        <input type="radio" name="control-target" checked={selected === index} onChange={() => setSelected(index)} />
+        {candidate.title ?? candidate.target.creationIdentity}
+      </label>)}
+    </div>}>
+      <button type="button" className="quiet" onClick={decline} disabled={busy}>Decline</button>
+      <button type="button" className="secondary" onClick={loadTargets} disabled={busy}>{visibleTargets !== null ? 'Refresh list' : pending.mode === 'SELECTED_DESKTOP_APPLICATION' ? 'Choose a window' : 'Choose a tab'}</button>
+      <button type="button" className="primary" onClick={approve} disabled={busy || selected === null}>Approve</button>
+    </ControlRow>;
   }
-  const grant = model.activeGrant!;
+  const grant = model.activeGrant!, sites = sitesOf(grant.mode, grant.allowedOrigins);
   // Independent Stop (S04/U01): revokes the grant through the host command
   // path; only this thread's own control connection is closed (G03).
   const stop = () => {
@@ -159,14 +163,13 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
       .catch(cause => { if (owns(captureSeq, request)) setNote(failureMessage(cause, 'The capture failed.')); })
       .finally(() => { if (!lifecycle.disposed) { setBusy(false); refresh(); } });
   };
-  return (
-    <section className="control-consent-panel" aria-label="Browser and desktop control" role="status">
-      <header><span className="control-consent-title">Controlled {grant.target.kind === 'BROWSER_TAB' ? 'tab' : 'application'}</span><span className="control-consent-state">Active</span></header>
-      <p>{MODE_LABEL[grant.mode] ?? grant.mode} · Observe {grant.capturePermission ? 'allowed' : 'not allowed'} · Interact {grant.permittedOperations.length ? grant.permittedOperations.join(', ') : 'not allowed'}</p>
-      {model.expiryMs !== null && <p>Permission expires in {Math.max(0, Math.ceil(model.expiryMs / 1000))}s{grant.allowedOrigins.length ? ` · Origins: ${grant.allowedOrigins.join(', ')}` : ''}</p>}
-      {grant.capturePermission && <p><button type="button" onClick={captureTarget} disabled={busy}>Capture</button>{capture && <span> saved {capture.artifactRef} (sha256 {capture.sha256.slice(0, 12)}…)</span>}</p>}
-      {note && <p role={note.alert ? 'alert' : 'status'}>{note.text}</p>}
-      <button type="button" onClick={stop} disabled={busy}>Stop</button>
-    </section>
-  );
+  return <ControlRow live title={`The agent can use ${placeOf(grant.mode)}`} state="Active" note={note} lines={[
+    `It may: ${allowed(grant.capturePermission, grant.permittedOperations)}`,
+    ...(sites ? [`Where: ${sites}`] : []),
+    ...(model.expiryMs !== null ? [`How long: ${timeLeft(model.expiryMs)} left`] : []),
+    ...(capture ? [`Picture saved: ${capture.artifactRef}`] : []),
+  ]}>
+    {grant.capturePermission && <button type="button" className="quiet" onClick={captureTarget} disabled={busy}>Take a picture</button>}
+    <button type="button" className="secondary" onClick={stop} disabled={busy}>Stop</button>
+  </ControlRow>;
 }

@@ -68,3 +68,22 @@ it('keeps arrow navigation, Escape dismissal and Enter selection working', async
   await browserExpect(trigger).toHaveAttribute('aria-expanded', 'false');
   await page.close();
 });
+
+const openShared = bundledAssetPageFixture(`import { createRoot } from 'react-dom/client';
+import { useRef, useState } from 'react';
+import { ActionMenu } from './packages/ui-shell/ActionMenu';
+function App() {
+  const [open, setOpen] = useState(false), trigger = useRef(null);
+  return <ActionMenu label="File actions" anchorRef={trigger} open={open} onOpenChange={setOpen} items={[{ id: 'a', label: 'Alpha', onSelect: () => { document.title = trigger.current?.tagName; } }]} />;
+}
+createRoot(document.getElementById('root')!).render(<App />);
+`, {launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {}});
+
+it('opens at its own trigger when that trigger is shared through anchorRef', async () => {
+  const page = await openShared();
+  await page.getByRole('button', { name: 'File actions' }).click();
+  await page.getByRole('menuitem', { name: 'Alpha' }).click();
+  await browserExpect(page).toHaveTitle('BUTTON');
+  await browserExpect(page.getByRole('button', { name: 'File actions' })).toBeFocused();
+  await page.close();
+});

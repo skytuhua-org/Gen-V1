@@ -8,6 +8,7 @@ import {parseAgentFilePolicyRules,AGENT_FILE_POLICY_DEFAULTS,agentFilePolicyResp
 import './agent-file-protection.css';
 import { nextRequest } from './request-sequence';
 import { messageOf } from '../../../packages/ui-shell/format-utils';
+import { useSettingsDraft } from './settings-drafts';
 
 type PolicyState = AgentFilePolicyResponse;
 interface ScopeOption {id:string;label:string}
@@ -26,6 +27,8 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
   const [errors,setErrors]=useState<{line:number;message:string}[]>([]);
   const [conflict,setConflict]=useState(false);
   const [status,setStatus]=useState('');
+  const [problem,setProblem]=useState('');
+  const [loaded,setLoaded]=useState(false);
   const [pendingScope,setPendingScope]=useState<string|null>(null);
   const [working,setWorking]=useState(false);
   const field=useRef<HTMLTextAreaElement>(null);
@@ -33,8 +36,9 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
   const requestAbort=useRef<AbortController|null>(null);
   const mounted=useRef(true);
   const dirty=draft!==baseline;
+  useSettingsDraft(dirty);
 
-  const apply=(target:string,next:PolicyState)=>{setScope(target);setPolicy(next);const text=next.rules.join('\n');setDraft(text);setBaseline(text);setErrors([]);setConflict(false);};
+  const apply=(target:string,next:PolicyState)=>{setScope(target);setPolicy(next);const text=next.rules.join('\n');setDraft(text);setBaseline(text);setErrors([]);setConflict(false);setStatus('');setProblem('');setLoaded(true);};
   const active=(request:number)=>mounted.current&&request===requestSeq.current;
   const open=async(target:string)=>{
     const {request,signal}=nextRequest(requestSeq,requestAbort);
@@ -45,26 +49,25 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
     apply(target,next);
     return true;
   };
-  const choose=(target:string)=>{if(dirty)setPendingScope(target);else void open(target).catch(cause=>setStatus(messageOf(cause)));};
+  const choose=(target:string)=>{if(dirty)setPendingScope(target);else void open(target).catch(cause=>setProblem(messageOf(cause)));};
+  const load=()=>{setProblem('');void open('global').catch(cause=>setProblem(messageOf(cause)));};
 
   useEffect(()=>{
     mounted.current=true;
     return()=>{mounted.current=false;requestSeq.current+=1;requestAbort.current?.abort();};
   },[]);
 
-  useEffect(()=>{
-    void open('global').catch(cause=>setStatus(messageOf(cause)));
-  },[]);
+  useEffect(load,[]);
 
   const save=async(rulesText:string)=>{
     const {request,signal}=nextRequest(requestSeq,requestAbort),target=scope,baseRevision=policy.revision;
-    setWorking(true);setStatus('');setConflict(false);
+    setWorking(true);setStatus('');setProblem('');setConflict(false);
     try{
       const response=await settingsOperation(()=>putPolicy(target,baseRevision,rulesText,signal));
       if(!response.ok){
         const failure=await response.json().catch(()=>({})) as {error?:{code?:string;message?:string}};
         if(!active(request))return false;
-        if(failure.error?.code==='AGENT_FILE_POLICY_CHANGED'){setConflict(true);setStatus('These rules were changed in another window. Review the latest version before saving.');return false;}
+        if(failure.error?.code==='AGENT_FILE_POLICY_CHANGED'){setConflict(true);return false;}
         throw new Error(failure.error?.message??'The rules could not be saved.');
       }
       const saved=checkedResponse(agentFilePolicySaveResponseSchema,await read<unknown>(response),'The agent file policy save response is invalid.');
@@ -75,23 +78,24 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
       if(target==='global')setGlobalRules(rules);
       setStatus('Rules saved.');
       return true;
-    }catch(cause){if(active(request))setStatus(messageOf(cause));return false;}
+    }catch(cause){if(active(request))setProblem(messageOf(cause));return false;}
     finally{if(active(request))setWorking(false);}
   };
   const validDraft=()=>{
     const parsed=parseAgentFilePolicyRules(draft);
-    if(parsed.errors.length){setErrors(parsed.errors);field.current?.focus();setStatus('Some rules need attention before saving.');return false;}
+    if(parsed.errors.length){setErrors(parsed.errors);field.current?.focus();return false;}
     return true;
   };
   const submit=()=>{if(validDraft())void save(draft);};
-  const discard=()=>{setDraft(baseline);setErrors([]);setConflict(false);setStatus('');};
-  const reload=()=>{setWorking(true);void open(scope).then(opened=>{if(opened)setStatus('Latest rules loaded.');}).catch(cause=>{if(mounted.current)setStatus(messageOf(cause));}).finally(()=>{if(mounted.current)setWorking(false);});};
+  const discard=()=>{setDraft(baseline);setErrors([]);setConflict(false);setStatus('');setProblem('');};
+  const reload=()=>{setWorking(true);void open(scope).then(opened=>{if(opened)setStatus('Latest rules loaded.');}).catch(cause=>{if(mounted.current)setProblem(messageOf(cause));}).finally(()=>{if(mounted.current)setWorking(false);});};
 
+  if(!loaded&&problem)return <section className="afp" aria-label="Protected files"><p role="alert" className="error-text">The rules could not be loaded. {problem}</p><button type="button" className="secondary" onClick={load}>Try again</button></section>;
   return <section className="afp" aria-label="Protected files">
     <div className="afp-panel" key={scope}>
       <label className="field">Scope<Select aria-label="Rules scope" disabled={busy||working} value={scope} onValueChange={choose} options={scopes.map(({id,label})=>({value:id,label}))}/></label>
       {scope!=='global'&&<div className="afp-inherited"><h3>Inherited from all local projects</h3>{globalRules.length?<ul>{globalRules.map(rule=><li key={rule}><code>{rule}</code></li>)}</ul>:<p className="settings-empty">No default rules.</p>}</div>}
-      <label className="field afp-editor">Deny rules (one pattern per line)<textarea ref={field} data-setting-id="agent-file-deny-rules" aria-describedby="afp-errors afp-hint" aria-invalid={errors.length>0} spellCheck={false} disabled={busy||working} value={draft} onChange={event=>setDraft(event.target.value)} placeholder={'.env\n.env.*\nsecrets/**\n*.pem'}/>
+      <label className="field afp-editor">Deny rules (one pattern per line)<textarea ref={field} data-setting-id="agent-file-deny-rules" aria-describedby="afp-errors afp-hint" aria-invalid={errors.length>0} spellCheck={false} disabled={busy||working||!loaded} value={draft} onChange={event=>{setDraft(event.target.value);setErrors([]);setStatus('');setProblem('');}} placeholder={'.env\n.env.*\nsecrets/**\n*.pem'}/>
       </label>
       {errors.length>0&&<ul id="afp-errors" className="afp-errors" role="alert">{errors.map(error=><li key={error.line}>Line {error.line}: {error.message}</li>)}</ul>}
       <p id="afp-hint" className="afp-footer">The agent can't open these files. Terminal commands still can.</p>
@@ -100,17 +104,18 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
         {conflict?<button type="button" className="secondary" disabled={working} onClick={reload}>Reload</button>:<>
           <button type="button" className="primary" data-setting-id="agent-file-save-rules" disabled={busy||working||!dirty} onClick={submit}>Save rules</button>
           <button type="button" className="secondary" disabled={busy||working||!dirty} onClick={discard}>Discard changes</button>
-          {scope==='global'&&<button type="button" className="quiet" disabled={busy||working} onClick={()=>{const text=AGENT_FILE_POLICY_DEFAULTS.join('\n');setDraft(text);void save(text);}}>Reset defaults</button>}
+          {scope==='global'&&<button type="button" className="quiet" disabled={busy||working||!loaded} onClick={()=>{const text=AGENT_FILE_POLICY_DEFAULTS.join('\n');setDraft(text);void save(text);}}>Reset defaults</button>}
         </>}
       </div>
+      {problem&&<p role="alert" className="error-text">{problem}</p>}
       <p role="status" aria-live="polite" className="afp-status">{status}</p>
     </div>
     {pendingScope&&<Modal open title="Unsaved rule changes" onClose={()=>setPendingScope(null)} className="dialog">
       <p>Save or discard the current rules before switching scope.</p>
       <footer className="dialog-actions">
         <button type="button" className="quiet" onClick={()=>setPendingScope(null)}>Cancel</button>
-        <button type="button" className="secondary" onClick={()=>{const target=pendingScope;setPendingScope(null);discard();void open(target).catch(cause=>setStatus(messageOf(cause)));}}>Discard changes</button>
-        <button type="button" className="primary" onClick={()=>{if(!validDraft())return;const target=pendingScope;setPendingScope(null);void save(draft).then(saved=>{if(saved)return open(target);}).catch(cause=>{if(mounted.current)setStatus(messageOf(cause));});}}>Save rules</button>
+        <button type="button" className="secondary" onClick={()=>{const target=pendingScope;setPendingScope(null);discard();void open(target).catch(cause=>setProblem(messageOf(cause)));}}>Discard changes</button>
+        <button type="button" className="primary" onClick={()=>{const target=pendingScope;setPendingScope(null);if(!validDraft())return;void save(draft).then(saved=>{if(saved)return open(target);}).catch(cause=>{if(mounted.current)setProblem(messageOf(cause));});}}>Save rules</button>
       </footer>
     </Modal>}
   </section>;

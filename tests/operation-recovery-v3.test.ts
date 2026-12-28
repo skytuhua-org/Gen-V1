@@ -149,6 +149,55 @@ it('reconciles a dispatched operation to unknown and gates resume until disposit
   await x.resume();
 });
 
+it.each(['restart', 'answer', 'another approval', 'shortening'] as const)('asks again for approved work from before a Stop: %s', async trigger => {
+  const x = await setup(), get = (id: string) => x.store.get<Operation>('operation', id)!, settle = () => new Promise(done => setTimeout(done, 100));
+  const approve = (op: Operation) => x.send('operation.approve', { operationId: op.id, revision: op.revision }, x.threadId);
+  x.executors['integration.synthetic'] = async (op, control) => { x.calls.push(op.id); if (op.description === 'slow') await new Promise((_, reject) => control.signal.addEventListener('abort', () => reject(new Error('stopped')))); return { ok: true }; };
+  const run = x.adapter.runs.at(-1)!, slow = x.seedOp({ approved: false, description: 'slow' }), queued = x.seedOp({ approved: false }), other = x.seedOp({ approved: false });
+  x.adapter.events().onEvent({ ...run, type: 'session', sessionPath: '/session.json' });
+  await approve(slow); await approve(queued);
+  await vi.waitFor(() => expect(x.calls).toEqual([slow.id]));
+  await x.send('run.stop', {}, x.threadId);
+  await vi.waitFor(() => expect(get(slow.id).status).toBe('unknown'));
+  await x.send('operation.reconcile', { operationId: slow.id, resolution: 'cancelled' }, x.threadId);
+  if (trigger === 'shortening') {
+    // The chat only looks as if it worked again: it is still stopped.
+    await x.send('run.compact', {}, x.threadId);
+    expect(x.store.get<Thread>('thread', x.threadId)!.status).toBe('working');
+    await approve(other); await settle();
+    expect(x.calls).toEqual([slow.id]);
+    return;
+  }
+  await x.send('message.send', { content: 'Something else', modelId: 'test/model' }, x.threadId);
+  expect(get(queued.id)).toMatchObject({ status: 'prepared', approved: false });
+  await vi.waitFor(() => expect(x.adapter.runs.at(-1)!.runId).not.toBe(run.runId));
+  const next = x.adapter.runs.at(-1)!, allowed = trigger === 'another approval' ? [other.id] : [];
+  if (trigger === 'answer') {
+    const asked = await x.service.tool({ name: 'ui_request_input', args: { commandId: 'ask', title: 'Choice', prompt: 'Choose', responseSchema: { type: 'object', properties: { choice: { type: 'string' } } } } }, next) as { requestId: string; revision: number };
+    await x.send('request.respond', { requestId: asked.requestId, revision: asked.revision, response: { choice: 'A' } }, x.threadId);
+  } else if (trigger === 'another approval') await approve(other);
+  await settle(); x.finish(next); await settle();
+  await x.restart(); await settle();
+  expect(x.calls).toEqual([slow.id, ...allowed]);
+  if (trigger !== 'restart') return;
+  await x.send('operation.reject', { operationId: queued.id, revision: queued.revision }, x.threadId);
+  expect(get(queued.id).status).toBe('cancelled');
+});
+
+it('refuses a new message while a crashed action is unchecked or approved work waits for Resume', async () => {
+  const x = await setup(), op = x.seedOp({ status: 'running' }), say = () => x.send('message.send', { content: 'Something else', modelId: 'test/model' }, x.threadId);
+  await x.restart();
+  await expect(say()).rejects.toMatchObject({ code: 'RECONCILIATION_REQUIRED' });
+  expect(x.adapter.runs).toEqual([]);
+  await x.send('operation.reconcile', { operationId: op.id, resolution: 'cancelled' }, x.threadId);
+  const waiting = x.seedOp({ approved: true });
+  await expect(say()).rejects.toMatchObject({ code: 'RESUME_REQUIRED' });
+  expect(x.calls).toEqual([]);
+  x.store.internal('fixture.op', x.threadId, () => x.store.put('operation', waiting.id, x.threadId, { ...waiting, status: 'cancelled' }));
+  await say();
+  await vi.waitFor(() => expect(x.adapter.runs).toHaveLength(1));
+});
+
 it('reports an unobservable outcome when the granted file was replaced, then accepts disposition', async () => {
   const x = await setup(), file = join(x.dir, 'doc.txt'), before = sha256Hex('before');
   writeFileSync(file, 'before');

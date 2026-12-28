@@ -51,7 +51,8 @@ export function LinkPullRequestForm({
               .join(' ') || undefined}
             value={saved.link}
             onChange={event => {
-              onUpdateLink(event.target.value);
+              // A number field ignores maxLength.
+              onUpdateLink(event.target.value.slice(0, 10));
               if (linkError && validateLinkNumber(event.target.value) !== null) onSetLinkError('');
             }}
             onBlur={event => {
@@ -184,6 +185,7 @@ export function ReviewPullRequestModal({
   canWrite,
   reviewMatches,
   hasPending,
+  error,
   onClose,
   onChangeBody,
   onSubmit,
@@ -196,6 +198,7 @@ export function ReviewPullRequestModal({
   canWrite: boolean;
   reviewMatches: boolean;
   hasPending: boolean;
+  error: string;
   onClose: () => void;
   onChangeBody: (value: string) => void;
   onSubmit: () => void;
@@ -229,6 +232,7 @@ export function ReviewPullRequestModal({
               onChange={event => onChangeBody(event.target.value)}
             />
           </label>
+          {error && <p role="alert" className="error-text">{error}</p>}
           <div className="dialog-actions">
             <button type="button" disabled={busy} onClick={onClose}>
               Cancel
@@ -236,7 +240,7 @@ export function ReviewPullRequestModal({
             <button
               type="submit"
               className="primary"
-              disabled={busy || !ready || !canWrite || !currentDetails.canReview || !reviewMatches || hasPending}
+              disabled={busy || !ready || !canWrite || !currentDetails.canReview || !reviewMatches || hasPending || (reviewEvent !== 'APPROVE' && !review.body.trim())}
             >
               {reviewEvent === 'APPROVE'
                 ? 'Approve'

@@ -112,7 +112,7 @@ export function CiCheckLogDisclosure({checkName,checkState,detailsUrl,repo,failu
 const jobDisabledReason=(job:CiFailedJob)=>job.logState==='ready'?'':job.logState==='unavailable'?'GitHub no longer has this log.':job.logState==='too-large'?'This log is too large to preview.':'This check does not publish a GitHub Actions log.';
 const defaultInstruction=(number:number,jobs:CiFailedJob[])=>`Fix the failing CI on PR #${number}: ${jobs.filter(job=>job.logState==='ready').map(job=>job.checkName).join(', ')}. Use the attached logs. Find the cause, make the smallest fix in this working copy, run the relevant checks locally, and tell me what you changed. Don't push unless I ask.`;
 
-function CiFixSheet({report,threadId,prStale,staleText,close,refresh}: {report:CiFailureReport;threadId:string;prStale:boolean;staleText:string;close:(focus:boolean)=>void;refresh:()=>void}){
+function CiFixSheet({report,threadId,chatTitle,prStale,staleText,close,refresh}: {report:CiFailureReport;threadId:string;chatTitle?:string;prStale:boolean;staleText:string;close:(focus:boolean)=>void;refresh:()=>void}){
  const[checked,setChecked]=useState<Set<string>>(()=>new Set(report.jobs.filter(job=>job.logState==='ready').map(job=>job.id)));
  const[text,setText]=useState(()=>defaultInstruction(report.number,report.jobs));
  const[sending,setSending]=useState(false),[sent,setSent]=useState(false),[error,setError]=useState<''|'expired'|string>(''),first=useRef<HTMLInputElement|null>(null),timer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -128,7 +128,7 @@ function CiFixSheet({report,threadId,prStale,staleText,close,refresh}: {report:C
  };
  const shown=report.jobs.slice(0,6);
  return<div className="pr-fix-sheet" onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();close(false);}if(event.key==='Enter'&&(event.ctrlKey||event.metaKey)){event.preventDefault();send();}}}>
-  <strong className="pr-fix-title">Send failing checks to the agent</strong>
+  <strong className="pr-fix-title">Send failing checks to {chatTitle?`“${chatTitle}”`:'the agent'}</strong>
   <div className="pr-fix-jobs">{shown.map((job,index)=>{
    const reason=jobDisabledReason(job);
    return<label key={job.id} className="pr-fix-job"><input ref={index===0?first:undefined} type="checkbox" checked={checked.has(job.id)} disabled={!!reason||sending} onChange={event=>setChecked(current=>{const next=new Set(current);if(event.target.checked)next.add(job.id);else next.delete(job.id);return next;})}/><span><strong>{job.workflowName} · {job.checkName}</strong><small className="pr-fix-sub">{reason||job.failedStep||''}</small></span></label>;
@@ -141,16 +141,16 @@ function CiFixSheet({report,threadId,prStale,staleText,close,refresh}: {report:C
 }
 
 /** Checks-head "Fix with agent" launcher + inline sheet + sent status (7.3). */
-export function CiFixSection({hasFailed,threadId,prStale,staleText,failures}:{hasFailed:boolean;threadId:string|undefined;prStale:boolean;staleText:string;failures:ReturnType<typeof useCiFailureReport>}){
+export function CiFixSection({hasFailed,threadId,chatTitle,prStale,staleText,failures}:{hasFailed:boolean;threadId:string|undefined;chatTitle?:string;prStale:boolean;staleText:string;failures:ReturnType<typeof useCiFailureReport>}){
  const[open,setOpen]=useState(false),[sent,setSent]=useState(false),button=useRef<HTMLButtonElement|null>(null);
  useEffect(()=>{if(!sent)return;const timer=setTimeout(()=>setSent(false),6000);return()=>clearTimeout(timer);},[sent]);
  if(!hasFailed)return null;
  if(!threadId)return<small className="pr-fix-note">Open this panel from a thread to send failures to its agent.</small>;
  const report=failures.report;
  return<>
-  <span className="pr-fix-launcher"><button ref={button} type="button" className="primary" disabled={open} onClick={()=>{failures.load();setOpen(true);}}><Wrench size={14} aria-hidden="true"/>Fix with agent</button>{sent&&<small className="pr-fix-sent" role="status">Sent to the thread.</small>}</span>
+  <span className="pr-fix-launcher"><button ref={button} type="button" className="primary" disabled={open} onClick={()=>{failures.load();setOpen(true);}}><Wrench size={14} aria-hidden="true"/>Fix with agent</button>{sent&&<small className="pr-fix-sent" role="status">{chatTitle?`Sent to “${chatTitle}”.`:'Sent to the thread.'}</small>}</span>
   <Collapsible open={open}>
-   {open&&(report?<CiFixSheet report={report} threadId={threadId} prStale={prStale} staleText={staleText} refresh={()=>failures.load(true)} close={focus=>{setOpen(false);if(focus)setSent(true);requestAnimationFrame(()=>button.current?.focus());}}/>:failures.error?<p className="pr-check-log-note" role="status">{failures.error}</p>:<div className="pr-check-log-skeleton" aria-hidden="true"><span/><span/><span/></div>)}
+   {open&&(report?<CiFixSheet report={report} threadId={threadId} chatTitle={chatTitle} prStale={prStale} staleText={staleText} refresh={()=>failures.load(true)} close={focus=>{setOpen(false);if(focus)setSent(true);requestAnimationFrame(()=>button.current?.focus());}}/>:failures.error?<p className="pr-check-log-note" role="status">{failures.error}</p>:<div className="pr-check-log-skeleton" aria-hidden="true"><span/><span/><span/></div>)}
   </Collapsible>
  </>;
 }

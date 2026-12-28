@@ -5,7 +5,7 @@ import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,type 
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
 import {Select} from '../../../packages/ui-shell/Select';
-import {ArchitectureLegend,ArchitectureView} from './ArchitectureView';
+import {ArchitectureView} from './ArchitectureView';
 import './work-objects.css';
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
@@ -37,8 +37,7 @@ function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  return <section className="work-object architecture-canvas" aria-label={data.title??'Architecture schematic'}>
   <Heading title={data.title} caption={`${data.nodes.length} ${data.nodes.length===1?'node':'nodes'} \u00b7 ${data.edges.length} ${data.edges.length===1?'connection':'connections'}`}/>
   {selected&&<div className="architecture-toolbar"><button type="button" className="secondary" aria-pressed={focus} onClick={()=>save({neighborsOnly:!focus})}><Focus size={13}/>Focus neighbors</button></div>}
-  <ArchitectureView data={data} selectedId={selected?.id} dimOthers={focus} onSelect={select}/>
-  {data.nodes.length>0&&<ArchitectureLegend data={data}/>}
+  <ArchitectureView data={data} selectedId={selected?.id} dimOthers={focus} onSelect={(id,cause)=>select(id,cause==='pointer'?'pointer':'keyboard')}/>
   <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="architecture-detail"><div className="architecture-detail-copy"><h4>{selected.label}</h4>{selected.detail&&<p>{selected.detail}</p>}{selected.facts&&<dl>{selected.facts.map((fact,index)=><div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}</div><div className="architecture-connections"><h5 className="architecture-connections-label">Connected nodes</h5>{data.edges.filter(edge=>edge.from===selected.id||edge.to===selected.id).map(edge=>{const outgoing=edge.from===selected.id,node=data.nodes.find(node=>node.id===(outgoing?edge.to:edge.from))!;return <button type="button" key={JSON.stringify([edge.from,edge.to])} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')}><span>{node.label}<small>{edge.label?`${outgoing?'\u2192':'\u2190'} ${edge.label}`:outgoing?'\u2192 outgoing':'\u2190 incoming'}</small></span><ArrowRight size={13}/></button>;})}{!data.edges.some(edge=>edge.from===selected.id||edge.to===selected.id)&&<p>No connections.</p>}</div></div>}</MotionRegion>
   {!data.nodes.length&&<p className="work-object-empty">No nodes.</p>}
   {(canAsk||staleSelection)&&<footer className="work-object-footer">{staleSelection&&<span>Select a node again after the source changed.</span>}{canAsk&&<button type="button" className="primary" disabled={action.busy} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this node'}</button>}</footer>}
@@ -109,7 +108,7 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const range=layout.end>layout.start?layout.end-layout.start:1,tabEntry=layout.rows.some(row=>row.span.id===selected?.id)?selected?.id:layout.rows[0]?.span.id,trackWidth=inline?Math.max(1,viewportWidth-labelWidth):Math.max(360,viewportWidth-220)*zoom;
  const visibleSelected=selected&&layout.rows.some(row=>row.span.id===selected.id)?selected:undefined,hiddenSelected=Boolean(selected&&!visibleSelected);
  const canAsk=Boolean(p.actionId&&(action.busy||(visibleSelected&&saved.sourceRevision===data.revision&&data.spans.some(span=>span.id===visibleSelected.id))));
- const statusNote=p.actionId&&selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':p.actionId&&hiddenSelected?'Selected step hidden by filters.':'';
+ const statusNote=p.actionId&&selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':'';
  return <section className="work-object trace-waterfall" aria-label={data.title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
   <header className="work-object-heading trace-heading">
    {data.title&&data.title!==outer?<h3>{data.title}</h3>:<span/>}

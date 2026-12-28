@@ -11,22 +11,22 @@ createRoot(document.getElementById('root')).render(<IntegrationSettings/>);`;
 
 describe('integration settings error recovery', () => {
   const fixturePage = bundledBrowserFixture(fixture);
-  it('shows plain-language guidance and Retry instead of raw system errors', async () => {
+  it('shows plain-language guidance and Try again instead of raw system errors', async () => {
     const page = await fixturePage.open();
     const guidance = page.locator('.settings-row .error-text');
     await expect.poll(() => guidance.count()).toBe(1);
     const text = (await guidance.textContent()) ?? '';
     expect(text).toContain('missing');
     expect(text).not.toContain('ENOENT');
-    expect(await page.getByRole('button', { name: 'Retry', exact: true }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Try again', exact: true }).count()).toBe(1);
   });
-  it('shows an error with Retry when the inventory fails to load and recovers on Retry', async () => {
+  it('shows an error with Try again when the inventory fails to load and recovers on Try again', async () => {
     const page = await fixturePage.open();
     await page.evaluate(() => { (window as unknown as { __failInventory: boolean }).__failInventory = true; });
-    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
     await expect.poll(() => page.locator('.integration-error').count()).toBe(1);
     await page.evaluate(() => { (window as unknown as { __failInventory: boolean }).__failInventory = false; });
-    await page.locator('.integration-error').getByRole('button', { name: 'Retry', exact: true }).click();
+    await page.locator('.integration-error').getByRole('button', { name: 'Try again', exact: true }).click();
     await expect.poll(() => page.locator('.integration-error').count()).toBe(0);
     await expect.poll(() => page.getByRole('switch', { name: 'Biome', exact: true }).count()).toBe(1);
   });

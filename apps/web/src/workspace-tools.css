@@ -185,12 +185,9 @@
   font-weight: 500;
 }
 .changes-staged-badge {
-  padding: 0 6px;
-  border-radius: 999px;
   font-size: 10.5px;
   font-weight: 500;
   color: var(--success-fg);
-  background: var(--success-bg);
   flex: none;
 }
 .live-change-status {
@@ -199,6 +196,7 @@
   white-space: nowrap;
   flex: none;
 }
+.live-change-status[data-conflict], .changes-commit-status[data-conflict] { color: var(--warning-fg); font-weight: 500; }
 .live-change-count {
   display: inline-flex;
   gap: 4px;
@@ -350,12 +348,16 @@
 }
 
 /* Terminal */
+/* xterm measures the CSS size, so the padding must not be part of it. */
 .xterm-host {
+  box-sizing: content-box;
   flex: 1;
   min-height: 100px;
   overflow: hidden;
   padding: 8px 16px 12px;
   background: var(--canvas);
+  /* The layers of the terminal stay under the button for a selection. */
+  isolation: isolate;
 }
 
 /* Pull request surface: flat summary matching T3 Code, no nested boxes. */
@@ -443,7 +445,7 @@
   line-height: 18px;
 }
 .pr-state[data-state="open"] { border-color: var(--success-fg); color: var(--success-fg); }
-.pr-state[data-state="merged"] { border-color: var(--accent-fg); color: var(--accent-fg); }
+.pr-state[data-state="merged"] { border-color: var(--category-fg); color: var(--category-fg); }
 .pr-checks {
   display: grid;
   gap: 8px;
@@ -494,11 +496,11 @@
 }
 .pr-check-list li[data-state="pass"]::before { background: var(--success-fg); }
 .pr-check-list li[data-state="fail"]::before { background: var(--danger-fg); }
-.pr-check-list li[data-state="pending"]::before { background: var(--warning-fg); }
+.pr-check-list li[data-state="pending"]::before { background: var(--accent-fg); }
 .pr-check-list small { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .pr-check-list li[data-state="pass"] small { color: var(--success-fg); }
 .pr-check-list li[data-state="fail"] small { color: var(--danger-fg); }
-.pr-check-list li[data-state="pending"] small { color: var(--warning-fg); }
+.pr-check-list li[data-state="pending"] small { color: var(--accent-fg); }
 .pr-check-list .pr-check-github { flex: none; font-size: 12px; color: var(--muted); }
 .pr-check-list .pr-check-github:hover { color: var(--text); }
 .pr-compose-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }

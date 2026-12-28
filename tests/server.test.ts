@@ -5,7 +5,8 @@ import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { buildWidgetServer } from "../apps/server/server.ts";
+import { z } from "zod";
+import { buildWidgetServer, plainInputError } from "../apps/server/server.ts";
 import { readArtifactAuthority, readArtifactVersionAuthority, readResourceGrantAuthority } from "../apps/server/server-durable-state.ts";
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import { WIDGET_WORKER_CSP } from "../packages/widgets/protocol.ts";
@@ -188,6 +189,15 @@ it('admits canonical generated-image provenance on resource grant authority',asy
  expect(()=>readResourceGrantAuthority(store,'bad-generated')).toThrow(invalid);
 });
 
+it('admits a sent attachment and one made from a view, and no other field or kind',async()=>{
+ const {store}=await setup(),invalid=expect.objectContaining({code:'SERVER_STORE_INVALID'});
+ const resource={id:'sent',threadId:'thread',kind:'attachment',path:'/tmp/a.txt',label:'a.txt',writable:false,createdAt:'2026-01-01T00:00:00.000Z',consumedByInputId:'input',provenance:{kind:'artifact',artifactId:'view',artifactTitle:'Costs'}};
+ const read=(value:object)=>{store.internal('fixture.sent-resource','thread',()=>store.put('resource','sent','thread',value));return readResourceGrantAuthority(store,'sent');};
+ expect(read(resource)).toEqual(resource);
+ expect(()=>read({...resource,consumedByInputId:7})).toThrow(invalid);expect(()=>read({...resource,trusted:true})).toThrow(invalid);
+ expect(()=>read({...resource,provenance:{...resource.provenance,model:'x'}})).toThrow(invalid);
+});
+
 it('fails closed on malformed durable route authority before thread or resource reads',async()=>{
  const {app,service,store}=await setup();
  const thread=await service.command({id:'thread-authority',type:'thread.create',payload:{}}) as {result:{id:string}};
@@ -204,4 +214,12 @@ it('fails closed on malformed durable route authority before thread or resource 
  x.store.internal('fixture.corrupt-resource',created.result.id,()=>x.store.put('resource',grant.result.id,created.result.id,{...row,writable:'yes'}));
  const content=await x.app.inject({url:`/api/resources/${grant.result.id}/content`,headers:xheaders});
  expect(content.json().error.code).toBe('SERVER_STORE_INVALID');
+});
+
+it('explains the first invalid field in plain words and never repeats what was sent',()=>{
+ const problem=(schema:z.ZodType,value:unknown)=>{const parsed=schema.safeParse(value);if(parsed.success)throw Error('expected a problem');return plainInputError(parsed.error);};
+ expect(problem(z.object({name:z.string().regex(/^[a-z]+$/,'Use lowercase letters.')}),{name:'private 1'})).toBe('Use lowercase letters.');
+ expect(problem(z.object({server:z.object({name:z.string().regex(/^[a-z]+$/)})}),{server:{name:'private 1'}})).toBe('The name is not valid. Check what you entered.');
+ expect(problem(z.strictObject({name:z.string()}),{name:'a',private1:1})).not.toContain('private1');
+ expect(problem(z.record(z.string(),z.number()),{private1:'x'})).toBe('Something in this request is not valid. Check what you entered.');
 });

@@ -435,6 +435,7 @@ class ACPStreamParser:
         self.buffer = ""
         self.in_tool = False
         self.invalid_object = None
+        self.call_ids = set()
 
     def feed(self, text):
         if not isinstance(text, str) or not text:
@@ -1491,8 +1492,10 @@ class ACPStreamParser:
         if not isinstance(arguments, str):
             arguments = json.dumps(arguments, ensure_ascii=False)
         call_id = obj.get("id")
-        if not isinstance(call_id, str) or not call_id.strip():
-            call_id = "acp_call_1"
+        # Calls without an id, or with one the answer used before, would replace each other.
+        if not isinstance(call_id, str) or not call_id.strip() or call_id in self.call_ids:
+            call_id = f"acp_call_{uuid.uuid4().hex[:8]}"
+        self.call_ids.add(call_id)
         from agent.acp_openai_bridge import build_openai_tool_call
         return build_openai_tool_call(call_id=call_id, name=name.strip(), arguments=arguments)
 
@@ -2503,7 +2506,7 @@ class Worker:
             self.policy = copy.deepcopy(params.get("skillPolicy") or {})
             self.history = history
             self.session_key = session_key
-            self.cancelled.clear()
+            self.forget_stop()
             self.followups = {}
             self.remote_review_tokens = {}
             self.native_usage = []
@@ -2705,6 +2708,12 @@ class Worker:
         return isinstance(ownership, dict) and set(ownership) == set(expected) and all(
             ownership[key] == expected[key] for key in ("threadId", "sessionPath", "sourceCommit"))
 
+    def forget_stop(self):
+        self.cancelled.clear()
+        if self.agent is not None:
+            # A stopped turn can end without taking the stop back, and then the next turn would stop at once.
+            self.agent.clear_interrupt()
+
     def cancel(self):
         self.cancelled.set()
         if self.integrations is not None:
@@ -2768,7 +2777,7 @@ class Worker:
             self.params["inputIds"] = []
             self.followups = {}
             self.native_usage = []
-            self.cancelled.clear()
+            self.forget_stop()
             self.active_owner = True
 
     def capture_bytes(self, path: Path, remaining: int) -> bytes:

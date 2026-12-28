@@ -166,82 +166,102 @@ export function WorkspaceSurfaceBody({
   }
 
   const base = '/api/projects/' + encodeURIComponent(projectId);
-  const query = new URLSearchParams(threadId ? { threadId } : {});
+  // A side chat has no working copy of its own; every project view shows the one of its parent and says so.
+  const ownerId = thread?.sideParentId ?? threadId;
+  const owner = snapshot.threads.find(item => item.id === ownerId);
+  const ownerTitle = thread?.sideParentId ? displayThreadTitle(owner) : undefined;
+  const sharedWith = ownerTitle && <p className="panel-note">Shared with “{ownerTitle}”</p>;
+  const query = new URLSearchParams(ownerId ? { threadId: ownerId } : {});
   if (kind === 'files') {
     return (
-      <FilesBody
-        base={base}
-        query={query}
-        active={active}
-        fallback={filesFallback}
-        preferences={prefs}
-        reveal={fileReveal && fileReveal.panelId === (panelId ?? 'sidebar') ? fileReveal : null}
-        onRevealHandled={onFileRevealHandled}
-        onOpenTerminalIn={
-          onOpenTerminalInDirectory
-            ? dir => onOpenTerminalInDirectory(projectId, threadId, dir)
-            : undefined
-        }
-      />
+      <>
+        {sharedWith}
+        <FilesBody
+          base={base}
+          query={query}
+          active={active}
+          fallback={filesFallback}
+          preferences={prefs}
+          reveal={fileReveal && fileReveal.panelId === (panelId ?? 'sidebar') ? fileReveal : null}
+          onRevealHandled={onFileRevealHandled}
+          onOpenTerminalIn={
+            onOpenTerminalInDirectory
+              ? dir => onOpenTerminalInDirectory(projectId, ownerId, dir)
+              : undefined
+          }
+        />
+      </>
     );
   }
   if (kind === 'diff') {
     return (
-      <ChangesBody
-        key={base + '?' + query}
-        base={base}
-        projectId={projectId}
-        query={query}
-        active={active}
-        preferences={prefs}
-        onConnect={onConnect}
-        connectable={connectable}
-        runActive={isRunActive(thread)}
-        onOpenTool={onOpenTool}
-      />
+      <>
+        {sharedWith}
+        <ChangesBody
+          key={base + '?' + query}
+          base={base}
+          projectId={projectId}
+          query={query}
+          active={active}
+          preferences={prefs}
+          onConnect={onConnect}
+          connectable={connectable}
+          runActive={isRunActive(owner)}
+          chatTitle={ownerTitle}
+          onOpenTool={onOpenTool}
+        />
+      </>
     );
   }
   if (kind === 'terminal') {
     return (
-      <TerminalBody
-        key={projectId + ':' + threadId + ':' + binding.terminalId}
-        projectId={projectId}
-        threadId={threadId}
-        terminalId={binding.terminalId}
-        active={active}
-        excerptComposer={excerptComposer}
-        openAnother={onOpenTool ? () => onOpenTool('terminal') : undefined}
-        onConnect={onConnect}
-        connectable={connectable}
-        attachOnly={binding.terminalAttachOnly === true}
-      />
+      <>
+        {sharedWith}
+        <TerminalBody
+          key={projectId + ':' + ownerId + ':' + binding.terminalId}
+          projectId={projectId}
+          threadId={ownerId}
+          composerThreadId={threadId}
+          terminalId={binding.terminalId}
+          active={active}
+          excerptComposer={excerptComposer}
+          openAnother={onOpenTool ? () => onOpenTool('terminal') : undefined}
+          onConnect={onConnect}
+          connectable={connectable}
+          attachOnly={binding.terminalAttachOnly === true}
+        />
+      </>
     );
   }
   if (kind === 'pull-request' || kind === 'linked-pull-requests') {
-    const journalKey = 'pr-panel:' + JSON.stringify(['local', projectId, threadId ?? null, kind, panelId ?? 'sidebar']);
+    const journalKey = 'pr-panel:' + JSON.stringify(['local', projectId, ownerId ?? null, kind, panelId ?? 'sidebar']);
     return (
-      <PullRequestsBody
-        key={journalKey}
-        journalKey={journalKey}
-        base={base}
-        projectId={projectId}
-        query={query}
-        active={active}
-        threadId={threadId}
-        reviewRequest={
-          kind === 'linked-pull-requests' &&
-          reviewRequest &&
-          reviewRequest.threadId === threadId &&
-          reviewRequest.projectId === projectId &&
-          reviewRequest.panelId === (panelId ?? 'sidebar')
-            ? reviewRequest
-            : undefined
-        }
-        onReviewHandled={onReviewHandled}
-        onConnect={onConnect}
-        connectable={connectable}
-        timeFormat={prefs.timeFormat}
-      />
+      <>
+        {sharedWith}
+        <PullRequestsBody
+          key={journalKey}
+          journalKey={journalKey}
+          base={base}
+          projectId={projectId}
+          query={query}
+          active={active}
+          threadId={ownerId}
+          chatTitle={ownerTitle}
+          reviewRequest={
+            kind === 'linked-pull-requests' &&
+            reviewRequest &&
+            reviewRequest.threadId === ownerId &&
+            reviewRequest.projectId === projectId &&
+            reviewRequest.panelId === (panelId ?? 'sidebar')
+              ? reviewRequest
+              : undefined
+          }
+          onReviewHandled={onReviewHandled}
+          onConnect={onConnect}
+          connectable={connectable}
+          timeFormat={prefs.timeFormat}
+        />
+      </>
     );
   }
   return <PanelEmptyState message="Open this from the side panel." />;

@@ -172,7 +172,7 @@ describe('ProjectTools files and context', () => {
     await expect(tools.file(projectId, undefined, '../outside.ts')).rejects.toThrow();
     await expect(tools.files(projectId, undefined, '.git')).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
     await expect(tools.file(projectId, undefined, '.git/config')).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
-    await expect(tools.file(projectId, undefined, 'missing.ts')).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(tools.file(projectId, undefined, 'missing.ts')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
   it('returns project context with capability flags and a status error for non-Git folders', async () => {
     const { tools, store, root } = fixture();

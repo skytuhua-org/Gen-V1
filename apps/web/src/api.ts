@@ -196,7 +196,8 @@ export const getModels = (refresh = false, signal?: AbortSignal, target?:Account
     if (released) return;
     released = true;
     read.waiting--;
-    if (read.waiting === 0 && modelsReads.get(key) === read) read.controller.abort();
+    // Whoever asks again in the same moment takes over the running request; an aborted one is never shared.
+    if (read.waiting === 0) setTimeout(() => { if (read.waiting === 0 && modelsReads.get(key) === read) { modelsReads.delete(key); read.controller.abort(); } }, 0);
   };
   if (!signal) {
     read.promise.then(release, release);

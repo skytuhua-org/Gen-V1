@@ -13,6 +13,8 @@ export interface SecretCheckScan {
   result: SecretScanResult;
 }
 
+export interface SecretCheckVersion { revision: string; head: string }
+
 export interface SecretCheckSheetProps {
   open: boolean;
   onClose: () => void;
@@ -23,11 +25,15 @@ export interface SecretCheckSheetProps {
   initialScan: SecretCheckScan;
   /** Retries the refused action. With no argument it is a plain retry after a
    * clean re-check; with a secretApprovalId it is the approval-bound retry.
+   * `checked` names the version the last re-check read, when there was one: the
+   * retry has to act on that version, and the host checks it once more.
    * Resolves when the action completes (the sheet closes) and rejects with the
    * renewed refusal error whose details carry the fresh scan. */
-  onRetry: (secretApprovalId?: string) => Promise<void>;
+  onRetry: (secretApprovalId?: string, checked?: SecretCheckVersion) => Promise<void>;
   /** Inserts the R13 removal request into the thread composer (never sends). */
   onAskAgent?: ((text: string) => void) | undefined;
+  /** The chat that request goes to, when it is not the chat on screen. */
+  chatTitle?: string | undefined;
   /** Opens the changes surface. Receives the activating finding's location so
    * callers that support location precision can reveal the offending file/line;
    * callers with a location-blind surface may ignore the argument. */
@@ -56,14 +62,15 @@ function agentRemovalText(findings: SecretScanFinding[]): string {
   return 'Remove these possible secrets from the working copy, load them from environment variables or a git-ignored file instead, and tell me which keys need rotating:\n' + lines.join('\n');
 }
 
-export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, action, initialScan, onRetry, onAskAgent, onShowChanges, preflightInput }: SecretCheckSheetProps) {
+export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, action, initialScan, onRetry, onAskAgent, chatTitle, onShowChanges, preflightInput }: SecretCheckSheetProps) {
   const [scan, setScan] = useState(initialScan);
   const [phase, setPhase] = useState<'blocked' | 'rechecking' | 'clean' | 'approving' | 'retrying'>('blocked');
   const [acknowledged, setAcknowledged] = useState(false);
   const [statusError, setStatusError] = useState('');
+  const checked = useRef<SecretCheckVersion | undefined>(undefined);
   const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (open) { setScan(initialScan); setPhase('blocked'); setAcknowledged(false); setStatusError(''); }
+    if (open) { setScan(initialScan); setPhase('blocked'); setAcknowledged(false); setStatusError(''); checked.current = undefined; }
   }, [open, initialScan]);
 
   const findings = scan.result.findings;
@@ -81,7 +88,10 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
   }, [findings]);
 
   const label = ACTION_LABEL[action];
-  const title = incompleteOnly
+  const nothingFound = findings.length === 0 && !incompleteOnly;
+  const title = nothingFound
+    ? scope === 'commit' ? 'This commit was checked' : 'The commits you’re pushing were checked'
+    : incompleteOnly
     ? "Couldn't fully check this commit"
     : scope === 'commit' ? 'Possible secrets in this commit' : "Possible secrets in commits you’re pushing";
 
@@ -114,7 +124,9 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
       if (preflightInput.head !== undefined) fence.head = typeof status.head === 'string' ? status.head : preflightInput.head;
       const fresh = await preflightSecretScan(projectId, { threadId, scope, ...fence });
       const clean = fresh.result.findings.length === 0 && fresh.result.incomplete === false;
+      if (typeof status.revision === 'string' && typeof status.head === 'string') checked.current = { revision: status.revision, head: status.head };
       setScan({ scanId: fresh.scanId, result: fresh.result });
+      setAcknowledged(false);
       setPhase(clean ? 'clean' : 'blocked');
     } catch (error) {
       setStatusError((error as Error)?.message ?? 'The check could not be completed. Try again.');
@@ -126,7 +138,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
     setStatusError('');
     if (phase === 'clean') {
       setPhase('retrying');
-      try { await onRetry(); onClose(); } catch (error) { absorbRefusal(error); }
+      try { await onRetry(undefined, checked.current); onClose(); } catch (error) { absorbRefusal(error); }
       return;
     }
     // Blocked: approve the exact scan first, then retry with the approval id.
@@ -140,7 +152,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
         acknowledgedHigh: hasHigh ? acknowledged : false,
       });
       setPhase('retrying');
-      try { await onRetry(approval.approvalId); onClose(); } catch (error) { absorbRefusal(error); }
+      try { await onRetry(approval.approvalId, checked.current); onClose(); } catch (error) { absorbRefusal(error); }
     } catch (error) {
       setStatusError((error as Error)?.message ?? 'The approval could not be saved. Run the check again.');
       setPhase('blocked');
@@ -150,7 +162,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
   const askAgent = () => {
     if (!onAskAgent) return;
     onAskAgent(agentRemovalText(findings));
-    toast('Added a request to the composer', { tone: 'info', dedupeKey: 'secret-check-ask-agent' });
+    toast(chatTitle ? `Added a request to the message box of “${chatTitle}”` : 'Added a request to the composer', { tone: 'info', dedupeKey: 'secret-check-ask-agent' });
   };
 
   const copyLocation = async (finding: SecretScanFinding) => {
@@ -161,7 +173,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
 
   const busy = phase === 'rechecking' || phase === 'approving' || phase === 'retrying';
   const primaryBlocked = phase !== 'clean';
-  const primaryDisabled = busy || (primaryBlocked && hasHigh && !acknowledged) || (primaryBlocked && !scan.scanId && findings.length > 0);
+  const primaryDisabled = busy || (primaryBlocked && hasHigh && !acknowledged) || (primaryBlocked && !scan.scanId);
   const primaryLabel = primaryBlocked ? `${label} anyway` : label;
 
   const scanChanged = scan.scanId !== initialScan.scanId || scan.result !== initialScan.result;
@@ -180,7 +192,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
           ? <ShieldCheck size={18} className="secret-check-lead-icon success" aria-hidden />
           : <ShieldAlert size={18} className={`secret-check-lead-icon ${hasHigh ? 'danger' : 'warning'}`} aria-hidden />}
         <div>
-          <div className="secret-check-summary">{summaryLine(scan.result)}</div>
+          <div className="secret-check-summary">{!nothingFound ? summaryLine(scan.result) : phase === 'blocked' ? 'Check again before you go on.' : `You can ${label.toLowerCase()} now.`}</div>
           {scope === 'push' && <div className="secret-check-guidance"><Info size={14} aria-hidden /> These commits aren’t pushed yet. Remove the secret from the commit history before pushing, and rotate any real key.</div>}
         </div>
       </div>
@@ -254,7 +266,7 @@ export function SecretCheckSheet({ open, onClose, projectId, threadId, scope, ac
       </div>
       <div className="secret-check-buttons">
         <span className="secret-check-buttons-left">
-          <button type="button" className="secondary" onClick={askAgent} disabled={busy || !onAskAgent || findings.length === 0} title={onAskAgent ? 'Ask agent to remove' : 'Open the thread to ask its agent'}>
+          <button type="button" className="secondary" onClick={askAgent} disabled={busy || !onAskAgent || findings.length === 0} title={onAskAgent ? chatTitle ? `Ask in “${chatTitle}”` : 'Ask agent to remove' : 'Open the thread to ask its agent'}>
             <Bot size={14} aria-hidden /> Ask agent to remove
           </button>
           <button type="button" className="secondary" onClick={() => void recheck()} disabled={busy}>

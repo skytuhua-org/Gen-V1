@@ -13,6 +13,6 @@ export function ConnectFolderNotice({onConnect,connectable=true}:{onConnect?:()=
  </div>;
  return <button type="button" className="connect-folder-notice" disabled={!onConnect} onClick={onConnect}>
   <FolderPlus size={14} aria-hidden="true"/>
-  <span>Connect this project to a local folder</span>
+  <span>Choose a project folder</span>
  </button>;
 }

@@ -71,6 +71,7 @@ import { ResizeHandle, WorkspacePanel } from './WorkspacePanel';
 import { SurfaceBoundary } from './SurfaceBoundary';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
 import { ChatView } from '../../../packages/ui-shell/ChatView';
+import { NOT_ANSWERING } from '../../../packages/ui-shell/format-utils';
 import { toast, Toaster } from '../../../packages/ui-shell/Toast';
 import { TooltipLayer } from '../../../packages/ui-shell/Tooltip';
 import './prompt-history.css';
@@ -136,6 +137,7 @@ export interface ChatOnly {
   beside?: { close: () => void; popOut: () => void; onUnsaved: (unsaved: boolean) => void; openFile: (file: FileReference) => void; drag: ChatDrag };
 }
 
+const BESIDE_FULL = 'Close a chat to open another beside it.';
 const UNSAVED_CHAT = 'Save or discard the edits in this chat first.';
 
 export function App({ chat }: { chat?: ChatOnly }) {
@@ -243,7 +245,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
     observer.observe(panelOwner);
     return () => observer.disconnect();
   }, [panelOwner]);
-  const panelBounds = workspacePanelBounds(panelOwnerWidth, layout.rightPanelWidth);
+  const panelBounds = workspacePanelBounds(panelOwnerWidth, layout.rightPanelWidth, 1 + (chat || mobile ? 0 : layout.beside.filter(id => id !== selectedId && snapshot.threads.some(item => item.id === id)).length));
   const panelWidth = panelBounds.width;
   const panelRegionRef = useRef<HTMLElement>(null);
   const panelOpenRef = useRef(layout.rightPanelOpen);
@@ -274,9 +276,9 @@ export function App({ chat }: { chat?: ChatOnly }) {
   }, [layout.rightPanelOpen, preferences.panelAnimations, panelLeaving]);
 
   const [deleting, setDeleting] = useState<ThreadNavigationRow | null>(null), [deletePending, setDeletePending] = useState(false), [deleteError, setDeleteError] = useState('');
-  const [resourcePicker, setResourcePicker] = useState<{ threadId: string; opener: HTMLElement | null; session: number } | null>(null);
+  const [resourcePicker, setResourcePicker] = useState<{ threadId: string | (() => Promise<string>); opener: HTMLElement | null; session: number } | null>(null);
   const resourcePickerSession = useRef(0);
-  const openResourcePicker = (threadId: string, opener: HTMLElement | null = document.activeElement as HTMLElement | null) =>
+  const openResourcePicker = (threadId: string | (() => Promise<string>), opener: HTMLElement | null = document.activeElement as HTMLElement | null) =>
     setResourcePicker({ threadId, opener, session: ++resourcePickerSession.current });
   const [composerBusy, setComposerBusy] = useState(false);
   const composerPending = useRef(false);
@@ -319,7 +321,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
     return () => window.removeEventListener('beforeunload', retain);
   }, [dirtyWidgets]);
 
-  const [rename, setRename] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null), [renameError, setRenameError] = useState('');
   const renameInput = useRef<HTMLInputElement>(null);
   const renameSelected = useRef(false);
   const [title, setTitle] = useState('');
@@ -381,7 +383,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
   const projectDefaultsStamp = activeProjectId
     ? JSON.stringify(getPreferences(snapshot.settings).projectModelDefaults)
     : '';
-  const { models, modelsKnown, modelError, modelId, setModelId, modelResolution, loadModels, markExplicitModelChoice } = useModelCatalog({
+  const { models, modelsKnown, modelError, modelId, setModelId, modelResolution, loadModels, retryModels, markExplicitModelChoice } = useModelCatalog({
     loaded,
     modelThread: thread,
     projectId: activeProjectId,
@@ -394,6 +396,14 @@ export function App({ chat }: { chat?: ChatOnly }) {
     settingsOpen,
     recoverSignIn: desktop?.recoverSignIn,
   });
+  const connectionLost = useRef(false);
+  useEffect(() => {
+    if (!online) { connectionLost.current = true; return; }
+    if (!connectionLost.current) return;
+    connectionLost.current = false;
+    retryModels();
+    for (const entry of notifications.getSnapshot()) if (entry.message === NOT_ANSWERING) notifications.remove(entry.id);
+  }, [online, retryModels, notifications]);
 
   const trackCompactionOutcome = useCallback((event: WorkspaceEvent) => {
     if (!event.threadId || (event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end')) return;
@@ -544,19 +554,20 @@ export function App({ chat }: { chat?: ChatOnly }) {
   const openNow = useRef({ main: thread?.id, beside: besideIds, dirtyWidgets, canBeside: !chat && !mobile });
   openNow.current = { main: thread?.id, beside: besideIds, dirtyWidgets, canBeside: !chat && !mobile };
   const holdsEdits = (id: string) => besideUnsaved.current.has(id) || Object.values(openNow.current.dirtyWidgets).includes(id);
-  const addBeside = (id: string) => {
+  const addBeside = (id: string, replace = false) => {
     const { beside } = openNow.current, next = [...beside, id].slice(-MAX_BESIDE);
+    if (!replace && beside.length >= MAX_BESIDE) { toast(BESIDE_FULL); return; }
     if (holdsEdits(id) || beside.some(item => !next.includes(item) && holdsEdits(item))) { toast(UNSAVED_CHAT); return; }
     setSidebarOpen(false);
     setLayout(value => ({ ...value, rightPanelOpen: false, beside: next }));
   };
-  const openBeside = (id: string) => { if (!focusOpenChat(id)) addBeside(id); };
+  const openBeside = (id: string, replace = false) => { if (!focusOpenChat(id)) addBeside(id, replace); };
   /** An unused side chat is opened again instead of piling up. */
   const askSide = async (parentId: string) => {
     const { threads, messages } = snapshotRef.current, unused = threads.find(item => item.sideParentId === parentId && !messages.some(message => message.threadId === item.id));
     const id = unused?.id ?? ((await command('thread.create', { sideParentId: parentId })).result as { id: string }).id;
     await refresh();
-    if (mobile) select(id); else openBeside(id);
+    if (mobile) select(id); else openBeside(id, true);
   };
   const popOut = async (id: string, atCursor = false) => {
     if (focusOpenChat(id) && !openNow.current.beside.includes(id)) return;
@@ -589,7 +600,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
   const [dock, setDock] = useState<{ zone: DockZone | null } | null>(null);
   const zoneAt = (x: number, y: number) => {
     const area = workareaErrorsRef.current?.getBoundingClientRect();
-    return area ? dockZoneAt(x, y, area, openNow.current.canBeside) : null;
+    return area ? dockZoneAt(x, y, area, openNow.current.canBeside && openNow.current.beside.length < MAX_BESIDE) : null;
   };
   const place = (id: string, zone: DockZone) => {
     const { main, beside, canBeside } = openNow.current;
@@ -641,15 +652,28 @@ export function App({ chat }: { chat?: ChatOnly }) {
     if (chatOnly || desktop) return;
     const putBack = (event: MessageEvent) => {
       const id = (event.data as { genPutBack?: unknown } | null)?.genPutBack, source = event.source as Window | null;
-      if (event.origin !== location.origin || typeof id !== 'string' || !source || source === window || source.opener !== window) return;
+      const open = (event.data as { genChatOpen?: unknown } | null)?.genChatOpen;
+      if (event.origin !== location.origin || !source || source === window || source.opener !== window) return;
+      if (typeof open === 'string') chatWindows.current.set(open, source);
+      if (typeof id !== 'string') return;
       chatWindows.current.delete(id);
       source.close();
       dockRef.current.place(id, 'main');
       window.focus();
     };
     window.addEventListener('message', putBack);
+    const windows = new BroadcastChannel('gen-chat-windows');
+    windows.postMessage('who');
+    windows.close();
     return () => window.removeEventListener('message', putBack);
   }, [chatOnly, desktop]);
+  const windowChat = chat && !chat.beside && !desktop ? chat.threadId : undefined;
+  useEffect(() => {
+    if (!windowChat) return;
+    const windows = new BroadcastChannel('gen-chat-windows');
+    windows.onmessage = () => (window.opener as Window | null)?.postMessage({ genChatOpen: windowChat }, location.origin);
+    return () => windows.close();
+  }, [windowChat]);
   const canPutBack = Boolean(chat && !chat.beside && (desktop ? desktop.bridge.putBack : window.opener));
   const putBack = async () => {
     if (Object.keys(dirtyWidgets).length) { toast(UNSAVED_CHAT); return; }
@@ -698,11 +722,17 @@ export function App({ chat }: { chat?: ChatOnly }) {
     return thread.id;
   };
 
+  const chatField = () => findScope.current?.querySelector<HTMLTextAreaElement>('.composer-dock textarea[aria-label="Message"]:enabled');
   const focusComposerSoon = () => {
-    requestAnimationFrame(() => {
-      const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]:enabled');
+    const origin = document.activeElement;
+    let tries = 0;
+    // The message box of a new chat is ready a few frames after it shows.
+    const attempt = () => {
+      const field = document.querySelector<HTMLTextAreaElement>('.composer-dock:not([data-composer-thread]) textarea[aria-label="Message"]:enabled');
       if (field?.getClientRects().length) field.focus({ preventScroll: true });
-    });
+      else if (++tries < 60 && [origin, document.body].includes(document.activeElement)) requestAnimationFrame(attempt);
+    };
+    requestAnimationFrame(attempt);
   };
 
   // An omitted project means the current one; null means no project.
@@ -749,9 +779,9 @@ export function App({ chat }: { chat?: ChatOnly }) {
   const [projectPicker, setProjectPicker] = useState<ProjectSelection | null>(null);
   const [projectPicking, setProjectPicking] = useState(false);
   const [projectPickerError, setProjectPickerError] = useState('');
-  const openProjectSelection = (threadId?: string, opener: HTMLElement | null = document.activeElement as HTMLElement | null, prepare?: PrepareThread, initialActiveProjectId?: string) => {
+  const openProjectSelection = (threadId?: string, opener: HTMLElement | null = document.activeElement as HTMLElement | null, initialActiveProjectId?: string) => {
     setProjectPickerError('');
-    setProjectPicker({ threadId, opener, prepare, initialActiveProjectId });
+    setProjectPicker({ threadId, opener, initialActiveProjectId });
   };
   const closeProjectSelection = () => {
     const opener = projectPicker?.opener;
@@ -848,15 +878,12 @@ export function App({ chat }: { chat?: ChatOnly }) {
       await journalFlush();
       if (!target) {
         setDraftProjectId(project?.id);
-        if (selection.prepare) return await createThread(selection.prepare, project?.id);
-        focusComposerSoon();
         return undefined;
       }
       if (target.projectId === project?.id) return target.id;
       if (!project || target.runId || target.sessionPath || target.workspaceId) {
         setDraftProjectId(project?.id);
         selectNow(null);
-        focusComposerSoon();
         return undefined;
       }
       await workspaceState.send('workspace.project.connect', { name: project.name, path: project.rootPath, threadId: target.id });
@@ -868,8 +895,8 @@ export function App({ chat }: { chat?: ChatOnly }) {
   };
   const pickProject = async (project: NonNullable<typeof workspaceEnvelope>['projects'][number] | null) => {
     if (projectPicking || !projectPicker) return;
-    await chooseProject(projectPicker, project);
-    closeProjectSelection();
+    if (await chooseProject(projectPicker, project)) closeProjectSelection();
+    else { setProjectPicker(null); focusComposerSoon(); }
   };
 
   const connectProject = async () => {
@@ -903,11 +930,13 @@ export function App({ chat }: { chat?: ChatOnly }) {
       let threadId: string | undefined;
       if (picker) threadId = await chooseProject(picker, project);
       else if (target.threadId) { await refresh(); threadId = target.threadId; }
-      else { setDraftProjectId(project.id); focusComposerSoon(); }
+      else setDraftProjectId(project.id);
       projectConnectTarget.current = null;
       projectConnectPicker.current = null;
       setProjectConnectOpen(false);
+      if (project.name !== name.trim()) toast(`This folder is already connected as "${project.name}".`);
       if (threadId) focusConnectedComposer(threadId);
+      else focusComposerSoon();
     } catch (cause) {
       if (projectConnectTarget.current !== target) return;
       const formLevel = connected || (cause instanceof ApiError && ['PROJECT_BUSY', 'WORKSPACE_CHANGED', 'PROJECT_NOT_CONNECTED', 'NOT_FOUND'].includes(cause.code));
@@ -1073,7 +1102,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
   );
 
   const excerptComposerFor = (owner?: Thread): TerminalExcerptComposer | undefined => {
-    if (!owner?.projectId || threadParent(owner) || delegatedThread(owner)) return;
+    if (!owner?.projectId || owner.parentThreadId || delegatedThread(owner)) return;
     const target: ConversationComposerTarget = {
       kind: 'conversation',
       threadId: owner.id,
@@ -1233,6 +1262,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
             snapshot={snapshot}
             related={snapshot.threads.filter(item => threadParent(item) === thread.id)}
             open={layout.statusOpen}
+            chatWidth={preferences.chatWidth}
             setOpen={statusOpen => setLayout(value => ({ ...value, statusOpen }))}
             openThread={select}
             openPanel={panel => revealWorkspaceTool(panel)}
@@ -1275,10 +1305,14 @@ export function App({ chat }: { chat?: ChatOnly }) {
           starterInput={starterInput}
           sharedComposers={composers}
           selectProject={openProjectSelection}
-          overlayOpen={Boolean(projectPicker || projectConnectOpen || settingsOpen || resourcePicker || rename || (mobile && sidebarOpen))}
+          overlayOpen={Boolean(projectPicker || projectConnectOpen || settingsOpen || resourcePicker || renaming || (mobile && sidebarOpen))}
           key={thread?.id ?? 'new'}
           thread={thread}
           models={models}
+          modelsKnown={modelsKnown}
+          modelError={modelError}
+          onRetryModels={retryModels}
+          draftProjectName={draftProjectName}
           modelId={modelId}
           setModelId={updateModel}
           modelResolution={modelResolution}
@@ -1330,6 +1364,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
         <ProjectPicker
           open
           authority={{ kind: 'local' }}
+          preferences={preferences}
           projects={workspaceEnvelope?.projects ?? []}
           selectedProjectId={projectPicker.threadId ? snapshot.threads.find(value => value.id === projectPicker.threadId)?.projectId : draftProjectId}
           initialActiveProjectId={projectPicker.initialActiveProjectId}
@@ -1402,14 +1437,16 @@ export function App({ chat }: { chat?: ChatOnly }) {
           close={() => setSettingsOpen(false)}
           addResource={() => {
             setSettingsOpen(false);
-            void ensureThread(async id => {
+            // A new chat is made when the folder is added, so Cancel leaves nothing behind.
+            let owner: Promise<string> | undefined;
+            openResourcePicker(() => owner ??= ensureThread(async id => {
               if (thread) return;
               const pending = await journalReadRecord<string>('draft:new');
               if (pending?.value) {
                 await journalWrite(`draft:${id}`, pending.value);
                 await journalCompareAndSwap('draft:new', pending.generation, '');
               }
-            }).then(id => openResourcePicker(id)).catch(cause => reportError(messageOf(cause)));
+            }).catch(cause => { owner = undefined; throw cause; }));
           }}
         />
       )}
@@ -1423,13 +1460,14 @@ export function App({ chat }: { chat?: ChatOnly }) {
           choose={group => { setGroupDialog(null); void setGroup(groupDialog.thread.id, { group }); }}
         />
       )}
-      {rename && thread && (
-        <Dialog title="Rename thread" initialFocusRef={renameInput} close={() => setRename(false)}>
+      {renaming && (
+        <Dialog title="Rename thread" initialFocusRef={renameInput} close={() => setRenaming(null)}>
           <form onSubmit={event => {
             event.preventDefault();
-            void command('thread.rename', { title: title.trim() }, thread.id)
-              .then(async () => { await refresh(); setRename(false); })
-              .catch(cause => reportError(messageOf(cause)));
+            setRenameError('');
+            void command('thread.rename', { title: title.trim() }, renaming)
+              .then(async () => { await refresh(); setRenaming(null); })
+              .catch(cause => setRenameError(messageOf(cause)));
           }}>
             <label className="field">
               Thread name{' '}
@@ -1441,12 +1479,13 @@ export function App({ chat }: { chat?: ChatOnly }) {
                 autoFocus
                 required
                 value={title}
-                maxLength={180}
+                maxLength={140}
                 onChange={event => setTitle(event.target.value)}
               />
             </label>
+            {renameError && <p role="alert" className="error-text">{renameError}</p>}
             <footer className="dialog-actions">
-              <button type="button" className="quiet" onClick={() => setRename(false)}>Cancel</button>
+              <button type="button" className="quiet" onClick={() => setRenaming(null)}>Cancel</button>
               <button className="primary" disabled={!title.trim()}>Save name</button>
             </footer>
           </form>
@@ -1518,16 +1557,15 @@ export function App({ chat }: { chat?: ChatOnly }) {
             create={projectId => void startNewThread(projectId).catch(cause => reportError(messageOf(cause)))}
             settings={() => { setSettingsSection('general'); setSettingsOpen(true); }}
             rename={item => {
-              void saveDrafts().then(() => {
-                renameSelected.current = false;
-                selectNow(item.id);
-                setTitle(displayThreadTitle(item));
-                setRename(true);
-              }).catch(cause => reportError(messageOf(cause)));
+              renameSelected.current = false;
+              setTitle(displayThreadTitle(item));
+              setRenameError('');
+              setRenaming(item.id);
             }}
             settle={(item, settled) => void settle(item, settled)}
             remove={item => { setDeleteError(''); setDeleting(item); }}
-            openBeside={mobile ? undefined : openBeside}
+            openBeside={mobile ? undefined : id => openBeside(id)}
+            besideFull={besideIds.length >= MAX_BESIDE ? BESIDE_FULL : undefined}
             chatDrag={mobile ? undefined : chatDrag}
             popOut={mobile ? undefined : id => void popOut(id).catch(cause => reportError(messageOf(cause)))}
             presentation={async (item, patch) => {
@@ -1574,7 +1612,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
             )}
             {dock && <DockZones
               zone={dock.zone}
-              beside={!mobile}
+              beside={!mobile && besideIds.length < MAX_BESIDE}
               over={event => { const zone = zoneAt(event.clientX, event.clientY); setDock(value => value?.zone === zone ? value : { zone }); }}
               drop={event => { const zone = zoneAt(event.clientX, event.clientY); if (draggedChat.current && zone) dropRow(draggedChat.current, zone); }}
             />}
@@ -1611,7 +1649,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
                         chat={{
                           threadId: id,
                           beside: {
-                            close: () => setBeside(ids => ids.filter(item => item !== id)),
+                            close: () => { setBeside(ids => ids.filter(item => item !== id)); chatField()?.focus({ preventScroll: true }); },
                             popOut: () => void popOut(id).catch(cause => reportError(messageOf(cause))),
                             onUnsaved: besideReporter(id),
                             drag: chatDrag,
@@ -1628,7 +1666,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
                         regionRef={panelRegionRef}
                         fileReveal={fileReveal}
                         onFileRevealHandled={handleFileReveal}
-                        excerptComposer={panelThread === thread ? excerptComposerFor(thread) : undefined}
+                        excerptComposer={excerptComposerFor(panelThread)}
                         refresh={refresh}
                         snapshot={snapshot}
                         preferredResourceId={focusedResource}

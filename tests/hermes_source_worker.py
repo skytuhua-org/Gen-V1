@@ -2261,6 +2261,20 @@ class WorkerFixture(unittest.TestCase):
         events = self.until_settled()
         self.assertTrue(events[-1]["data"]["result"]["interrupted"], events[-1])
 
+    def test_an_old_stop_does_not_end_the_next_turn_and_a_new_stop_does(self):
+        self.hello()
+        start = {"ctx": {"threadId": "again", "runId": "first"}, "modelId": "fixture-model", "prompt": "Create the fixture skill.", "hostTools": [], "maxIterations": 4, "skillPolicy": {"enabled": True, "allowWrites": True}}
+        self.request("agent.start", start)
+        self.until_settled()
+        # The stop reaches a source agent whose turn is already over.
+        self.assertTrue(self.request("agent.cancel", {})["accepted"])
+        self.request("agent.start", {**start, "ctx": {"threadId": "again", "runId": "second"}})
+        self.assertFalse(self.until_settled()[-1]["data"]["result"].get("interrupted"))
+        self.request("agent.start", self.gate_params())
+        self.until_host_gate()
+        self.assertTrue(self.request("agent.cancel", {})["accepted"])
+        self.assertTrue(self.until_settled()[-1]["data"]["result"]["interrupted"])
+
     def test_linked_skill_node_is_rejected_before_source_writes(self):
         self.hello()
         outside = Path(self.tmp.name) / "external.txt"

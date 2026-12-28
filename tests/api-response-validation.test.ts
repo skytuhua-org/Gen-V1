@@ -97,6 +97,33 @@ it.each([
   await expect(call(api)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
 });
 
+it('hands a running model read to whoever asks in the moment the first reader leaves', async () => {
+  let asked = 0, dropped = 0;
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).includes('/api/models')) return Promise.resolve(Response.json({csrfToken: 'token', widgetOrigin: 'http://localhost:4318'}));
+    asked++;
+    return new Promise<Response>((resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => { dropped++; reject(new DOMException('aborted', 'AbortError')); });
+      setTimeout(() => resolve(Response.json({models: [{id: 'm', name: 'M', provider: 'p'}]})), 400);
+    });
+  }));
+  const api = await import('../apps/web/src/api.ts');
+  const first = new AbortController(), left = api.getModels(false, first.signal);
+  await vi.waitFor(() => expect(asked).toBe(1));
+  first.abort();
+  const next = api.getModels(false, new AbortController().signal);
+  await expect(left).rejects.toMatchObject({name: 'AbortError'});
+  await expect(next).resolves.toMatchObject({models: [{id: 'm'}]});
+  expect([asked, dropped]).toEqual([1, 0]);
+  // With nobody left the read stops, and the next one starts fresh.
+  const alone = new AbortController(), gone = api.getModels(false, alone.signal);
+  await vi.waitFor(() => expect(asked).toBe(2));
+  alone.abort();
+  await expect(gone).rejects.toMatchObject({name: 'AbortError'});
+  await vi.waitFor(() => expect(dropped).toBe(1));
+  await expect(api.getModels()).resolves.toMatchObject({models: [{id: 'm'}]});
+});
+
 it('rejects a bootstrap response without a CSRF token', async () => {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => String(input) === '/api/bootstrap' ? Response.json({widgetOrigin: 'http://localhost:4318'}) : Response.json({})));
   const api = await import('../apps/web/src/api.ts');

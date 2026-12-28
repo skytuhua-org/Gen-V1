@@ -3,9 +3,10 @@ import { createStateStore } from '@json-render/react';
 import type { ArtifactRecord, Snapshot, UserStateRecord } from '../../../packages/contracts';
 import { command, getSnapshot } from './api';
 import { journalCompareAndSwap, journalRead, journalReadRecord, journalSubscribe, journalWrite } from './journal';
-import {errorMessage} from '../../../packages/ui-shell/format-utils';
+import { plainErrorText } from './PanelEmptyState';
 
 interface PendingState { baseRevision: number; values: Record<string, unknown> }
+export const NOT_SAVED = 'Not saved. Try again';
 const clientId = crypto.randomUUID();
 let clientSequence = 0;
 interface SaveLane { revision: { current: number }; acknowledgedRevision: number; pending: { current: Promise<void> | null }; lease: { current: Promise<unknown> | null }; owner: symbol; action: Promise<unknown> | null }
@@ -14,6 +15,7 @@ const lanes = new Map<string, SaveLane>();
 export function useArtifactState(artifact: ArtifactRecord, record: UserStateRecord | undefined, inputs: Record<string, unknown>, refresh: (snapshot: Snapshot) => void, editable=true) {
   const [store] = useState(() => createStateStore({ values: record?.values ?? {}, inputs }));
   const [status, setStatus] = useState('Saved');
+  const [saveError, setSaveError] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [owner] = useState(() => Symbol(artifact.stateId));
   const [lane] = useState(() => {
@@ -32,6 +34,7 @@ export function useArtifactState(artifact: ArtifactRecord, record: UserStateReco
   const refreshRef = useRef(refresh); refreshRef.current = refresh;
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const key = `state:${artifact.stateId}`;
+  const notSaved = useCallback((error: unknown) => { setSaveError(plainErrorText(error, 'The host did not accept the change.')); setStatus(NOT_SAVED); }, []);
   const acquireLease = useCallback(() => leasePending.current ??= command('edit.begin', { stateId: artifact.stateId, fields: Object.keys(store.getSnapshot().values as object), clientId }, artifact.threadId).finally(() => { leasePending.current = null; }), [artifact.stateId, artifact.threadId, store]);
 
   const flush = useCallback(async (): Promise<void> => {
@@ -61,14 +64,14 @@ export function useArtifactState(artifact: ArtifactRecord, record: UserStateReco
         setStatus(dirty.current ? 'Unsaved changes' : 'Saved');
         refreshRef.current(await getSnapshot());
       } catch (error) {
-        setStatus(`Draft retained · ${errorMessage(error, 'Save failed')}`);
+        notSaved(error);
         throw error;
       }
     };
     pending.current = task();
     try { await pending.current; } finally { pending.current = null; }
     if (dirty.current && lane.owner === owner) return flush();
-  }, [artifact.stateId, artifact.threadId, key, store, acquireLease, lane, owner]);
+  }, [artifact.stateId, artifact.threadId, key, store, acquireLease, notSaved, lane, owner]);
 
   const submit = useCallback(async (send: (baseRevision: number, values: unknown) => Promise<unknown>) => {
     await flush();
@@ -143,7 +146,7 @@ export function useArtifactState(artifact: ArtifactRecord, record: UserStateReco
       if (host && typeof host === 'object' && !Array.isArray(host) && JSON.stringify(current) !== JSON.stringify(host)) {
         dirty.current = true; lane.owner = owner; generation.current += 1;
         setStatus('Unsaved changes');
-        void acquireLease().catch(error => setStatus(`Draft retained · ${errorMessage(error, 'Lease failed')}`));
+        void acquireLease().catch(notSaved);
         void journalWrite(key, { baseRevision: revision.current, values: current }).catch(() => setStatus('Local journal failed · keep this tab open'));
         clearTimeout(timer.current);
         timer.current = setTimeout(() => { void flush().catch(() => {}); }, 500);
@@ -159,12 +162,12 @@ export function useArtifactState(artifact: ArtifactRecord, record: UserStateReco
       lane.owner = owner;
       generation.current += 1;
       setStatus('Unsaved changes');
-      void acquireLease().catch(error => setStatus(`Draft retained · ${errorMessage(error, 'Lease failed')}`));
+      void acquireLease().catch(notSaved);
       void journalWrite(key, { baseRevision: revision.current, values: next }).catch(() => setStatus('Local journal failed · keep this tab open'));
       clearTimeout(timer.current);
       timer.current = setTimeout(() => { void flush().catch(() => {}); }, 500);
     });
-  }, [store, loaded, key, flush, acquireLease, lane, owner,editable]);
+  }, [store, loaded, key, flush, acquireLease, notSaved, lane, owner,editable]);
 
   useEffect(() => {
     store.set('/inputs', inputs);
@@ -180,5 +183,5 @@ export function useArtifactState(artifact: ArtifactRecord, record: UserStateReco
   }, [inputs, record, loaded, store]);
 
   const release=useCallback(async()=>{try{await flush();}finally{await command('edit.end',{stateId:artifact.stateId,clientId},artifact.threadId);}},[flush,artifact.stateId,artifact.threadId]);
-  return { store, status, loaded, flush, submit, release,dirty, clientId, getRevision: () => revision.current };
+  return { store, status, saveError, loaded, flush, submit, release,dirty, clientId, getRevision: () => revision.current };
 }

@@ -208,8 +208,8 @@ export function FilesToolbar({
             type="search"
             value={filter}
             onChange={event => onFilterChange(event.target.value)}
-            placeholder="Search files"
-            aria-label="Search files"
+            placeholder="Filter this folder"
+            aria-label="Filter this folder"
             spellCheck={false}
           />
         </span>

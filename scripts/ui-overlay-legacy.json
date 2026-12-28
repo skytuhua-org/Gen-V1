@@ -31,9 +31,9 @@
       "column": 1,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "00b5597b22cbd3a9eb242cc12916494ce0071e7ce4f60f476c03d4c3183fc6be",
+      "fingerprint": "229056b7d673e709f6ccc3023a67cf9dddf88c550f0031757ef0c2deaad887cb",
       "reason": "Retained geometry: collapsed-sidebar recovery is a small overlaid control, not a popup or modal; positive local stacking is required so the reserved workspace-switcher hit surface cannot make it unclickable. Covered by sidebar-collapse.spec.ts.",
-      "evidence": ".sidebar-recovery { position:absolute; top:6px; left:8px; z-index:1; width:28px; height:28px; -webkit-app-region:no-drag; }",
+      "evidence": ".sidebar-recovery { position:absolute; top:10px; left:8px; z-index:1; width:28px; height:28px; -webkit-app-region:no-drag; }",
       "disposition": "retained-geometry"
     },
     {

@@ -10,7 +10,7 @@ export {windowsSecretCodec,type SecretCodec} from '../storage/secret-codec.ts';
 // These values are for project tools. Subscription runtimes retain their own
 // pinned environments, authentication homes, model selection and billing route.
 const reserved=/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|COMSPEC|SYSTEMROOT|WINDIR|PATHEXT|LD_.*|DYLD_.*|NODE_.*|ELECTRON_.*|HARNESS_.*|GEN_.*|PI_.*|CODEX_.*|CLAUDE_.*|GEMINI_.*|CURSOR_.*|OPENAI_BASE_URL|ANTHROPIC_BASE_URL|GOOGLE_GEMINI_BASE_URL)$/i;
-export const environmentName=z.string().min(1).max(100).regex(/^[A-Z][A-Z0-9_]*$/).refine(value=>!reserved.test(value),'This name is reserved for runtime or host configuration.');
+export const environmentName=z.string().min(1).max(100).regex(/^[A-Z][A-Z0-9_]*$/).refine(value=>!reserved.test(value),'Gen V1 uses this name itself. Pick another one.');
 const scope=z.string().regex(/^(?:device|project:[A-Za-z0-9][A-Za-z0-9_.:-]{0,199})$/);
 const protectedPrefix='protected:v1:';
 const environmentDocumentMaxBytes=2*1024*1024;

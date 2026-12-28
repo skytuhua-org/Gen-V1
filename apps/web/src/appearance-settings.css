@@ -4,4 +4,6 @@
 .appearance-settings .color-swatch[aria-disabled=true] { opacity:.45;cursor:default; }
 [data-density=compact] .settings-layout { --settings-row-height:32px; }
 [data-density=touch] .settings-layout { --settings-row-height:44px; }
-[data-density=touch] :is(.settings-switch,.appearance-settings .color-swatch) { min-height:44px;min-width:44px; }
+[data-density=touch] .appearance-settings .color-swatch { min-height:44px;min-width:44px; }
+[data-density=touch] .settings-switch { position:relative; }
+[data-density=touch] .settings-switch::after { content:"";position:absolute;inset:-13px -6px; }

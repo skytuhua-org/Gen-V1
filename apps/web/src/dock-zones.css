@@ -1,5 +1,5 @@
 .dock-zones>span { display:flex; flex:1 1 0; align-items:center; justify-content:center; gap:8px; border:1.5px dashed var(--control-border); border-radius:10px; color:var(--muted); font-size:13px; font-weight:500; pointer-events:none; transition:background-color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move); }
-.dock-zones>span[data-active] { border-style:solid; border-color:var(--accent-fg); background:var(--accent-bg); color:var(--accent-fg); }
+.dock-zones>span[data-active] { border-style:solid; border-color:var(--accent-fill); background:var(--accent-fill); color:var(--fill-ink); }
 
 /* The title of a chat is its tab: drag it out for a window of its own. */
 .chat-view-header[aria-label]>.breadcrumb>strong[draggable=true] { flex:0 1 auto; padding:4px 8px; margin-left:-4px; border-radius:7px; cursor:grab; }

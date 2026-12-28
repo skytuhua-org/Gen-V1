@@ -2,6 +2,8 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 import {Check} from 'lucide-react';
 import {command, getJson} from './api';
 import {checkedResponse} from './response-validation';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
+import {useSettingsDraft} from './settings-drafts';
 import {PERSONAL_INSTRUCTIONS_MAX_BYTES, personalInstructionsViewSchema, type PersonalInstructionsView} from '../../../packages/contracts/personal-instructions.ts';
 
 import './personal-instructions.css';
@@ -52,6 +54,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
   const bytes = new TextEncoder().encode(draft).length;
   const over = bytes > LIMIT;
   const dirty = view !== null && draft !== view.text;
+  useSettingsDraft(dirty);
   const save = async () => {
     if (!dirty || over || saving) return;
     setSaving(true); setError(''); setSaved(false);
@@ -83,14 +86,15 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     {(dirty || over || desktop?.personalInstructions) && <div className="personal-instructions-footer">
       <span id="personal-instructions-counter" className={`personal-instructions-counter${over ? ' over' : bytes >= LIMIT * .9 ? ' warn' : ''}`} role="status" aria-live="polite">{bytes >= LIMIT * .9 && `${kb(bytes)} of ${kb(LIMIT)}${over ? ' · too long' : ''}`}</span>
       <span className="personal-instructions-actions">
-        {desktop?.personalInstructions && <><button type="button" className="quiet" onClick={() => void desktop.personalInstructions!('open').catch(cause => setError(String(cause)))}>Open file</button>
-        <button type="button" className="quiet" onClick={() => void desktop.personalInstructions!('reveal').catch(cause => setError(String(cause)))}>Show in folder</button></>}
+        {desktop?.personalInstructions && <><button type="button" className="quiet" onClick={() => void desktop.personalInstructions!('open').catch(cause => setError(errorMessage(cause, 'The file could not be opened.')))}>Open file</button>
+        <button type="button" className="quiet" onClick={() => void desktop.personalInstructions!('reveal').catch(cause => setError(errorMessage(cause, 'The folder could not be opened.')))}>Show in folder</button></>}
         {(dirty || over) && <><button type="button" className="quiet" disabled={!dirty || saving} onClick={() => { editor.current?.focus(); if (view) { loaded.current = {digest: view.digest, text: view.text}; setDraft(view.text); setConflict(false); } }}>Revert</button>
         <button type="button" className="primary" disabled={!dirty || over || saving} onClick={() => { editor.current?.focus(); void save(); }}>{saving ? 'Saving…' : 'Save'}</button></>}
       </span>
     </div>}
     {(error || saved) && <p className="personal-instructions-status">
       {error && <span id="personal-instructions-error" role="alert" className="error-text">{error}</span>}
+      {error && !view && <> <button type="button" className="quiet" onClick={() => { setError(''); void reload().catch(() => setError('Your instructions could not be loaded.')); }}>Try again</button></>}
       {saved && !error && <span className="personal-instructions-saved"><Check size={14}/> Saved</span>}
     </p>}
     </div>

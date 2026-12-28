@@ -4,10 +4,18 @@ Changes are grouped by release. Verification scopes are recorded separately from
 
 ## Unreleased
 
-- Steps say what the agent does ("Read server.ts", "Searched for port") with an icon and a colour for each kind of work. The newest steps stay in view while it works, and a finished turn folds into one line.
+- Steps say what the agent does ("Read server.ts", "Searched for port") with an icon for each kind of work. The newest steps stay in view while it works, and a finished turn folds into one line.
 - The status card shows what the agent does now and its plan. The Plan panel shows progress as a bar with one segment per step.
 - Drag a chat out of the main window by its row or title for a window of its own. Drag that window to the top of the main window, or press its button, to put it back.
-- Answers can draw how a system fits together: coloured parts in rows with lines between them, from an `architecture` block. Click a part to see what it talks to.
+- Answers can draw how a system fits together: parts in rows with lines between them, from an `architecture` block. Click a part to see what it talks to.
+- Colour only where it says something: blue works or is picked, green is done, amber needs you, red failed. Everything else is grey, and the colours in use are strong.
+- After Stop or a usage limit you can simply send a new message. Work you approved before the Stop asks again before it runs.
+- Answers show italic, strikethrough, quotes, rules, nested lists, more tables, plain web addresses and file links. An image from the web is a link, so it never loads by itself.
+- Charts have a value axis and a zero line, and leave a gap for a missing value.
+- Settings keeps what you typed when you change page and asks before it closes with unsaved text. A new MCP server never replaces one with the same name.
+- The terminal sends fast typing in order and shows it sooner. Ctrl+C copies a selection and Ctrl+V pastes. A used terminal starts again after a restart.
+- Diff shows a conflict as a conflict and refuses to commit it. A side chat uses the files and the terminal of its main chat, and says so.
+- Fixed: Resume could stop by itself, a sent file did not open again, "Connect a model" could stay although models were there, and about 130 smaller defects from a test of every screen.
 - Fixed: the side panel button did not close the panel in the Windows app.
 - Fixed: "Gen V1 could not start" on a busy PC, and "Connect a model" showing for a moment while the models load.
 - Settle a thread when it is done; it moves to Settled at the bottom of the sidebar, and a new message brings it back. Threads settle by themselves after a week. This replaces archiving. Delete removes a thread for good.
@@ -25,7 +33,7 @@ Changes are grouped by release. Verification scopes are recorded separately from
 - The context panel shows how much the provider read from its cache.
 - New front end: a thread list, one conversation and one message box. Terminal, Files, Diff, Browser, Pull request, Plan and Notes open in one side panel.
 - Finished work folds into one line, and a running turn shows one status line and one Stop button.
-- Settings went from twelve sections to five, and changes save at once.
+- Settings is one window with grouped pages and a search, and changes save at once.
 - A small model menu with favourites first replaces the large picker.
 - Open up to three chats side by side, or any chat in its own window.
 - The thread list shows "Needs you" while an approval or question is waiting. Approval cards are short, with the technical parts under "Details".

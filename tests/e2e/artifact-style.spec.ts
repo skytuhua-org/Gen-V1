@@ -131,7 +131,7 @@ test('bound status and the selected choice map to actions', async ({ page }) => 
   await page.keyboard.press('End'); await expect(page.locator('.diff')).toBeVisible();
   await reloadApp(page); await expect(page.getByRole('tab', { name: 'Changes', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
-  await expect(page.locator('.artifact-source')).toContainText('Immutable source');
+  await expect(page.locator('.artifact-source')).toContainText('Source · version');
 });
 
 test('artifact source disclosure is the next keyboard region and scoped Escape only closes source', async ({ page }) => {
@@ -148,7 +148,7 @@ test('artifact source disclosure is the next keyboard region and scoped Escape o
   await page.keyboard.press('Enter');
   await expect(page.getByRole('menuitem', { name: 'View source', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  const region = page.getByRole('region', { name: 'Immutable source for Source order, revision 1' });
+  const region = page.getByRole('region', { name: 'Source of Source order, version 1' });
   await expect(region).toBeVisible();
   expect(await region.evaluate(element => element.previousElementSibling?.classList.contains('artifact-header') === true && element.nextElementSibling?.classList.contains('artifact-body') === true)).toBe(true);
   const sourceStyles = await region.evaluate(element => {
@@ -233,7 +233,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`artifact source uses
   await openApp(page);
   await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
   await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
-  const colors = await page.getByRole('region', { name: `Immutable source for ${colorScheme} source, revision 1` }).evaluate(element => {
+  const colors = await page.getByRole('region', { name: `Source of ${colorScheme} source, version 1` }).evaluate(element => {
     const region = getComputedStyle(element), pre = getComputedStyle(element.querySelector('pre')!);
     return { background: region.backgroundColor, border: region.borderBottomColor, text: pre.color };
   });
@@ -249,7 +249,7 @@ for (const motion of ['reduced', 'off'] as const) test(`artifact source honors $
   await openApp(page);
   await expect(page.locator('html')).toHaveAttribute('data-motion', motion);
   await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'View source', exact: true }).click();
-  const region = page.getByRole('region', { name: `Immutable source for ${motion} source, revision 1` });
+  const region = page.getByRole('region', { name: `Source of ${motion} source, version 1` });
   await expect(region).toBeVisible();
   const animation = await region.evaluate(element => ({ name: getComputedStyle(element).animationName, duration: getComputedStyle(element).animationDuration }));
   expect(animation).toEqual(motion === 'reduced' ? { name: 'artifact-source-open', duration: '0.001s' } : { name: 'none', duration: '0s' });
@@ -287,7 +287,7 @@ test('tall inline artifact chrome stays within its own scroll bounds', async ({ 
     await expect(views).toBeVisible();
     await move('task-object', 340);
     await expect.poll(async () => {
-      const top = await conversation.evaluate(node => node.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(node).paddingTop));
+      const top = await conversation.evaluate(node => node.getBoundingClientRect().top);
       const box = (await header.boundingBox())!;
       return Math.abs(box.y - top);
     }).toBeLessThan(3);

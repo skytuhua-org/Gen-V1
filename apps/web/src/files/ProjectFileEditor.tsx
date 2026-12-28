@@ -14,6 +14,7 @@ import { chordFor } from "../keyboard-bindings";
 import {
 	editErrorCopy,
 	editJournalKey,
+	editLineSeparator,
 	editReduce,
 	editSaveText,
 	splitBom,
@@ -144,9 +145,11 @@ export function ProjectFileEditor({
 	const [comparing, setComparing] = useState<string | null>(null);
 
 	const journalKey = editJournalKey(projectId, threadId, path);
-	const { bom, text: loadedDisplay } = splitBom(initial.text ?? "");
+	const { bom, text: rawText } = splitBom(initial.text ?? ""),
+		loadedDisplay = displayText(rawText);
 	const shaRef = useRef(initial.sha256);
 	const bomRef = useRef(bom);
+	const separatorRef = useRef(editLineSeparator(initial.edit?.lineSeparator ?? "lf"));
 	const phaseRef = useRef<EditPhase>("loading");
 	const draftRef = useRef<Draft | null>(null);
 	const handleRef = useRef<CodeEditorHandle | undefined>(undefined);
@@ -198,7 +201,7 @@ export function ProjectFileEditor({
 						setPhaseBoth("conflict");
 					}
 				} else {
-					setBoot({ text: displayText(loadedText.current), draft: null });
+					setBoot({ text: loadedText.current, draft: null });
 					setPhaseBoth("clean");
 				}
 			});
@@ -235,7 +238,10 @@ export function ProjectFileEditor({
 			setPhaseBoth("saving");
 			setErrorBar(null);
 			try {
-				const text = editSaveText(bomRef.current, handle.document());
+				const text = editSaveText(
+					bomRef.current,
+					handle.document().replaceAll("\n", separatorRef.current),
+				);
 				const outcome = await saveProjectFileEdit(base, {
 					threadId,
 					path,
@@ -282,6 +288,7 @@ export function ProjectFileEditor({
 			const { bom: nextBom, text } = splitBom(disk.text ?? "");
 			const display = displayText(text);
 			bomRef.current = nextBom;
+			separatorRef.current = editLineSeparator(disk.edit?.lineSeparator ?? "lf");
 			shaRef.current = disk.sha256;
 			setDigestVersion((version) => version + 1);
 			loadedText.current = display;
@@ -550,9 +557,6 @@ export function ProjectFileEditor({
 							<CodeEditor
 								path={path}
 								initialText={boot.text}
-								lineSeparator={
-									initial.edit?.lineSeparator ?? "lf"
-								}
 								wordWrap={
 									document
 										.querySelector(".app-shell")

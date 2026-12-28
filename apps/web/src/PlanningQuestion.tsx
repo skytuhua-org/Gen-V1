@@ -24,6 +24,12 @@ export function PlanningQuestion({id,revision,title,prompt,options,allowCustom,v
     if(priorRequest.current!==id){setExpanded({});setCustom(false);setLocalPending(undefined);setLocalError('');priorRequest.current=id;}
     if(priorRevision.current!==revision){setLocalPending(undefined);operation.current=false;priorRevision.current=revision;}
   },[id,revision]);
+  const wasPending=useRef(false),isPending=Boolean(pending);
+  useEffect(()=>{
+    // The request ended without a new revision, so it failed: asking again must be possible.
+    if(wasPending.current&&!isPending||error){setLocalPending(undefined);operation.current=false;}
+    wasPending.current=isPending;
+  },[isPending,error]);
   const activePending=pending??localPending;
   useEffect(()=>{if(activePending?.optionId&&activePending.kind!=='more-options')setExpanded(current=>({...current,[activePending.optionId!]:activePending.kind as PlanningDetailKind}));},[activePending?.optionId,activePending?.kind]);
   const parsed=options.length<=12?PlanningQuestionSchema.safeParse({options,allowCustom}):null;

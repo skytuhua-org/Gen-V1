@@ -2,7 +2,7 @@ import type { RefObject } from 'react';
 import { ChevronRight, Minus, Plus, Trash2 } from 'lucide-react';
 import type { GitFile, GitStatus } from '../../../packages/workspace/tools.ts';
 import { splitDiffLines } from './diff-line-kind';
-import { fileDiffText, isUnstaged, porcelainStatus } from './diff-panel-utils';
+import { fileDiffText, isUnmerged, isUnstaged, porcelainStatus } from './diff-panel-utils';
 
 export function DiffFileList({
   value,
@@ -37,8 +37,9 @@ export function DiffFileList({
         const isSelected = selectedPath === file.path;
         const expanded = isFileExpanded(file.path, index);
         const diffText = expanded ? fileDiffText(value, file) : '';
-        const lines = diffText.trim() ? splitDiffLines(diffText) : [];
+        const lines = diffText.trim() ? splitDiffLines(diffText).filter(line => line.kind !== 'header') : [];
         const unstaged = isUnstaged(file);
+        const conflict = isUnmerged(file);
         return (
           <li
             key={file.path}
@@ -65,9 +66,9 @@ export function DiffFileList({
                   {file.oldPath ? file.oldPath + ' → ' : ''}
                   {file.path}
                 </span>
-                {file.staged && <span className="changes-staged-badge">Staged</span>}
-                <small className="live-change-status" title={`${file.index}${file.worktree}`}>
-                  {file.binary ? 'Binary' : porcelainStatus(file.index, file.worktree)}
+                {file.staged && !conflict && <span className="changes-staged-badge">Staged</span>}
+                <small className="live-change-status" data-conflict={conflict || undefined} title={`${file.index}${file.worktree}`}>
+                  {conflict ? 'Conflict' : file.binary ? 'Binary' : porcelainStatus(file.index, file.worktree)}
                 </small>
                 {!file.binary && (file.added != null || file.removed != null) && (
                   <small className="live-change-count">
@@ -85,7 +86,7 @@ export function DiffFileList({
                       className="icon-button diff-row-action"
                       disabled={pending}
                       aria-label={`Stage ${file.path}`}
-                      title="Stage file"
+                      title={conflict ? 'Mark as resolved' : 'Stage file'}
                       onClick={event => {
                         event.stopPropagation();
                         onApplyPaths('stage', [file.path]);
@@ -126,12 +127,12 @@ export function DiffFileList({
             </div>
             {expanded && (
               <div className="diff-file-body">
-                {file.staged && unstaged && <p className="diff-file-note">Showing unstaged edits</p>}
+                {file.staged && unstaged && !conflict && <p className="diff-file-note">Showing unstaged edits</p>}
                 {file.binary ? (
                   <p className="diff-file-note">Binary file — no text diff available.</p>
                 ) : file.untracked ? (
                   <p className="diff-file-note">New untracked file. Stage it to include it in the commit.</p>
-                ) : lines.length ? (
+                ) : lines.some(line => line.text) ? (
                   <pre className="live-diff unified-diff" aria-label={`Diff for ${file.path}`}>
                     {lines.map(({ text, kind }, lineIndex) => (
                       <span key={lineIndex} data-kind={kind === 'context' ? undefined : kind}>
@@ -141,7 +142,7 @@ export function DiffFileList({
                     ))}
                   </pre>
                 ) : (
-                  <p className="diff-file-note">No text diff available for this file.</p>
+                  <p className="diff-file-note">{file.oldPath ? 'Renamed. The text did not change.' : 'No text diff available for this file.'}</p>
                 )}
               </div>
             )}

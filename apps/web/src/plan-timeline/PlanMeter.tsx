@@ -5,7 +5,13 @@ import './plan-meter.css';
 type State = PlanTimelineStep['status'];
 type Steps = readonly { id: string; title: string; status: State }[];
 
+export const STEP_WORDS: Record<State, string> = {
+  proposed: 'Proposed', running: 'Running', blocked: 'Blocked', review_required: 'Review required', completed: 'Completed',
+  accepted: 'Accepted', failed: 'Failed', cancelled: 'Cancelled', interrupted: 'Interrupted',
+};
 export const stepDone = (status: State) => status === 'completed' || status === 'accepted';
+/** A number or a green check says enough; every other mark needs its word. */
+export const stepNeedsWords = (status: State) => !stepDone(status) && status !== 'proposed';
 export const planProgress = (steps: Steps) => `${steps.filter(step => stepDone(step.status)).length} of ${steps.length} done`;
 
 /** The mark of a step: its number until it runs, then what became of it. */

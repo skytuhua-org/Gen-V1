@@ -17,9 +17,9 @@ type StashAction = 'stash-apply' | 'stash-pop' | 'stash-drop';
 
 /** Stash list + actions for the Changes panel; shares refs/stash across the
  * project's thread worktrees, so entries may have been made in another thread. */
-export function StashPanel({ base, query, active, status, runActive, reload, refreshSignal, trigger, open, setOpen }: {
+export function StashPanel({ base, query, active, status, runActive, reload, refreshSignal, trigger, open, setOpen, onShowFile }: {
   base: string; query: URLSearchParams; active: boolean; status: GitStatus | null; runActive: boolean;
-  reload: () => Promise<void>; refreshSignal: number; trigger: RefObject<HTMLButtonElement | null>; open: boolean; setOpen: (open: boolean) => void;
+  reload: () => Promise<void>; refreshSignal: number; trigger: RefObject<HTMLButtonElement | null>; open: boolean; setOpen: (open: boolean) => void; onShowFile: (path: string) => void;
 }) {
   const [stashes, setStashes] = useState<StashList | null>(null), [error, setError] = useState(''), generation = useRef(0);
   const [expanded, setExpanded] = useState<boolean | null>(null), [shown, setShown] = useState<string | null>(null), [showAll, setShowAll] = useState<string | null>(null);
@@ -63,7 +63,7 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
     try {
       const outcome = await postAction('stash-push', { revision: status.revision, expectedHead: status.head, message: name.trim() });
       if (outcome.result.result.created) created.current.add(outcome.result.result.created.oid);
-      setOpen(false); setName(''); await refresh();
+      setOpen(false); setName(''); setExpanded(true); await refresh();
     } catch (cause) {
       setError(message(cause));
       if (cause instanceof ApiError && (cause.code === 'STASH_CHANGED' || cause.code === 'REVISION_CHANGED')) await refresh();
@@ -117,7 +117,7 @@ export function StashPanel({ base, query, active, status, runActive, reload, ref
     {conflictState.paths.length > 0 && <div className="stash-conflict" role="alert">
       <p><TriangleAlert size={14} aria-hidden /> <strong>Restored with conflicts</strong></p>
       <p><small>{conflictState.name} is still in your stashes. Resolve these files, then drop the stash.</small></p>
-      <ul>{conflictState.paths.map(path => <li key={path}><button type="button" onClick={() => setShown(null)}>{path}</button></li>)}</ul>
+      <ul>{conflictState.paths.map(path => <li key={path}><button type="button" onClick={() => onShowFile(path)}>{path}</button></li>)}</ul>
       <button type="button" className="stash-dismiss" onClick={() => setConflictState({ name: '', paths: [] })}>Dismiss</button>
     </div>}
     {expanded === true && entries.length > 0 && <ul className="live-change-list stash-list">
@@ -152,7 +152,7 @@ function StashCreate({ anchor, open, setOpen, input, name, setName, busy, onSubm
   anchor: RefObject<HTMLButtonElement | null>; open: boolean; setOpen: (open: boolean) => void;
   input: RefObject<HTMLInputElement | null>; name: string; setName: (name: string) => void; busy: boolean; onSubmit: () => Promise<void>;
 }) {
-  return <Popover anchor={anchor} open={open} width={280} height={132} preferredSide="below" align="end" initialFocus={input} onDismiss={() => { if (!busy) { setOpen(false); setName(''); } }} className="stash-create-popover">
+  return <Popover anchor={anchor} open={open} width={280} height={190} contentSized preferredSide="below" align="end" initialFocus={input} onDismiss={() => { if (!busy) { setOpen(false); setName(''); } }} className="ui-control-popup stash-create-popover">
     <form onSubmit={event => { event.preventDefault(); if (name.trim()) void onSubmit(); }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setOpen(false); } }}>
       <label>Name<input ref={input} value={name} maxLength={200} required disabled={busy} onChange={event => setName(event.target.value)} placeholder="Describe the stash" /></label>
       <small>Includes untracked files and preserves staged changes.</small>

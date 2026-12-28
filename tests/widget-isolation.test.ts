@@ -312,7 +312,9 @@ describe('real browser worker isolation', () => {
       await browserExpect.poll(() => page.evaluate(() => window.failures), { timeout: 1000 }).toEqual([expect.stringContaining('invalid DOM')]);
       await page.getByRole('button', { name: 'Settings', exact: true }).click({ timeout: 500 });
       await browserExpect(page.getByRole('dialog')).toBeVisible({ timeout: 500 });
-      await browserExpect(frame.getByRole('alert')).toContainText('Generated app stopped');
+      // The host names the failure; the app only keeps what was on screen.
+      await browserExpect(frame.getByText('Draft remains')).toBeVisible();
+      await browserExpect(frame.getByRole('alert')).toHaveCount(0);
       expect(await page.evaluate(() => 6 * 7)).toBe(42);
     } finally { await page.close(); }
   });
@@ -381,7 +383,8 @@ describe('real browser worker isolation', () => {
       await page.getByRole('button', { name: 'Settings', exact: true }).click({ timeout: 1000 });
       await browserExpect(page.getByRole('dialog')).toBeVisible({ timeout: 1000 });
       await browserExpect.poll(() => page.evaluate(() => window.failures), { timeout: 5000 }).toEqual([expect.stringContaining('execution limit')]);
-      await browserExpect(frame.getByRole('alert')).toContainText('Generated app stopped');
+      await browserExpect(frame.locator('#status')).toBeVisible();
+      await browserExpect(frame.getByRole('alert')).toHaveCount(0);
       expect(await page.evaluate(() => 1 + 1)).toBe(2);
     } finally { await page.close(); }
   });

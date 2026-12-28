@@ -946,6 +946,25 @@ test('disconnected events renew the session and refresh the snapshot while retai
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Offline draft'); expect(state.bootstraps).toBe(2);
 });
 
+test('models and errors recover when the app answers again', async ({ page }) => {
+  await host(page, populated()); await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Options for First task' })).toBeVisible();
+  let down = true;
+  await page.route(/\/api\/(models|bootstrap|snapshot|commands)/, route => down ? route.abort() : route.fallback());
+  await page.evaluate(() => (window as unknown as { __disconnect: () => void }).__disconnect());
+  await expect(page.getByTitle('Reconnecting', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Options for First task' }).focus(); await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: 'Pin', exact: true }).press('Enter');
+  await expect(page.getByText('Gen V1 is not answering. Try again.').first()).toBeVisible();
+  // The first row of a settled chat goes away with it, so the new chat comes last.
+  await page.getByRole('button', { name: 'New thread', exact: true }).click();
+  const reads = page.waitForResponse(response => response.url().includes('/api/models'));
+  down = false; await reads;
+  await expect(page.getByText('Gen V1 is not answering. Try again.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Connect a model' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('Test model');
+});
+
 test('decision drafts survive navigation and reload but are isolated by request revision', async ({ page }) => {
   const initial = populated(); initial.requests.push({ id: 'draft-request', threadId: 'one', artifactId: null, revision: 1, title: 'Draft decision', prompt: 'Review it.', responseSchema: { type: 'object', properties: { label: { type: 'string', title: 'Decision label' }, approved: { type: 'boolean', title: 'Accept terms' } }, required: ['label', 'approved'] }, basis: [], status: 'pending' });
   const state = await host(page, initial); await page.goto('/');
@@ -981,7 +1000,7 @@ const unloadIsGuarded = (page: Page) => page.evaluate(() => { const event = new 
 test('dirty widgets require a checkpoint or explicit discard before thread archive and unload', async ({ page }) => {
   const state = await host(page, widgetWorkspace()); await page.goto('/'); const frame = page.frameLocator('iframe.widget-frame');
   await frame.getByRole('textbox', { name: 'Widget note' }).fill('Preserve before archive');
-  await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible(); expect(await unloadIsGuarded(page)).toBe(true);
+  await expect(page.getByText('Not saved yet', { exact: true })).toBeVisible(); expect(await unloadIsGuarded(page)).toBe(true);
   await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Unsaved edits' })).toBeVisible(); expect(state.commands.filter(cmd => cmd.type === 'thread.archive')).toHaveLength(0);
@@ -989,7 +1008,7 @@ test('dirty widgets require a checkpoint or explicit discard before thread archi
   await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Preserve before archive'); expect(state.mounts).toBe(1);
   expect(await page.getByText('Checkpoint widget edits before moving this artifact.',{exact:true}).count()).toBe(0);
   await frame.getByRole('button', { name: 'Checkpoint note' }).click(); await expect(frame.locator('#receipt')).toHaveText('Saved revision 1'); expect(await unloadIsGuarded(page)).toBe(false);
-  await frame.getByRole('textbox', { name: 'Widget note' }).fill('Explicitly discarded'); await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible();
+  await frame.getByRole('textbox', { name: 'Widget note' }).fill('Explicitly discarded'); await expect(page.getByText('Not saved yet', { exact: true })).toBeVisible();
   await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for First task', exact: true})}).hover();
   await page.getByRole('button', { name: 'Options for First task', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive thread', exact: true }).click();
   state.failRelease=true;await page.getByRole('button',{name:'Discard edits and archive',exact:true}).click();
@@ -1164,7 +1183,7 @@ for (const protection of ['pinned', 'edit lease'] as const) test(`archive remain
 
 test('dirty widget artifact archive retains its mount until explicit discard', async ({ page }) => {
   const state = await host(page, widgetWorkspace()); await page.goto('/'); const frame = page.frameLocator('iframe.widget-frame');
-  await frame.getByRole('textbox', { name: 'Widget note' }).fill('Keep artifact draft'); await expect(page.getByText('Uncheckpointed edits', { exact: true })).toBeVisible();
+  await frame.getByRole('textbox', { name: 'Widget note' }).fill('Keep artifact draft'); await expect(page.getByText('Not saved yet', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Artifact actions', exact: true }).click(); await page.getByRole('menuitem', { name: 'Archive', exact: true }).click(); await expect(page.getByRole('button', { name: 'Open the thread' })).toBeVisible();
   expect(state.commands.filter(cmd => cmd.type === 'artifact.archive')).toHaveLength(0);
   await page.getByRole('button', { name: 'Open the thread' }).click(); await expect(frame.getByRole('textbox', { name: 'Widget note' })).toHaveValue('Keep artifact draft'); expect(state.mounts).toBe(1);
@@ -1370,7 +1389,7 @@ test('presentation changes crossing an edit lease retain the active structured i
   const state = await host(page, populated()); state.failSave = true;
   await page.goto('/');
   await page.getByRole('textbox', { name: 'Review name' }).fill('Locally protected');
-  await expect(page.getByRole('button', { name: /Draft retained/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Not saved/ })).toBeVisible();
   state.snapshot.artifacts[0]!.revision = 2;
   state.snapshot.artifacts[0]!.spec!.elements.name = { type: 'Text', props: { text: 'A presentation that crossed the lease' } };
   state.snapshot.seq += 10;
@@ -1415,7 +1434,7 @@ test('capture reference-sized desktop and narrow compositions', async ({ page })
 test('state conflicts retain a recoverable local draft and prevent stale actions', async ({ page }) => {
   const state = await host(page, populated()); state.failSave = true; await page.goto('/');
   await page.getByRole('textbox', { name: 'Review name' }).fill('Keep both versions');
-  await expect(page.getByRole('button', { name: /Draft retained/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Not saved/ })).toBeVisible();
   state.snapshot.userStates[0].values = { name: 'Remote change' }; state.snapshot.userStates[0].revision = 2; state.snapshot.seq += 10;
   await emit(page, state.snapshot.seq);
   await expect(page.getByRole('textbox', { name: 'Review name' })).toHaveValue('Keep both versions');

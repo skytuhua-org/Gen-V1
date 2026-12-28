@@ -7,8 +7,7 @@ async function openAppearance(page: Page, theme: 'dark' | 'light' | 'system' = '
   const host = await serveTaskFixture(page, snapshot);
   await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'App controls', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: /^Settings/ }).first().click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('tablist', { name: 'Settings sections' }).getByRole('tab', { name: 'Appearance', exact: true }).click();

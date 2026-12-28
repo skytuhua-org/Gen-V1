@@ -60,3 +60,11 @@ test('an oversized pasted image shows the attachment limit error and uploads not
   await expect(page.locator('.composer-error', {hasText: 'larger than the 20 MB attachment limit'})).toBeVisible();
   expect(host.commands.filter(command => command.type === 'resource.upload')).toHaveLength(0);
 });
+test('an empty file is named and the others are still attached', async ({page}) => {
+  const host = await serve(page);
+  await expect(page.getByRole('textbox', {name: 'Message', exact: true})).toBeVisible();
+  const file = (name: string, text: string) => ({name, mimeType: 'text/plain', buffer: Buffer.from(text)});
+  await page.locator('.composer-dock input[type=file]').setInputFiles([file('a.txt', 'a'), file('empty.txt', ''), file('b.txt', 'b')]);
+  await expect(page.locator('.composer-error', {hasText: 'empty.txt is empty.'})).toBeVisible();
+  expect(host.commands.filter(command => command.type === 'resource.upload').map(command => command.payload.name)).toEqual(['a.txt', 'b.txt']);
+});

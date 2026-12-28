@@ -35,7 +35,7 @@ export interface SharedAgentComposers {
  dispose(): void;
 }
 interface PendingSend {commandId: string; content: string; generation: string | undefined; attachmentIds?: string[]; modelId?: string | null; accountId?: string | null; thinkingLevel?: string | null; skills?: SkillBinding[]; excerpts?:TerminalExcerpt[]; excerptGeneration?:string; pastes?:PastedText[]; pasteGeneration?:string; requestContextId?: string; /** Only in records stored by older versions; replayed unchanged so a retry matches the original command. */ sourceRefs?: unknown; sendMode?: unknown}
-interface Entry {stopEpoch: number; state: ComposerState; pending?: PendingSend; prepared?: Promise<void>; sendAbort?: AbortController; listeners: Set<() => void>; unsubscribe?: () => void}
+interface Entry {stopEpoch: number; /** Runs until the agent has stopped; false when it could not be stopped. */ stop?: Promise<boolean>; state: ComposerState; pending?: PendingSend; prepared?: Promise<void>; sendAbort?: AbortController; listeners: Set<() => void>; unsubscribe?: () => void}
 export function createSharedAgentComposers(actions: {sendParent(input: ParentSend): Promise<void>; stopParent(agent: ConversationComposerTarget): Promise<void>; ownership?: (agent: ConversationComposerTarget) => unknown}): SharedAgentComposers {
  const entries = new Map<string, Entry>();
  const recoveryError = 'Draft recovery failed. Reopen this workspace to retry.';
@@ -114,6 +114,11 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
   async removePaste(agent,id){await changePastedTexts(agent.threadId,current=>current.filter(p=>p.id!==id));emit(entry(agent),{pastes:readPastedTexts((await journalReadRecord(pasteDraftKey(agent.threadId)))?.value)});},
   async submit(agent, options) {
    const value = entry(agent), submission = options?.submission;
+   // A message sent while the agent stops goes out as soon as it has.
+   if (value.stop && !value.state.busy) {
+    emit(value, {busy: true}); const stopped = await value.stop; emit(value, {busy: false});
+    if (!stopped) return;
+   }
    if (!canSend(agent) || !value.pending && !(submission?.content ?? value.state.draft).trim() && !(submission?.excerpts??value.state.excerpts)?.length && !(submission?.pastes??value.state.pastes)?.length) return;
    const stopEpoch = value.stopEpoch, owner = ownership(agent);
    const thinkingLevel = options?.thinkingLevel === undefined ? value.state.thinkingLevel : options.thinkingLevel;
@@ -164,7 +169,8 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
       try {await journalWrite(pendingKey(agent), null); value.pending = undefined;}
       catch {emit(value, {error: 'The rejected message could not be saved locally. Keep this workspace open.', retry: true}); return;}
      }
-     emit(value, {error: errorMessage(cause, 'Delivery is uncertain. Retry this message.'), retry: !rejected, resumeRequired: cause instanceof ApiError && cause.code === 'RESUME_REQUIRED', hookBlock: cause instanceof ApiError && cause.code === 'HOOK_BLOCKED'});
+     // The browser reports a lost connection as a TypeError with words of its own.
+     emit(value, {error: cause instanceof TypeError ? 'Gen V1 could not be reached. Your message is kept.' : errorMessage(cause, 'Delivery is uncertain. Retry this message.'), retry: !rejected, resumeRequired: cause instanceof ApiError && cause.code === 'RESUME_REQUIRED', hookBlock: cause instanceof ApiError && cause.code === 'HOOK_BLOCKED'});
     }
    }
    finally {clearTimeout(sendTimeout); value.sendAbort = undefined; emit(value, {busy: false});}
@@ -175,8 +181,11 @@ export function createSharedAgentComposers(actions: {sendParent(input: ParentSen
    const value = entry(agent);
    if (!agent.working || value.state.stopping || ownership(agent) === undefined) return;
    value.stopEpoch++; emit(value, {stopping: true, error: ''});
-   try {await actions.stopParent(agent);} catch (cause) {emit(value, {error: errorMessage(cause, 'Stop failed. Retry Stop.')});}
-   finally {emit(value, {stopping: false});}
+   value.stop = (async () => {
+    try {await actions.stopParent(agent); return true;} catch (cause) {emit(value, {error: errorMessage(cause, 'Stop failed. Retry Stop.')}); return false;}
+    finally {value.stop = undefined; emit(value, {stopping: false});}
+   })();
+   await value.stop;
   },
   dispose() {for (const value of entries.values()) {value.unsubscribe?.(); value.listeners.clear();}},
  };

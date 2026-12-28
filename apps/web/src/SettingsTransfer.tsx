@@ -128,7 +128,7 @@ export function SettingsTransfer({theme, preferences, persist}: {theme: Theme; p
                   <td className="settings-transfer-new">{formatSettingValue(change.key, change.after)}</td>
                 </tr>)}</Fragment>)}
             </tbody></table>
-            {pending.unchanged > 0 && <details className="settings-transfer-same"><summary>Already the same ({pending.unchanged})</summary></details>}
+            {pending.unchanged > 0 && <p className="settings-transfer-subtitle">Already the same: {pending.unchanged}</p>}
             {pending.issues.length > 0 && <><h3>Ignored ({pending.issues.length})</h3><ul className="settings-transfer-ignored">{pending.issues.map((issue, index) => <li key={index}><AlertTriangle size={14} aria-hidden="true"/>{settingLabel(issue.key)} — {issueReason(issue)}</li>)}</ul></>}
             {applyError && <p role="alert" className="error-text" title={applyError}>{applyError}</p>}
             <div className="settings-transfer-footer"><button type="button" className="secondary" disabled={busy} onClick={() => setPending(null)}>Cancel</button><button type="button" className="primary" disabled={busy} onClick={() => void apply()}>Apply {pending.changes.length} {pending.changes.length === 1 ? 'change' : 'changes'}</button></div>

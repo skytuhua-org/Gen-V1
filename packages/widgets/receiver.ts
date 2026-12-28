@@ -98,7 +98,7 @@ function receiverBootstrap() {
       for (const [key, value] of Object.entries(message.theme ?? {})) if (/^--[a-zA-Z0-9-]{1,40}$/.test(key) && typeof value === 'string' && /^[a-zA-Z0-9 #.,()%\-]+$/.test(value) && value.length <= 100) document.documentElement.style.setProperty(key, value);
       if (['light', 'dark'].includes(message.theme?.colorScheme)) document.documentElement.style.colorScheme = message.theme.colorScheme;
     }
-    if (message.type === 'runtime.stopped') { stopWorker(); const status = document.createElement('p'); status.setAttribute('role', 'alert'); status.textContent = 'Generated app stopped: execution limit or invalid update. Draft controls remain visible.'; document.body.append(status); }
+    if (message.type === 'runtime.stopped') { stopWorker(); }
   });
   document.addEventListener('keydown', event => {
     if (event.isTrusted && event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {

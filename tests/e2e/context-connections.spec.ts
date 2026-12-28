@@ -19,7 +19,7 @@ test('thread note drafts survive reload and accepted notes can be forgotten', as
     await route.fulfill({ json: { commandId: command.id, eventSeq: ++snapshot.seq, result: snapshot.memory.at(-1) } }); await host.publish();
   });
   await page.goto('/'); await openNotes(page);
-  await page.getByRole('button', { name: 'Add memory note' }).click(); await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('date-format'); await page.getByRole('textbox', { name: 'Note content: new thread note' }).fill('Use UTC for exported dates.');
+  await page.getByRole('button', { name: 'Add memory note' }).click(); await page.getByRole('textbox', { name: 'Name', exact: true }).fill('date-format'); await page.getByRole('textbox', { name: 'Note content: new thread note' }).fill('Use UTC for exported dates.');
   await page.reload(); await expect(page.getByRole('textbox', { name: 'Note content: new thread note' })).toHaveValue('Use UTC for exported dates.');
   await page.getByRole('button', { name: 'Add note', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note content: date-format' })).toHaveValue('Use UTC for exported dates.');
   await page.reload(); await expect(page.getByRole('textbox', { name: 'Note content: date-format' })).toHaveValue('Use UTC for exported dates.'); await page.getByRole('button', { name: 'Forget date-format' }).click(); await page.getByRole('button', { name: 'Confirm forget date-format', exact: true }).click(); await expect(page.getByRole('textbox', { name: 'Note content: date-format' })).toHaveCount(0);
@@ -67,7 +67,7 @@ test('an older note draft cannot silently overwrite a newer agent note, includin
 test('a saved note named new never shares a journal or mount identity with a fresh note', async ({ page }) => {
   const snapshot = taskFixture(simple); snapshot.memory = [{ id: 'm', threadId: 'task-thread', key: 'new', content: 'Existing saved note', revision: 1, author: 'user', updatedAt: '' }];
   await serveTaskFixture(page, snapshot); await page.goto('/'); await openNotes(page);
-  await page.getByRole('button', { name: 'Add memory note' }).click(); await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('followup'); await page.getByRole('textbox', { name: 'Note content: new thread note', exact: true }).fill('A separate draft');
+  await page.getByRole('button', { name: 'Add memory note' }).click(); await page.getByRole('textbox', { name: 'Name', exact: true }).fill('followup'); await page.getByRole('textbox', { name: 'Note content: new thread note', exact: true }).fill('A separate draft');
   await page.reload(); await expect(page.getByRole('textbox', { name: 'Note content: new', exact: true })).toHaveValue('Existing saved note'); await expect(page.getByRole('textbox', { name: 'Note content: new thread note', exact: true })).toHaveValue('A separate draft'); await expect(page.getByRole('textbox', { name: 'Note content: new', exact: true })).toHaveValue('Existing saved note');
 });
 

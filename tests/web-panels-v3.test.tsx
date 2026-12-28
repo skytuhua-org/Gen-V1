@@ -49,7 +49,7 @@ describe('task-table-model decisions', () => {
   });
   it('tableCellText formats number columns without exponent drift', () => {
     expect(tableCellText(1e21, {type: 'number'})).not.toContain('e+');
-    expect(tableCellText(null, {})).toBe('NULL');
+    expect(tableCellText(null, {})).toBe('—');
   });
 });
 
@@ -155,18 +155,18 @@ describe("web panel async ownership and consent", () => {
 		await page.evaluate(() => (window as any).setThread("t2"));
 		await expect.poll(() => page.evaluate(() => (window as any).controlRequests.length)).toBe(2);
 		await resolveRequest(page, "controlRequests", 1, { seq: 2, control: controlModel(["CLICK"]) });
-		await browserExpect(page.locator(".control-consent-panel")).toContainText("Interact CLICK");
+		await browserExpect(page.locator(".control-consent-panel")).toContainText("It may: click");
 		expect(await page.evaluate(() => (window as any).controlRequests[0]?.signal.aborted)).toBe(true);
 		await resolveRequest(page, "controlRequests", 0, { seq: 1, control: controlModel(["TYPE"]) });
 		await page.waitForTimeout(100);
-		await browserExpect(page.locator(".control-consent-panel")).toContainText("Interact CLICK");
-		await browserExpect(page.locator(".control-consent-panel")).not.toContainText("Interact TYPE");
+		await browserExpect(page.locator(".control-consent-panel")).toContainText("It may: click");
+		await browserExpect(page.locator(".control-consent-panel")).not.toContainText("type");
 	});
 
 	it("shows control stop failures as alerts and refreshes the owning surface", async () => {
 		const page = await open({ panel: "control", controlModel: controlModel(["CLICK"]), failControlStop: true });
 		const panel = page.locator(".control-consent-panel");
-		await browserExpect(panel).toContainText("Controlled");
+		await browserExpect(panel).toContainText("The agent can use");
 		const before = await page.evaluate(() => (window as any).controlFetches);
 		await panel.getByRole("button", { name: "Stop" }).click();
 		await browserExpect(panel.getByRole("alert")).toContainText("stop failed");
@@ -177,7 +177,7 @@ describe("web panel async ownership and consent", () => {
 	it("keeps control stop independent from polling surface ownership", async () => {
 		const page = await open({ panel: "control", controlModel: controlModel(["CLICK"]) });
 		const panel = page.locator(".control-consent-panel");
-		await browserExpect(panel).toContainText("Controlled");
+		await browserExpect(panel).toContainText("The agent can use");
 		await page.evaluate(() => { (window as any).holdControl = true; (window as any).holdCommands = true; });
 		await expect.poll(() => page.evaluate(() => (window as any).controlRequests.length), { timeout: 6500 }).toBe(1);
 		await panel.getByRole("button", { name: "Stop" }).click();
@@ -195,7 +195,7 @@ describe("web panel async ownership and consent", () => {
 	it("shows consent decline failures as alerts without losing the pending consent", async () => {
 		const page = await open({ panel: "control", controlModel: consentModel(), failControlStop: true });
 		const panel = page.locator(".control-consent-panel");
-		await browserExpect(panel).toContainText("Needs permission");
+		await browserExpect(panel).toContainText("Needs you");
 		const before = await page.evaluate(() => (window as any).controlFetches);
 		await panel.getByRole("button", { name: "Decline" }).click();
 		await browserExpect(panel.getByRole("alert")).toContainText("stop failed");
@@ -224,15 +224,15 @@ describe("web panel async ownership and consent", () => {
 		await browserExpect(page.getByRole("button", { name: "Reload" })).toBeVisible();
 		await page.evaluate(() => { (window as any).failPolicyGet = true; });
 		await page.getByRole("button", { name: "Reload" }).click();
-		await browserExpect(page.locator(".afp-status")).toContainText("policy load failed");
+		await browserExpect(page.locator(".afp .error-text")).toContainText("policy load failed");
 	});
 
 	it("retires target evidence when the pending consent identity changes", async () => {
 		const candidate = { target, title: "Example tab" };
 		const page = await open({ panel: "control", controlModel: consentModel("consent-1"), holdTargets: true, targetCandidates: [candidate] });
 		const panel = page.locator(".control-consent-panel");
-		await browserExpect(panel).toContainText("Needs permission");
-		await panel.getByRole("button", { name: "List targets" }).click();
+		await browserExpect(panel).toContainText("Needs you");
+		await panel.getByRole("button", { name: "Choose a tab" }).click();
 		await expect.poll(() => page.evaluate(() => (window as any).targetRequests.length)).toBe(1);
 		await page.evaluate(() => {
 			const model = (window as any).controlModel;
@@ -244,7 +244,7 @@ describe("web panel async ownership and consent", () => {
 		await browserExpect(panel.locator("input[name=control-target]")).toHaveCount(0);
 		await browserExpect(panel.getByRole("button", { name: "Approve" })).toBeDisabled();
 
-		await panel.getByRole("button", { name: "List targets" }).click();
+		await panel.getByRole("button", { name: "Choose a tab" }).click();
 		await expect.poll(() => page.evaluate(() => (window as any).targetRequests.length)).toBe(2);
 		await resolveRequest(page, "targetRequests", 1, { seq: 3, candidates: [candidate], control: consentModel("consent-2") });
 		await panel.locator("input[name=control-target]").check();
@@ -289,7 +289,7 @@ describe("web panel async ownership and consent", () => {
 		await page.getByRole("option", { name: "Alpha project" }).click();
 		await browserExpect(page.getByText("Unsaved rule changes")).toBeVisible();
 		await page.locator(".dialog-actions").getByRole("button", { name: "Save rules" }).click();
-		await browserExpect(page.getByText("Unsaved rule changes")).toBeVisible();
+		await browserExpect(page.getByText("Unsaved rule changes")).toHaveCount(0);
 		await browserExpect(page.locator(".afp-errors li").first()).toContainText("Line 1");
 		expect(await page.evaluate(() => (window as any).posts.filter((post: any) => post.method === "PUT"))).toEqual([]);
 		await browserExpect(page.locator(".afp-editor textarea")).toHaveValue("..");

@@ -45,7 +45,7 @@ createRoot(document.getElementById('root')!).render(<SecretCheckSheet
  action="commit"
  initialScan={scan}
  preflightInput={{revision:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'}}
- onRetry={async()=>{}}
+ onRetry={async(...args)=>{(window as unknown as {retry:unknown}).retry=args;}}
 />);
 `;
 
@@ -73,6 +73,9 @@ describe('secret-check re-check revision rebinding (#4136 item 2)',()=>{
    expect(scanBody.revision).not.toBe('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
    // Positive: a clean fresh scan advances the sheet to the clean phase.
    await expect.poll(async()=>page.getByText('No secrets found').count()).toBe(1);
+   // The commit names the version that was just checked, not the refused one.
+   await page.getByRole('button',{name:'Commit',exact:true}).click();
+   await expect.poll(async()=>page.evaluate(()=>(window as unknown as {retry?:unknown[]}).retry)).toEqual([undefined,{revision:'b'.repeat(64),head:'head2-fresh'}]);
   }finally{
    await browser.close();
   }

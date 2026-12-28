@@ -53,6 +53,11 @@ describe('extractFileDiff',()=>{
   '-const b = 1;',
   '+const b = 2;',
  ].join('\n');
+ it('keeps the part of a conflicted file apart from its neighbours',()=>{
+  const conflict='diff --cc src/c.ts\nindex 1,2..0\n--- a/src/c.ts\n+++ b/src/c.ts\n@@@ -1,1 -1,1 +1,3 @@@\n++<<<<<<< HEAD\n';
+  expect(extractFileDiff(multi+'\n'+conflict,'src/c.ts')).toBe(conflict);
+  expect(extractFileDiff(multi+'\n'+conflict,'src/b.ts')).not.toContain('<<<');
+ });
  it('returns only the selected file hunk from a multi-file unified diff',()=>{
   const a=extractFileDiff(multi,'src/a.ts');
   expect(a).toContain('diff --git a/src/a.ts b/src/a.ts');

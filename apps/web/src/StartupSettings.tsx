@@ -39,7 +39,7 @@ export function StartupSettings() {
       masterRef.current?.focus();
     }
   }, [effective]);
-  return <section className="settings-row" data-setting-id="start-at-sign-in" aria-busy={busy || undefined}>
+  return <><section className="settings-row" data-setting-id="start-at-sign-in" aria-busy={busy || undefined}>
     <div className="settings-row-copy"><h3>Start at sign-in</h3>
       {!available && <p>Available in the installed app.</p>}
       {available && <p>Open Gen V1 when you sign in to Windows so tasks are ready.
@@ -47,8 +47,11 @@ export function StartupSettings() {
       </p>}
     </div>
     {available && <div className="settings-row-control">
-      {effective && <span className="settings-inline-controls" onFocusCapture={() => { subRowFocus.current = true; }} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) subRowFocus.current = false; }}><span className="settings-value">Start hidden in tray</span><button type="button" role="switch" className="settings-switch" aria-label="Start hidden in tray" aria-checked={state.startHidden} disabled={busy} onClick={() => void change(true, !state.startHidden)}><span/></button></span>}
       <button type="button" role="switch" className="settings-switch" aria-label="Start at sign-in" aria-checked={effective} disabled={busy} ref={masterRef} onClick={() => void change(!effective, state.startHidden)}><span/></button>
     </div>}
-  </section>;
+  </section>
+  {effective && <section className="settings-row" onFocusCapture={() => { subRowFocus.current = true; }} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) subRowFocus.current = false; }}>
+    <div className="settings-row-copy"><h3>Start hidden in tray</h3><p>No window opens at sign-in.</p></div>
+    <div className="settings-row-control"><button type="button" role="switch" className="settings-switch" aria-label="Start hidden in tray" aria-checked={state.startHidden} disabled={busy} onClick={() => void change(true, !state.startHidden)}><span/></button></div>
+  </section>}</>;
 }

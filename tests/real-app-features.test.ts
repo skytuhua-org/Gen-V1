@@ -70,6 +70,21 @@ describe.skipIf(process.platform !== 'win32')('features in the complete app', ()
       name: 'notes', target: `"${process.execPath}" "${resolve('tests/fixtures/mcp-notes-server.mjs')}"`, variables: { NOTES_KEY: '${NOTES_KEY}', NOTES_FILE: file }, enabled: true, ask: true,
     } });
     expect(saved.body.servers?.[0], JSON.stringify(saved.body)).toMatchObject({ tools: ['count_notes', 'add_note'] });
+    // A second server never takes the place of one with the same name, and a server that cannot start says why.
+    const { revision } = (await x.api<{ revision: number }>('GET', '/api/mcp-servers')).body;
+    const other = { target: `"${process.execPath}" "${join(x.base, 'missing.mjs')}"`, variables: {}, enabled: true, ask: true };
+    expect(await x.api('PUT', '/api/mcp-servers', { baseRevision: revision, server: { ...other, name: 'notes' } })).toMatchObject({ status: 400, body: { error: { message: 'Another MCP server already has this name.' } } });
+    const broken = (await x.api<{ servers: { name: string; error?: string }[] }>('PUT', '/api/mcp-servers', { baseRevision: revision, server: { ...other, name: 'broken' } })).body.servers;
+    expect(broken.find(server => server.name === 'broken')!.error).toBe("broken could not start: Error: Cannot find module 'missing.mjs'");
+    expect(broken.map(server => server.name)).toEqual(['notes', 'broken']);
+    // A key with slashes in it looks like a folder; no part of it may show.
+    const environment = (await x.api<{ revision: string }>('GET', '/api/environment')).body.revision, key = 'x+/aB3dE5gH/7jKlMnOpQrStUv';
+    await x.api('PUT', '/api/environment', { scope: 'device', name: 'LEAKY_KEY', value: key, secret: true, baseRevision: environment });
+    await writeFile(join(x.base, 'leaky.mjs'), "console.error('Error: bad key ' + process.env.LEAKY_KEY); process.exit(1);\n");
+    const current = (await x.api<{ revision: number }>('GET', '/api/mcp-servers')).body.revision;
+    const leaky = (await x.api<{ servers: { name: string; error?: string }[] }>('PUT', '/api/mcp-servers', { baseRevision: current, server: { ...other, name: 'leaky', target: `"${process.execPath}" "${join(x.base, 'leaky.mjs')}"`, variables: { LEAKY_KEY: '${LEAKY_KEY}' } } })).body.servers.find(server => server.name === 'leaky')!.error!;
+    expect(leaky).toContain('leaky could not start: Error: bad key');
+    expect(key.split('/').filter(part => part.length > 2 && leaky.includes(part))).toEqual([]);
     const thread = await x.newThread('Notes');
     await x.ask(thread.id, 'COUNT my notes');
     expect(x.messages(thread.id).at(-1)!.content).toBe('You have 7 notes.');
@@ -188,6 +203,37 @@ describe.skipIf(process.platform !== 'win32')('features in the complete app', ()
     expect(x.requests.at(-1)!.prompt).toContain('ZIRCON');
   }, 240_000);
 
+  it('answers a new message after Stop, and opens a file you sent', async () => {
+    const x = await start({ model: ({ prompt }) => lastTurn(prompt).includes('OTHER') ? 'Did the other thing.' : { text: 'word '.repeat(600), chunkMs: 60 } });
+    const thread = await x.newThread('Change of mind');
+    const file = await x.send<{ id: string }>('resource.upload', { name: 'notes.txt', mimeType: 'text/plain', base64: Buffer.from('my notes').toString('base64') }, thread.id);
+    await x.send('message.send', { content: 'LONG work', modelId: model, attachmentIds: [file.id] }, thread.id);
+    await until(() => x.messages(thread.id).some(message => message.role === 'assistant'), 'live text');
+    expect(await x.api('GET', `/api/resources/${file.id}/content`)).toEqual({ status: 200, body: 'my notes' });
+    await x.send('run.stop', {}, thread.id);
+    await x.ask(thread.id, 'OTHER thing');
+    const prompt = x.requests.at(-1)!.prompt;
+    expect([count(prompt, 'LONG work'), count(prompt, 'OTHER thing')]).toEqual([1, 1]);
+    expect(x.messages(thread.id).at(-1)!.content).toBe('Did the other thing.');
+  }, 120_000);
+
+  it('goes on after Stop until the work is done, and stops again when asked', async () => {
+    let long = true;
+    const x = await start({ model: () => long ? { text: 'word '.repeat(600), chunkMs: 60 } : 'Finished the work.' });
+    const thread = await x.newThread('Go on');
+    for (const type of ['message.send', 'run.resume']) {
+      const asked = x.requests.length;
+      await x.send(type, { ...(type === 'message.send' ? { content: 'LONG work' } : {}), modelId: model }, thread.id);
+      await until(() => x.requests.length > asked, 'the model to be asked');
+      await x.send('run.stop', {}, thread.id);
+      expect(x.thread(thread.id)).toMatchObject({ status: 'stopped', runId: null });
+    }
+    long = false;
+    await x.send('run.resume', { modelId: model }, thread.id);
+    await until(() => x.messages(thread.id).at(-1)!.content === 'Finished the work.', 'the resumed run to finish');
+    expect(x.thread(thread.id).status).not.toBe('stopped');
+  }, 120_000);
+
   it('runs the Stop hook when you stop the agent, and closes cleanly', async () => {
     const x = await start({ model: () => ({ text: 'word '.repeat(600), chunkMs: 60 }) });
     const log = join(x.base, 'hook.txt'), script = join(x.base, 'hook.mjs');
@@ -280,5 +326,46 @@ describe.skipIf(process.platform !== 'win32')('features in the complete app', ()
     await Promise.all([chat.waitForEvent('close'), chat.getByRole('button', { name: 'Put back in the main window' }).click()]);
     await until(async () => await title.innerText() === 'Parts', 'the chat to come back');
     await until(async () => await page.getByRole('textbox', { name: 'Message' }).inputValue() === 'half a question', 'its text');
+  }, 120_000);
+
+  it('goes on with an answer that broke off, and keeps calls without an id apart', async () => {
+    const call = (name: string, args: unknown) => `<tool_call>${JSON.stringify({ type: 'function', function: { name: 'tool_call', arguments: JSON.stringify({ calls: [{ name, arguments: args }] }) } })}</tool_call>`;
+    const x: RealApp = await start({ files: { 'a.ts': 'export const a = 1;\n', 'b.ts': 'export const b = 2;\n' }, model: ({ turn, prompt }) => {
+      if (turn === 1) return ['a.ts', 'b.ts'].map(path => call('repository_read', { resourceId: x.store.all<{ id: string }>('resource')[0]!.id, path })).join('');
+      return lastTurn(prompt).includes('cut off by a network error') ? 'and that is all.' : { text: 'Both files are short', error: 'overloaded_error: try again (503)' };
+    } });
+    const thread = await x.newThread('Broken off');
+    await x.ask(thread.id, 'Read both files');
+    const messages = x.store.snapshot().messages.filter(message => message.threadId === thread.id);
+    expect(messages.filter(message => message.role === 'activity').map(message => [message.content, message.step?.state])).toEqual([['Read a.ts', 'done'], ['Read b.ts', 'done']]);
+    expect(messages.filter(message => message.role === 'assistant').map(message => message.content)).toEqual(['Both files are short\nand that is all.']);
+  }, 180_000);
+
+  it('renames a chat without opening it, also while it has its own window, and puts the cursor in a new chat', async () => {
+    const x = await start({ model: () => 'Hello.' }), first = await x.newThread('First'), second = await x.newThread('Second');
+    const page = await x.open(), title = page.locator('.chat-view-header .breadcrumb strong').first();
+    const row = (id: string) => page.locator(`[data-thread-id="${id}"] .thread-item`);
+    const rename = async (id: string, name: string) => {
+      await row(id).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+      await page.getByRole('dialog').getByRole('textbox').fill(name);
+      await page.keyboard.press('Enter');
+      await until(() => x.thread(id).title === name, 'the new name');
+      await until(async () => !await page.getByRole('dialog').count(), 'the dialog to close');
+    };
+    await row(first.id).click();
+    const [chat] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'Open in new window' }).click()]);
+    await row(second.id).click();
+    await rename(first.id, 'First, renamed');
+    expect(await title.innerText()).toBe('Second');
+    await until(async () => (await chat.locator('.chat-view-header .breadcrumb strong').first().innerText()) === 'First, renamed', 'the name in its own window');
+    // A reload does not make the main window forget the chat window.
+    await page.reload();
+    await row(second.id).click();
+    await row(first.id).click();
+    await sleep(500);
+    expect(await title.innerText()).toBe('Second');
+    await page.getByRole('button', { name: 'New thread' }).first().click();
+    await until(() => page.getByRole('textbox', { name: 'Message' }).evaluate(box => box === document.activeElement), 'the cursor in the new chat');
   }, 120_000);
 });
