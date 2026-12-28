@@ -100,6 +100,8 @@ test("retains a valid plan when the latest canonical graph is malformed", async 
 test("host replan preserves assignment, collapse and reading anchor when earlier details grow", async ({
   page,
 }) => {
+  // The plan has to scroll for there to be a reading position.
+  await page.setViewportSize({ width: 1280, height: 420 });
   // Completed details start closed; open them before exercising real height growth.
   await page.locator('[data-step-id="scope"] > .plan-step-summary').click();
   await expect(page.locator('[data-step-id="scope"] > .plan-step-summary')).toHaveAttribute(

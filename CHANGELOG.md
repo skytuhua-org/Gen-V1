@@ -4,6 +4,12 @@ Changes are grouped by release. Verification scopes are recorded separately from
 
 ## Unreleased
 
+- Steps say what the agent does ("Read server.ts", "Searched for port") with an icon and a colour for each kind of work. The newest steps stay in view while it works, and a finished turn folds into one line.
+- The status card shows what the agent does now and its plan. The Plan panel shows progress as a bar with one segment per step.
+- Drag a chat out of the main window by its row or title for a window of its own. Drag that window to the top of the main window, or press its button, to put it back.
+- Answers can draw how a system fits together: coloured parts in rows with lines between them, from an `architecture` block. Click a part to see what it talks to.
+- Fixed: the side panel button did not close the panel in the Windows app.
+- Fixed: "Gen V1 could not start" on a busy PC, and "Connect a model" showing for a moment while the models load.
 - Settle a thread when it is done; it moves to Settled at the bottom of the sidebar, and a new message brings it back. Threads settle by themselves after a week. This replaces archiving. Delete removes a thread for good.
 - A status card in the chat shows the machine, checkout, branch, pull requests, changes and subagents.
 - ChatGPT sign-in lists only the models it can use, newest first, with GPT-6.3-Astra.

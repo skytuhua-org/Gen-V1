@@ -3,7 +3,7 @@ import { Type, type TSchema } from "@sinclair/typebox";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { HarnessError } from "../contracts/index.ts";
 import type { PiSdk } from "./sdk.ts";
-import { PRESENTATION_POLICY, presentationPolicy } from "./presentation-policy.ts";
+import { ARCHITECTURE_GUIDANCE, PRESENTATION_POLICY, presentationPolicy } from "./presentation-policy.ts";
 import {PLANNING_TOOLS} from '../core/planning-tools.ts';
 import {THREAD_TOOLS} from '../contracts/thread-tools.ts';
 import {SKILL_LEARNING_POLICY, skillLearningPolicy} from '../core/learning-context.ts';
@@ -108,7 +108,7 @@ export interface HostPromptModules {
 }
 
 export function hostSystemPrompt(memory?: string, modules?: HostPromptModules) {
-  const parts = [modules ? HOST_SYSTEM_POLICY_COMPACT : HOST_SYSTEM_POLICY, modules ? presentationPolicy(modules) : PRESENTATION_POLICY];
+  const parts = [modules ? HOST_SYSTEM_POLICY_COMPACT : HOST_SYSTEM_POLICY, modules ? presentationPolicy(modules) : PRESENTATION_POLICY, ARCHITECTURE_GUIDANCE];
   if (modules?.database) parts.push(DATABASE_GUIDANCE);
   parts.push(modules ? skillLearningPolicy(modules.skillAuthoring) : SKILL_LEARNING_POLICY);
   if (memory) parts.push(MEMORY_INSTRUCTIONS + memory);

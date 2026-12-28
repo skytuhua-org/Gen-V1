@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, DragEvent, ReactNode } from 'react';
 import { Bot, Check, CircleAlert, CircleCheck, CircleDashed, CircleX, CornerDownRight, MessageCircle, MessagesSquare, Undo2 } from 'lucide-react';
 import type { ThreadNavigationRow as Thread } from '../../../packages/contracts/shell-read-models';
 import type { UiPreferences } from '../../../packages/contracts/preferences';
@@ -76,7 +76,7 @@ export function SidebarThreadRow({ item, detail, helpers = 0, child, settled, se
   onPoint?: (row: HTMLElement | null) => void;
   settle?: () => void;
   menu?: ReactNode;
-  drag?: { start: () => void; end: () => void };
+  drag?: { start: (event: DragEvent) => void; end: (event: DragEvent) => void };
 }) {
   const status = sidebarStatus(item), title = displayThreadTitle(item), oneLine = child || settled;
   const provider = item.modelId?.split('/')[0];
@@ -91,7 +91,7 @@ export function SidebarThreadRow({ item, detail, helpers = 0, child, settled, se
       onDragStart={event => {
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('text/plain', title);
-        drag?.start();
+        drag?.start(event);
       }}
       onDragEnd={drag?.end}
       onPointerOver={event => onPoint?.((event.target as Element).closest('.sidebar-thread-actions') ? null : event.currentTarget)}

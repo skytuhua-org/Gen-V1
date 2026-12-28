@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, lazy, memo, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { FileReferenceContext, FileReferenceNode } from './FileReference';
 import { findTextReferences, parseCodeSpanReference } from './file-references';
 import {CopyButton} from './CopyButton';
@@ -7,6 +7,8 @@ import {MarkdownMath,useMathRenderOwner,type MathRenderOwner} from './MarkdownMa
 import {admitMath,findDisplayMath,findInlineMath,mathScanAllowed,type MathBudget,type MathSpan} from './markdown-math';
 import type {HighlightParser} from './code-highlight';
 import './markdown.css';
+
+const ArchitectureBlock = lazy(() => import('./ArchitectureBlock').then(module => ({ default: module.ArchitectureBlock })));
 
 /** Opt-in rendering policy for surfaces that authorize local references. Without it the parser, DOM and behavior are unchanged. */
 export interface MarkdownPolicy {
@@ -245,7 +247,8 @@ function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],anim
       while(index<lines.length&&!new RegExp(`^ {0,3}${character}{${minimum},}[ \\t]*$`).test(lines[index]!))index++;
       const code=lines.slice(start,index).join('\n')+(index<lines.length&&index>start?'\n':'');
       const tag=parseFenceLanguage(opening[2]??'');
-      nodes.push(<CodeBlock key={`${key}:${tag??''}`} code={code} tag={tag} animate={animate}/>);if(index<lines.length)index++;continue;
+      const block=<CodeBlock key={`${key}:${tag??''}`} code={code} tag={tag} animate={animate}/>;
+      nodes.push(tag==='architecture'?<Suspense key={`${key}:architecture`} fallback={block}><ArchitectureBlock code={code} writing={index>=lines.length}/></Suspense>:block);if(index<lines.length)index++;continue;
     }
     const displayMath=math?findDisplayMath(source,lineStarts,index):null;
     if(math&&displayMath&&admitMath(displayMath.span,math.budget)){

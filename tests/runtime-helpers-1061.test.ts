@@ -174,7 +174,7 @@ describe('hostSystemPrompt',()=>{
   expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
   expect(profileSystemPrompt('planning_child','remember this')).toContain('remember this');
   expect(profileSystemPrompt('side','remember this')).toContain('Saved thread notes');
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(9390);
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(9473);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(10227);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(10310);
  });
 });

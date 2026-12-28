@@ -5,7 +5,7 @@ import {allowRemoteBrowserUrl,clampDesktopBounds,externalLinkUrl,isTrustedDeskto
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
-import {createBackendRestartSupervisor,createBackendStderrTail,nodeSidecarArguments,terminateBackendProcess,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
+import {BACKEND_READY_MS,createBackendRestartSupervisor,createBackendStderrTail,nodeSidecarArguments,terminateBackendProcess,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
 import * as backendPolicy from '../apps/desktop/backend-policy.ts';
 import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -27,10 +27,10 @@ describe('bounded backend readiness',()=>{
   await vi.advanceTimersByTimeAsync(30000);child.emit('message',message);
   expect(await outcome).toEqual({value:message});clean(child);
  });
- it('still refuses a backend that never becomes ready at the 60-second bound',async()=>{
+ it('still refuses a backend that never becomes ready',async()=>{
   const child=fixture();let settled=false;
   const outcome=waitForBackendReady(child,token,4357,()=>'').then(()=>{settled=true;return null;},error=>{settled=true;return error as Error;});
-  await vi.advanceTimersByTimeAsync(59999);expect(settled).toBe(false);
+  await vi.advanceTimersByTimeAsync(BACKEND_READY_MS-1);expect(settled).toBe(false);
   await vi.advanceTimersByTimeAsync(1);expect(await outcome).toMatchObject({message:'The local backend did not become ready'});clean(child);
  });
  it('ignores foreign tokens, origins, PIDs and errors until its own ready message',async()=>{
@@ -63,7 +63,7 @@ describe('bounded backend readiness',()=>{
   const ready=waitForBackendReady(child,token,4357,()=>'').then(outcome,outcome);
   child.emit('disconnect');await Promise.resolve();
   try{expect(outcome).toHaveBeenCalledWith(expect.objectContaining({message:expect.stringMatching(/disconnect.*startup/i)}));}
-  finally{await vi.advanceTimersByTimeAsync(60000);await ready;}
+  finally{await vi.advanceTimersByTimeAsync(BACKEND_READY_MS);await ready;}
   clean(child);
  });
  it('fails immediately on an authenticated backend startup error',async()=>{
@@ -339,7 +339,7 @@ describe('private desktop startup diagnostics',()=>{
   vi.useFakeTimers();try{
    const child=Object.assign(new EventEmitter(),{pid:1234}) as unknown as ChildProcess,events:unknown[]=[];
    const outcome=(waitForBackendReady as unknown as (...args:unknown[])=>Promise<unknown>)(child,'a'.repeat(64),4357,()=>'',(event:unknown)=>events.push(event)).catch(error=>error);
-   if(kind==='deadline')await vi.advanceTimersByTimeAsync(60000);else child.emit(kind,1);
+   if(kind==='deadline')await vi.advanceTimersByTimeAsync(BACKEND_READY_MS);else child.emit(kind,1);
    expect(await outcome).toBeInstanceOf(Error);expect(events).toEqual([{stage:'backend-'+kind,error:null}]);expect(vi.getTimerCount()).toBe(0);
   }finally{vi.useRealTimers();}
  });

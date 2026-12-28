@@ -75,9 +75,9 @@
       "column": 1,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "0baeb5858a39931044145ee43330144af287abbfcd53f7958f951c2a5b5230dc",
-      "reason": "Retained geometry: conversation jump-to-latest action, not a popup. Anchored to the scrollport frame 12px above the composer per #2937 so the gap no longer drifts with composer height.",
-      "evidence": ".jump-latest { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }",
+      "fingerprint": "23dc064e6a73cfd367ed61322f3a19d5a667f940c593c2121a2e5ce35a135e75",
+      "reason": "Retained geometry: conversation jump-to-latest action, not a popup. Anchored to the scrollport frame 12px above the composer per #2937 so the gap no longer drifts with composer height. Centred with margins, so its entrance animation can move it.",
+      "evidence": ".jump-latest { position:absolute; bottom:12px; inset-inline:0; width:fit-content; margin-inline:auto; border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:999px; box-shadow:var(--elevation); }",
       "disposition": "retained-geometry"
     },
     {

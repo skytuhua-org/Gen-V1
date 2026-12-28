@@ -8,6 +8,7 @@ import {
   type PlanSnapshot,
 } from '../../../packages/core/plan-timeline';
 import { PanelEmptyState, plainErrorText, useDelayedLoading } from './PanelEmptyState';
+import { PlanMeter, planProgress } from './plan-timeline/PlanMeter';
 import { AgentLane, TimelineStep } from './plan-timeline/TimelineRows';
 import { ReadingPosition } from './plan-timeline/ReadingPosition';
 import { readString, storageKeys, writeJson } from './local-store';
@@ -236,18 +237,15 @@ export function PlanStatus({
     );
   }
 
-  const doneCount = timeline.steps.filter(step => step.status === 'completed' || step.status === 'accepted').length;
-  const summaryLabel =
-    timeline.steps.length > 0
-      ? `${timeline.authority === 'approved' ? 'Approved' : 'Proposed'} · ${doneCount} of ${timeline.steps.length} done`
-      : '';
+  const summaryLabel = timeline.steps.length > 0 ? planProgress(timeline.steps) : '';
 
   return (
     <section className="plan-surface" aria-label="Task plan" aria-busy={loading || undefined}>
       {(summaryLabel || onRetry) && (
-        <div className="panel-toolbar">
+        <div className="panel-toolbar plan-toolbar">
           <span className="panel-toolbar-main">
-            <span className="plan-toolbar-summary">{summaryLabel}</span>
+            <strong className="plan-toolbar-summary">{summaryLabel}</strong>
+            {timeline.authority === 'approved' && <span className="plan-approved">Approved</span>}
           </span>
           {onRetry && (
             <span className="panel-toolbar-actions">
@@ -262,6 +260,7 @@ export function PlanStatus({
               </button>
             </span>
           )}
+          {timeline.steps.length > 0 && <PlanMeter steps={timeline.steps} />}
         </div>
       )}
       {timeline.steps.length === 0 && !timeline.unassignedAgents.length ? (

@@ -57,6 +57,8 @@ export function createConversationScroll(element:HTMLElement,options?:ReadingScr
  const geometryAttributeFilter=['hidden','inert','aria-hidden','class','style','open'];
  const maximum=()=>Math.max(0,element.scrollHeight-element.clientHeight);
  const nearTail=()=>maximum()-element.scrollTop<80;
+ // Without anything to scroll, the wheel or a key says nothing about where the user wants to read.
+ const fits=()=>maximum()<1;
  const write=(value:number)=>{element.scrollTop=Math.min(maximum(),Math.max(0,value));ownedTop=element.scrollTop;};
  let spring=createSpringValue(element.scrollTop,write);
  let navFrame=0,navSettle:(()=>void)|null=null;
@@ -152,7 +154,7 @@ export function createConversationScroll(element:HTMLElement,options?:ReadingScr
   for(const child of observed)if(!children.has(child)){observer.unobserve(child);observed.delete(child);}
   for(const child of children)if(!observed.has(child)){observed.add(child);observer.observe(child);}
  };
- const wheel=(event:WheelEvent)=>{if(event.ctrlKey)return;interrupt();if(event.deltaY>=0&&nearTail())following=true;};
+ const wheel=(event:WheelEvent)=>{if(event.ctrlKey||fits())return;interrupt();if(event.deltaY>=0&&nearTail())following=true;};
  const touchStart=()=>{interrupt();};
  const touchEnd=()=>{following=nearTail();};
  const pointerDown=(event:PointerEvent)=>{
@@ -171,7 +173,7 @@ export function createConversationScroll(element:HTMLElement,options?:ReadingScr
  const key=(event:KeyboardEvent)=>{
   if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||!['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key))return;
   const target=event.target as HTMLElement|null;
-  if(target?.closest?.('input,textarea,select,button,a,summary,[contenteditable="true"],[role="slider"]'))return;
+  if(fits()||target?.closest?.('input,textarea,select,button,a,summary,[contenteditable="true"],[role="slider"]'))return;
   interrupt();
   const towardTail=['ArrowDown','PageDown','End'].includes(event.key)||(event.key===' '&&!event.shiftKey);
   if(towardTail&&nearTail())following=true;
@@ -225,7 +227,7 @@ export function createConversationScroll(element:HTMLElement,options?:ReadingScr
    // A stale `following` (a scroll that no listener observed) must not
    // report tail=true: only claim the tail while the spring is catching
    // up or the view is actually near it.
-   return {top:element.scrollTop,tail:following&&(spring.active||nearTail())};
+   return {top:element.scrollTop,tail:fits()||following&&(spring.active||nearTail())};
   },
   jump():ConversationPosition{
    readingGeneration++;following=true;reading=null;cancelPendingReading();follow();return {top:maximum(),tail:true};

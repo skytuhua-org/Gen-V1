@@ -1,10 +1,11 @@
 import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
-import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,Layers,Monitor,Search,Server} from 'lucide-react';
-import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
+import {ArrowRight,Check,ChevronDown,ChevronRight,Focus,Search} from 'lucide-react';
+import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,type TraceData} from '../../../packages/ui-catalog/work-objects';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
 import {Select} from '../../../packages/ui-shell/Select';
+import {ArchitectureLegend,ArchitectureView} from './ArchitectureView';
 import './work-objects.css';
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
@@ -17,34 +18,14 @@ function ActionError({error}:{error:string}){return error?<p className="error-te
 
 type Cause='pointer'|'keyboard'|'program';
 
-const nodeIcons={client:Monitor,service:Server,store:Database,queue:Layers};
-function architectureLayout(data:ArchitectureData,availableWidth?:number){
- if(availableWidth!==undefined){
-  const width=Math.max(174,availableWidth),columns=Math.max(1,Math.floor(width/190)),columnWidth=width/columns,positions=new Map<string,{x:number;y:number}>(),labels=new Map<string,{x:number;y:number}>();let top=0;
-  for(let offset=0;offset<data.layers.length;offset+=columns){
-   const layers=data.layers.slice(offset,offset+columns),groups=layers.map(layer=>data.nodes.filter(node=>node.layerId===layer.id));
-   layers.forEach((layer,index)=>{const x=index*columnWidth+(columnWidth-144)/2;labels.set(layer.id,{x,y:top+19});groups[index].forEach((node,row)=>positions.set(node.id,{x,y:top+60+row*100}));});
-   top+=Math.max(1,...groups.map(group=>group.length))*100+65;
-  }
-  return {width,height:Math.max(210,top),positions,labels};
- }
- const width=Math.max(360,data.layers.length*190+30),groups=data.layers.map(layer=>data.nodes.filter(node=>node.layerId===layer.id)),height=Math.max(210,...groups.map(group=>group.length*100+65));
- const positions=new Map<string,{x:number;y:number}>();groups.forEach((nodes,index)=>nodes.forEach((node,row)=>positions.set(node.id,{x:30+index*190,y:60+row*100})));
- return {width,height,positions,labels:new Map(data.layers.map((layer,index)=>[layer.id,{x:30+index*190,y:19}]))};
-}
 function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
- const inline=useContext(ArtifactInline),viewport=useRef<HTMLDivElement>(null),[availableWidth,setAvailableWidth]=useState(360);
- const p=WORK_OBJECT_SCHEMAS.ArchitectureCanvas.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),markerId=useId().replace(/[^a-zA-Z0-9_-]/g,''),nodePrefix=useId().replace(/[^a-zA-Z0-9_-]/g,''),stage=useRef<HTMLDivElement>(null),[selectionError,setSelectionError]=useState('');
+ const p=WORK_OBJECT_SCHEMAS.ArchitectureCanvas.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedWorkObjectData('ArchitectureCanvas',raw)?WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(raw):null,[raw]),data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey)));
- const selected=data?.nodes.find(node=>node.id===saved.selectedId),focus=saved.neighborsOnly===true,neighbors=new Set(selected?[selected.id,...data!.edges.flatMap(edge=>edge.from===selected.id?[edge.to]:edge.to===selected.id?[edge.from]:[])]:[]),layout=useMemo(()=>data?architectureLayout(data,inline?availableWidth:undefined):null,[data,inline,availableWidth]),detailMotion=useRef(true);
- useLayoutEffect(()=>{const area=viewport.current;if(!inline||!area)return;const measure=()=>{if(area.clientWidth)setAvailableWidth(area.clientWidth);};measure();const observer=new ResizeObserver(measure);observer.observe(area);return()=>observer.disconnect();},[inline,Boolean(data)]);
- if(!data||!layout)return <p role="status" className="work-object-empty">Nothing to show yet.</p>;
+ const selected=data?.nodes.find(node=>node.id===saved.selectedId),focus=saved.neighborsOnly===true,detailMotion=useRef(true);
+ if(!data)return <p role="status" className="work-object-empty">Nothing to show yet.</p>;
  const save=(patch:Record<string,unknown>)=>{setSelectionError('');const current=object(store.get(statePath(p.stateKey)));store.set(statePath(p.stateKey),{...current,sourceRevision:patch.selectedId!==undefined?data.revision:current.sourceRevision??data.revision,...patch});};
  const select=(nodeId:string,cause:Cause)=>{
   save({selectedId:nodeId});detailMotion.current=cause!=='keyboard';
- };
- const keyboard=(event:KeyboardEvent<HTMLButtonElement>,index:number)=>{
-  if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?data.nodes.length-1:Math.max(0,Math.min(data.nodes.length-1,index+(['ArrowDown','ArrowRight'].includes(event.key)?1:-1)));const node=data.nodes[next];select(node.id,'keyboard');stage.current?.querySelector<HTMLButtonElement>(`[data-architecture-node="${node.id}"]`)?.focus({preventScroll:true});
  };
  const submit=()=>{
   const raw=store.get(inputPath(p.dataBinding)),latest=boundedWorkObjectData('ArchitectureCanvas',raw)?WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(raw):null,current=object(store.get(statePath(p.stateKey)));
@@ -56,16 +37,8 @@ function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
  return <section className="work-object architecture-canvas" aria-label={data.title??'Architecture schematic'}>
   <Heading title={data.title} caption={`${data.nodes.length} ${data.nodes.length===1?'node':'nodes'} \u00b7 ${data.edges.length} ${data.edges.length===1?'connection':'connections'}`}/>
   {selected&&<div className="architecture-toolbar"><button type="button" className="secondary" aria-pressed={focus} onClick={()=>save({neighborsOnly:!focus})}><Focus size={13}/>Focus neighbors</button></div>}
-  <div className="architecture-scroll" ref={viewport}><div className="architecture-stage" ref={stage} style={{width:layout.width,height:layout.height}}>
-   {data.layers.map(layer=>{const point=layout.labels.get(layer.id)!;return <span className="architecture-layer-label" key={layer.id} style={{left:point.x,top:point.y}}>{layer.label}</span>;})}
-   <svg width={layout.width} height={layout.height} viewBox={`0 0 ${layout.width} ${layout.height}`} aria-label="Directed connections" role="img"><defs><marker id={markerId} markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 L6 3 L0 6"/></marker></defs>{data.edges.map(edge=>{
-    const from=layout.positions.get(edge.from)!,to=layout.positions.get(edge.to)!,forward=to.x>from.x,start=forward?from.x+144:from.x,end=forward?to.x:to.x+144,curve=Math.max(30,Math.abs(end-start)/2),connected=Boolean(selected&&(edge.from===selected.id||edge.to===selected.id));
-    const vertical=inline&&Math.abs(to.x-from.x)<1,down=to.y>from.y,fromY=from.y+(down?66:0),toY=to.y+(down?0:66),middle=(fromY+toY)/2;
-    const route=vertical?`M${from.x+72} ${fromY} C${from.x+72} ${middle},${to.x+72} ${middle},${to.x+72} ${toY}`:`M${start} ${from.y+33} C${start+(forward?curve:-curve)} ${from.y+33},${end-(forward?curve:-curve)} ${to.y+33},${end} ${to.y+33}`;
-    return <g key={JSON.stringify([edge.from,edge.to])} data-focused={connected} data-dimmed={focus&&selected&&!connected?'true':'false'}><title>{data.nodes.find(node=>node.id===edge.from)!.label} to {data.nodes.find(node=>node.id===edge.to)!.label}{edge.label?`: ${edge.label}`:''}</title><path className="architecture-edge" d={route} markerEnd={`url(#${markerId})`}/></g>;
-   })}</svg>
-   {data.nodes.map((node,index)=>{const position=layout.positions.get(node.id)!,Icon=nodeIcons[node.kind];return <button type="button" className={`architecture-node is-${node.kind}`} data-architecture-node={node.id} data-dimmed={focus&&selected&&!neighbors.has(node.id)?'true':'false'} key={node.id} style={{left:position.x,top:position.y}} aria-labelledby={`${nodePrefix}-${node.id}-kind ${nodePrefix}-${node.id}-label`} aria-pressed={selected?.id===node.id} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')} onKeyDown={event=>keyboard(event,index)}><Icon size={17} aria-hidden="true"/><span><small id={`${nodePrefix}-${node.id}-kind`}>{node.kind}</small>{' '}<strong id={`${nodePrefix}-${node.id}-label`}>{node.label}</strong></span></button>;})}
-  </div></div>
+  <ArchitectureView data={data} selectedId={selected?.id} dimOthers={focus} onSelect={select}/>
+  {data.nodes.length>0&&<ArchitectureLegend data={data}/>}
   <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="architecture-detail"><div className="architecture-detail-copy"><h4>{selected.label}</h4>{selected.detail&&<p>{selected.detail}</p>}{selected.facts&&<dl>{selected.facts.map((fact,index)=><div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}</div><div className="architecture-connections"><h5 className="architecture-connections-label">Connected nodes</h5>{data.edges.filter(edge=>edge.from===selected.id||edge.to===selected.id).map(edge=>{const outgoing=edge.from===selected.id,node=data.nodes.find(node=>node.id===(outgoing?edge.to:edge.from))!;return <button type="button" key={JSON.stringify([edge.from,edge.to])} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')}><span>{node.label}<small>{edge.label?`${outgoing?'\u2192':'\u2190'} ${edge.label}`:outgoing?'\u2192 outgoing':'\u2190 incoming'}</small></span><ArrowRight size={13}/></button>;})}{!data.edges.some(edge=>edge.from===selected.id||edge.to===selected.id)&&<p>No connections.</p>}</div></div>}</MotionRegion>
   {!data.nodes.length&&<p className="work-object-empty">No nodes.</p>}
   {(canAsk||staleSelection)&&<footer className="work-object-footer">{staleSelection&&<span>Select a node again after the source changed.</span>}{canAsk&&<button type="button" className="primary" disabled={action.busy} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this node'}</button>}</footer>}

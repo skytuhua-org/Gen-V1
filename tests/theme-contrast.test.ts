@@ -269,7 +269,8 @@ describe('appearance theme contrast audit', () => {
       'apps/web/src/settings.css': ['.settings-result', '.settings-switch'],
       'apps/web/src/software-development.css': ['.software-list button', '.software-blocking-checks button'],
       'apps/web/src/task-table.css': ['.task-table .task-table-follow', '.task-table-filter-field'],
-      'apps/web/src/work-objects.css': ['.trace-filter', '.architecture-node'],
+      'apps/web/src/work-objects.css': ['.trace-filter'],
+      'apps/web/src/architecture-view.css': ['.architecture-node'],
       'apps/web/src/frontend-fidelity.css': ['.document-download>a'],
       'packages/ui-shell/feedback.css': ['.ui-error .ui-error-retry'],
       'apps/web/src/appearance-settings.css': ['.appearance-settings .color-swatch'],
@@ -310,7 +311,7 @@ describe('appearance theme contrast audit', () => {
   it('distinguishes selected controls and current review items from resting controls', () => {
     for (const [path, selectors] of Object.entries({
       'apps/web/src/everyday-data.css': ['.is-selected>.everyday-option>.everyday-option-selector'],
-      'apps/web/src/work-objects.css': ['.architecture-node[aria-pressed=true]'],
+      'apps/web/src/architecture-view.css': ['.architecture-node[aria-pressed=true]'],
       'apps/web/src/task-interface.css': ['.task-choice.is-selected'],
       'apps/web/src/planning-question.css': ['.planning-option-choice input[type=radio]:checked'],
       'apps/web/src/connections.css': ['.connection-account-row[data-chosen="true"]'],

@@ -113,7 +113,7 @@ Turn a multi-step session-store migration into an interactive checklist and chec
     <td width="50%" valign="top">
       <img src="docs/public/media/split-chats.png" width="100%" alt="Two chats side by side, each with its own message box" /><br />
       <strong>Chats side by side</strong><br />
-      <sub>Open up to three chats next to each other, or move any chat to its own window. Each keeps its own draft and Stop button.</sub>
+      <sub>Open up to three chats next to each other, or drag any chat out into its own window and back. Each keeps its own draft and Stop button.</sub>
     </td>
   </tr>
   <tr>

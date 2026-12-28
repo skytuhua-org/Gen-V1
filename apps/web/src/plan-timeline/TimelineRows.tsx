@@ -1,11 +1,12 @@
 import { useId, useState } from "react";
-import { Bot, Check, ChevronRight, Circle, GitMerge, TriangleAlert } from "lucide-react";
+import { Bot, ChevronRight, Circle, CircleCheck, CircleX, GitMerge } from "lucide-react";
 import type { Snapshot } from "../../../../packages/contracts";
 import { agentProgress, type AgentJob } from "../../../../packages/contracts/planning";
 import type { PlanAgentLane, PlanTimelineStep } from "../../../../packages/core/plan-timeline";
 import { MotionRegion } from "../task-motion";
 import { Markdown } from "../Markdown";
 import { useThreadMessages } from "../thread-messages";
+import { StepMark, stepDone } from "./PlanMeter";
 
 const costFormat = new Intl.NumberFormat(undefined, {
   style: "currency",
@@ -40,6 +41,16 @@ const checks = {
   verified_passed: "Verified passed",
   verified_failed: "Verified failed",
 };
+/** A check as an icon; its words stay for screen readers, and show when the host confirmed them. */
+function CheckState({ status }: { status: keyof typeof checks }) {
+  const Icon = status === "pending" ? Circle : status.endsWith("passed") ? CircleCheck : CircleX;
+  return (
+    <>
+      <Icon size={14} aria-hidden="true" />
+      <small className={status.startsWith("verified") ? undefined : "sr-only"}>{checks[status]}</small>
+    </>
+  );
+}
 interface RowProps {
   open(kind: string, id: string, status?: string): boolean;
   toggle(kind: string, id: string, status?: string): void;
@@ -68,7 +79,7 @@ export function AgentLane({ lane, ...props }: RowProps & { lane: PlanAgentLane }
           aria-controls={id}
           onClick={() => props.toggle("agent", job.id, job.status)}
         >
-          <Bot size={16} aria-hidden="true" />
+          <span className="plan-agent-icon" aria-hidden="true"><Bot size={13} /></span>
           <span className="plan-agent-copy">
             <strong>{job.name}</strong>
             <span>
@@ -107,11 +118,9 @@ export function AgentLane({ lane, ...props }: RowProps & { lane: PlanAgentLane }
         {job.requirements.length > 0 && (
           <ul className="plan-requirements">
             {job.requirements.map((check) => (
-              <li key={check.id}>
+              <li key={check.id} data-check-state={job.completedRequirementIds.includes(check.id) ? "reported_passed" : "pending"}>
+                <CheckState status={job.completedRequirementIds.includes(check.id) ? "reported_passed" : "pending"} />
                 <span>{check.label}</span>
-                <small>
-                  {job.completedRequirementIds.includes(check.id) ? "Reported passed" : "Pending"}
-                </small>
               </li>
             ))}
           </ul>
@@ -206,27 +215,19 @@ export function TimelineStep({
   );
   const summary = (
     <>
-      <span className="plan-step-node" aria-hidden="true">
-        {step.status === "accepted" || step.status === "completed" ? (
-          <Check size={13} />
-        ) : step.status === "failed" || step.status === "blocked" ? (
-          <TriangleAlert size={13} />
-        ) : (
-          <Circle size={10} />
-        )}
-      </span>
+      <StepMark status={step.status} number={index + 1} />
       <span className="plan-step-copy">
         <strong>{step.title}</strong>
-        <span>
-          Step {index + 1} <span className="plan-step-badge">{states[step.status]}</span>
-        </span>
+        <span className="sr-only">Step {index + 1}</span>{" "}
+        <span className={`plan-step-badge${stepDone(step.status) || step.status === "proposed" ? " sr-only" : ""}`}>{states[step.status]}</span>
       </span>
       {hasDetails && <ChevronRight size={14} aria-hidden="true" />}
     </>
   );
   return (
-    <li id={domId} className={`plan-step step-${step.status}`} data-step-id={step.id} tabIndex={-1}>
-      {step.dependsOn.length > 0 && (
+    <li id={domId} className={`plan-step step-${step.status}`} data-step={step.status} data-step-id={step.id} tabIndex={-1}>
+      {/* The order already says that a step follows the one above it. */}
+      {step.dependsOn.some((dependency) => dependency !== steps[index - 1]?.id) && (
         <div className="plan-dependencies">
           <GitMerge size={13} aria-hidden="true" />
           <span>After</span>
@@ -256,10 +257,7 @@ export function TimelineStep({
           <p className="plan-muted">Reported step state: {states[step.reportedStatus]}</p>
         )}
         {step.objective && (
-          <div className="plan-fact">
-            <strong>Objective</strong>
-            <p>{step.objective}</p>
-          </div>
+          <p className="plan-step-description plan-step-objective">{step.objective}</p>
         )}
         {step.details && <p className="plan-step-description">{step.details}</p>}
         {step.blockers?.length ? (
@@ -274,10 +272,10 @@ export function TimelineStep({
         ) : null}
         {step.checks.length > 0 && (
           <div className="plan-fact">
-            <strong>Checks</strong>
-            <ul className="plan-requirements">
+            <ul className="plan-requirements" aria-label="Checks">
               {step.checks.map((check) => (
                 <li key={check.id} data-check-state={check.status}>
+                  <CheckState status={check.status} />
                   <span>
                     {check.label}
                     {check.details && <span className="plan-check-details">{check.details}</span>}
@@ -287,7 +285,6 @@ export function TimelineStep({
                       </span>
                     ))}
                   </span>
-                  <small>{checks[check.status]}</small>
                 </li>
               ))}
             </ul>

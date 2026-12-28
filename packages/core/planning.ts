@@ -13,6 +13,7 @@ import { sameRunContext } from './run-context-utils.ts';
 import { canonicalPlanJobs, jobStepId, legacyStepStatus, projectPlanTimeline, stepState, type CanonicalPlanJobProvider, type PlanTimeline } from './plan-timeline.ts';
 import { storedPlanningBatch, storedPlanningBatches, storedPlanningData, storedPlanningDataRows, storedPlanningResources, storedPlanningThread, type PlanningBatch } from './plan-timeline.ts';
 import { storedPlanningMessage, storedPlanningUsage } from './planning-evidence.ts';
+import { savedStep } from './saved-step.ts';
 export { isNewerPlanSnapshot } from './plan-timeline.ts';
 
 export interface PlanningHooks {
@@ -375,7 +376,7 @@ export class PlanningCoordinator {
           else if(job.lastFinal?.content===content)id=job.lastFinal.id;
         }
         const old=storedPlanningMessage(this.hooks.store,id);if(old&&old.threadId!==child.id)throw new HarnessError('INVALID_AGENT_MESSAGE','Child message belongs to another thread');
-        const message:Message={id,threadId:child.id,role:assistant?'assistant':'activity',content:event.type==='assistant.delta'?(old?.content??'')+content:content,runId:job.child.runId,createdAt:old?.createdAt??now()};
+        const message:Message={id,threadId:child.id,role:assistant?'assistant':'activity',content:event.type==='assistant.delta'?(old?.content??'')+content:content,runId:job.child.runId,createdAt:old?.createdAt??now(),...(event.type==='activity'?savedStep(event.step):{})};
         this.hooks.store.put('message',id,child.id,message);
         if(event.type==='assistant.delta')job.assistantId=id;
         if(event.type==='assistant.message'){job.assistantId=undefined;job.lastFinal={id,content};}

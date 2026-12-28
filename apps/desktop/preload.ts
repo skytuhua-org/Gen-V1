@@ -1,5 +1,5 @@
 import {contextBridge,ipcRenderer} from 'electron';
-import {DESKTOP_CHANNELS as channels,PERSONAL_INSTRUCTIONS_CHANNEL,parseDesktopProjectPathRequest,parseDesktopWorkspaceChange,type DesktopBridge,type DesktopState} from '../../packages/desktop-contract/index.ts';
+import {DESKTOP_CHANNELS as channels,PERSONAL_INSTRUCTIONS_CHANNEL,parseDesktopProjectPathRequest,parseDesktopWorkspaceChange,type DesktopBridge,type DesktopDockEvent,type DesktopState} from '../../packages/desktop-contract/index.ts';
 // Electron wraps every main-process rejection as
 // "Error invoking remote method '<channel>': Error: <original message>".
 // That transport artifact is not user-facing copy: unwrap it at the bridge
@@ -31,9 +31,10 @@ const bridge:DesktopBridge={
  exportThreadMarkdown:payload=>invoke(channels.threadExport,payload),
  openAttention:eventId=>invoke(channels.attentionOpen,eventId),
  onAttentionOpen:listener=>{const receive=(_event:Electron.IpcRendererEvent,value:unknown)=>{if(value&&typeof value==='object'&&Object.keys(value).length===1&&typeof(value as {threadId?:unknown}).threadId==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test((value as {threadId:string}).threadId))listener((value as {threadId:string}).threadId);};ipcRenderer.on(channels.attentionSelected,receive);return()=>ipcRenderer.removeListener(channels.attentionSelected,receive);},
+ onDock:listener=>{const receive=(_event:Electron.IpcRendererEvent,value:DesktopDockEvent)=>listener(value);ipcRenderer.on(channels.dock,receive);return()=>ipcRenderer.removeListener(channels.dock,receive);},
  setTheme:theme=>invoke(channels.theme,theme),setSpellcheck:state=>invoke(channels.spellcheck,state),spellcheckLanguages:()=>invoke(channels.spellcheckLanguages),
  update:action=>invoke(channels.update,action),
- getContext:()=>invoke(channels.context),ready:()=>invoke(channels.ready),minimize:()=>invoke(channels.minimize),resetBounds:()=>invoke(channels.reset),focus:id=>invoke(channels.focus,id),openThread:threadId=>invoke(channels.openThread,threadId),list:()=>invoke(channels.list),browser:command=>invoke(channels.browser,command),openExternal:url=>invoke(channels.openExternal,url),zoom:command=>invoke(channels.zoom,command),setZoomKeyPassthrough:active=>invoke(channels.zoomKeys,active===true),
+ getContext:()=>invoke(channels.context),ready:()=>invoke(channels.ready),minimize:()=>invoke(channels.minimize),resetBounds:()=>invoke(channels.reset),focus:id=>invoke(channels.focus,id),openThread:(threadId,atCursor)=>invoke(channels.openThread,atCursor?{threadId,atCursor}:threadId),putBack:()=>invoke(channels.putBack),closeThread:threadId=>invoke(channels.closeThread,threadId),list:()=>invoke(channels.list),browser:command=>invoke(channels.browser,command),openExternal:url=>invoke(channels.openExternal,url),zoom:command=>invoke(channels.zoom,command),setZoomKeyPassthrough:active=>invoke(channels.zoomKeys,active===true),
  control:command=>invoke(channels.control,command),
  openGitHubDevice:()=>invoke(channels.openGitHubDevice),
  loginItem:()=>invoke(channels.loginItem),setLoginItem:change=>invoke(channels.setLoginItem,change),openStartupApps:()=>invoke(channels.openStartupApps),
