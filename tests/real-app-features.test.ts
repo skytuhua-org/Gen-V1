@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Operation, RuntimeUsage, Thread } from '../packages/contracts/index.ts';
+import type { Message, Operation, RuntimeUsage, Thread } from '../packages/contracts/index.ts';
 import type { SkillCatalogPage } from '../packages/contracts/skill-catalog.ts';
 import { hostTool, sleep, startRealApp, until, type RealApp, type RealAppOptions } from './fixtures/real-app.ts';
 
@@ -105,6 +105,8 @@ describe.skipIf(process.platform !== 'win32')('features in the complete app', ()
     // The engine started while the instruction files were guarded; its file tools must outlive that guard.
     await x.ask(thread.id, 'READ_IT');
     expect(x.messages(thread.id).at(-1)!.content).toBe('RULE_ONE RULE_TWO port = 4317');
+    // The step says what was read, and a step is one row from its start to its end.
+    expect(x.store.all<Message>('message', thread.id).filter(message => message.role === 'activity')).toMatchObject([{ content: 'Read server.ts', step: { kind: 'read', label: 'Read', target: 'server.ts', state: 'done' } }]);
 
     // A file added while the agent works changes what the chat may read. That must not stop the run.
     const before = x.requests.length;
@@ -261,5 +263,22 @@ describe.skipIf(process.platform !== 'win32')('features in the complete app', ()
     await x.ask(thread.id, 'Who are you?');
     expect(x.requests[0]!.prompt).toContain('You are the assistant in Gen V1');
     expect(x.requests[0]!.prompt).not.toMatch(/You are Hermes|backend for Hermes/);
+  }, 120_000);
+
+  it('draws an architecture answer, and takes a chat back from its own window with the text typed there', async () => {
+    const x = await start({ model: () => ['It has two parts.', '```architecture', '[App]', 'Screen (client): Shows it', 'Server (service): Does it', 'Screen -> Server: Asks', '```'].join('\n') });
+    const thread = await x.newThread('Parts');
+    await x.ask(thread.id, 'How does it fit together?');
+    const page = await x.open(), title = page.locator('.chat-view-header .breadcrumb strong').first();
+    await page.locator(`[data-thread-id="${thread.id}"] .thread-item`).click();
+    await page.getByRole('button', { name: 'client Screen' }).click();
+    expect(await page.locator('.architecture-about').innerText()).toContain('→ Server: Asks');
+
+    const [chat] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'Open in new window' }).click()]);
+    await until(async () => await title.innerText() !== 'Parts', 'the main window to let go of the chat');
+    await chat.getByRole('textbox', { name: 'Message' }).fill('half a question');
+    await Promise.all([chat.waitForEvent('close'), chat.getByRole('button', { name: 'Put back in the main window' }).click()]);
+    await until(async () => await title.innerText() === 'Parts', 'the chat to come back');
+    await until(async () => await page.getByRole('textbox', { name: 'Message' }).inputValue() === 'half a question', 'its text');
   }, 120_000);
 });

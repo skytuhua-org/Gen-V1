@@ -39,7 +39,7 @@ export function reconcileRunProgress(snapshot: Pick<Snapshot, 'seq' | 'threads'>
   for (const key of firstSeen.keys()) if (!active.has(key)) firstSeen.delete(key);
 }
 
-function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
+export function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
   const working = threadWorking(thread);
   const id = thread?.id;
   const runKey = id ? `${id}:${thread?.runId ?? ''}` : undefined;
@@ -91,21 +91,28 @@ function useRunProgress(thread: Thread | undefined, snapshot: Snapshot) {
   };
 }
 
-/** What the agent is doing right now, in its own words when it has said so. */
-function currentStep(thread: Thread, snapshot: Pick<Snapshot, 'messages'>) {
+/** The step the agent is on, or nothing while it thinks or writes. */
+export function currentStep(thread: Thread, snapshot: Pick<Snapshot, 'messages'>) {
   const last = snapshot.messages.findLast(message => message.threadId === thread.id);
-  return last?.role === 'activity' && last.runId === thread.runId ? plainSummary(last.content) : '';
+  return last?.role === 'activity' && last.runId === thread.runId && last.step?.state !== 'done' && last.step?.state !== 'failed' ? last : undefined;
 }
 
-/** One quiet line while a run works. The composer owns Stop, so `onStop` is
- * only for a read-only conversation that has no composer. */
+/** What the agent does between its steps. */
+export function restingWords(thread: Thread, snapshot: Pick<Snapshot, 'messages'>) {
+  const last = snapshot.messages.findLast(message => message.threadId === thread.id);
+  return last?.role === 'assistant' && last.runId === thread.runId && last.content ? 'Writing' : 'Thinking';
+}
+
+/** The last line of the conversation while a run works. The composer owns Stop. */
 export function RunStrip({ thread, snapshot }: { thread: Thread; snapshot: Snapshot }) {
   const progress = useRunProgress(thread, snapshot);
-  const fallback = currentStep(thread, snapshot) || 'Thinking';
+  const step = currentStep(thread, snapshot);
+  // The step list above already names a running step.
+  const fallback = step?.step ? 'Working' : step ? plainSummary(step.content) : restingWords(thread, snapshot);
   return (
     <div className="run-strip" role="status">
       <span className="run-dot" aria-hidden="true" />
-      <span className="run-strip-label"><span aria-hidden="true">{progress.stalled || progress.activityLabel && progress.activity !== 'tool' && progress.activity !== 'generating' ? progress.statusText(fallback) : fallback}</span><span className="sr-only">{`Agent is working · ${runProgressSpeechText(progress.stalled, progress.activityLabel, 'Working…')}`}</span></span>
+      <span className="run-strip-label"><span className="live-text" aria-hidden="true">{progress.stalled || progress.activityLabel && progress.activity !== 'tool' && progress.activity !== 'generating' ? progress.statusText(fallback) : fallback}</span><span className="sr-only">{`Agent is working · ${runProgressSpeechText(progress.stalled, progress.activityLabel, 'Working…')}`}</span></span>
       <span className="run-strip-elapsed turn-elapsed" aria-hidden="true">{formatTurnDuration(progress.elapsed)}</span>
     </div>
   );

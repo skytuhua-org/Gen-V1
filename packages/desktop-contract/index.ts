@@ -58,6 +58,11 @@ export interface DesktopSpellcheckLanguages {platformManaged:boolean;available:s
 
 export const PERSONAL_INSTRUCTIONS_CHANNEL = 'harness-desktop:personal-instructions';
 
+/** The strip along the top of the main window that takes a dragged chat window, in page pixels. */
+export const DOCK_STRIP_HEIGHT=64;
+/** A chat window on its way back: where it is over the main window, and where it was dropped. No position means its own button asked for it. */
+export type DesktopDockEvent={type:'drag';x:number;y:number}|{type:'leave'}|{type:'drop';threadId:string;x?:number;y?:number};
+
 export interface DesktopBridge {
   saveTerminalOutput?(payload:{text:string;filename:string}):Promise<{status:'saved'|'cancelled';bytes?:number}>;
   exportSettings?(serialized:string,filename:string):Promise<DesktopSettingsExportResult>;
@@ -80,7 +85,12 @@ export interface DesktopBridge {
   cancelSignIn?(flowId:string):Promise<import('../contracts/authentication.ts').AccountLoginFlow>;
   resetBounds():Promise<void>;
   focus(windowId:string):Promise<void>;
-  openThread(threadId:string):Promise<void>;
+  openThread(threadId:string,atCursor?:boolean):Promise<void>;
+  /** Chat window: go back into the main window. */
+  putBack?():Promise<void>;
+  /** Main window: close a chat window that is about to open here. False when that window has to stay. */
+  closeThread?(threadId:string):Promise<boolean>;
+  onDock?(listener:(event:DesktopDockEvent)=>void):()=>void;
   list():Promise<DesktopWindowInfo[]>;
   control?(command:DesktopWindowControl):Promise<void>;
   loginItem?():Promise<DesktopLoginItemState>;
@@ -100,7 +110,7 @@ export interface DesktopBridge {
 
 export interface DesktopPatchSaveRequest {filename:string;contentBase64:string;sha256:string;threadId?:string}
 export type DesktopPatchSaveResult = DesktopExportResult;
-export const DESKTOP_CHANNELS={patchSave:'harness-desktop:patch-save',terminalOutputSave:'harness-desktop:terminal-output-save',settingsExport:'harness-desktop:settings-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',minimize:'harness-desktop:minimize',openGitHubDevice:'harness-desktop:open-github-device',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',openThread:'harness-desktop:open-thread',list:'harness-desktop:list',browser:'harness-desktop:browser',openExternal:'harness-desktop:open-external',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path',explorerIntegrationGet:'harness-desktop:explorer-integration-get',explorerIntegrationSet:'harness-desktop:explorer-integration-set',spellcheck:'harness-desktop:spellcheck',spellcheckLanguages:'harness-desktop:spellcheck-languages'} as const;
+export const DESKTOP_CHANNELS={patchSave:'harness-desktop:patch-save',terminalOutputSave:'harness-desktop:terminal-output-save',settingsExport:'harness-desktop:settings-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',minimize:'harness-desktop:minimize',openGitHubDevice:'harness-desktop:open-github-device',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',openThread:'harness-desktop:open-thread',putBack:'harness-desktop:put-back',closeThread:'harness-desktop:close-thread',dock:'harness-desktop:dock',list:'harness-desktop:list',browser:'harness-desktop:browser',openExternal:'harness-desktop:open-external',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path',explorerIntegrationGet:'harness-desktop:explorer-integration-get',explorerIntegrationSet:'harness-desktop:explorer-integration-set',spellcheck:'harness-desktop:spellcheck',spellcheckLanguages:'harness-desktop:spellcheck-languages'} as const;
 function strictRecord(value:unknown,keys:string[]):Record<string,unknown>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.getPrototypeOf(value)!==Object.prototype||Object.keys(value).some(key=>!keys.includes(key)))throw Error('Invalid desktop layout');return value as Record<string,unknown>;}
 export interface DesktopSettingsExportRequest {serialized:string;filename:string}
 export function parseDesktopSettingsExportRequest(value:unknown):DesktopSettingsExportRequest {let record:Record<string,unknown>;try{record=strictRecord(value,['serialized','filename']);}catch{throw Error('Invalid settings export');}if(typeof record.serialized!=='string'||record.serialized.length>65536)throw Error('Invalid settings export');if(typeof record.filename!=='string'||!/^gen-settings-\d{4}-\d{2}-\d{2}\.json$/.test(record.filename))throw Error('Invalid settings export');return {serialized:record.serialized,filename:record.filename};}

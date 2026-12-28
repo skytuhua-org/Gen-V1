@@ -8,11 +8,10 @@ import {
   type MutableRefObject,
   type RefObject,
 } from 'react';
-import { ArrowUp, MessageCircleMore, Sparkles } from 'lucide-react';
+import { ArrowDown, MessageCircleMore, Sparkles } from 'lucide-react';
 import type {
   ArtifactRecord,
   Message,
-  ModelInfo,
   Snapshot,
   Thread,
   TurnTimingV1,
@@ -54,7 +53,8 @@ export interface TranscriptProps {
   preferences: UiPreferences;
   draftProjectName?: string;
   draftGroupName?: string;
-  models: ModelInfo[];
+  /** The models are read and there are none. */
+  needsModel: boolean;
   fileRefContext: FileReferenceContextValue | null;
   findScopeRef: RefObject<HTMLDivElement | null>;
   liveMessages: MutableRefObject<Set<string>>;
@@ -80,7 +80,7 @@ export function Transcript({
   preferences,
   draftProjectName,
   draftGroupName,
-  models,
+  needsModel,
   fileRefContext,
   findScopeRef,
   liveMessages,
@@ -444,7 +444,7 @@ export function Transcript({
                     ) : (
                       <EmptyWorkspace
                         key={panelThread?.id ?? 'empty'}
-                        needsSetup={!models.length}
+                        needsSetup={needsModel}
                         projectName={panelThread?.projectName ?? (isActivePanel ? draftProjectName : undefined)}
                         groupName={panelThread?.group?.name ?? (isActivePanel ? draftGroupName : undefined)}
                         onConnect={onConnectModel}
@@ -529,7 +529,7 @@ export function Transcript({
                           <span className="sr-only">{roleLabel}</span>
                           <div className="message-content">
                             {updates ? (
-                              <WorkActivity updates={updates} timing={turnFolds.get(rowIndex)} timeFormat={preferences.timeFormat} />
+                              <WorkActivity updates={updates} timing={turnFolds.get(rowIndex)} timeFormat={preferences.timeFormat} working={Boolean(panelThread?.runId) && updates.at(-1)!.runId === panelThread!.runId} live={rowIndex === messageRows.length - 1 && Boolean(panelThread?.runId) && updates.at(-1)!.runId === panelThread!.runId} />
                             ) : message.role === 'assistant' ? (
                               <FileReferenceProvider value={fileRefContext}>
                                 <AssistantProse
@@ -589,6 +589,7 @@ export function Transcript({
                   ))}
                   {panelOperations.filter(operation => !finishedOperations.includes(operation)).map(renderOperation)}
                   {isActivePanel && panelThread && <ControlConsentPanel threadId={panelThread.id} />}
+                  {panelThread && threadWorking(panelThread) && <RunStrip thread={panelThread} snapshot={snapshot} />}
                   {panelThread?.error && <p className="notice" role="status">{panelThread.error}</p>}
                 </div>
               </div>
@@ -606,15 +607,12 @@ export function Transcript({
             }}
           >
             Jump to latest
-            <ArrowUp size={13} />
+            <ArrowDown size={13} aria-hidden="true" />
           </button>
         )}
       </div>
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{alert}</div>
-      {loaded && thread && threadWorking(thread) && (
-        <RunStrip thread={thread} snapshot={snapshot} />
-      )}
     </>
   );
 }

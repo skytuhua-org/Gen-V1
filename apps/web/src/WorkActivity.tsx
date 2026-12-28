@@ -1,9 +1,18 @@
-import { ChevronRight, Webhook } from 'lucide-react';
-import type { Message, TurnTimingV1 } from '../../../packages/contracts';
+import { useState } from 'react';
+import { BookOpen, Bot, ChevronRight, Database, FileText, FlaskConical, FolderTree, GitCompare, LayoutPanelTop, ListChecks, MessageCircleQuestion, MessagesSquare, NotebookPen, PencilLine, Play, Search, Webhook, Wrench, type LucideIcon } from 'lucide-react';
+import type { Message, StepKind, TurnTimingV1 } from '../../../packages/contracts';
 import { Markdown } from './Markdown';
 import { CopyButton } from './CopyButton';
-import type { TimeFormat } from './time-format';
+import { formatTurnDuration, type TimeFormat } from './time-format';
 import { turnSummary } from './TurnDuration';
+import './work-activity.css';
+
+const STEP_ICONS: Record<StepKind, LucideIcon> = {
+  read: FileText, list: FolderTree, search: Search, git: GitCompare, edit: PencilLine, test: FlaskConical, run: Play, data: Database,
+  view: LayoutPanelTop, ask: MessageCircleQuestion, plan: ListChecks, agents: Bot, note: NotebookPen, skill: BookOpen, chat: MessagesSquare, tool: Wrench,
+};
+/** The newest steps stay in view while the agent works; the rest folds away above them. */
+const LIVE_STEPS = 5;
 
 export function groupWorkActivity(messages: Message[], artifactMessageIds: Set<string>) {
   const rows: { message: Message; updates?: Message[] }[] = [];
@@ -22,15 +31,78 @@ export function groupWorkActivity(messages: Message[], artifactMessageIds: Set<s
   return rows;
 }
 
-/** One fold per stretch of work. A finished turn names its duration on its first fold. */
-export function WorkActivity({ updates, timing, timeFormat = 'system' }: { updates: Message[]; timing?: TurnTimingV1; timeFormat?: TimeFormat }) {
-  const turn = timing && turnSummary(timing, timeFormat);
-  return <details className="activity">
-    <summary title={turn?.title}><ChevronRight size={14} aria-hidden="true" />{turn ? <span>{turn.label} <time dateTime={turn.iso}>{turn.duration}</time></span> : <span>{updates.length} {updates.length === 1 ? 'step' : 'steps'}</span>}</summary>
-    <ol aria-label="Activity updates">{updates.map(update => {
-      if (update.activityKind !== 'hook') return <li key={update.id}><Markdown text={update.content} /><CopyButton text={update.content} label="Copy update"/></li>;
-      const boundary = update.content.indexOf('\n'), line = boundary < 0 ? update.content : update.content.slice(0, boundary), output = boundary < 0 ? '' : update.content.slice(boundary + 1);
-      return <li key={update.id} className="activity-hook"><Webhook size={13} aria-hidden="true"/><div className="activity-hook-body"><Markdown text={line} />{output && <details className="activity-hook-output"><summary>Hook output</summary><pre>{output}</pre></details>}</div><CopyButton text={update.content} label="Copy update"/></li>;
-    })}</ol>
+/** Chats from before 0.6.7 hold a "Using a tool." and a "Reading the result." row for every call. */
+const isResultRow = (update: Message) => !update.step && update.content === 'Reading the result.';
+
+/** Steps as shown: the same step in a row is one line with a count. */
+export function stepRows(updates: Message[]) {
+  const rows: { update: Message; count: number }[] = [];
+  for (const update of updates) {
+    const last = rows.at(-1);
+    if (isResultRow(update)) continue;
+    if (last && last.update.content === update.content && last.update.activityKind === update.activityKind && last.update.step?.state === update.step?.state && update.step?.state !== 'running') rows[rows.length - 1] = { update: last.update, count: last.count + 1 };
+    else rows.push({ update, count: 1 });
+  }
+  return rows;
+}
+
+const COUNTED: [kinds: StepKind[], one: string, many: string][] = [
+  [['edit'], 'edit', 'edits'], [['agents'], 'subagent run', 'subagent runs'], [['test', 'run'], 'action', 'actions'],
+  [['read', 'data'], 'read', 'reads'], [['search', 'list', 'git'], 'search', 'searches'], [['view'], 'view', 'views'],
+];
+/** "6 reads, 2 searches": what the work was made of, at most three parts. */
+export function stepCounts(updates: Message[]) {
+  const parts = COUNTED.flatMap(([kinds, one, many]) => {
+    const count = updates.filter(update => update.step && kinds.includes(update.step.kind)).length;
+    return count ? [`${count} ${count === 1 ? one : many}`] : [];
+  });
+  return parts.slice(0, 3).join(', ');
+}
+
+function Step({ update, count, working }: { update: Message; count: number; working: boolean }) {
+  const { step } = update;
+  if (update.activityKind === 'hook') {
+    const boundary = update.content.indexOf('\n'), line = boundary < 0 ? update.content : update.content.slice(0, boundary), output = boundary < 0 ? '' : update.content.slice(boundary + 1);
+    return <li className="activity-hook"><span className="step-icon"><Webhook size={13} aria-hidden="true" /></span><div className="activity-hook-body"><Markdown text={line} />{output && <details className="activity-hook-output"><summary>Hook output</summary><pre>{output}</pre></details>}</div><CopyButton text={update.content} label="Copy update" /></li>;
+  }
+  const Icon = step ? STEP_ICONS[step.kind] ?? Wrench : Wrench;
+  // A step the stopped run never finished is neither running nor done.
+  const state = step?.state === 'running' && !working ? 'stopped' : step?.state ?? 'done';
+  const took = step?.endedAt ? Date.parse(step.endedAt) - Date.parse(update.createdAt) : 0;
+  return <li className="step" data-kind={step?.kind ?? 'tool'} data-state={state}>
+    <span className="step-icon"><Icon size={13} aria-hidden="true" /></span>
+    {step
+      ? <span className="step-text" title={step.target}><span className="step-label">{step.label}</span>{step.target && <> <span className="step-target">{step.target}</span></>}</span>
+      : <Markdown text={update.content} />}
+    {count > 1 && <small className="step-note">×{count}</small>}
+    {state === 'failed' && <small className="step-note">Failed</small>}
+    {state === 'stopped' && <small className="step-note">Stopped</small>}
+    {took >= 1000 && <small className="step-note">{formatTurnDuration(took)}</small>}
+    <CopyButton text={update.content} label="Copy update" />
+  </li>;
+}
+
+/** One stretch of work: open with its newest steps while the agent works, and one line when it is over. */
+export function WorkActivity({ updates, timing, timeFormat = 'system', live = false, working = live }: {
+  updates: Message[]; timing?: TurnTimingV1; timeFormat?: TimeFormat;
+  /** The newest work of a run that goes on. */
+  live?: boolean;
+  /** The run goes on, though something newer may stand below these steps. */
+  working?: boolean;
+}) {
+  const [chosen, setChosen] = useState<boolean | null>(null), [all, setAll] = useState(false);
+  const turn = timing && turnSummary(timing, timeFormat), rows = stepRows(updates), open = chosen ?? live;
+  const hidden = live && !all ? Math.max(0, rows.length - LIVE_STEPS) : 0, counts = stepCounts(updates);
+  if (!rows.length) return null;
+  return <details className="activity" open={open} data-live={live || undefined}>
+    <summary title={turn?.title} onClick={event => { event.preventDefault(); setChosen(!open); }}>
+      <ChevronRight size={14} aria-hidden="true" />
+      {turn ? <span>{turn.label} <time dateTime={turn.iso}>{turn.duration}</time></span> : <span>{rows.length} {rows.length === 1 ? 'step' : 'steps'}</span>}
+      {counts && <span className="activity-counts">{counts}</span>}
+    </summary>
+    {open && <>
+      {hidden > 0 && <button type="button" className="activity-earlier" onClick={() => setAll(true)}>Show {hidden} earlier {hidden === 1 ? 'step' : 'steps'}</button>}
+      <ol aria-label="Activity updates">{rows.slice(hidden).map(({ update, count }) => <Step key={update.id} update={update} count={count} working={working} />)}</ol>
+    </>}
   </details>;
 }

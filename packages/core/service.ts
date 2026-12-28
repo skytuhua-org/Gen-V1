@@ -93,6 +93,7 @@ import {controlTargetIdentityV1Schema, type ControlDriverRegistrationV1} from '.
 import {hostname} from 'node:os';
 import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
 import {ServiceLearning} from './service-learning.ts';
+import {savedStep} from './saved-step.ts';
 
 type Outbox = {
   id:string; threadId:string; content:string; status:'persisted'|'processing'|'handled'; runId:string|null; enteredRuntime?:boolean; requestContextId?:string;
@@ -1646,7 +1647,7 @@ export class Service {
         const id = typeof event.messageId === "string" ? event.messageId : randomUUID();
         const old = this.store.get<Message>("message", id);
         if (old && old.threadId !== thread.id) throw new HarnessError("CAPABILITY_DENIED", "Message belongs to another thread");
-        const message: Message = { id, threadId: thread.id, role: event.type === "activity" ? "activity" : "assistant", content: event.type === "assistant.delta" ? (old?.content ?? "") + String(event.delta ?? "") : String(event.content ?? event.message ?? ""), runId: event.runId, createdAt: old?.createdAt ?? now() };
+        const message: Message = { id, threadId: thread.id, role: event.type === "activity" ? "activity" : "assistant", content: event.type === "assistant.delta" ? (old?.content ?? "") + String(event.delta ?? "") : String(event.content ?? event.message ?? ""), runId: event.runId, createdAt: old?.createdAt ?? now(), ...(event.type === "activity" ? savedStep(event.step) : {}) };
         this.store.put("message", id, thread.id, message);
         if (event.type === "assistant.message") {
           if (old) this.store.dropStreamedParts(thread.id);

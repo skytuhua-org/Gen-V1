@@ -146,7 +146,7 @@ export async function startRealApp(options: RealAppOptions) {
         browser ??= await chromium.launch();
         const page = await browser.newPage({ viewport: size });
         page.setDefaultTimeout(10_000);
-        await page.setExtraHTTPHeaders({ 'x-harness-launch': launchToken });
+        await page.context().setExtraHTTPHeaders({ 'x-harness-launch': launchToken });
         await page.goto(origin + '/');
         return page;
       },

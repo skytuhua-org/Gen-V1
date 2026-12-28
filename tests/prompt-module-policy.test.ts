@@ -20,7 +20,7 @@ const input: StartRun = {
   threadId: 'thread', runId: 'run', epoch: 1, modelId: 'openai/model', accountId: null,
   prompt: 'Help me choose a useful approach.', sessionPath: null, inputId: 'input', resources: [],
 };
-const controlDigest = '52da044389ea68ee73b5aa446fa3248f1c9930e68e973fc1f9a1d54b7084a9a6';
+const controlDigest = '678a43971c5b3e87d655616ff0bc6360df22feb860ceacd42480144c11e2638d';
 const software = 'Software work can use Diagnostics';
 const visual = 'Preserve stable item, row and control IDs. Local inputs';
 const database = 'Inspect a granted database with database_inspect';

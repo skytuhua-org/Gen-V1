@@ -11,7 +11,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
-import { AppWindow, Columns2, Menu, PanelLeftOpen, PanelRight, WifiOff, X } from 'lucide-react';
+import { AppWindow, Columns2, Menu, PanelLeftOpen, PanelRight, SquareArrowDownLeft, WifiOff, X } from 'lucide-react';
 import type { CompactionOutcomeV1, Snapshot, Thread, ThreadGroup, WorkspaceEvent } from '../../../packages/contracts';
 import { getPreferences } from '../../../packages/contracts/preferences';
 import type { PanelBinding } from '../../../packages/contracts/workspace.ts';
@@ -25,6 +25,7 @@ import { canConnectFolder } from './ConnectFolderNotice';
 import { compactionOutcomeText } from './ContextInspector';
 import { ResourcePicker } from './ConversationPanels';
 import { DesktopBrowserDock } from './DesktopBrowser';
+import { DockZones, dockZoneAt, type ChatDrag, type DockZone } from './DockZones';
 import { useDesktop, useDesktopCloseGuard, useDesktopReady } from './desktop-context';
 import { prepareEditorHandoff } from './editor-handoff';
 import { EnvironmentSettings } from './EnvironmentSettings';
@@ -132,7 +133,7 @@ const sharedSnapshotDeps: SharedSnapshotTransportDeps = {
 /** One chat without the thread list: beside the main chat, or in a window of its own. */
 export interface ChatOnly {
   threadId: string;
-  beside?: { close: () => void; popOut: () => void; onUnsaved: (unsaved: boolean) => void; openFile: (file: FileReference) => void };
+  beside?: { close: () => void; popOut: () => void; onUnsaved: (unsaved: boolean) => void; openFile: (file: FileReference) => void; drag: ChatDrag };
 }
 
 const UNSAVED_CHAT = 'Save or discard the edits in this chat first.';
@@ -380,7 +381,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
   const projectDefaultsStamp = activeProjectId
     ? JSON.stringify(getPreferences(snapshot.settings).projectModelDefaults)
     : '';
-  const { models, modelError, modelId, setModelId, modelResolution, loadModels, markExplicitModelChoice } = useModelCatalog({
+  const { models, modelsKnown, modelError, modelId, setModelId, modelResolution, loadModels, markExplicitModelChoice } = useModelCatalog({
     loaded,
     modelThread: thread,
     projectId: activeProjectId,
@@ -539,12 +540,17 @@ export function App({ chat }: { chat?: ChatOnly }) {
     opened.focus();
     return true;
   };
-  const openBeside = (id: string) => {
-    if (focusOpenChat(id)) return;
-    if (Object.values(dirtyWidgets).includes(id)) { toast(UNSAVED_CHAT); return; }
+  // Moving a chat waits for windows to open and close; what is open by then is read from here.
+  const openNow = useRef({ main: thread?.id, beside: besideIds, dirtyWidgets, canBeside: !chat && !mobile });
+  openNow.current = { main: thread?.id, beside: besideIds, dirtyWidgets, canBeside: !chat && !mobile };
+  const holdsEdits = (id: string) => besideUnsaved.current.has(id) || Object.values(openNow.current.dirtyWidgets).includes(id);
+  const addBeside = (id: string) => {
+    const { beside } = openNow.current, next = [...beside, id].slice(-MAX_BESIDE);
+    if (holdsEdits(id) || beside.some(item => !next.includes(item) && holdsEdits(item))) { toast(UNSAVED_CHAT); return; }
     setSidebarOpen(false);
-    setLayout(value => ({ ...value, rightPanelOpen: false, beside: [...besideIds, id].slice(-MAX_BESIDE) }));
+    setLayout(value => ({ ...value, rightPanelOpen: false, beside: next }));
   };
+  const openBeside = (id: string) => { if (!focusOpenChat(id)) addBeside(id); };
   /** An unused side chat is opened again instead of piling up. */
   const askSide = async (parentId: string) => {
     const { threads, messages } = snapshotRef.current, unused = threads.find(item => item.sideParentId === parentId && !messages.some(message => message.threadId === item.id));
@@ -552,18 +558,24 @@ export function App({ chat }: { chat?: ChatOnly }) {
     await refresh();
     if (mobile) select(id); else openBeside(id);
   };
-  const popOut = async (id: string) => {
-    if (focusOpenChat(id) && !besideIds.includes(id)) return;
-    if (besideUnsaved.current.has(id) || Object.values(dirtyWidgets).includes(id)) { toast(UNSAVED_CHAT); return; }
+  const popOut = async (id: string, atCursor = false) => {
+    if (focusOpenChat(id) && !openNow.current.beside.includes(id)) return;
+    if (holdsEdits(id)) { toast(UNSAVED_CHAT); return; }
     await prepareWorkspace();
-    if (desktop) await desktop.bridge.openThread(id);
-    else {
+    // This window lets go of the chat first, so its draft never has two owners.
+    const { main, beside } = openNow.current, next = beside[0] ?? null;
+    if (id === main) selectNow(next);
+    setBeside(ids => ids.filter(item => item !== id && (id !== main || item !== next)));
+    try {
+      if (desktop) { await desktop.bridge.openThread(id, atCursor); return; }
       const opened = window.open(`/?thread=${encodeURIComponent(id)}`, `gen-chat-${id}`, 'popup,width=900,height=840');
       if (!opened) throw Error('The browser blocked the new window. Allow pop-ups for this site and try again.');
       chatWindows.current.set(id, opened);
+    } catch (cause) {
+      if (id === main && (openNow.current.main ?? null) === next) { selectNow(id); if (next) setBeside(ids => [next, ...ids]); }
+      else if (beside.includes(id)) setBeside(ids => [...ids, id].slice(-MAX_BESIDE));
+      throw cause;
     }
-    if (id === thread?.id) { selectNow(besideIds[0] ?? null); setBeside(ids => ids.filter(item => item !== besideIds[0])); }
-    else setBeside(ids => ids.filter(item => item !== id));
   };
 
   const selectNow = (id: string | null) => {
@@ -573,6 +585,80 @@ export function App({ chat }: { chat?: ChatOnly }) {
     // An empty value remembers "new thread"; a missing one means nothing was chosen yet.
     writeString(storageKeys.selectedThread, id ?? '');
   };
+  // A chat on the move: its row or title over this window, or its own window over the strip at the top.
+  const [dock, setDock] = useState<{ zone: DockZone | null } | null>(null);
+  const zoneAt = (x: number, y: number) => {
+    const area = workareaErrorsRef.current?.getBoundingClientRect();
+    return area ? dockZoneAt(x, y, area, openNow.current.canBeside) : null;
+  };
+  const place = (id: string, zone: DockZone) => {
+    const { main, beside, canBeside } = openNow.current;
+    if (id === main || zone === 'beside' && beside.includes(id)) return;
+    if (zone === 'beside' && canBeside) { addBeside(id); return; }
+    if (besideUnsaved.current.has(id)) { toast(UNSAVED_CHAT); return; }
+    setBeside(ids => ids.filter(item => item !== id));
+    selectNow(id);
+    void saveDrafts().catch(cause => reportError(messageOf(cause)));
+  };
+  /** Closes the chat's own window, then shows the chat here. The window stays when it holds edits. */
+  const takeBack = async (id: string, zone: DockZone) => {
+    if (!await desktop!.bridge.closeThread!(id)) { toast(UNSAVED_CHAT); return; }
+    await refresh().catch(cause => reportError(messageOf(cause)));
+    dockRef.current.place(id, zone);
+  };
+  const dropRow = (id: string, zone: DockZone) => {
+    if (desktop?.bridge.closeThread && desktop.state.windows.some(item => item.surface.kind === 'thread' && item.surface.threadId === id)) {
+      void takeBack(id, zone).catch(cause => reportError(messageOf(cause)));
+    } else if (openNow.current.beside.includes(id) || !focusOpenChat(id)) place(id, zone);
+  };
+  const draggedChat = useRef<string | null>(null);
+  const chatDrag: ChatDrag = {
+    start: (id, event) => {
+      draggedChat.current = id;
+      event.dataTransfer.effectAllowed = 'move';
+      // Changing the page inside the event would end the drag at once.
+      window.setTimeout(() => { if (draggedChat.current === id) setDock({ zone: null }); }, 0);
+    },
+    end: (id, event) => {
+      draggedChat.current = null;
+      setDock(null);
+      const outside = event.clientX < 0 || event.clientY < 0 || event.clientX > innerWidth || event.clientY > innerHeight;
+      if (outside && event.dataTransfer.dropEffect === 'none') void popOut(id, true).catch(cause => reportError(messageOf(cause)));
+    },
+  };
+  const dockRef = useRef({ zoneAt, takeBack, place });
+  dockRef.current = { zoneAt, takeBack, place };
+  useEffect(() => chatOnly ? undefined : desktop?.bridge.onDock?.(event => {
+    const { zoneAt, takeBack } = dockRef.current;
+    if (event.type === 'drag') { setDock({ zone: zoneAt(event.x, event.y) }); return; }
+    setDock(null);
+    if (event.type === 'leave') return;
+    const zone = event.x === undefined || event.y === undefined ? 'main' : zoneAt(event.x, event.y);
+    if (zone) void takeBack(event.threadId, zone).catch(cause => reportError(messageOf(cause)));
+  }), [desktop?.bridge, chatOnly, reportError]);
+  // In a browser the chat window asks the page that opened it, which shows the chat and closes that window.
+  useEffect(() => {
+    if (chatOnly || desktop) return;
+    const putBack = (event: MessageEvent) => {
+      const id = (event.data as { genPutBack?: unknown } | null)?.genPutBack, source = event.source as Window | null;
+      if (event.origin !== location.origin || typeof id !== 'string' || !source || source === window || source.opener !== window) return;
+      chatWindows.current.delete(id);
+      source.close();
+      dockRef.current.place(id, 'main');
+      window.focus();
+    };
+    window.addEventListener('message', putBack);
+    return () => window.removeEventListener('message', putBack);
+  }, [chatOnly, desktop]);
+  const canPutBack = Boolean(chat && !chat.beside && (desktop ? desktop.bridge.putBack : window.opener));
+  const putBack = async () => {
+    if (Object.keys(dirtyWidgets).length) { toast(UNSAVED_CHAT); return; }
+    await prepareWorkspace();
+    if (desktop) { await desktop.bridge.putBack!(); return; }
+    (window.opener as Window).postMessage({ genPutBack: chat!.threadId }, location.origin);
+    window.setTimeout(() => toast('The main window did not answer. Open Gen V1 in a new tab, then close this window.'), 2000);
+  };
+
   // Flushing the source journal is enough; editor handoff guards must not block
   // or abort a thread switch.
   const select = (id: string | null) => {
@@ -1074,7 +1160,12 @@ export function App({ chat }: { chat?: ChatOnly }) {
     .filter(item => !openElsewhere.has(item.id) && !delegatedThread(item))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 8);
-  const chatActions = chat ? chat.beside && (
+  const titleDrag = chat ? chat.beside?.drag : mobile ? undefined : chatDrag;
+  const chatActions = chat ? !chat.beside ? canPutBack && (
+    <button type="button" className="icon-button" aria-label="Put back in the main window" title="Put back in the main window. You can also drag this window by its title bar to the top of the main window." onClick={() => void putBack().catch(cause => reportError(messageOf(cause)))}>
+      <SquareArrowDownLeft size={16} />
+    </button>
+  ) : (
     <>
       <button type="button" className="icon-button" aria-label="Open in new window" title="Open in new window" onClick={() => unsaved ? toast(UNSAVED_CHAT) : chat.beside!.popOut()}>
         <AppWindow size={16} />
@@ -1098,7 +1189,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
         />
       )}
       {thread && !mobile && (
-        <button type="button" className="icon-button" aria-label="Open in new window" title="Open in new window" onClick={() => void popOut(thread.id).catch(cause => reportError(messageOf(cause)))}>
+        <button type="button" className="icon-button" aria-label="Open in new window" title="Open in new window. You can also drag the title out of this window." onClick={() => void popOut(thread.id).catch(cause => reportError(messageOf(cause)))}>
           <AppWindow size={16} />
         </button>
       )}
@@ -1121,7 +1212,12 @@ export function App({ chat }: { chat?: ChatOnly }) {
               <span className="breadcrumb-slash" aria-hidden="true">/</span>
             </span>
           )}
-          <strong title={conversationTitle}>{conversationTitle}</strong>
+          <strong
+            title={conversationTitle}
+            draggable={Boolean(thread && titleDrag) || undefined}
+            onDragStart={event => { if (thread) { event.dataTransfer.setData('text/plain', conversationTitle); titleDrag?.start(thread.id, event); } }}
+            onDragEnd={event => { if (thread) titleDrag?.end(thread.id, event); }}
+          >{conversationTitle}</strong>
         </div>
       }
       actions={
@@ -1134,6 +1230,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
           )}
           {thread && <ChatStatus
             thread={thread}
+            snapshot={snapshot}
             related={snapshot.threads.filter(item => threadParent(item) === thread.id)}
             open={layout.statusOpen}
             setOpen={statusOpen => setLayout(value => ({ ...value, statusOpen }))}
@@ -1156,7 +1253,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
           preferences={preferences}
           draftProjectName={draftProjectName}
           draftGroupName={thread ? undefined : draftGroup?.name}
-          models={models}
+          needsModel={modelsKnown && !models.length}
           fileRefContext={fileRefContext}
           findScopeRef={findScope}
           liveMessages={liveMessages}
@@ -1431,6 +1528,7 @@ export function App({ chat }: { chat?: ChatOnly }) {
             settle={(item, settled) => void settle(item, settled)}
             remove={item => { setDeleteError(''); setDeleting(item); }}
             openBeside={mobile ? undefined : openBeside}
+            chatDrag={mobile ? undefined : chatDrag}
             popOut={mobile ? undefined : id => void popOut(id).catch(cause => reportError(messageOf(cause)))}
             presentation={async (item, patch) => {
               if (patch.pinned === false && preferences.unpinConfirmation && !window.confirm('Unpin this thread?')) return false;
@@ -1474,6 +1572,12 @@ export function App({ chat }: { chat?: ChatOnly }) {
                 {mobile ? <Menu size={18} /> : <PanelLeftOpen size={17} />}
               </button>
             )}
+            {dock && <DockZones
+              zone={dock.zone}
+              beside={!mobile}
+              over={event => { const zone = zoneAt(event.clientX, event.clientY); setDock(value => value?.zone === zone ? value : { zone }); }}
+              drop={event => { const zone = zoneAt(event.clientX, event.clientY); if (draggedChat.current && zone) dropRow(draggedChat.current, zone); }}
+            />}
             {!parentNotifications && <WorkspaceNotifications store={notifications} />}
             <div className="personal-workarea">
               <DeferredUnmount
@@ -1510,13 +1614,13 @@ export function App({ chat }: { chat?: ChatOnly }) {
                             close: () => setBeside(ids => ids.filter(item => item !== id)),
                             popOut: () => void popOut(id).catch(cause => reportError(messageOf(cause))),
                             onUnsaved: besideReporter(id),
+                            drag: chatDrag,
                             openFile: file => openFileReference(file, snapshot.threads.find(item => item.id === id)),
                           },
                         }}
                       />
                     ))}
                   </div>
-                {panelToggle}
                 {(layout.rightPanelOpen || panelLeaving || Boolean(desktop?.state.dockedBrowser)) && (
                   <div className="workspace-tools">
                     {(layout.rightPanelOpen || panelLeaving) && (
@@ -1542,6 +1646,8 @@ export function App({ chat }: { chat?: ChatOnly }) {
                     <DesktopBrowserDock />
                   </div>
                 )}
+                {/* After the panel: of overlapping title bar areas, Windows follows the last one in the page. */}
+                {panelToggle}
               </div>
             </div>
           </div>

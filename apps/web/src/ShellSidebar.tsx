@@ -19,6 +19,7 @@ import {
   Undo2,
   Ungroup,
 } from 'lucide-react';
+import type { ChatDrag } from './DockZones';
 import { displayThreadTitle } from './thread-title';
 import type { ThreadGroup } from '../../../packages/contracts';
 import type { ThreadNavigationRow as Thread } from '../../../packages/contracts/shell-read-models';
@@ -90,6 +91,7 @@ export function ShellSidebar({
   remove,
   askSide,
   openBeside,
+  chatDrag,
   popOut,
   positionalShortcuts = false,
 }: {
@@ -126,6 +128,8 @@ export function ShellSidebar({
   remove: (thread: Thread) => void;
   askSide?: (id: string) => void;
   openBeside?: (id: string) => void;
+  /** A row can be dragged out of the window, or onto the strip above the chat. */
+  chatDrag?: ChatDrag;
   popOut?: (id: string) => void;
   positionalShortcuts?: boolean;
 }) {
@@ -365,7 +369,10 @@ export function ShellSidebar({
       onPoint={anchor => point(item, anchor)}
       settle={child ? undefined : () => { point(item, null); settleRow(item, !put); }}
       menu={renderMenu(item, shelf)}
-      drag={groups && !child && !away && !mobile ? { start: () => setDragged(item), end: () => { setDragged(null); setDropTarget(null); } } : undefined}
+      drag={!away && !mobile && (chatDrag || groups) ? {
+        start: event => { point(item, null); if (groups && !child) setDragged(item); chatDrag?.start(item.id, event); },
+        end: event => { setDragged(null); setDropTarget(null); chatDrag?.end(item.id, event); },
+      } : undefined}
     />;
   };
   const rows = (item: Thread, shelf?: ShelfKey) => [row(item, shelf), ...visibleChildren(item, children.get(item.id), selectedId).map(child => row(child, shelf, true))];

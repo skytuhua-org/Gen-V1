@@ -1,20 +1,37 @@
-/* What the chat works on: machine, checkout, branch, pull requests, changes, subagents. */
-.chat-status>section { padding:6px; }
+/* What the chat works on: progress, plan, machine, folder, branch, pull requests, changes, subagents. */
+.chat-status>section { padding:5px; }
+.chat-status>section:empty { display:none; }
 .chat-status>section+section { border-top:1px solid var(--border); }
-.chat-status h3 { display:flex; justify-content:space-between; margin:0; padding:4px 8px; color:var(--muted); font-size:11px; font-weight:500; }
+.chat-status>section:empty+section { border-top:0; }
+.chat-status h3 { display:flex; justify-content:space-between; margin:0; padding:2px 7px; color:var(--muted); font-size:11px; font-weight:500; }
 .chat-status h3 small { font-size:11px; font-variant-numeric:tabular-nums; }
-.chat-status-row { display:flex; align-items:center; gap:10px; width:100%; min-height:30px; padding:4px 8px; border-radius:7px; color:var(--text); font-size:13px; font-weight:500; line-height:18px; text-align:left; }
-button.chat-status-row:hover { background:var(--hover); }
-button.chat-status-row:active { transform:none; }
-button.chat-status-row:focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:-2px; }
-.chat-status-row>svg,.chat-status-pull { flex:none; color:var(--muted); }
-.chat-status-pull { display:grid; }
-.chat-status-pull[data-state=OPEN] { color:var(--success-fg); }
-.chat-status-pull[data-state=CLOSED] { color:var(--danger-fg); }
-.chat-status-pull[data-state=MERGED] { color:var(--accent-fg); }
-.chat-status-row>span:not(.chat-status-pull,.thread-item-status) { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.chat-status-row>small { flex:none; max-width:50%; overflow:hidden; color:var(--muted); font-size:12px; font-weight:400; text-overflow:ellipsis; white-space:nowrap; }
+.chat-status-row { display:flex; align-items:center; gap:8px; width:100%; min-width:0; min-height:27px; padding:3px 7px; border-radius:7px; color:var(--text); font-size:12.5px; font-weight:500; line-height:18px; text-align:left; }
+:is(button.chat-status-row,.chat-status-plan):hover { background:var(--hover); }
+:is(button.chat-status-row,.chat-status-plan):active { transform:none; }
+:is(button.chat-status-row,.chat-status-plan):focus-visible { outline:2px solid var(--ui-focus-ring); outline-offset:-2px; }
+.chat-status-icon { display:grid; flex:none; place-items:center; width:21px; height:21px; border-radius:6px; background:var(--subtle); color:var(--muted); }
+.chat-status-icon[data-tone=accent] { background:var(--accent-bg); color:var(--accent-fg); }
+.chat-status-icon[data-tone=category] { background:var(--category-bg); color:var(--category-fg); }
+.chat-status-icon[data-tone=warning] { background:var(--warning-bg); color:var(--warning-fg); }
+.chat-status-icon[data-tone=success] { background:var(--success-bg); color:var(--success-fg); }
+.chat-status-icon[data-tone=danger] { background:var(--danger-bg); color:var(--danger-fg); }
+.chat-status-row>span:not(.chat-status-icon,.thread-item-status) { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-status-row>small { flex:none; max-width:50%; overflow:hidden; color:var(--muted); font-size:11.5px; font-weight:400; font-variant-numeric:tabular-nums; text-overflow:ellipsis; white-space:nowrap; }
+.chat-status-now .chat-status-icon { background:var(--accent-bg); }
 .chat-status-quiet { color:var(--muted); font-weight:400; }
-.chat-status-changes { font-variant-numeric:tabular-nums; }
 .chat-status-changes b { color:var(--success-fg); font-weight:500; }
 .chat-status-changes i { color:var(--danger-fg); font-style:normal; }
+.chat-status-place { display:flex; align-items:center; }
+.chat-status-place>.chat-status-row { flex:1; }
+.chat-status-place>.icon-button { flex:none; width:25px; height:25px; min-height:25px; padding:0; }
+
+.chat-status-plan { display:flex; flex-direction:column; align-items:stretch; gap:5px; width:100%; padding:5px 7px 6px; border-radius:7px; text-align:left; }
+.chat-status-plan-head { display:flex; align-items:baseline; justify-content:space-between; font-size:12.5px; }
+.chat-status-plan-head strong { font-weight:550; }
+.chat-status-plan small { color:var(--muted); font-size:11.5px; font-variant-numeric:tabular-nums; }
+.chat-status-step { display:flex; align-items:center; gap:8px; min-width:0; color:var(--text); font-size:12px; line-height:18px; }
+.chat-status-step[data-done] { color:var(--muted); }
+.chat-status-step>span:last-child { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.chat-status-step .step-mark { width:16px; height:16px; margin:0 2px 0 3px; font-size:10px; }
+.chat-status-step .step-mark svg { width:10px; height:10px; }
+.chat-status-more.chat-status-more { padding-left:29px; }

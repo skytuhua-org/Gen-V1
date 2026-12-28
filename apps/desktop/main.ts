@@ -20,6 +20,7 @@ import {buildSpellcheckMenuTemplate,parseSpellcheckState,resolveAppliedSpellchec
 import {createBrowserProxy,type BrowserProxy} from './browser-proxy.ts';
 import {createBackendRestartSupervisor,createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,startupErrorDiagnostic,terminateBackendProcess,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
 import {releaseOwnedBrowsers,detachOwnedBrowser} from './browser-lifecycle.ts';
+import {createThreadDocking} from './thread-docking.ts';
 import {addBookmark,BOOKMARK_LIMIT,BOOKMARK_STORE_MAX_BYTES,normalizeBookmarkUrl,parseBookmarkStore,removeBookmark,restoreBookmark,serializeBookmarkStore,updateBookmark} from './browser-bookmarks.ts';
 import {ensureMainDockedBrowser} from './docked-browser.ts';
 import {nativeBrowserBounds,nativeBrowserPreviewBounds} from './browser-bounds.ts';
@@ -245,18 +246,26 @@ function loseBrowserOwner(record:WindowRecord){
  });
  if(failures)console.warn('Native browser cleanup could not complete for',failures,'view(s).');
 }
-async function openSurface(raw:unknown,fromTray=false):Promise<DesktopWindowInfo>{
+/** Long enough for a busy PC; a page that fails or crashes ends the wait by itself. */
+const WINDOW_READY_MS=90_000;
+const threadDocking=createThreadDocking<BrowserWindow>({
+ main:()=>mainWindowRecord()?.window,cursor:()=>screen.getCursorScreenPoint(),zoom:()=>appZoom,
+ send:event=>{const main=mainWindowRecord();if(main?.ready)main.window.webContents.send(channels.dock,event);},
+});
+/** A chat that is dragged out opens with its title bar under the pointer. */
+function boundsAtCursor():DesktopBounds{const {x,y}=screen.getCursorScreenPoint();return clampDesktopBounds({...CHAT_WINDOW_SIZE,x:x-120,y:y-20},workAreas(),CHAT_WINDOW_SIZE);}
+async function openSurface(raw:unknown,fromTray=false,at?:DesktopBounds):Promise<DesktopWindowInfo>{
  if(quitting||quitPending)throw Error('The application is closing.');
  const surface=parseDesktopSurface(raw);
  const key=desktopSurfaceKey(surface),existing=[...windows.values()].find(record=>desktopSurfaceKey(record.surface)===key);
  if(existing){delete existing.launchHidden;existing.visible=true;if(existing.window.isMinimized())existing.window.restore();existing.window.show();existing.window.focus();remember(existing);broadcast();return existing.readyPromise;}
- const isMain=surface.kind==='main',size=isMain?MAIN_WINDOW_SIZE:CHAT_WINDOW_SIZE,previous=saved.find(entry=>desktopSurfaceKey(entry.surface)===key),all=displays(),placement=previous?.placement??(previous?captureDesktopPlacement(previous.bounds,all):undefined),restored=restoreDesktopPlacement(placement,all,size),step=isMain?0:28*(windows.size-1),bounds={...restored,x:restored.x+step,y:restored.y+step},id=randomUUID(),url=trustedUrl(id);
+ const isMain=surface.kind==='main',size=isMain?MAIN_WINDOW_SIZE:CHAT_WINDOW_SIZE,previous=saved.find(entry=>desktopSurfaceKey(entry.surface)===key),all=displays(),placement=previous?.placement??(previous?captureDesktopPlacement(previous.bounds,all):undefined),restored=restoreDesktopPlacement(placement,all,size),step=isMain?0:28*(windows.size-1),bounds=at??{...restored,x:restored.x+step,y:restored.y+step},id=randomUUID(),url=trustedUrl(id);
  const native=new BrowserWindow({...bounds,...nativeTitlebarOptions(process.platform),minWidth:Math.min(320,bounds.width),minHeight:Math.min(160,bounds.height),show:false,alwaysOnTop:previous?.alwaysOnTop===true,title:'Gen V1',backgroundColor:'#0f0f0f',autoHideMenuBar:true,icon:join(dirname(fileURLToPath(import.meta.url)),'icon.png'),webPreferences:{preload,partition:'persist:harness',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,spellcheck:true}});
  native.on('query-session-end',()=>{osSessionEnding=true;});native.on('session-end',()=>{osSessionEnding=true;});
  native.webContents.once('did-finish-load',()=>{if(!native.isDestroyed())native.webContents.setZoomFactor(appZoom);});watchZoomKeys(native.webContents,()=>record);native.webContents.on('zoom-changed',(_event,direction)=>zoom(direction,record));
  let resolveReady!:(value:DesktopWindowInfo)=>void,rejectReady!:(error:Error)=>void;
  const readyPromise=new Promise<DesktopWindowInfo>((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});void readyPromise.catch(()=>{});
- const record:WindowRecord={id,surface,window:native,url,ready:false,settled:false,visible:fromTray||previous?.visible!==false&&!(hiddenLaunch&&restoringLayout),trayRestorePending:fromTray,launchHidden:hiddenLaunch&&restoringLayout||undefined,normalBounds:createNormalBounds(bounds),placement:placement??captureDesktopPlacement(bounds,all),appliedBounds:bounds,monitorRescued:!!placement&&!all.some(display=>display.id===placement.displayId),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(record.ready)return;startupDiagnostic('main-deadline');record.settled=true;record.rejectReady(Error('The main window did not become ready.'));loseBrowserOwner(record);native.destroy();},20000)};
+ const record:WindowRecord={id,surface,window:native,url,ready:false,settled:false,visible:fromTray||previous?.visible!==false&&!(hiddenLaunch&&restoringLayout),trayRestorePending:fromTray,launchHidden:hiddenLaunch&&restoringLayout||undefined,normalBounds:createNormalBounds(bounds),placement:at?captureDesktopPlacement(bounds,all):placement??captureDesktopPlacement(bounds,all),appliedBounds:bounds,monitorRescued:!!placement&&!all.some(display=>display.id===placement.displayId),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(record.ready)return;startupDiagnostic('main-deadline');record.settled=true;record.rejectReady(Error('The main window did not become ready.'));loseBrowserOwner(record);native.destroy();},WINDOW_READY_MS)};
  windows.set(id,record);broadcast();
  native.webContents.setWindowOpenHandler(()=>({action:'deny'}));native.webContents.on('will-attach-webview',event=>event.preventDefault());
  let restoringLaunchDocument=false;
@@ -310,6 +319,7 @@ async function openSurface(raw:unknown,fromTray=false):Promise<DesktopWindowInfo
   record.normalBounds.observe(next,{manual:true,normal:true});record.placement=captureDesktopPlacement(record.normalBounds.read(),displays());record.appliedBounds=record.normalBounds.read();record.monitorRescued=false;remember(record);
  };
  native.on('will-move',manuallyPlaced);native.on('will-resize',manuallyPlaced);
+ if(surface.kind==='thread'){native.on('will-move',()=>threadDocking.start(native));native.on('move',()=>threadDocking.move(native));native.on('moved',()=>threadDocking.end(native,surface.threadId));native.on('closed',()=>threadDocking.forget(native));}
  native.on('move',resized);native.on('resize',resized);native.on('minimize',()=>broadcast());native.on('restore',()=>broadcast());
  native.webContents.on('render-process-gone',()=>{
   startupDiagnostic('main-renderer-gone');
@@ -411,7 +421,23 @@ function registerIpc(){
  handle(channels.update,async(_record,value)=>{if(value!=='check'&&value!=='restart')throw Error('Invalid update action.');if(value==='check')return updater?await updater.check():updateStatus;if(updateStatus.state!=='ready'&&updateStatus.state!=='deferred')return updateStatus;if(osSessionEnding||signInFlows.isBusy()||(await backendRequest('harness.update.readiness')).idle!==true){updateStatus={state:'deferred',message:'Finish the current work before restarting to update.'};broadcast();return updateStatus;}restartForUpdate=true;app.quit();return updateStatus;});
  handle(channels.ready,record=>{if(!record.ready){try{record.ready=true;record.settled=true;clearTimeout(record.readyTimer);if(record.visible){if(record.trayRestorePending)showTrayWorkspaceWindow(record);else record.window.show();}delete record.trayRestorePending;record.resolveReady(info(record));remember(record);broadcast();}catch(error){record.settled=true;clearTimeout(record.readyTimer);record.rejectReady(error instanceof Error?error:Error(String(error)));loseBrowserOwner(record);record.window.destroy();throw error;}}return context(record);});
  handle(channels.list,()=>[...windows.values()].map(info));
- handle(channels.openThread,async(_record,value)=>{if(!desktopId(value))throw Error('This chat is unavailable.');await openSurface({kind:'thread',threadId:value});});
+ handle(channels.openThread,async(_record,value)=>{
+  const atCursor=!!value&&typeof value==='object'&&(value as Record<string,unknown>).atCursor===true,threadId=atCursor?(value as Record<string,unknown>).threadId:value;
+  if(!desktopId(threadId))throw Error('This chat is unavailable.');
+  await openSurface({kind:'thread',threadId},false,atCursor?boundsAtCursor():undefined);
+ });
+ handle(channels.putBack,async record=>{
+  if(record.surface.kind!=='thread')throw Error('Only a chat window can go back into the main window.');
+  const main=await mainWindow();main.window.webContents.send(channels.dock,{type:'drop',threadId:record.surface.threadId});
+ });
+ handle(channels.closeThread,async(record,value)=>{
+  if(record.surface.kind!=='main'||!desktopId(value))throw Error('This chat is unavailable.');
+  const chat=[...windows.values()].find(item=>item.surface.kind==='thread'&&item.surface.threadId===value);
+  if(!chat)return true;
+  // The chat window saves its draft before it closes, so the draft is there when the chat opens here.
+  if(!await requestClose(chat)){cancelClose(chat);return false;}
+  destroyWindow(chat);record.window.focus();return true;
+ });
  handle(channels.openProjectReady,record=>{if(record.surface.kind!=='main')throw Error('Open-project requests are limited to the main workspace.');openProjectDelivery.rendererReady();deliverOpenProject();});
  handle(channels.openProjectNotReady,record=>{if(record.surface.kind!=='main')throw Error('Open-project requests are limited to the main workspace.');openProjectDelivery.rendererNotReady();});
  handle(channels.openProjectAck,(record,value)=>{

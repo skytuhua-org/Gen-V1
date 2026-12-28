@@ -58,3 +58,20 @@ For generated apps, follow the same visual grammar and use the trusted runtime b
 
 /** Full legacy presentation policy used by default. */
 export const PRESENTATION_POLICY = legacyPresentationPolicy();
+
+/** How an answer draws a system. `parseArchitecture` in the UI catalog reads the block; the user can copy it as plain notes. */
+export const ARCHITECTURE_GUIDANCE = `When you explain how the parts of a system fit together, draw it: put a fenced block with the language "architecture" in the answer. Never draw boxes or arrows with text characters. One line per part, grouped by where it runs, from what the user sees down to what it depends on:
+\`\`\`architecture
+title: How the shop works
+[In the browser]
+Shop page (client): Shows products and the basket
+[On the server]
+Orders (service): Checks stock and takes payment
+Order data (store): Keeps every order
+[Outside]
+Bank (external): Moves the money
+Shop page -> Orders: Places an order
+Orders -> Order data: Saves it
+Orders -> Bank: Asks for payment
+\`\`\`
+Kinds: client, service, store, queue, external. Use 3 to 12 parts, short everyday names, one short sentence each, and only parts you found evidence for. Explain what matters in the text around it.`;

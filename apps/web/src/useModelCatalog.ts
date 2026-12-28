@@ -53,6 +53,7 @@ export function useModelCatalog({
   const modelRateLimitRetries=useRef(0);
   const modelRetryTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
   const [models,setModels]=useState<ModelInfo[]>([]);
+  const [modelsKnown,setModelsKnown]=useState(false);
   const modelsRef=useRef<ModelInfo[]>(models);modelsRef.current=models;
   const [modelError,setModelError]=useState('');
   const [modelId,setModelId]=useState('');
@@ -135,7 +136,7 @@ export function useModelCatalog({
           },delay);
         }
       }
-    }finally{if(modelRead.current===controller)modelRead.current=null;}
+    }finally{if(modelRead.current===controller){modelRead.current=null;setModelsKnown(true);}}
   },[]);
 
   const markExplicitModelChoice=useCallback(()=>{
@@ -176,5 +177,5 @@ export function useModelCatalog({
     return()=>{modelRequest.current++;modelRead.current?.abort();modelRead.current=null;if(modelRetryTimer.current!==null){clearTimeout(modelRetryTimer.current);modelRetryTimer.current=null;}};
   },[loaded,modelOwner,modelContext,projectModelReady,projectDefaultsStamp,loadModels]);
 
-  return {models,modelError,modelId,setModelId,modelResolution,loadModels,markExplicitModelChoice};
+  return {models,modelsKnown,modelError,modelId,setModelId,modelResolution,loadModels,markExplicitModelChoice};
 }

@@ -117,10 +117,11 @@ export async function terminateBackendProcess(child:ChildProcess,token:string,fo
  }finally{clearTimeout(timer);clearTimeout(forceTimer);child.removeListener('message',message);child.removeListener('exit',exited);}
 }
 
+export const BACKEND_READY_MS=180_000;
 export function waitForBackendReady(child:ChildProcess,token:string,port:number,stderr:()=>string,observe?:(value:StartupObservation)=>void):Promise<Record<string,unknown>>{
  return new Promise((resolveReady,reject)=>{
-  // Cold original Hermes/Python initialization can exceed the former 25-second bound.
-  let done=false;const timer=setTimeout(()=>{observeStartup(observe,{stage:'backend-deadline',error:null});finish(Error('The local backend did not become ready'));},60000);
+  // On a busy PC the first start takes minutes. A crash ends the wait at once through the exit event.
+  let done=false;const timer=setTimeout(()=>{observeStartup(observe,{stage:'backend-deadline',error:null});finish(Error('The local backend did not become ready'));},BACKEND_READY_MS);
   const finish=(error?:Error,value?:Record<string,unknown>)=>{if(done)return;done=true;clearTimeout(timer);child.removeListener('message',message);child.removeListener('error',failed);child.removeListener('exit',exited);child.removeListener('disconnect',disconnected);if(error)reject(error);else resolveReady(value!);};
   const failed=(error:Error)=>{observeStartup(observe,{stage:'backend-spawn-error',error:startupErrorDiagnostic(error)});finish(error);},exited=(code:number|null)=>{observeStartup(observe,{stage:'backend-exit',error:null});finish(Error('The local backend stopped during startup ('+code+'). '+stderr().slice(-500)));};
   const disconnected=()=>{observeStartup(observe,{stage:'backend-disconnect',error:null});finish(Error('The local backend disconnected during startup.'));};
