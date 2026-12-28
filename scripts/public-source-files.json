@@ -2563,6 +2563,7 @@
     "tests/shared-ui-lifecycle-v3.test.ts",
     "tests/shell-settings.test.ts",
     "tests/shell-simplification.test.tsx",
+    "tests/shortcut-input.test.ts",
     "tests/side-runtime-cleanup.test.ts",
     "tests/sidebar-filter-a11y.test.ts",
     "tests/sidebar-rows.test.ts",
