@@ -53,7 +53,7 @@ async function fixture(page: Page, kind = 'repository.test') {
 
 test('historical advice follows the trust decision and cannot enable a declined operation', async ({ page }) => {
   const value = await fixture(page), operation = await value.open(), review = operation.getByRole('region', { name: 'Execution review', exact: true });
-  await expect(operation.getByRole('region', { name: 'Project trust', exact: true })).toContainText('Project trust declined');
+  await expect(operation.getByRole('region', { name: 'Project trust', exact: true })).toContainText('You did not trust these files');
   await expect(review).toContainText('Historical preparation requirement: approval required');
   await expect(review).toContainText('Permission to run has not been evaluated here');
   await expect(review).toContainText('deterministic-v1'); await expect(review).toContainText('1.0.0');
