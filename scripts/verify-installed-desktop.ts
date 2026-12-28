@@ -514,7 +514,8 @@ async function openInstalledConnection(page:Page,providerId:string){
 /** Needs the Providers page of Settings to be open. The older ChatGPT connection is listed only while it is in use. */
 export async function assertInstalledConnections(page:Page){
  for(const connection of SUBSCRIPTION_CONNECTIONS.filter(item=>item.status==='available'&&item.id!=='openai-codex')){
-  const row=await openInstalledConnection(page,connection.id),button=row.getByRole('button',{name:/^(Sign in|Retry sign-in)$/}).first();
+  // Nobody signs in to a server on this computer; its row offers the check instead.
+  const row=await openInstalledConnection(page,connection.id),button=row.getByRole('button',{name:connection.id==='local-openai'?'Check connection':/^(Sign in|Retry sign-in)$/}).first();
   await assertInstalledConnectionReady(connection.id,async()=>(await button.isEnabled())?'enabled':`disabled:${await row.locator('.connection-account-auth').getAttribute('data-state')??'missing'}`);
  }
 }
