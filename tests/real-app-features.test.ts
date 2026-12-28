@@ -18,7 +18,7 @@ const model = 'openai/scripted';
 // The path guard of the host is the Windows one here; Linux covers it in its own suites.
 describe.skipIf(process.platform !== 'win32')('features in the complete app', () => {
   it('reads a message that arrives while the agent works', async () => {
-    const x = await start({ model: ({ prompt }) => ({ text: `Saw ${['FIRST', 'SECOND'].filter(word => prompt.includes(word)).join(' ')}. ${'Words to fill the time. '.repeat(8)}`, chunkMs: 60 }) });
+    const x = await start({ model: ({ prompt }) => ({ text: `Saw ${['FIRST', 'SECOND'].filter(word => prompt.includes(word)).join(' ')}. ${'Words to fill the time. '.repeat(40)}`, chunkMs: 100 }) });
     const thread = await x.newThread('Steering');
     await x.send('message.send', { content: 'FIRST', modelId: model }, thread.id);
     await until(() => x.messages(thread.id).some(message => message.role === 'assistant'), 'live text');

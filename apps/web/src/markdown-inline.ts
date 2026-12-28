@@ -8,7 +8,7 @@ export type Inline =
   | { type: 'image'; target: string; alt: string; raw: string }
   | { type: 'note'; id: string };
 
-const MAX_OPEN = 16, MAX_TARGET = 2048;
+const MAX_OPEN = 16, MAX_TARGET = 2048, MAX_DEPTH = 32;
 const ESCAPED = /[*_~`[\]#>!|<$]/;
 const WORD = /[\p{L}\p{N}]/u;
 const WINDOWS_PATH = /^["'([]{0,3}(?:[A-Za-z]:\\|\\\\)/;
@@ -50,7 +50,7 @@ function linkTarget(text: string, start: number): { target: string; end: number 
   const limit = Math.min(text.length, start + MAX_TARGET);
   for (; index < limit; index++) {
     const character = text.charCodeAt(index);
-    if (character === 40) depth++;
+    if (character === 40) { if (++depth > MAX_DEPTH) return null; }
     else if (character === 41) { if (!depth) break; depth--; }
     else if (character <= 32 || character === 160) break;
   }
